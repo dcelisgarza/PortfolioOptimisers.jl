@@ -31,7 +31,7 @@ end
         one loop asserts both halves at once. 131 separate tests would state the same thing
         131 times and would go stale one alias at a time.
       - A FACTORY alias claims an EQUALITY. `FLM(; kwargs...)` must equal
-        `LowOrderMoment(; kwargs..., alg = FirstLowerMoment())` for every keyword it
+        `LowOrderMoment(; kwargs..., moment = FirstLowerMoment())` for every keyword it
         forwards. 21 of these, and the equalities are written out below because the long form
         IS the claim: deriving it from the body would compare the code with itself.
 
@@ -260,84 +260,94 @@ end
         sm = SOCRiskExpression()
         ex = ExactOrderedWeightsArray()
 
-        # Moment risk measures: `LowOrderMoment` and `HighOrderMoment` with an `alg`.
+        # Moment risk measures: `LowOrderMoment` and `HighOrderMoment` with an `moment`.
         @test alias_equal(FLM(; settings = st, w = ow, mu = mu),
                           LowOrderMoment(; settings = st, w = ow, mu = mu,
-                                         alg = FirstLowerMoment()))
+                                         moment = FirstLowerMoment()))
         @test alias_equal(MAD(; settings = st, w = ow, mu = mu),
                           LowOrderMoment(; settings = st, w = ow, mu = mu,
-                                         alg = MeanAbsoluteDeviation()))
-        @test alias_equal(SCM(; settings = st, w = ow, mu = mu, ve = ve, alg = sm),
+                                         moment = MeanAbsoluteDeviation()))
+        @test alias_equal(SCM(; settings = st, w = ow, mu = mu, ve = ve, formulation = sm),
                           LowOrderMoment(; settings = st, w = ow, mu = mu,
-                                         alg = SecondMoment(; ve = ve, alg1 = FullMoment(),
-                                                            alg2 = sm)))
-        @test alias_equal(SLM(; settings = st, w = ow, mu = mu, ve = ve, alg = sm),
+                                         moment = SecondMoment(; ve = ve,
+                                                               deviation = FullDeviation(),
+                                                               formulation = sm)))
+        @test alias_equal(SLM(; settings = st, w = ow, mu = mu, ve = ve, formulation = sm),
                           LowOrderMoment(; settings = st, w = ow, mu = mu,
-                                         alg = SecondMoment(; ve = ve, alg1 = SemiMoment(),
-                                                            alg2 = sm)))
+                                         moment = SecondMoment(; ve = ve,
+                                                               deviation = DownsideDeviation(),
+                                                               formulation = sm)))
         @test alias_equal(ECM(; settings = st, w = ow, mu = mu, p = 3, ddof = 1),
                           LowOrderMoment(; settings = st, w = ow, mu = mu,
-                                         alg = EvenMoment(; p = 3, ddof = 1,
-                                                          alg = FullMoment())))
+                                         moment = EvenMoment(; p = 3, ddof = 1,
+                                                             deviation = FullDeviation())))
         @test alias_equal(ELM(; settings = st, w = ow, mu = mu, p = 3, ddof = 1),
                           LowOrderMoment(; settings = st, w = ow, mu = mu,
-                                         alg = EvenMoment(; p = 3, ddof = 1,
-                                                          alg = SemiMoment())))
+                                         moment = EvenMoment(; p = 3, ddof = 1,
+                                                             deviation = DownsideDeviation())))
         @test alias_equal(TLM(; settings = st, w = ow, mu = mu),
                           HighOrderMoment(; settings = st, w = ow, mu = mu,
-                                          alg = ThirdLowerMoment()))
+                                          moment = ThirdLowerMoment()))
         @test alias_equal(SSK(; settings = st, w = ow, mu = mu, ve = ve),
                           HighOrderMoment(; settings = st, w = ow, mu = mu,
-                                          alg = ThirdLowerMoment(), ve = ve))
+                                          moment = ThirdLowerMoment(), ve = ve))
         @test alias_equal(FTCM(; settings = st, w = ow, mu = mu),
                           HighOrderMoment(; settings = st, w = ow, mu = mu,
-                                          alg = FourthMoment(; alg = FullMoment())))
+                                          moment = FourthMoment(;
+                                                                deviation = FullDeviation())))
         @test alias_equal(FTLM(; settings = st, w = ow, mu = mu),
                           HighOrderMoment(; settings = st, w = ow, mu = mu,
-                                          alg = FourthMoment(; alg = SemiMoment())))
+                                          moment = FourthMoment(;
+                                                                deviation = DownsideDeviation())))
         @test alias_equal(KT(; settings = st, w = ow, mu = mu, ve = ve),
                           HighOrderMoment(; settings = st, w = ow, mu = mu,
-                                          alg = FourthMoment(; alg = FullMoment()),
+                                          moment = FourthMoment(;
+                                                                deviation = FullDeviation()),
                                           ve = ve))
         @test alias_equal(SKT(; settings = st, w = ow, mu = mu, ve = ve),
                           HighOrderMoment(; settings = st, w = ow, mu = mu,
-                                          alg = FourthMoment(; alg = SemiMoment()),
+                                          moment = FourthMoment(;
+                                                                deviation = DownsideDeviation()),
                                           ve = ve))
 
         # The eight OWA aliases. Five build an `OrderedWeightsArray` with a weight FUNCTION or
         # a weight ESTIMATOR in its `w` slot. The three range aliases build an
         # `OrderedWeightsArrayRange` with one per tail, the gain tail reversed.
-        @test alias_equal(OWA_GMD(; settings = st, alg = ex),
-                          OrderedWeightsArray(; settings = st, owa = PO.owa_gmd, alg = ex))
-        @test alias_equal(OWA_WR(; settings = st, alg = ex),
-                          OrderedWeightsArray(; settings = st, owa = PO.owa_wr, alg = ex))
-        @test alias_equal(OWA_RG(; settings = st, alg = ex),
+        @test alias_equal(OWA_GMD(; settings = st, formulation = ex),
+                          OrderedWeightsArray(; settings = st, owa = PO.owa_gmd,
+                                              formulation = ex))
+        @test alias_equal(OWA_WR(; settings = st, formulation = ex),
+                          OrderedWeightsArray(; settings = st, owa = PO.owa_wr,
+                                              formulation = ex))
+        @test alias_equal(OWA_RG(; settings = st, formulation = ex),
                           OrderedWeightsArrayRange(; settings = st, owa_lo = PO.owa_wr,
-                                                   owa_hi = reverse ∘ PO.owa_wr, alg = ex))
-        @test alias_equal(OWA_CVaR(; settings = st, alpha = 0.1, alg = ex),
+                                                   owa_hi = reverse ∘ PO.owa_wr,
+                                                   formulation = ex))
+        @test alias_equal(OWA_CVaR(; settings = st, alpha = 0.1, formulation = ex),
                           OrderedWeightsArray(; settings = st,
                                               owa = OrderedWeightsArrayConditionalValueatRisk(;
                                                                                               alpha = 0.1),
-                                              alg = ex))
-        @test alias_equal(OWA_CVaR_RG(; settings = st, alpha = 0.1, beta = 0.2, alg = ex),
+                                              formulation = ex))
+        @test alias_equal(OWA_CVaR_RG(; settings = st, alpha = 0.1, beta = 0.2,
+                                      formulation = ex),
                           OrderedWeightsArrayRange(; settings = st,
                                                    owa_lo = OrderedWeightsArrayConditionalValueatRisk(;
                                                                                                       alpha = 0.1),
                                                    owa_hi = reverse ∘
                                                             OrderedWeightsArrayConditionalValueatRisk(;
                                                                                                       alpha = 0.2),
-                                                   alg = ex))
+                                                   formulation = ex))
         @test alias_equal(OWA_TG(; settings = st, alpha_i = 1e-3, alpha = 0.1, a_sim = 50,
-                                 alg = ex),
+                                 formulation = ex),
                           OrderedWeightsArray(; settings = st,
                                               owa = OrderedWeightsArrayTailGini(;
                                                                                 alpha_i = 1e-3,
                                                                                 alpha = 0.1,
                                                                                 a_sim = 50),
-                                              alg = ex))
+                                              formulation = ex))
         @test alias_equal(OWA_TG_RG(; settings = st, alpha_i = 1e-3, alpha = 0.1,
                                     a_sim = 50, beta_i = 2e-3, beta = 0.2, b_sim = 40,
-                                    alg = ex),
+                                    formulation = ex),
                           OrderedWeightsArrayRange(; settings = st,
                                                    owa_lo = OrderedWeightsArrayTailGini(;
                                                                                         alpha_i = 1e-3,
@@ -348,24 +358,25 @@ end
                                                                                         alpha_i = 2e-3,
                                                                                         alpha = 0.2,
                                                                                         a_sim = 40),
-                                                   alg = ex))
+                                                   formulation = ex))
         @test alias_equal(OWA_LMoment(; settings = st,
-                                      method = NormalisedConstantRelativeRiskAversion(;
-                                                                                      g = 0.4),
-                                      k = 4, fractional_count = RoundedCount(), alg = ex),
+                                      weighting = NormalisedConstantRelativeRiskAversion(;
+                                                                                         g = 0.4),
+                                      k = 4, fractional_count = RoundedCount(),
+                                      formulation = ex),
                           OrderedWeightsArray(; settings = st,
                                               owa = LinearMoment(;
-                                                                 method = NormalisedConstantRelativeRiskAversion(;
-                                                                                                                 g = 0.4),
+                                                                 weighting = NormalisedConstantRelativeRiskAversion(;
+                                                                                                                    g = 0.4),
                                                                  k = 4,
                                                                  fractional_count = RoundedCount()),
-                                              alg = ex))
+                                              formulation = ex))
 
         # The 21st. Its `score` is `SCM()` and not `Variance`, which its docstring explains
         # and `test_30_pipeline_base.jl` proves by raising on `Variance`.
         @test alias_equal(ZeroVarianceFilter(; tol = 1e-8),
                           ScoreSelector(; score = SCM(),
-                                        rule = ThresholdRule(; lo = nextfloat(1e-8))))
+                                        rule = ThresholdRule(; lb = nextfloat(1e-8))))
 
         #=
         The two RANGE keywords default to their lower twin, and a default that is written as

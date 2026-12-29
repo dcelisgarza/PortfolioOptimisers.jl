@@ -573,7 +573,7 @@ A cell that a long table does not hold is outside the universe, and the table ho
   - [`panel_field_table_mask`](@ref)
 """
 function panel_read_field(s::NamedTuple, lin, tab::NamedTuple, sz::Tuple)
-    if s.kind == "numeric"
+    if s.template == "numeric"
         vals = fill(zero(panel_table_eltype(lin, tab, [s.name])), sz)
         panel_table_read!(vals, lin, tab, s.name, identity)
         return NumericPanelField(s.name, vals,
@@ -581,7 +581,7 @@ function panel_read_field(s::NamedTuple, lin, tab::NamedTuple, sz::Tuple)
                                                         "$(s.name)::observed", sz),
                                  panel_field_table_mask(s.placeholder, lin, tab,
                                                         "$(s.name)::placeholder", sz))
-    elseif s.kind == "categorical"
+    elseif s.template == "categorical"
         T = panel_code_eltype(s, lin, tab)
         codes = ones(T, sz)
         panel_table_read!(codes, lin, tab, s.name, panel_code_reader(s, T))
@@ -906,7 +906,7 @@ function panel_manifest_attach!(specs::AbstractVector{<:NamedTuple}, r::Integer,
     parent = k == "level" ? "categorical" : "tensor"
     @argcheck(k in ("level", "label") &&
               !isempty(specs) &&
-              last(specs).kind == parent &&
+              last(specs).template == parent &&
               last(specs).name == field,
               ArgumentError("row $r of the manifest has the kind \"$k\" and the field \"$field\". A manifest row is a \"panel\", \"observation\", \"asset\", \"numeric\", \"categorical\", \"level\", \"tensor\" or \"label\" row, and a \"level\" or a \"label\" row follows the \"categorical\" or the \"tensor\" row of its Panel Field."))
     push!(last(specs).labels, label)

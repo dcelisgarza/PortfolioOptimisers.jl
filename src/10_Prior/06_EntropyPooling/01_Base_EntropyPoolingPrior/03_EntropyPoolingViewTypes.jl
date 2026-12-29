@@ -106,7 +106,7 @@ A tail view constrains a quantile risk measure of the posterior distribution. A 
 To add a formulation of one measure, subtype the family of that measure: `AbstractConditionalValueatRiskViewFormulation`, `AbstractEntropicValueatRiskViewFormulation` or `AbstractRelativisticValueatRiskViewFormulation`. Then add the lowering method of that measure. A formulation that more than one measure shares subtypes this type directly and adds the method of each measure that it serves. The alias of each such measure, `CVaRVF`, `EVaRVF` or `RLVaRVF`, must also name it, because the `alg` field of a view group is bounded by that alias.
 
   - `ep_add_cvar_view!(tvs, alg::MyFormulation, x, coef, op, rhs, alpha, w, pv, eqn) -> Nothing`: Lower one conditional value-at-risk view.
-  - `ep_add_evar_view!(epc, tvs, alg::MyFormulation, x, coef, alpha, op, rhs, w, zstar, pv, eqn; args, kwargs, zlo_frac) -> Nothing`: Lower one entropic value-at-risk view.
+  - `ep_add_evar_view!(epc, tvs, alg::MyFormulation, x, coef, alpha, op, rhs, w, zstar, pv, eqn; args, kwargs, z_lb_frac) -> Nothing`: Lower one entropic value-at-risk view.
   - `ep_add_rlvar_view!(epc, tvs, alg::MyFormulation, x, coef, alpha, kappa, op, rhs, w, zstar, pv, eqn; args, kwargs, bracket) -> Nothing`: Lower one relativistic value-at-risk view.
 
 ## Arguments
@@ -545,7 +545,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     SequentialTailView(;
-        iters::Integer = 20,
+        max_iters::Integer = 20,
         tol::Number = 1e-8
     ) -> SequentialTailView
 
@@ -553,7 +553,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `iters >= 0`.
+  - `max_iters >= 0`.
   - `tol > 0`.
 
 # Examples
@@ -561,8 +561,8 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> SequentialTailView()
 SequentialTailView
-  iters ┼ Int64: 20
-    tol ┴ Float64: 1.0e-8
+  max_iters ┼ Int64: 20
+        tol ┴ Float64: 1.0e-8
 ```
 
 # Related
@@ -589,19 +589,21 @@ SequentialTailView
     """
     $(field_dict[:ep_seq_iters])
     """
-    iters
+    max_iters
     """
     $(field_dict[:ep_seq_tol])
     """
     tol
-    function SequentialTailView(iters::Integer, tol::Number)
-        @argcheck(iters >= zero(iters), DomainError(iters, "iters must be >= 0"))
+    function SequentialTailView(max_iters::Integer, tol::Number)
+        @argcheck(max_iters >= zero(max_iters),
+                  DomainError(max_iters, "max_iters must be >= 0"))
         @argcheck(tol > zero(tol), DomainError(tol, "tol must be > 0"))
-        return new{typeof(iters), typeof(tol)}(iters, tol)
+        return new{typeof(max_iters), typeof(tol)}(max_iters, tol)
     end
 end
-function SequentialTailView(; iters::Integer = 20, tol::Number = 1e-8)::SequentialTailView
-    return SequentialTailView(iters, tol)
+function SequentialTailView(; max_iters::Integer = 20,
+                            tol::Number = 1e-8)::SequentialTailView
+    return SequentialTailView(max_iters, tol)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -740,9 +742,9 @@ Where:
         pct::Number = 0.5,
         K::Integer = 11,
         M::Number = 1,
-        iters::Integer = 50,
+        max_iters::Integer = 50,
         tol::Number = 1e-10,
-        tilt_iters::Integer = 200
+        max_tilt_iters::Integer = 200
     ) -> GridTailView
 
 Keywords correspond to the struct's fields.
@@ -752,21 +754,21 @@ Keywords correspond to the struct's fields.
   - `0 < pct < 1`.
   - $(val_dict[:ep_gridK])
   - `M >= 1`.
-  - `iters >= 1`.
+  - `max_iters >= 1`.
   - `tol >= 0`.
-  - `tilt_iters >= 1`.
+  - `max_tilt_iters >= 1`.
 
 # Examples
 
 ```jldoctest
 julia> GridTailView()
 GridTailView
-         pct ┼ Float64: 0.5
-           K ┼ Int64: 11
-           M ┼ Int64: 1
-       iters ┼ Int64: 50
-         tol ┼ Float64: 1.0e-10
-  tilt_iters ┴ Int64: 200
+             pct ┼ Float64: 0.5
+               K ┼ Int64: 11
+               M ┼ Int64: 1
+       max_iters ┼ Int64: 50
+             tol ┼ Float64: 1.0e-10
+  max_tilt_iters ┴ Int64: 200
 ```
 
 # Related
@@ -806,7 +808,7 @@ GridTailView
     """
     $(field_dict[:ep_grid_iters])
     """
-    iters
+    max_iters
     """
     $(field_dict[:ep_grid_tol])
     """
@@ -814,24 +816,25 @@ GridTailView
     """
     $(field_dict[:ep_grid_tilt_iters])
     """
-    tilt_iters
-    function GridTailView(pct::Number, K::Integer, M::Number, iters::Integer, tol::Number,
-                          tilt_iters::Integer)
+    max_tilt_iters
+    function GridTailView(pct::Number, K::Integer, M::Number, max_iters::Integer,
+                          tol::Number, max_tilt_iters::Integer)
         assert_unit_interval(pct, :pct)
         assert_ep_grid_size(K)
         @argcheck(M >= one(M), DomainError(M, "M must be >= 1"))
-        @argcheck(iters >= one(iters), DomainError(iters, "iters must be >= 1"))
+        @argcheck(max_iters >= one(max_iters),
+                  DomainError(max_iters, "max_iters must be >= 1"))
         @argcheck(tol >= zero(tol), DomainError(tol, "tol must be >= 0"))
-        @argcheck(tilt_iters >= one(tilt_iters),
-                  DomainError(tilt_iters, "tilt_iters must be >= 1"))
-        return new{typeof(pct), typeof(K), typeof(M), typeof(iters), typeof(tol),
-                   typeof(tilt_iters)}(pct, K, M, iters, tol, tilt_iters)
+        @argcheck(max_tilt_iters >= one(max_tilt_iters),
+                  DomainError(max_tilt_iters, "max_tilt_iters must be >= 1"))
+        return new{typeof(pct), typeof(K), typeof(M), typeof(max_iters), typeof(tol),
+                   typeof(max_tilt_iters)}(pct, K, M, max_iters, tol, max_tilt_iters)
     end
 end
 function GridTailView(; pct::Number = 0.5, K::Integer = 11, M::Number = 1,
-                      iters::Integer = 50, tol::Number = 1e-10,
-                      tilt_iters::Integer = 200)::GridTailView
-    return GridTailView(pct, K, M, iters, tol, tilt_iters)
+                      max_iters::Integer = 50, tol::Number = 1e-10,
+                      max_tilt_iters::Integer = 200)::GridTailView
+    return GridTailView(pct, K, M, max_iters, tol, max_tilt_iters)
 end
 """
     const CVaRVF = Union{AbstractConditionalValueatRiskViewFormulation, SequentialTailView}
@@ -879,7 +882,7 @@ const RLVaRVF = Union{AbstractRelativisticValueatRiskViewFormulation, Sequential
     const CVaRVF_VecCVaRVF = Union{CVaRVF,
                                    AbstractVector{<:AbstractEntropyPoolingViewFormulation}}
 
-Alias for the shapes that the `alg` field of a [`ConditionalValueatRiskView`](@ref) accepts: one formulation of the measure, or a vector of them. The element bound of the vector is the family of every formulation. A literal vector that mixes a formulation of the measure with [`SequentialTailView`](@ref) has that family as its element type, so a narrower bound refuses it. The constructor checks that each entry is a [`CVaRVF`](@ref).
+Alias for the shapes that the `formulation` field of a [`ConditionalValueatRiskView`](@ref) accepts: one formulation of the measure, or a vector of them. The element bound of the vector is the family of every formulation. A literal vector that mixes a formulation of the measure with [`SequentialTailView`](@ref) has that family as its element type, so a narrower bound refuses it. The constructor checks that each entry is a [`CVaRVF`](@ref).
 
 # Related
 
@@ -892,7 +895,7 @@ const CVaRVF_VecCVaRVF = Union{CVaRVF,
     const EVaRVF_VecEVaRVF = Union{EVaRVF,
                                    AbstractVector{<:AbstractEntropyPoolingViewFormulation}}
 
-Alias for the shapes that the `alg` field of an [`EntropicValueatRiskView`](@ref) accepts: one formulation of the measure, or a vector of them. The element bound of the vector is the family of every formulation. A literal vector that mixes a formulation of the measure with [`SequentialTailView`](@ref) or [`GridTailView`](@ref) has that family as its element type, so a narrower bound refuses it. The constructor checks that each entry is an [`EVaRVF`](@ref).
+Alias for the shapes that the `formulation` field of an [`EntropicValueatRiskView`](@ref) accepts: one formulation of the measure, or a vector of them. The element bound of the vector is the family of every formulation. A literal vector that mixes a formulation of the measure with [`SequentialTailView`](@ref) or [`GridTailView`](@ref) has that family as its element type, so a narrower bound refuses it. The constructor checks that each entry is an [`EVaRVF`](@ref).
 
 # Related
 
@@ -905,7 +908,7 @@ const EVaRVF_VecEVaRVF = Union{EVaRVF,
     const RLVaRVF_VecRLVaRVF = Union{RLVaRVF,
                                      AbstractVector{<:AbstractEntropyPoolingViewFormulation}}
 
-Alias for the shapes that the `alg` field of a [`RelativisticValueatRiskView`](@ref) accepts: one formulation of the measure, or a vector of them. The element bound of the vector is the family of every formulation. A literal vector that mixes a formulation of the measure with [`SequentialTailView`](@ref) or [`GridTailView`](@ref) has that family as its element type, so a narrower bound refuses it. The constructor checks that each entry is an [`RLVaRVF`](@ref).
+Alias for the shapes that the `formulation` field of a [`RelativisticValueatRiskView`](@ref) accepts: one formulation of the measure, or a vector of them. The element bound of the vector is the family of every formulation. A literal vector that mixes a formulation of the measure with [`SequentialTailView`](@ref) or [`GridTailView`](@ref) has that family as its element type, so a narrower bound refuses it. The constructor checks that each entry is an [`RLVaRVF`](@ref).
 
 # Related
 
@@ -929,8 +932,8 @@ $(DocStringExtensions.FIELDS)
 
     RelativisticValueatRiskViewBracket(;
         tspan::Number = 2,
-        log_zlo::Number = -20,
-        log_zhi::Number = 10
+        log_z_lb::Number = -20,
+        log_z_ub::Number = 10
     ) -> RelativisticValueatRiskViewBracket
 
 Keywords correspond to the struct's fields.
@@ -938,16 +941,16 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - `tspan > 0`.
-  - `log_zlo < log_zhi`.
+  - `log_z_lb < log_z_ub`.
 
 # Examples
 
 ```jldoctest
 julia> RelativisticValueatRiskViewBracket()
 RelativisticValueatRiskViewBracket
-    tspan ┼ Int64: 2
-  log_zlo ┼ Int64: -20
-  log_zhi ┴ Int64: 10
+     tspan ┼ Int64: 2
+  log_z_lb ┼ Int64: -20
+  log_z_ub ┴ Int64: 10
 ```
 
 # Related
@@ -966,24 +969,25 @@ RelativisticValueatRiskViewBracket
     """
     tspan
     """
-    $(field_dict[:ep_bracket_rlvar_log_zlo])
+    $(field_dict[:ep_bracket_rlvar_log_z_lb])
     """
-    log_zlo
+    log_z_lb
     """
-    $(field_dict[:ep_bracket_rlvar_log_zhi])
+    $(field_dict[:ep_bracket_rlvar_log_z_ub])
     """
-    log_zhi
-    function RelativisticValueatRiskViewBracket(tspan::Number, log_zlo::Number,
-                                                log_zhi::Number)
+    log_z_ub
+    function RelativisticValueatRiskViewBracket(tspan::Number, log_z_lb::Number,
+                                                log_z_ub::Number)
         @argcheck(tspan > zero(tspan), DomainError(tspan, "tspan must be > 0"))
-        @argcheck(log_zlo < log_zhi,
-                  DomainError((log_zlo, log_zhi), "log_zlo must be < log_zhi"))
-        return new{typeof(tspan), typeof(log_zlo), typeof(log_zhi)}(tspan, log_zlo, log_zhi)
+        @argcheck(log_z_lb < log_z_ub,
+                  DomainError((log_z_lb, log_z_ub), "log_z_lb must be < log_z_ub"))
+        return new{typeof(tspan), typeof(log_z_lb), typeof(log_z_ub)}(tspan, log_z_lb,
+                                                                      log_z_ub)
     end
 end
-function RelativisticValueatRiskViewBracket(; tspan::Number = 2, log_zlo::Number = -20,
-                                            log_zhi::Number = 10)::RelativisticValueatRiskViewBracket
-    return RelativisticValueatRiskViewBracket(tspan, log_zlo, log_zhi)
+function RelativisticValueatRiskViewBracket(; tspan::Number = 2, log_z_lb::Number = -20,
+                                            log_z_ub::Number = 10)::RelativisticValueatRiskViewBracket
+    return RelativisticValueatRiskViewBracket(tspan, log_z_lb, log_z_ub)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1025,7 +1029,7 @@ $(DocStringExtensions.FIELDS)
     ConditionalValueatRiskView(;
         views::LinearConstraintEstimator,
         alpha::Number = 0.05,
-        alg::Option{<:CVaRVF_VecCVaRVF} = nothing
+        formulation::Option{<:CVaRVF_VecCVaRVF} = nothing
     ) -> ConditionalValueatRiskView
 
 Keywords correspond to the struct's fields.
@@ -1033,7 +1037,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - `0 < alpha <= 1`.
-  - If `alg` is a vector, `!isempty(alg)`, and each entry is a [`CVaRVF`](@ref), else an `ArgumentError`.
+  - If `formulation` is a vector, `!isempty(formulation)`, and each entry is a [`CVaRVF`](@ref), else an `ArgumentError`.
 
 # Examples
 
@@ -1041,11 +1045,11 @@ Keywords correspond to the struct's fields.
 julia> ConditionalValueatRiskView(; alpha = 0.01,
                                   views = LinearConstraintEstimator(; val = "A >= 0.07"))
 ConditionalValueatRiskView
-  views ┼ LinearConstraintEstimator
-        │   val ┼ String: "A >= 0.07"
-        │   key ┴ nothing
-  alpha ┼ Float64: 0.01
-    alg ┴ nothing
+        views ┼ LinearConstraintEstimator
+              │   val ┼ String: "A >= 0.07"
+              │   key ┴ nothing
+        alpha ┼ Float64: 0.01
+  formulation ┴ nothing
 ```
 
 # Related
@@ -1072,22 +1076,23 @@ ConditionalValueatRiskView
     """
     $(field_dict[:ep_tv_alg])
     """
-    alg
+    formulation
     function ConditionalValueatRiskView(views::LinearConstraintEstimator, alpha::Number,
-                                        alg::Option{<:CVaRVF_VecCVaRVF})
+                                        formulation::Option{<:CVaRVF_VecCVaRVF})
         assert_half_open_unit_interval(alpha, :alpha)
-        if isa(alg, AbstractVector)
-            @argcheck(!isempty(alg), IsEmptyError("alg cannot be empty"))
-            @argcheck(all(Base.Fix2(isa, CVaRVF), alg),
-                      ArgumentError("each entry of alg must be a formulation of the conditional value at risk, a `CVaRVF`"))
+        if isa(formulation, AbstractVector)
+            @argcheck(!isempty(formulation), IsEmptyError("formulation cannot be empty"))
+            @argcheck(all(Base.Fix2(isa, CVaRVF), formulation),
+                      ArgumentError("each entry of formulation must be a formulation of the conditional value at risk, a `CVaRVF`"))
         end
-        return new{typeof(views), typeof(alpha), typeof(alg)}(views, alpha, alg)
+        return new{typeof(views), typeof(alpha), typeof(formulation)}(views, alpha,
+                                                                      formulation)
     end
 end
 function ConditionalValueatRiskView(; views::LinearConstraintEstimator,
                                     alpha::Number = 0.05,
-                                    alg::Option{<:CVaRVF_VecCVaRVF} = nothing)::ConditionalValueatRiskView
-    return ConditionalValueatRiskView(views, alpha, alg)
+                                    formulation::Option{<:CVaRVF_VecCVaRVF} = nothing)::ConditionalValueatRiskView
+    return ConditionalValueatRiskView(views, alpha, formulation)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1096,9 +1101,9 @@ A group of entropic value at risk views, with their significance level and their
 
 [`replace_prior_views`](@ref) replaces a `prior(...)` reference inside `views` by the prior entropic value at risk at the `alpha` of this group. A view stated against the prior therefore changes with the level.
 
-The field `alg` holds the formulation, and this group gives it the measure. A [`GridTailView`](@ref) in this field holds the settings of the grid of dual variables and the big-M multiplier. It gives these views their own `pct`, `K` and `M`, so views at different significance levels can use different grids.
+The field `formulation` holds the formulation, and this group gives it the measure. A [`GridTailView`](@ref) in this field holds the settings of the grid of dual variables and the big-M multiplier. It gives these views their own `pct`, `K` and `M`, so views at different significance levels can use different grids.
 
-At `alpha = 1` the entropic value at risk is the mean loss. Each view of the group is then the linear row that [`ConditionalValueatRiskView`](@ref) describes. The fields `args`, `kwargs` and `zlo_frac` are then not read. A level near one keeps the formulation of `alg`. The entropic value at risk reaches the mean loss slowly as the level goes to one.
+At `alpha = 1` the entropic value at risk is the mean loss. Each view of the group is then the linear row that [`ConditionalValueatRiskView`](@ref) describes. The fields `args`, `kwargs` and `z_lb_frac` are then not read. A level near one keeps the formulation of `formulation`. The entropic value at risk reaches the mean loss slowly as the level goes to one.
 
 # Fields
 
@@ -1109,10 +1114,10 @@ $(DocStringExtensions.FIELDS)
     EntropicValueatRiskView(;
         views::LinearConstraintEstimator,
         alpha::Number = 0.05,
-        alg::Option{<:EVaRVF_VecEVaRVF} = nothing,
+        formulation::Option{<:EVaRVF_VecEVaRVF} = nothing,
         args::Tuple = (),
         kwargs::NamedTuple = (;),
-        zlo_frac::Option{<:Number} = nothing
+        z_lb_frac::Option{<:Number} = nothing
     ) -> EntropicValueatRiskView
 
 Keywords correspond to the struct's fields.
@@ -1120,30 +1125,30 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - `0 < alpha <= 1`.
-  - If `alg` is a vector, `!isempty(alg)`, and each entry is an [`EVaRVF`](@ref), else an `ArgumentError`.
-  - If `zlo_frac` is a number, `0 < zlo_frac < 1`.
+  - If `formulation` is a vector, `!isempty(formulation)`, and each entry is an [`EVaRVF`](@ref), else an `ArgumentError`.
+  - If `z_lb_frac` is a number, `0 < z_lb_frac < 1`.
 
 # Examples
 
 ```jldoctest
 julia> EntropicValueatRiskView(; alpha = 0.01,
                                views = LinearConstraintEstimator(; val = "A <= 0.09"),
-                               alg = GridTailView(; pct = 0.8, K = 21))
+                               formulation = GridTailView(; pct = 0.8, K = 21))
 EntropicValueatRiskView
-     views ┼ LinearConstraintEstimator
-           │   val ┼ String: "A <= 0.09"
-           │   key ┴ nothing
-     alpha ┼ Float64: 0.01
-       alg ┼ GridTailView
-           │          pct ┼ Float64: 0.8
-           │            K ┼ Int64: 21
-           │            M ┼ Int64: 1
-           │        iters ┼ Int64: 50
-           │          tol ┼ Float64: 1.0e-10
-           │   tilt_iters ┴ Int64: 200
-      args ┼ Tuple{}: ()
-    kwargs ┼ @NamedTuple{}: NamedTuple()
-  zlo_frac ┴ nothing
+        views ┼ LinearConstraintEstimator
+              │   val ┼ String: "A <= 0.09"
+              │   key ┴ nothing
+        alpha ┼ Float64: 0.01
+  formulation ┼ GridTailView
+              │              pct ┼ Float64: 0.8
+              │                K ┼ Int64: 21
+              │                M ┼ Int64: 1
+              │        max_iters ┼ Int64: 50
+              │              tol ┼ Float64: 1.0e-10
+              │   max_tilt_iters ┴ Int64: 200
+         args ┼ Tuple{}: ()
+       kwargs ┼ @NamedTuple{}: NamedTuple()
+    z_lb_frac ┴ nothing
 ```
 
 # Related
@@ -1172,7 +1177,7 @@ EntropicValueatRiskView
     """
     $(field_dict[:ep_tv_alg])
     """
-    alg
+    formulation
     """
     $(field_dict[:optargs]) They go to each [`Optim.jl`](https://julianlsolvers.github.io/Optim.jl/stable/) call that these views make. These calls are the search for the sample EVaR in [`ep_evar`](@ref), and the search for the centre of the grid in [`ep_evar_anchor`](@ref). Each call is a bracketed scalar minimisation, so an empty `args` gives `Optim.Brent()`.
     """
@@ -1182,31 +1187,32 @@ EntropicValueatRiskView
     """
     kwargs
     """
-    $(field_dict[:ep_tv_evar_zlo_frac])
+    $(field_dict[:ep_tv_evar_z_lb_frac])
     """
-    zlo_frac
+    z_lb_frac
     function EntropicValueatRiskView(views::LinearConstraintEstimator, alpha::Number,
-                                     alg::Option{<:EVaRVF_VecEVaRVF}, args::Tuple,
-                                     kwargs::NamedTuple, zlo_frac::Option{<:Number})
+                                     formulation::Option{<:EVaRVF_VecEVaRVF}, args::Tuple,
+                                     kwargs::NamedTuple, z_lb_frac::Option{<:Number})
         assert_half_open_unit_interval(alpha, :alpha)
-        if isa(alg, AbstractVector)
-            @argcheck(!isempty(alg), IsEmptyError("alg cannot be empty"))
-            @argcheck(all(Base.Fix2(isa, EVaRVF), alg),
-                      ArgumentError("each entry of alg must be a formulation of the entropic value at risk, an `EVaRVF`"))
+        if isa(formulation, AbstractVector)
+            @argcheck(!isempty(formulation), IsEmptyError("formulation cannot be empty"))
+            @argcheck(all(Base.Fix2(isa, EVaRVF), formulation),
+                      ArgumentError("each entry of formulation must be a formulation of the entropic value at risk, an `EVaRVF`"))
         end
-        if !isnothing(zlo_frac)
-            @argcheck(zero(zlo_frac) < zlo_frac < one(zlo_frac),
-                      DomainError(zlo_frac, "zlo_frac must be in (0, 1)"))
+        if !isnothing(z_lb_frac)
+            @argcheck(zero(z_lb_frac) < z_lb_frac < one(z_lb_frac),
+                      DomainError(z_lb_frac, "z_lb_frac must be in (0, 1)"))
         end
-        return new{typeof(views), typeof(alpha), typeof(alg), typeof(args), typeof(kwargs),
-                   typeof(zlo_frac)}(views, alpha, alg, args, kwargs, zlo_frac)
+        return new{typeof(views), typeof(alpha), typeof(formulation), typeof(args),
+                   typeof(kwargs), typeof(z_lb_frac)}(views, alpha, formulation, args,
+                                                      kwargs, z_lb_frac)
     end
 end
 function EntropicValueatRiskView(; views::LinearConstraintEstimator, alpha::Number = 0.05,
-                                 alg::Option{<:EVaRVF_VecEVaRVF} = nothing,
+                                 formulation::Option{<:EVaRVF_VecEVaRVF} = nothing,
                                  args::Tuple = (), kwargs::NamedTuple = (;),
-                                 zlo_frac::Option{<:Number} = nothing)::EntropicValueatRiskView
-    return EntropicValueatRiskView(views, alpha, alg, args, kwargs, zlo_frac)
+                                 z_lb_frac::Option{<:Number} = nothing)::EntropicValueatRiskView
+    return EntropicValueatRiskView(views, alpha, formulation, args, kwargs, z_lb_frac)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1215,7 +1221,7 @@ A group of relativistic value at risk views, with their significance level, thei
 
 [`replace_prior_views`](@ref) replaces a `prior(...)` reference inside `views` by the prior relativistic value at risk at the `alpha` and the `kappa` of this group. A view stated against the prior therefore changes with both.
 
-The field `alg` holds the formulation, and this group gives it the measure. A [`GridTailView`](@ref) in this field holds the settings of the grid of primal points and the big-M multiplier. It gives these views their own `pct`, `K` and `M`, so views at different significance levels can use different grids.
+The field `formulation` holds the formulation, and this group gives it the measure. A [`GridTailView`](@ref) in this field holds the settings of the grid of primal points and the big-M multiplier. It gives these views their own `pct`, `K` and `M`, so views at different significance levels can use different grids.
 
 At `alpha = 1` the relativistic value at risk is the mean loss for every `kappa`. Each view of the group is then the linear row that [`ConditionalValueatRiskView`](@ref) describes. The fields `kappa`, `args`, `kwargs` and `bracket` are then not read.
 
@@ -1229,7 +1235,7 @@ $(DocStringExtensions.FIELDS)
         views::LinearConstraintEstimator,
         alpha::Number = 0.05,
         kappa::Number = 0.3,
-        alg::Option{<:RLVaRVF_VecRLVaRVF} = nothing,
+        formulation::Option{<:RLVaRVF_VecRLVaRVF} = nothing,
         args::Tuple = (),
         kwargs::NamedTuple = (;),
         bracket::Option{<:RelativisticValueatRiskViewBracket} = nothing
@@ -1241,7 +1247,7 @@ Keywords correspond to the struct's fields.
 
   - `0 < alpha <= 1`.
   - `0 < kappa < 1`.
-  - If `alg` is a vector, `!isempty(alg)`, and each entry is an [`RLVaRVF`](@ref), else an `ArgumentError`.
+  - If `formulation` is a vector, `!isempty(formulation)`, and each entry is an [`RLVaRVF`](@ref), else an `ArgumentError`.
 
 # Examples
 
@@ -1249,15 +1255,15 @@ Keywords correspond to the struct's fields.
 julia> RelativisticValueatRiskView(; alpha = 0.01, kappa = 0.5,
                                    views = LinearConstraintEstimator(; val = "A >= 0.09"))
 RelativisticValueatRiskView
-    views ┼ LinearConstraintEstimator
-          │   val ┼ String: "A >= 0.09"
-          │   key ┴ nothing
-    alpha ┼ Float64: 0.01
-    kappa ┼ Float64: 0.5
-      alg ┼ nothing
-     args ┼ Tuple{}: ()
-   kwargs ┼ @NamedTuple{}: NamedTuple()
-  bracket ┴ nothing
+        views ┼ LinearConstraintEstimator
+              │   val ┼ String: "A >= 0.09"
+              │   key ┴ nothing
+        alpha ┼ Float64: 0.01
+        kappa ┼ Float64: 0.5
+  formulation ┼ nothing
+         args ┼ Tuple{}: ()
+       kwargs ┼ @NamedTuple{}: NamedTuple()
+      bracket ┴ nothing
 ```
 
 # Related
@@ -1289,7 +1295,7 @@ RelativisticValueatRiskView
     """
     $(field_dict[:ep_tv_alg])
     """
-    alg
+    formulation
     """
     $(field_dict[:optargs]) They go to each [`Optim.jl`](https://julianlsolvers.github.io/Optim.jl/stable/) call that these views make. These calls are the two searches of [`ep_rlvar`](@ref), the search for the shift in [`ep_rlvar_shift`](@ref), and the search for the centre of the grid in [`ep_rlvar_anchor`](@ref). Each call is a bracketed scalar minimisation, so an empty `args` gives `Optim.Brent()`.
     """
@@ -1303,27 +1309,30 @@ RelativisticValueatRiskView
     """
     bracket
     function RelativisticValueatRiskView(views::LinearConstraintEstimator, alpha::Number,
-                                         kappa::Number, alg::Option{<:RLVaRVF_VecRLVaRVF},
+                                         kappa::Number,
+                                         formulation::Option{<:RLVaRVF_VecRLVaRVF},
                                          args::Tuple, kwargs::NamedTuple,
                                          bracket::Option{<:RelativisticValueatRiskViewBracket})
         assert_half_open_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
-        if isa(alg, AbstractVector)
-            @argcheck(!isempty(alg), IsEmptyError("alg cannot be empty"))
-            @argcheck(all(Base.Fix2(isa, RLVaRVF), alg),
-                      ArgumentError("each entry of alg must be a formulation of the relativistic value at risk, an `RLVaRVF`"))
+        if isa(formulation, AbstractVector)
+            @argcheck(!isempty(formulation), IsEmptyError("formulation cannot be empty"))
+            @argcheck(all(Base.Fix2(isa, RLVaRVF), formulation),
+                      ArgumentError("each entry of formulation must be a formulation of the relativistic value at risk, an `RLVaRVF`"))
         end
-        return new{typeof(views), typeof(alpha), typeof(kappa), typeof(alg), typeof(args),
-                   typeof(kwargs), typeof(bracket)}(views, alpha, kappa, alg, args, kwargs,
-                                                    bracket)
+        return new{typeof(views), typeof(alpha), typeof(kappa), typeof(formulation),
+                   typeof(args), typeof(kwargs), typeof(bracket)}(views, alpha, kappa,
+                                                                  formulation, args, kwargs,
+                                                                  bracket)
     end
 end
 function RelativisticValueatRiskView(; views::LinearConstraintEstimator,
                                      alpha::Number = 0.05, kappa::Number = 0.3,
-                                     alg::Option{<:RLVaRVF_VecRLVaRVF} = nothing,
+                                     formulation::Option{<:RLVaRVF_VecRLVaRVF} = nothing,
                                      args::Tuple = (), kwargs::NamedTuple = (;),
                                      bracket::Option{<:RelativisticValueatRiskViewBracket} = nothing)::RelativisticValueatRiskView
-    return RelativisticValueatRiskView(views, alpha, kappa, alg, args, kwargs, bracket)
+    return RelativisticValueatRiskView(views, alpha, kappa, formulation, args, kwargs,
+                                       bracket)
 end
 """
     const CVV_VecCVV = Union{ConditionalValueatRiskView,

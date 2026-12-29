@@ -7,11 +7,11 @@ A subtype computes the square cokurtosis matrix of a returns matrix.
 
 # Interfaces
 
-To add a cokurtosis estimator, subtype `CokurtosisEstimator`, keep its parameters and its observation weights in the fields of the struct, and add these methods:
+To add a cokurtosis estimator, subtype `AbstractCokurtosisEstimator`, keep its parameters and its observation weights in the fields of the struct, and add these methods:
 
 ## Cokurtosis
 
-  - `PortfolioOptimisers.cokurtosis(kte::CokurtosisEstimator, X::MatNum; dims::Int = 1, mean = nothing, kwargs...) -> MatNum`: Returns the square cokurtosis matrix.
+  - `PortfolioOptimisers.cokurtosis(kte::AbstractCokurtosisEstimator, X::MatNum; dims::Int = 1, mean = nothing, kwargs...) -> MatNum`: Returns the square cokurtosis matrix.
 
 ### Arguments
 
@@ -27,7 +27,7 @@ To add a cokurtosis estimator, subtype `CokurtosisEstimator`, keep its parameter
 
 ## Factory
 
-  - `PortfolioOptimisers.factory(kte::CokurtosisEstimator, w::PortfolioOptimisers.ObsWeights) -> CokurtosisEstimator`: Returns a copy of the estimator that holds the new observation weights.
+  - `PortfolioOptimisers.factory(kte::AbstractCokurtosisEstimator, w::PortfolioOptimisers.ObsWeights) -> AbstractCokurtosisEstimator`: Returns a copy of the estimator that holds the new observation weights.
 
 ### Arguments
 
@@ -36,11 +36,11 @@ To add a cokurtosis estimator, subtype `CokurtosisEstimator`, keep its parameter
 
 ### Returns
 
-  - `kte::CokurtosisEstimator`: A new cokurtosis estimator of the same type, with the new weights.
+  - `kte::AbstractCokurtosisEstimator`: A new cokurtosis estimator of the same type, with the new weights.
 
 ## View
 
-  - `PortfolioOptimisers.port_opt_view(kte::CokurtosisEstimator, i) -> CokurtosisEstimator`: Returns the estimator for the assets that `i` selects.
+  - `PortfolioOptimisers.port_opt_view(kte::AbstractCokurtosisEstimator, i) -> AbstractCokurtosisEstimator`: Returns the estimator for the assets that `i` selects.
 
 ### Arguments
 
@@ -55,15 +55,15 @@ To add a cokurtosis estimator, subtype `CokurtosisEstimator`, keep its parameter
 
 [`HighOrderFactorPriorEstimator`](@ref) reads two more verbs of its `kte`:
 
-  - `PortfolioOptimisers.cokurtosis_processor(kte::CokurtosisEstimator) -> Option{<:AbstractMatrixProcessingEstimator}`: The matrix processing estimator of the lifted cokurtosis, or `nothing` to skip the processing and the repair. The fallback refuses the type by name, and the prior calls it at construction under every `rsd`. See [`cokurtosis_processor`](@ref).
-  - `PortfolioOptimisers.cokurtosis_expected_returns(kte::CokurtosisEstimator) -> AbstractExpectedReturnsEstimator`: The expected returns estimator of the residual moments. It is necessary under `rsd = true`. The fallback refuses the type by name, and the prior calls it at construction. See [`cokurtosis_expected_returns`](@ref).
+  - `PortfolioOptimisers.cokurtosis_processor(kte::AbstractCokurtosisEstimator) -> Option{<:AbstractMatrixProcessingEstimator}`: The matrix processing estimator of the lifted cokurtosis, or `nothing` to skip the processing and the repair. The fallback refuses the type by name, and the prior calls it at construction under every `rsd`. See [`cokurtosis_processor`](@ref).
+  - `PortfolioOptimisers.cokurtosis_expected_returns(kte::AbstractCokurtosisEstimator) -> AbstractExpectedReturnsEstimator`: The expected returns estimator of the residual moments. It is necessary under `rsd = true`. The fallback refuses the type by name, and the prior calls it at construction. See [`cokurtosis_expected_returns`](@ref).
 
 # Examples
 
 The example below defines a minimal cokurtosis estimator.
 
 ```jldoctest
-julia> struct MyCokurtosisEstimator{T1} <: PortfolioOptimisers.CokurtosisEstimator
+julia> struct MyCokurtosisEstimator{T1} <: PortfolioOptimisers.AbstractCokurtosisEstimator
            w::T1
            function MyCokurtosisEstimator(w::PortfolioOptimisers.Option{<:PortfolioOptimisers.ObsWeights})
                PortfolioOptimisers.assert_nonempty_nonneg_finite_val(w, :w)
@@ -117,7 +117,7 @@ MyCokurtosisEstimator
   - $(ref_dict[:pkurt]) Section 2, Equation 4, and Appendix A.
   - $(ref_dict[:jondeau2004]) Section 2.3.
 """
-abstract type CokurtosisEstimator <: AbstractEstimator end
+abstract type AbstractCokurtosisEstimator <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -134,7 +134,7 @@ $(DocStringExtensions.FIELDS)
     Cokurtosis(;
         me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
         mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
-        alg::AbstractMomentAlgorithm = FullMoment(),
+        deviation::AbstractDeviationForm = FullDeviation(),
         w::Option{<:ObsWeights} = nothing,
         cvg::Option{<:CoveragePolicy} = nothing,
         cache::Option{<:AbstractPartialFitState} = nothing
@@ -175,27 +175,27 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> Cokurtosis()
 Cokurtosis
-     me ┼ SimpleExpectedReturns
-        │   w ┴ nothing
-     mp ┼ MatrixProcessing
-        │     pdm ┼ PositiveDefinite
-        │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │      dn ┼ nothing
-        │      dt ┼ nothing
-        │     alg ┼ nothing
-        │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-    alg ┼ FullMoment()
-      w ┼ nothing
-  cache ┴ nothing
+         me ┼ SimpleExpectedReturns
+            │   w ┴ nothing
+         mp ┼ MatrixProcessing
+            │      pdm ┼ PositiveDefinite
+            │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+            │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+            │       dn ┼ nothing
+            │       dt ┼ nothing
+            │   custom ┼ nothing
+            │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+  deviation ┼ FullDeviation()
+          w ┼ nothing
+      cache ┴ nothing
 ```
 
 # Related
 
-  - [`CokurtosisEstimator`](@ref)
+  - [`AbstractCokurtosisEstimator`](@ref)
   - [`AbstractExpectedReturnsEstimator`](@ref)
   - [`AbstractMatrixProcessingEstimator`](@ref)
-  - [`AbstractMomentAlgorithm`](@ref)
+  - [`AbstractDeviationForm`](@ref)
   - [`factory`](@ref)
   - [`port_opt_view`](@ref)
   - [`obs_weights_view`](@ref)
@@ -205,7 +205,7 @@ Cokurtosis
   - $(ref_dict[:pkurt]) Section 2, Equation 4, and Appendix A.
   - $(ref_dict[:jondeau2004]) Section 2.3.
 """
-@propagatable @concrete struct Cokurtosis <: CokurtosisEstimator
+@propagatable @concrete struct Cokurtosis <: AbstractCokurtosisEstimator
     """
     $(field_dict[:me])
     """
@@ -217,7 +217,7 @@ Cokurtosis
     """
     $(field_dict[:deviation_alg])
     """
-    alg
+    deviation
     """
     $(field_dict[:oow])
     """
@@ -231,22 +231,23 @@ Cokurtosis
     """
     @fprop @vprop cache
     function Cokurtosis(me::AbstractExpectedReturnsEstimator,
-                        mp::AbstractMatrixProcessingEstimator, alg::AbstractMomentAlgorithm,
-                        w::Option{<:ObsWeights}, cvg::Option{<:CoveragePolicy},
+                        mp::AbstractMatrixProcessingEstimator,
+                        deviation::AbstractDeviationForm, w::Option{<:ObsWeights},
+                        cvg::Option{<:CoveragePolicy},
                         cache::Option{<:AbstractPartialFitState})
         assert_nonempty_nonneg_finite_val(w, :w)
         assert_coverage_fittable(cvg, me, w, "Cokurtosis")
-        return new{typeof(me), typeof(mp), typeof(alg), typeof(w), typeof(cvg),
-                   typeof(cache)}(me, mp, alg, w, cvg, cache)
+        return new{typeof(me), typeof(mp), typeof(deviation), typeof(w), typeof(cvg),
+                   typeof(cache)}(me, mp, deviation, w, cvg, cache)
     end
 end
 function Cokurtosis(; me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
                     mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
-                    alg::AbstractMomentAlgorithm = FullMoment(),
+                    deviation::AbstractDeviationForm = FullDeviation(),
                     w::Option{<:ObsWeights} = nothing,
                     cvg::Option{<:CoveragePolicy} = nothing,
                     cache::Option{<:AbstractPartialFitState} = nothing)::Cokurtosis
-    return Cokurtosis(me, mp, alg, w, cvg, cache)
+    return Cokurtosis(me, mp, deviation, w, cvg, cache)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -261,7 +262,7 @@ A `cvg` of `nothing` selects the reduce-and-expand path, which is the default of
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:me, :mp, :alg, :w, :cache)` with no policy and `(:me, :mp, :alg, :w, :cvg, :cache)` with one.
+  - `fields::Tuple`: The field names to render, which is `(:me, :mp, :deviation, :w, :cache)` with no policy and `(:me, :mp, :deviation, :w, :cvg, :cache)` with one.
 
 # Related
 
@@ -271,9 +272,9 @@ A `cvg` of `nothing` selects the reduce-and-expand path, which is the default of
 """
 function show_fields(kte::Cokurtosis)
     return if isnothing(kte.cvg)
-        (:me, :mp, :alg, :w, :cache)
+        (:me, :mp, :deviation, :w, :cache)
     else
-        (:me, :mp, :alg, :w, :cvg, :cache)
+        (:me, :mp, :deviation, :w, :cvg, :cache)
     end
 end
 """
@@ -385,7 +386,7 @@ end
 
 Computes the square cokurtosis matrix of a dataset.
 
-The method centres the data with `kte.me`, and it repairs the result with `kte.mp`. It applies the observation weights of `kte.w` when they are set. [`FullMoment`](@ref) takes the centred returns, and [`SemiMoment`](@ref) clips every positive deviation to zero. When the estimator is `nothing`, the method returns `nothing`.
+The method centres the data with `kte.me`, and it repairs the result with `kte.mp`. It applies the observation weights of `kte.w` when they are set. [`FullDeviation`](@ref) takes the centred returns, and [`DownsideDeviation`](@ref) clips every positive deviation to zero. When the estimator is `nothing`, the method returns `nothing`.
 
 `kte.w` weights the whole estimate, so it applies to the centre and to the deviations. When `mean` is `nothing` and `kte.w` is not, the method sends `kte.me` through [`factory`](@ref) with `kte.w`. So `kte.w` replaces the weights that `kte.me` holds. Pass `mean` for a centre that `kte.w` does not describe.
 
@@ -393,13 +394,13 @@ The method centres the data with `kte.me`, and it repairs the result with `kte.m
 
 The type of `kte.cvg` selects the method, so no branch reads the value of the policy. [`coverage_covariance`](@ref) selects the arm of a covariance in the same way.
 
-When `kte.cvg` is `nothing`, the method takes the Coverage Universe arm. It centres the whole window on one vector. The [`FullMoment`](@ref) and the [`SemiMoment`](@ref) methods differ only in step 5.
+When `kte.cvg` is `nothing`, the method takes the Coverage Universe arm. It centres the whole window on one vector. The [`FullDeviation`](@ref) and the [`DownsideDeviation`](@ref) methods differ only in step 5.
 
  1. Orient `X` to observations × assets with [`dims_oriented`](@ref), which validates `dims`.
- 2. Refuse an inactive cell of `active_mask` with [`assert_finite_sample`](@ref), because a plain estimator reads that cell as a non-finite return.
+ 2. Refuse an inactive cell of `amsk` with [`assert_finite_sample`](@ref), because a plain estimator reads that cell as a non-finite return.
  3. Resolve the observation weights `w` from `kte.w` with [`fit_observation_weights`](@ref).
  4. Resolve the centre `mu` from `kte.me` and `kte.w` with [`weighted_centre`](@ref), which reads `mean` when the caller gave one.
- 5. Replace `X` with the deviation matrix. [`FullMoment`](@ref) takes `X .- mu`, and [`SemiMoment`](@ref) takes `min.(X .- mu, 0)`.
+ 5. Replace `X` with the deviation matrix. [`FullDeviation`](@ref) takes `X .- mu`, and [`DownsideDeviation`](@ref) takes `min.(X .- mu, 0)`.
  6. Delegate to [`_cokurtosis`](@ref) with the deviation matrix, `kte.mp` and `w`, and return the matrix it returns.
 
 When `kte.cvg` is a [`CoveragePolicy`](@ref), the method takes the available-case arm. It fits each quadruple on the observations at which its four assets are all finite and active, so each cell has its own denominator. The centre of each asset is the available-case mean of that asset, over its own finite and active observations. It is not a mean over the observations of the quadruple. [`coskewness`](@ref) states the reason, and the arm refuses an external `mean` for the same reason.
@@ -423,8 +424,8 @@ When `kte.w` holds observation weights as well, the available-case arm makes one
 
   - `kte`: The cokurtosis estimator.
 
-      + `kte.alg::FullMoment`: The [`FullMoment`](@ref) moment algorithm gives the cokurtosis.
-      + `kte.alg::SemiMoment`: The [`SemiMoment`](@ref) moment algorithm gives the downside cokurtosis.
+      + `kte.deviation::FullDeviation`: The [`FullDeviation`](@ref) moment algorithm gives the cokurtosis.
+      + `kte.deviation::DownsideDeviation`: The [`DownsideDeviation`](@ref) moment algorithm gives the downside cokurtosis.
       + `kte::Nothing`: The method returns `nothing`.
 
   - `X`: The data matrix (observations × assets).
@@ -433,7 +434,7 @@ When `kte.w` holds observation weights as well, the available-case arm makes one
 
   - `mean`: The optional mean vector. When it is `nothing`, the method computes the centre with `kte.me` and `kte.w`. The available-case arm refuses a mean vector.
 
-  - `active_mask`: The active mask of the Asset Panel over the window, or `nothing`. The Coverage Universe arm refuses an inactive cell, as it refuses a non-finite return. The available-case arm leaves the cell out of each comoment of its asset.
+  - `amsk`: The active mask of the Asset Panel over the window, or `nothing`. The Coverage Universe arm refuses an inactive cell, as it refuses a non-finite return. The available-case arm leaves the cell out of each comoment of its asset.
 
   - `kwargs...`: More keyword arguments. When `kte.cvg` is `nothing`, the method passes them to [`fit_observation_weights`](@ref) and to [`weighted_centre`](@ref). The available-case arm ignores them.
 
@@ -474,23 +475,23 @@ julia> cokurtosis(Cokurtosis(), X)
   - [`matrix_processing_block!`](@ref)
   - [`weighted_comoment`](@ref)
 """
-function cokurtosis(kte::Cokurtosis{<:Any, <:Any, <:FullMoment, <:Any, Nothing}, X::MatNum;
-                    dims::Int = 1, mean = nothing,
-                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+function cokurtosis(kte::Cokurtosis{<:Any, <:Any, <:FullDeviation, <:Any, Nothing},
+                    X::MatNum; dims::Int = 1, mean = nothing,
+                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     X = dims_oriented(dims, X)
     mean, kwargs = dims_oriented_mean(dims, mean), dims_oriented_keywords(dims; kwargs...)
-    assert_finite_sample(X, dims_oriented(dims, active_mask))
+    assert_finite_sample(X, dims_oriented(dims, amsk))
     w = fit_observation_weights(kte.w, X; dims = 1, kwargs...)
     mu = weighted_centre(X, kte.me, kte.w; dims = 1, mean = mean, kwargs...)
     X = X .- mu
     return _cokurtosis(X, kte.mp, w)
 end
-function cokurtosis(kte::Cokurtosis{<:Any, <:Any, <:SemiMoment, <:Any, Nothing}, X::MatNum;
-                    dims::Int = 1, mean = nothing,
-                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+function cokurtosis(kte::Cokurtosis{<:Any, <:Any, <:DownsideDeviation, <:Any, Nothing},
+                    X::MatNum; dims::Int = 1, mean = nothing,
+                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     X = dims_oriented(dims, X)
     mean, kwargs = dims_oriented_mean(dims, mean), dims_oriented_keywords(dims; kwargs...)
-    assert_finite_sample(X, dims_oriented(dims, active_mask))
+    assert_finite_sample(X, dims_oriented(dims, amsk))
     w = fit_observation_weights(kte.w, X; dims = 1, kwargs...)
     mu = weighted_centre(X, kte.me, kte.w; dims = 1, mean = mean, kwargs...)
     X = min.(X .- mu, zero(eltype(X)))
@@ -499,12 +500,12 @@ end
 # The available-case arm. The weighted method of this arm is in `39_WeightedAvailableCase.jl`.
 function cokurtosis(kte::Cokurtosis{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy},
                     X::MatNum; dims::Int = 1, mean = nothing,
-                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
     assert_partial_fittable(kte.me, kte.w, "Cokurtosis")
     @argcheck(isnothing(mean),
               ArgumentError("an available-case cokurtosis centres each asset on that asset's own observations, so it cannot take a centre fitted over the whole window. Pass `mean = nothing`, or clear `cvg`."))
-    Xo, _, _, z, zc, cmsk = coverage_comoment_block(kte.alg, kte.cvg, X, active_mask, dims)
+    Xo, _, _, z, zc, cmsk = coverage_comoment_block(kte.deviation, kte.cvg, X, amsk, dims)
     ckurt = coverage_divide(transpose(z) * z, transpose(zc) * zc, false, nothing)
     coverage_refuse_comoment!(ckurt, cmsk, Val(:kt))
     matrix_processing_block!(kte.mp, ckurt, Xo)
@@ -514,14 +515,14 @@ function cokurtosis(::Nothing, args...; kwargs...)
     return nothing
 end
 # As for the coskewness: a weighted `Cokurtosis` is worth the count of its weights.
-function effective_observation_count(::CokurtosisEstimator, X::MatNum; kwargs...)
+function effective_observation_count(::AbstractCokurtosisEstimator, X::MatNum; kwargs...)
     return size(X, 1)
 end
 function effective_observation_count(kte::Cokurtosis, X::MatNum; mean = nothing,
-                                     active_mask = nothing, kwargs...)
+                                     amsk = nothing, kwargs...)
     return observation_weight_count(get_observation_weights(kte.w, X; dims = 1, kwargs...),
                                     size(X, 1))
 end
 
 export cokurtosis, Cokurtosis
-public CokurtosisEstimator
+public AbstractCokurtosisEstimator

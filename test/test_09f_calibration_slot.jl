@@ -370,10 +370,10 @@ end
     owacvar = OrderedWeightsArrayConditionalValueatRisk(; alpha = rule)
     for (r, slot) in
         ((GenericValueatRiskRange(; loss = cvar), "ConditionalValueatRisk.alpha"),
-         (RiskRatio(; r1 = cvar, r2 = Variance()), "ConditionalValueatRisk.alpha"),
-         (NonOptimisationRiskRatio(; r1 = cvar, r2 = StandardDeviation()),
+         (RiskRatio(; num = cvar, den = Variance()), "ConditionalValueatRisk.alpha"),
+         (NonOptimisationRiskRatio(; num = cvar, den = StandardDeviation()),
           "ConditionalValueatRisk.alpha"),
-         (MeanReturnRiskRatio(; rk = cvar), "ConditionalValueatRisk.alpha"),
+         (MeanReturnRiskRatio(; r = cvar), "ConditionalValueatRisk.alpha"),
          (RiskTrackingRiskMeasure(; r = cvar, tr = WeightsTracking(; w = w)),
           "ConditionalValueatRisk.alpha"),
          (OrderedWeightsArray(; owa = owacvar),
@@ -436,7 +436,7 @@ end
 
     # The two norm orders take the same rule. They stay numbers, so they mirror by plain
     # assignment, the way `beta_i` mirrors `alpha_i` in `OWA_TG_RG`.
-    @test PowerNormValueatRiskRange(; pa = 3.0).pb === 3.0
+    @test PowerNormValueatRiskRange(; p_a = 3.0).p_b === 3.0
     @test OWA_TG_RG(; alpha_i = 1e-3).owa_hi.inner.alpha_i === 1e-3
 
     # An ambiguity rule names no end of the distribution, so neither ambiguity slot of the
@@ -545,7 +545,8 @@ function probe_solver_rule(key::Symbol, pr::PO.AbstractPriorResult, w, slv,
     return isnothing(slv) ? 0.1 : 0.05
 end
 
-PortfolioOptimisers.@propagatable struct SolverProbe{T1, T2, T3, T4} <: PO.RiskMeasure
+PortfolioOptimisers.@propagatable struct SolverProbe{T1, T2, T3, T4} <:
+                                         PO.AbstractRiskMeasure
     settings::T1
     @cprop slv::T2
     @pprop w::T3
@@ -569,7 +570,7 @@ function PortfolioOptimisers.resolve_deferred_quantities(x::SolverProbe,
                        alpha = PO.resolve_calibration_slot(x.alpha, :alpha, pr, ws, sv))
 end
 function PortfolioOptimisers.set_risk_constraints!(model::JuMP.Model, ::Any, r::SolverProbe,
-                                                   opt::PO.RiskJuMPOptimisationEstimator,
+                                                   opt::PO.AbstractRiskJuMPOptimisationEstimator,
                                                    pr::PO.AbstractPriorResult, args...;
                                                    prefix::Symbol = Symbol(""), kwargs...)
     # The builder records what it was handed, so the constraint's own number is in hand and
@@ -605,7 +606,7 @@ end
     PO.set_model_scales!(model, mr.opt.sc, mr.opt.so)
     PO.set_model_observations!(model, size(attrs.pr.X, 1))
     PO.set_maximum_ratio_factor_variables!(model, mr.obj)
-    PO.set_w!(model, attrs.pr.X, mr.wi)
+    PO.set_w!(model, attrs.pr.X, mr.w_ini)
     SLV_SEEN[] = nothing
     BUILT_ALPHA[] = nothing
     PO.assemble_jump_model!(model, mr, mr.opt, attrs, rd, mr.r, mr.obj)
@@ -625,7 +626,7 @@ end
     PO.set_model_scales!(modelv, mrv.opt.sc, mrv.opt.so)
     PO.set_model_observations!(modelv, size(attrsv.pr.X, 1))
     PO.set_maximum_ratio_factor_variables!(modelv, mrv.obj)
-    PO.set_w!(modelv, attrsv.pr.X, mrv.wi)
+    PO.set_w!(modelv, attrsv.pr.X, mrv.w_ini)
     SLV_SEEN[] = nothing
     PO.assemble_jump_model!(modelv, mrv, mrv.opt, attrsv, rd, mrv.r, mrv.obj)
     @test SLV_SEEN[].slv === slv
@@ -639,7 +640,7 @@ end
     PO.set_model_scales!(modelo, mro.opt.sc, mro.opt.so)
     PO.set_model_observations!(modelo, size(attrso.pr.X, 1))
     PO.set_maximum_ratio_factor_variables!(modelo, mro.obj)
-    PO.set_w!(modelo, attrso.pr.X, mro.wi)
+    PO.set_w!(modelo, attrso.pr.X, mro.w_ini)
     SLV_SEEN[] = nothing
     PO.assemble_jump_model!(modelo, mro, mro.opt, attrso, rd, mro.r, mro.obj)
     @test SLV_SEEN[].slv === own
@@ -687,7 +688,7 @@ end
                  settings = "verbose" => false)
     rule = probe_solver_rule
 
-    # `_optimise` builds the model from `mr.r` and records `factory(mr.r, pr, mr.opt.slv)`.
+    # `optimise_once` builds the model from `mr.r` and records `factory(mr.r, pr, mr.opt.slv)`.
     # The two calls are two routes over one measure, so the number the result carries must
     # be the number the constraint was built from.
     BUILT_ALPHA[] = nothing
@@ -718,7 +719,7 @@ reached a value-level entry point, and this one names the library's own missing 
 # resolution from it, so a type that writes nothing is resolved rather than refused. The
 # probe therefore opts out, which is what `L2Regularisation` and `LpRegularisation` do for
 # their own reasons, and it then writes none of the resolution the opt-out promises.
-PortfolioOptimisers.@propagatable struct UnpairedProbe{T1, T2, T3} <: PO.RiskMeasure
+PortfolioOptimisers.@propagatable struct UnpairedProbe{T1, T2, T3} <: PO.AbstractRiskMeasure
     settings::T1
     @pprop w::T2
     alpha::T3
@@ -737,7 +738,7 @@ function PortfolioOptimisers.resolve_calibration_slots(::UnpairedProbe,
 end
 function PortfolioOptimisers.set_risk_constraints!(model::JuMP.Model, ::Any,
                                                    r::UnpairedProbe,
-                                                   opt::PO.RiskJuMPOptimisationEstimator,
+                                                   opt::PO.AbstractRiskJuMPOptimisationEstimator,
                                                    pr::PO.AbstractPriorResult, args...;
                                                    prefix::Symbol = Symbol(""), kwargs...)
     return PO.state_build!(model, prefix, :unpaired_risk) do
@@ -1079,10 +1080,10 @@ const PR120 = prior(EmpiricalPrior(), randn(RNG, 120, 4))
     @test CountOf(25).val == 25
     @test RateSignificance(2).c == 2
     @test EntropyBudget(-1.3).target == -1.3
-    @test HillTailDecay(12).kmin == 12
-    @test RadialTailDecay(12).kmin == 12
-    @test fieldnames(HillTailDecay) == (:kmin,)
-    @test fieldnames(RadialTailDecay) == (:kmin,)
+    @test HillTailDecay(12).min_k == 12
+    @test RadialTailDecay(12).min_k == 12
+    @test fieldnames(HillTailDecay) == (:min_k,)
+    @test fieldnames(RadialTailDecay) == (:min_k,)
     @test fieldnames(EntropyBudget) == (:target,)
 
     # The series defaults to the returns, which is what every rule read before the marker
@@ -1102,11 +1103,11 @@ const PR120 = prior(EmpiricalPrior(), randn(RNG, 120, 4))
     @test CalibrationContext(; n = 250).n == 250
     @test_throws TypeError CalibrationContext(; n = "a")
 
-    # `kmin` is a count of order statistics, so a rule that states none is refused at
+    # `min_k` is a count of order statistics, so a rule that states none is refused at
     # construction. It is a check on the rule's OWN parameter, and not on the parameter the
     # rule returns.
-    @test_throws DomainError HillTailDecay(; kmin = 0)
-    @test_throws DomainError RadialTailDecay(; kmin = 0)
+    @test_throws DomainError HillTailDecay(; min_k = 0)
+    @test_throws DomainError RadialTailDecay(; min_k = 0)
 
     # The same rule holds for the scalar of every other rule, so all eleven refuse a value
     # that no sample can make sensible. `CountOf.val` is a count of observations and
@@ -1338,9 +1339,9 @@ end
 
     # The second rule that reads a sibling reads the same field. A head slot's number is
     # the `beta` of its end, and the context names the reading rather than the spelling.
-    hill = HillTailDecay(; kmin = 3)
+    hill = HillTailDecay(; min_k = 3)
     @test !hasfield(HillTailDecay, :alpha)
-    @test hill.kmin == 3
+    @test hill.min_k == 3
     hctx = CalibrationContext(; alpha = 0.05)
     @test PO.resolve_calibration_slot(hill, :kappa_b, PR60, nothing, nothing, hctx) ==
           hill(:kappa_b, PR60, nothing, nothing, hctx)
@@ -1422,7 +1423,7 @@ end
 const PRSKEW = prior(EmpiricalPrior(), XSKEW)
 
 @testset "Calibration rules: `HillTailDecay` returns the reciprocal tail index" begin
-    rule = HillTailDecay(; kmin = 30)
+    rule = HillTailDecay(; min_k = 30)
 
     # The answer is `1 / ν`, and the band holds the Hill bias, which is upward at this
     # depth on a t draw.
@@ -1447,8 +1448,8 @@ const PRSKEW = prior(EmpiricalPrior(), XSKEW)
     # `alpha` sets the DEPTH as well as the count. A shallower reading takes in more of the
     # body, which a Student-t makes look heavier than its tail is, so the deeper reading
     # sits closer to the truth.
-    shallow = HillTailDecay(; kmin = 30)(:kappa, PRT4, nothing, nothing,
-                                         CalibrationContext(; alpha = 0.05))
+    shallow = HillTailDecay(; min_k = 30)(:kappa, PRT4, nothing, nothing,
+                                          CalibrationContext(; alpha = 0.05))
     @test shallow > k4
     @test abs(k4 - 1 / 4) < abs(shallow - 1 / 4)
 
@@ -1476,12 +1477,12 @@ end
     rows = prior(EmpiricalPrior(), X)
     ctx = CalibrationContext(; alpha = 0.07)
     for (Rule, pr) in ((HillTailDecay, pool), (RadialTailDecay, rows))
-        @test_throws "= 7`" Rule(; kmin = 8)(:kappa, pr, nothing, nothing, ctx)
+        @test_throws "= 7`" Rule(; min_k = 8)(:kappa, pr, nothing, nothing, ctx)
     end
 end
 
 @testset "Calibration rules: `HillTailDecay` answers per end" begin
-    rule = HillTailDecay(; kmin = 20)
+    rule = HillTailDecay(; min_k = 20)
 
     # `key` says which end the slot prices, so the two ends of a skewed sample resolve to
     # two different numbers. This is the OPPOSITE of the other three rules, and the reason
@@ -1506,13 +1507,13 @@ end
     # The travelling pair costs nothing new: `RelativisticValueatRiskRange` already puts
     # `alpha` in the tail slot's context and `beta` in the head slot's, so the rule reads
     # one field and holds none.
-    rg = RelativisticValueatRiskRange(; alpha = 0.01, kappa_a = HillTailDecay(; kmin = 20),
-                                      beta = 0.02, kappa_b = HillTailDecay(; kmin = 20))
+    rg = RelativisticValueatRiskRange(; alpha = 0.01, kappa_a = HillTailDecay(; min_k = 20),
+                                      beta = 0.02, kappa_b = HillTailDecay(; min_k = 20))
     og = PO.resolve_deferred_quantities(rg, PRSKEW)
-    @test og.kappa_a ≈ HillTailDecay(; kmin = 20)(:kappa_a, PRSKEW, nothing, nothing,
-                                                  CalibrationContext(; alpha = 0.01))
-    @test og.kappa_b ≈ HillTailDecay(; kmin = 20)(:kappa_b, PRSKEW, nothing, nothing,
-                                                  CalibrationContext(; alpha = 0.02))
+    @test og.kappa_a ≈ HillTailDecay(; min_k = 20)(:kappa_a, PRSKEW, nothing, nothing,
+                                                   CalibrationContext(; alpha = 0.01))
+    @test og.kappa_b ≈ HillTailDecay(; min_k = 20)(:kappa_b, PRSKEW, nothing, nothing,
+                                                   CalibrationContext(; alpha = 0.02))
     @test og.kappa_a != og.kappa_b
     @test 0 < og.kappa_a < 1
     @test 0 < og.kappa_b < 1
@@ -1520,8 +1521,8 @@ end
     # The head end really reads its OWN probability. The same rule bound to the tail's
     # `alpha` answers differently, so the pairing is not an accident of the two ends holding
     # one number.
-    @test og.kappa_b != HillTailDecay(; kmin = 20)(:kappa_b, PRSKEW, nothing, nothing,
-                                                   CalibrationContext(; alpha = 0.01))
+    @test og.kappa_b != HillTailDecay(; min_k = 20)(:kappa_b, PRSKEW, nothing, nothing,
+                                                    CalibrationContext(; alpha = 0.01))
 end
 
 #=
@@ -1542,7 +1543,7 @@ const PRHEAVY = prior(EmpiricalPrior(),
     # message `EntropyBudget` carries, in the words of this rule's own count.
     unbound = HillTailDecay()
     @test !hasfield(typeof(unbound), :alpha)
-    @test unbound.kmin == 30
+    @test unbound.min_k == 30
     @test_throws PO.IsNothingError unbound(:kappa, PR60, nothing, nothing,
                                            CalibrationContext())
     msg = try
@@ -1566,25 +1567,25 @@ const PRHEAVY = prior(EmpiricalPrior(),
     catch e
         sprint(showerror, e)
     end
-    @test occursin("kmin", msg)
+    @test occursin("min_k", msg)
     @test occursin("floor at 30", msg)
     @test occursin("= 12", msg)
 
     # A floor the sample clears returns a number, so the refusal is the floor's and not the
     # sample's.
     @test 0 <
-          HillTailDecay(; kmin = 5)(:kappa, PR60, nothing, nothing,
-                                    CalibrationContext(; alpha = 0.05)) <
+          HillTailDecay(; min_k = 5)(:kappa, PR60, nothing, nothing,
+                                     CalibrationContext(; alpha = 0.05)) <
           1
 
     # A probability that takes the whole sample leaves no `k + 1`-th value to divide by.
-    @test_throws PO.NoInvestableAssetError HillTailDecay(; kmin = 5)(:kappa, PR60, nothing,
-                                                                     nothing,
-                                                                     CalibrationContext(;
-                                                                                        alpha = 0.999))
+    @test_throws PO.NoInvestableAssetError HillTailDecay(; min_k = 5)(:kappa, PR60, nothing,
+                                                                      nothing,
+                                                                      CalibrationContext(;
+                                                                                         alpha = 0.999))
     msg = try
-        HillTailDecay(; kmin = 5)(:kappa, PR60, nothing, nothing,
-                                  CalibrationContext(; alpha = 0.999))
+        HillTailDecay(; min_k = 5)(:kappa, PR60, nothing, nothing,
+                                   CalibrationContext(; alpha = 0.999))
         ""
     catch e
         sprint(showerror, e)
@@ -1594,13 +1595,13 @@ const PRHEAVY = prior(EmpiricalPrior(),
 
     # The pool holds fewer positive values than the count asks for, so there is no Hill
     # estimate at all. A sample with fewer losses than `k + 1` is the case that produces it.
-    @test_throws PO.SingularFitError HillTailDecay(; kmin = 5)(:kappa, PRSPIKE, nothing,
-                                                               nothing,
-                                                               CalibrationContext(;
-                                                                                  alpha = 0.95))
+    @test_throws PO.SingularFitError HillTailDecay(; min_k = 5)(:kappa, PRSPIKE, nothing,
+                                                                nothing,
+                                                                CalibrationContext(;
+                                                                                   alpha = 0.95))
     msg = try
-        HillTailDecay(; kmin = 5)(:kappa, PRSPIKE, nothing, nothing,
-                                  CalibrationContext(; alpha = 0.95))
+        HillTailDecay(; min_k = 5)(:kappa, PRSPIKE, nothing, nothing,
+                                   CalibrationContext(; alpha = 0.95))
         ""
     catch e
         sprint(showerror, e)
@@ -1612,21 +1613,21 @@ const PRHEAVY = prior(EmpiricalPrior(),
     # holds 40 values above the column mean and 360 below it, so neither count reaches 381.
     # The refusal is the count's, and the floor case above is where a sample that clears it
     # returns a number.
-    @test_throws PO.SingularFitError HillTailDecay(; kmin = 5)(:kappa_b, PRSPIKE, nothing,
-                                                               nothing,
-                                                               CalibrationContext(;
-                                                                                  alpha = 0.95))
+    @test_throws PO.SingularFitError HillTailDecay(; min_k = 5)(:kappa_b, PRSPIKE, nothing,
+                                                                nothing,
+                                                                CalibrationContext(;
+                                                                                   alpha = 0.95))
 
     # An estimate at or below one is a tail with no finite mean, and no admissible κ reads
     # it. The band `(0, 1)` the slot admits IS the condition `â > 1`, so the refusal is the
     # reading rather than a guard bolted onto it.
-    @test_throws PO.SingularFitError HillTailDecay(; kmin = 5)(:kappa, PRHEAVY, nothing,
-                                                               nothing,
-                                                               CalibrationContext(;
-                                                                                  alpha = 0.05))
+    @test_throws PO.SingularFitError HillTailDecay(; min_k = 5)(:kappa, PRHEAVY, nothing,
+                                                                nothing,
+                                                                CalibrationContext(;
+                                                                                   alpha = 0.05))
     msg = try
-        HillTailDecay(; kmin = 5)(:kappa, PRHEAVY, nothing, nothing,
-                                  CalibrationContext(; alpha = 0.05))
+        HillTailDecay(; min_k = 5)(:kappa, PRHEAVY, nothing, nothing,
+                                   CalibrationContext(; alpha = 0.05))
         ""
     catch e
         sprint(showerror, e)
@@ -1708,7 +1709,7 @@ const PRMVT6 = mvt_prior(1006, 6, 4000, 8)
 end
 
 @testset "Calibration rules: `RadialTailDecay` reads the covariance matrix" begin
-    rule = RadialTailDecay(; kmin = 5)
+    rule = RadialTailDecay(; min_k = 5)
 
     # The line that separates this rule from `HillTailDecay`: the shape of the covariance
     # matrix reaches the answer. The sibling standardises each column on its own, so a
@@ -1717,10 +1718,10 @@ end
                              sigma = Matrix(Diagonal(diag(PRMVT4.sigma))))
     @test rule(:kappa, diagonal, nothing, nothing, CalibrationContext(; alpha = 0.05)) !=
           rule(:kappa, PRMVT4, nothing, nothing, CalibrationContext(; alpha = 0.05))
-    @test HillTailDecay(; kmin = 5)(:kappa, diagonal, nothing, nothing,
-                                    CalibrationContext(; alpha = 0.05)) ==
-          HillTailDecay(; kmin = 5)(:kappa, PRMVT4, nothing, nothing,
-                                    CalibrationContext(; alpha = 0.05))
+    @test HillTailDecay(; min_k = 5)(:kappa, diagonal, nothing, nothing,
+                                     CalibrationContext(; alpha = 0.05)) ==
+          HillTailDecay(; min_k = 5)(:kappa, PRMVT4, nothing, nothing,
+                                     CalibrationContext(; alpha = 0.05))
 
     # `chol` and `sigma` state the same factorisation, so they give the same number.
     both = LowOrderPrior(; X = PRMVT4.X, mu = PRMVT4.mu, sigma = PRMVT4.sigma,
@@ -1782,7 +1783,7 @@ end
 end
 
 @testset "Calibration rules: `RadialTailDecay` answers one number for both ends" begin
-    rule = RadialTailDecay(; kmin = 5)
+    rule = RadialTailDecay(; min_k = 5)
 
     # A distance has no sign, so every key gives the same number. The sibling gives two on
     # the same sample, which is the whole difference between what the two rules say.
@@ -1791,7 +1792,7 @@ end
     @test rule(:kappa_b, PRSKEW, nothing, nothing, CalibrationContext(; alpha = 0.01)) == ka
     @test rule(:anything_at_all, PRSKEW, nothing, nothing,
                CalibrationContext(; alpha = 0.01)) == ka
-    hill = HillTailDecay(; kmin = 5)
+    hill = HillTailDecay(; min_k = 5)
     @test hill(:kappa_a, PRSKEW, nothing, nothing, CalibrationContext(; alpha = 0.01)) !=
           hill(:kappa_b, PRSKEW, nothing, nothing, CalibrationContext(; alpha = 0.01))
 
@@ -1803,30 +1804,32 @@ end
 
     # Through a Range measure the two ends read their OWN probabilities, so the two numbers
     # part when the two probabilities differ. The count `k` moves, not the end.
-    rg = RelativisticValueatRiskRange(; alpha = 0.01, kappa_a = RadialTailDecay(; kmin = 5),
-                                      beta = 0.02, kappa_b = RadialTailDecay(; kmin = 5))
+    rg = RelativisticValueatRiskRange(; alpha = 0.01,
+                                      kappa_a = RadialTailDecay(; min_k = 5), beta = 0.02,
+                                      kappa_b = RadialTailDecay(; min_k = 5))
     og = PO.resolve_deferred_quantities(rg, PRSKEW)
     @test og.kappa_a == ka
-    @test og.kappa_b == RadialTailDecay(; kmin = 5)(:kappa_b, PRSKEW, nothing, nothing,
-                                                    CalibrationContext(; alpha = 0.02))
+    @test og.kappa_b == RadialTailDecay(; min_k = 5)(:kappa_b, PRSKEW, nothing, nothing,
+                                                     CalibrationContext(; alpha = 0.02))
     @test og.kappa_a != og.kappa_b
     @test 0 < og.kappa_a < 1
     @test 0 < og.kappa_b < 1
 
     # The two ends of one probability DO agree, which is the statement the rule makes.
-    eq = RelativisticValueatRiskRange(; alpha = 0.01, kappa_a = RadialTailDecay(; kmin = 5),
-                                      beta = 0.01, kappa_b = RadialTailDecay(; kmin = 5))
+    eq = RelativisticValueatRiskRange(; alpha = 0.01,
+                                      kappa_a = RadialTailDecay(; min_k = 5), beta = 0.01,
+                                      kappa_b = RadialTailDecay(; min_k = 5))
     oeq = PO.resolve_deferred_quantities(eq, PRSKEW)
     @test oeq.kappa_a == oeq.kappa_b
 
     # The context reaches the rule through the resolver and through a direct call alike.
     # The rule is never rebuilt, so the slot holds the object the caller put there.
-    rad = RadialTailDecay(; kmin = 7)
+    rad = RadialTailDecay(; min_k = 7)
     c03 = CalibrationContext(; alpha = 0.03)
     @test PO.resolve_calibration_slot(rad, :kappa, PRSKEW, nothing, nothing, c03) ==
           rad(:kappa, PRSKEW, nothing, nothing, c03)
     @test RelativisticValueatRisk(; kappa = rad).kappa === rad
-    @test RelativisticValueatRiskRange(; kappa_a = rad).kappa_b.kmin == 7
+    @test RelativisticValueatRiskRange(; kappa_a = rad).kappa_b.min_k == 7
 end
 
 #=
@@ -1866,7 +1869,7 @@ const PRZDIAG = LowOrderPrior(; X = XSING, mu = zeros(4), sigma = Matrix(1.0I, 4
     # A rule whose sibling never arrived cannot form the count, and it says so.
     unbound = RadialTailDecay()
     @test !hasfield(typeof(unbound), :alpha)
-    @test unbound.kmin == 30
+    @test unbound.min_k == 30
     @test_throws PO.IsNothingError unbound(:kappa, PR60, nothing, nothing,
                                            CalibrationContext())
     msg = try
@@ -1891,25 +1894,25 @@ const PRZDIAG = LowOrderPrior(; X = XSING, mu = zeros(4), sigma = Matrix(1.0I, 4
     catch e
         sprint(showerror, e)
     end
-    @test occursin("kmin", msg)
+    @test occursin("min_k", msg)
     @test occursin("floor at 30", msg)
     @test occursin("= 3` of the 60", msg)
 
     # A floor the sample clears returns a number, so the refusal is the floor's and not the
     # sample's.
     @test 0 <
-          RadialTailDecay(; kmin = 3)(:kappa, PR60, nothing, nothing,
-                                      CalibrationContext(; alpha = 0.05)) <
+          RadialTailDecay(; min_k = 3)(:kappa, PR60, nothing, nothing,
+                                       CalibrationContext(; alpha = 0.05)) <
           1
 
     # A probability that takes the whole sample leaves no `k + 1`-th distance to divide by.
-    @test_throws PO.NoInvestableAssetError RadialTailDecay(; kmin = 5)(:kappa, PR60,
-                                                                       nothing, nothing,
-                                                                       CalibrationContext(;
-                                                                                          alpha = 0.999))
+    @test_throws PO.NoInvestableAssetError RadialTailDecay(; min_k = 5)(:kappa, PR60,
+                                                                        nothing, nothing,
+                                                                        CalibrationContext(;
+                                                                                           alpha = 0.999))
     msg = try
-        RadialTailDecay(; kmin = 5)(:kappa, PR60, nothing, nothing,
-                                    CalibrationContext(; alpha = 0.999))
+        RadialTailDecay(; min_k = 5)(:kappa, PR60, nothing, nothing,
+                                     CalibrationContext(; alpha = 0.999))
         ""
     catch e
         sprint(showerror, e)
@@ -1920,13 +1923,13 @@ const PRZDIAG = LowOrderPrior(; X = XSING, mu = zeros(4), sigma = Matrix(1.0I, 4
     # The series holds fewer positive entries than the count asks for, so there is no Hill
     # estimate at all. A sample that sits exactly at its own mean produces it.
     @test PRZERO.mu == zeros(4)
-    @test_throws PO.SingularFitError RadialTailDecay(; kmin = 5)(:kappa, PRZERO, nothing,
-                                                                 nothing,
-                                                                 CalibrationContext(;
-                                                                                    alpha = 0.6))
+    @test_throws PO.SingularFitError RadialTailDecay(; min_k = 5)(:kappa, PRZERO, nothing,
+                                                                  nothing,
+                                                                  CalibrationContext(;
+                                                                                     alpha = 0.6))
     msg = try
-        RadialTailDecay(; kmin = 5)(:kappa, PRZERO, nothing, nothing,
-                                    CalibrationContext(; alpha = 0.6))
+        RadialTailDecay(; min_k = 5)(:kappa, PRZERO, nothing, nothing,
+                                     CalibrationContext(; alpha = 0.6))
         ""
     catch e
         sprint(showerror, e)
@@ -1937,13 +1940,13 @@ const PRZDIAG = LowOrderPrior(; X = XSING, mu = zeros(4), sigma = Matrix(1.0I, 4
     # An estimate at or below one is a tail with no finite mean, and no admissible κ reads
     # it. The band `(0, 1)` the slot admits IS the condition `â > 1`, so the refusal is the
     # reading rather than a guard bolted onto it.
-    @test_throws PO.SingularFitError RadialTailDecay(; kmin = 5)(:kappa, PRMVHEAVY, nothing,
-                                                                 nothing,
-                                                                 CalibrationContext(;
-                                                                                    alpha = 0.05))
+    @test_throws PO.SingularFitError RadialTailDecay(; min_k = 5)(:kappa, PRMVHEAVY,
+                                                                  nothing, nothing,
+                                                                  CalibrationContext(;
+                                                                                     alpha = 0.05))
     msg = try
-        RadialTailDecay(; kmin = 5)(:kappa, PRMVHEAVY, nothing, nothing,
-                                    CalibrationContext(; alpha = 0.05))
+        RadialTailDecay(; min_k = 5)(:kappa, PRMVHEAVY, nothing, nothing,
+                                     CalibrationContext(; alpha = 0.05))
         ""
     catch e
         sprint(showerror, e)
@@ -1953,10 +1956,10 @@ const PRZDIAG = LowOrderPrior(; X = XSING, mu = zeros(4), sigma = Matrix(1.0I, 4
 
     # A covariance matrix that is not positive definite states no whitening, and the message
     # names the field it was read off.
-    @test_throws PO.SingularFitError RadialTailDecay(; kmin = 5)(:kappa, PRSING, nothing,
-                                                                 nothing,
-                                                                 CalibrationContext(;
-                                                                                    alpha = 0.05))
+    @test_throws PO.SingularFitError RadialTailDecay(; min_k = 5)(:kappa, PRSING, nothing,
+                                                                  nothing,
+                                                                  CalibrationContext(;
+                                                                                     alpha = 0.05))
     msg = try
         PO.whitening_factor(PRSING)
         ""
@@ -1968,10 +1971,10 @@ const PRZDIAG = LowOrderPrior(; X = XSING, mu = zeros(4), sigma = Matrix(1.0I, 4
 
     # A wide factor states a singular covariance matrix. Dropping to `pr.sigma` would state
     # something the prior does not, because `chol` takes precedence at every consumer.
-    @test_throws DimensionMismatch RadialTailDecay(; kmin = 5)(:kappa, PRWIDE, nothing,
-                                                               nothing,
-                                                               CalibrationContext(;
-                                                                                  alpha = 0.05))
+    @test_throws DimensionMismatch RadialTailDecay(; min_k = 5)(:kappa, PRWIDE, nothing,
+                                                                nothing,
+                                                                CalibrationContext(;
+                                                                                   alpha = 0.05))
     msg = try
         PO.whitening_factor(PRWIDE)
         ""
@@ -1983,10 +1986,10 @@ const PRZDIAG = LowOrderPrior(; X = XSING, mu = zeros(4), sigma = Matrix(1.0I, 4
 
     # A zero on the diagonal of a triangular factor is a rank statement, so it is refused
     # rather than solved against.
-    @test_throws PO.SingularFitError RadialTailDecay(; kmin = 5)(:kappa, PRZDIAG, nothing,
-                                                                 nothing,
-                                                                 CalibrationContext(;
-                                                                                    alpha = 0.05))
+    @test_throws PO.SingularFitError RadialTailDecay(; min_k = 5)(:kappa, PRZDIAG, nothing,
+                                                                  nothing,
+                                                                  CalibrationContext(;
+                                                                                     alpha = 0.05))
     msg = try
         PO.whitening_factor(PRZDIAG)
         ""
@@ -2071,7 +2074,7 @@ const PRDD = prior(EmpiricalPrior(), XDD)
 end
 
 @testset "Calibration series: the context carries the owner's series" begin
-    rule = HillTailDecay(; kmin = 12)
+    rule = HillTailDecay(; min_k = 12)
     abs_ctx = CalibrationContext(; alpha = 0.02, series = AbsoluteDrawdownSeries())
     rel_ctx = CalibrationContext(; alpha = 0.02, series = RelativeDrawdownSeries())
     ret_ctx = CalibrationContext(; alpha = 0.02)
@@ -2144,22 +2147,22 @@ end
     end
     for (s, f) in ((AbsoluteDrawdownSeries(), PO.absolute_drawdown_vec),
                    (RelativeDrawdownSeries(), PO.relative_drawdown_vec), (ReturnsSeries(), identity))
-        rule = HillTailDecay(; kmin = 20)
+        rule = HillTailDecay(; min_k = 20)
         @test rule(:kappa, PRDD, nothing, nothing,
                    CalibrationContext(; alpha = alpha, series = s)) ≈
               inv(hill_by_hand(f, XDD, k))
     end
 
     # The three markers name three series of one sample, so they answer three numbers.
-    ka = HillTailDecay(; kmin = 20)(:kappa, PRDD, nothing, nothing,
-                                    CalibrationContext(; alpha = alpha,
-                                                       series = ReturnsSeries()))
-    kb = HillTailDecay(; kmin = 20)(:kappa, PRDD, nothing, nothing,
-                                    CalibrationContext(; alpha = alpha,
-                                                       series = AbsoluteDrawdownSeries()))
-    kc = HillTailDecay(; kmin = 20)(:kappa, PRDD, nothing, nothing,
-                                    CalibrationContext(; alpha = alpha,
-                                                       series = RelativeDrawdownSeries()))
+    ka = HillTailDecay(; min_k = 20)(:kappa, PRDD, nothing, nothing,
+                                     CalibrationContext(; alpha = alpha,
+                                                        series = ReturnsSeries()))
+    kb = HillTailDecay(; min_k = 20)(:kappa, PRDD, nothing, nothing,
+                                     CalibrationContext(; alpha = alpha,
+                                                        series = AbsoluteDrawdownSeries()))
+    kc = HillTailDecay(; min_k = 20)(:kappa, PRDD, nothing, nothing,
+                                     CalibrationContext(; alpha = alpha,
+                                                        series = RelativeDrawdownSeries()))
     @test ka != kb
     @test kb != kc
     @test all(k -> 0 < k < 1, (ka, kb, kc))
@@ -2171,10 +2174,10 @@ end
     @test PO.series_end_sign(AbsoluteDrawdownSeries(), :kappa) == -1
     @test PO.series_end_sign(RelativeDrawdownSeries(), :kappa_a) == -1
     @test_throws ArgumentError PO.series_end_sign(AbsoluteDrawdownSeries(), :kappa_b)
-    @test_throws ArgumentError HillTailDecay(; kmin = 20)(:kappa_b, PRDD, nothing, nothing,
-                                                          CalibrationContext(;
-                                                                             alpha = alpha,
-                                                                             series = AbsoluteDrawdownSeries()))
+    @test_throws ArgumentError HillTailDecay(; min_k = 20)(:kappa_b, PRDD, nothing, nothing,
+                                                           CalibrationContext(;
+                                                                              alpha = alpha,
+                                                                              series = AbsoluteDrawdownSeries()))
     msg = try
         PO.series_end_sign(AbsoluteDrawdownSeries(), :kappa_b)
         ""
@@ -2187,7 +2190,7 @@ end
 
 @testset "Calibration series: `RadialTailDecay` whitens the drawdowns" begin
     alpha = 0.05
-    rule = RadialTailDecay(; kmin = 20)
+    rule = RadialTailDecay(; min_k = 20)
 
     # The reading is the returns reading over the drawdown sample: the rows of that sample
     # are centred on ITS column means and whitened by the factor of ITS covariance matrix,
@@ -2231,7 +2234,7 @@ end
     # returns reading holds to rounding. Do not tighten this to an equality: the two sides
     # take different roundings through the Cholesky factorisation, and CI has returned both
     # the same last bit and a different one.
-    ret = RadialTailDecay(; kmin = 20)
+    ret = RadialTailDecay(; min_k = 20)
     @test ret(:kappa, scaled, nothing, nothing, CalibrationContext(; alpha = alpha)) ≈
           ret(:kappa, PRDD, nothing, nothing, CalibrationContext(; alpha = alpha))
 
@@ -2295,7 +2298,7 @@ end
 @testset "Calibration series: a measure hands its own series over" begin
     # The four owners resolve one key, `:kappa`, and three of them price three series. The
     # marker is the only thing that separates the three readings.
-    hill = HillTailDecay(; kmin = 20)
+    hill = HillTailDecay(; min_k = 20)
     rlvar = PO.resolve_deferred_quantities(RelativisticValueatRisk(; alpha = 0.05,
                                                                    kappa = hill), PRDD)
     rldar = PO.resolve_deferred_quantities(RelativisticDrawdownatRisk(; alpha = 0.05,
@@ -2304,25 +2307,25 @@ end
                                                                                alpha = 0.05,
                                                                                kappa = hill),
                                             PRDD)
-    @test rlvar.kappa == HillTailDecay(; kmin = 20)(:kappa, PRDD, nothing, nothing,
-                                                    CalibrationContext(; alpha = 0.05,
-                                                                       series = ReturnsSeries()))
-    @test rldar.kappa == HillTailDecay(; kmin = 20)(:kappa, PRDD, nothing, nothing,
-                                                    CalibrationContext(; alpha = 0.05,
-                                                                       series = AbsoluteDrawdownSeries()))
-    @test rrldar.kappa == HillTailDecay(; kmin = 20)(:kappa, PRDD, nothing, nothing,
+    @test rlvar.kappa == HillTailDecay(; min_k = 20)(:kappa, PRDD, nothing, nothing,
                                                      CalibrationContext(; alpha = 0.05,
-                                                                        series = RelativeDrawdownSeries()))
+                                                                        series = ReturnsSeries()))
+    @test rldar.kappa == HillTailDecay(; min_k = 20)(:kappa, PRDD, nothing, nothing,
+                                                     CalibrationContext(; alpha = 0.05,
+                                                                        series = AbsoluteDrawdownSeries()))
+    @test rrldar.kappa == HillTailDecay(; min_k = 20)(:kappa, PRDD, nothing, nothing,
+                                                      CalibrationContext(; alpha = 0.05,
+                                                                         series = RelativeDrawdownSeries()))
     @test rlvar.kappa != rldar.kappa
     @test rldar.kappa != rrldar.kappa
 
     # The radial rule travels the same way, and its drawdown reading is its own.
-    radial = RadialTailDecay(; kmin = 20)
+    radial = RadialTailDecay(; min_k = 20)
     rdar = PO.resolve_deferred_quantities(RelativisticDrawdownatRisk(; alpha = 0.05,
                                                                      kappa = radial), PRDD)
-    @test rdar.kappa == RadialTailDecay(; kmin = 20)(:kappa, PRDD, nothing, nothing,
-                                                     CalibrationContext(; alpha = 0.05,
-                                                                        series = AbsoluteDrawdownSeries()))
+    @test rdar.kappa == RadialTailDecay(; min_k = 20)(:kappa, PRDD, nothing, nothing,
+                                                      CalibrationContext(; alpha = 0.05,
+                                                                         series = AbsoluteDrawdownSeries()))
     @test rdar.kappa != rldar.kappa
 
     # NO MARKER CAN BE STATED ON THE RULE, so the measure that resolves it names the only
@@ -2397,11 +2400,11 @@ end
     # threshold at a level a slot admits. `alpha = 0.15` reads 600 of the 4000 pooled values
     # and 150 of the 1000 distances.
     skappa = PO.series_end_sign(ReturnsSeries(), :kappa)
-    @test isapprox(HillTailDecay(; kmin = 30)(:kappa, PR629, nothing, nothing,
-                                              CalibrationContext(; alpha = 0.15)),
+    @test isapprox(HillTailDecay(; min_k = 30)(:kappa, PR629, nothing, nothing,
+                                               CalibrationContext(; alpha = 0.15)),
                    inv(hill_reference(hill_pool(X629, skappa), 600)))
-    @test isapprox(RadialTailDecay(; kmin = 30)(:kappa, PR629, nothing, nothing,
-                                                CalibrationContext(; alpha = 0.15)),
+    @test isapprox(RadialTailDecay(; min_k = 30)(:kappa, PR629, nothing, nothing,
+                                                 CalibrationContext(; alpha = 0.15)),
                    inv(hill_reference(d629, 150)))
 end
 
@@ -3457,7 +3460,7 @@ end
     l2 = L2Regularisation(; val = rrole)
     @test PO.calibration_slots(l2) == (; val = rrole)
     @test PO.factory(l2, PR60_H).val ≈ r_num
-    @test isa(PO.factory(l2, PR60_H).alg, SOCRiskExpression)
+    @test isa(PO.factory(l2, PR60_H).formulation, SOCRiskExpression)
 
     # A term holding a number is returned unchanged, and a vector of terms is resolved
     # element by element by the generic vector method.
@@ -3469,13 +3472,13 @@ end
     # formulation that penalises the square has no reading and is refused at construction.
     for alg in
         (SquaredSOCRiskExpression(), QuadraticRiskExpression(), RSOCRiskExpression())
-        @test_throws ArgumentError L2Regularisation(; val = rrole, alg = alg)
+        @test_throws ArgumentError L2Regularisation(; val = rrole, formulation = alg)
     end
 
     # A plain number stays legal with every formulation, so nothing existing breaks.
     for alg in (SOCRiskExpression(), SquaredSOCRiskExpression(), QuadraticRiskExpression(),
                 RSOCRiskExpression())
-        @test L2Regularisation(; val = 0.3, alg = alg).val == 0.3
+        @test L2Regularisation(; val = 0.3, formulation = alg).val == 0.3
     end
 
     # The guard is a set of methods, so a formulation refuses a radius by adding one. The
@@ -3540,7 +3543,7 @@ end
     PO.set_model_scales!(model, mr.opt.sc, mr.opt.so)
     PO.set_model_observations!(model, size(attrs.pr.X, 1))
     PO.set_maximum_ratio_factor_variables!(model, mr.obj)
-    PO.set_w!(model, attrs.pr.X, mr.wi)
+    PO.set_w!(model, attrs.pr.X, mr.w_ini)
     PO.assemble_jump_model!(model, mr, mr.opt, attrs, rd, mr.r, mr.obj)
     @test JuMP.coefficient(model[:l1], model[:t_l1]) ≈ r_num
     @test JuMP.coefficient(model[:linf], model[:t_linf]) ≈ r_num
@@ -3554,7 +3557,7 @@ end
     PO.set_model_scales!(modeln, mrn.opt.sc, mrn.opt.so)
     PO.set_model_observations!(modeln, size(attrsn.pr.X, 1))
     PO.set_maximum_ratio_factor_variables!(modeln, mrn.obj)
-    PO.set_w!(modeln, attrsn.pr.X, mrn.wi)
+    PO.set_w!(modeln, attrsn.pr.X, mrn.w_ini)
     PO.assemble_jump_model!(modeln, mrn, mrn.opt, attrsn, rd, mrn.r, mrn.obj)
     @test JuMP.coefficient(modeln[:l1], modeln[:t_l1]) ≈ r_num
 
@@ -3589,9 +3592,9 @@ that was selected. So the order falls out of the pipeline and nothing had to inv
 
     # The selection carries the schedule's occupant out unchanged. It does not resolve it,
     # and it has no prior result with which it could.
-    ctx1 = TimeDependentContext(; i = 1, n = 2, rd = rd, train_idx = [1:60, 1:90],
+    ctx1 = TimeDependentContext(; i = 1, n_folds = 2, rd = rd, train_idx = [1:60, 1:90],
                                 test_idx = [61:90, 91:120])
-    ctx2 = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = [1:60, 1:90],
+    ctx2 = TimeDependentContext(; i = 2, n_folds = 2, rd = rd, train_idx = [1:60, 1:90],
                                 test_idx = [61:90, 91:120])
     @test PO.time_dependent_value(td, ctx1) === rrole
     @test PO.time_dependent_value(td, ctx2) == 0.5
@@ -3847,7 +3850,7 @@ end
     PO.set_model_scales!(model, mr.opt.sc, mr.opt.so)
     PO.set_model_observations!(model, size(attrs.pr.X, 1))
     PO.set_maximum_ratio_factor_variables!(model, mr.obj)
-    PO.set_w!(model, attrs.pr.X, mr.wi)
+    PO.set_w!(model, attrs.pr.X, mr.w_ini)
     PO.assemble_jump_model!(model, mr, mr.opt, attrs, rd, mr.r, mr.obj)
 
     c_l1 = JuMP.coefficient(model[:l1], model[:t_l1])
@@ -4178,24 +4181,24 @@ end
 #=
 The effective sample size the four record-reading rules divide by. It was written out four
 times, and each copy summed `w` itself rather than resolving it. The `w` a rule receives is
-`sel(x.w, pr.w)`, and both fields are bounded `Option{<:ObsWeights}`, so a
-`DynamicAbstractWeights` reaches the rule. `sum` states no method for one, so the four
+`sel(x.w, pr.w)`, and both fields are bounded `Option{<:ObsWeights}`, so an
+`AbstractDynamicWeights` reaches the rule. `sum` states no method for one, so the four
 copies raised a bare `MethodError` where `TailTermParity`, which resolves its weights,
 raised the library's own `ObservationWeightsError`. `effective_sample_size` is the one
 definition, and it resolves the weights.
 =#
 
-# A `DynamicAbstractWeights` that states the vector arity, which is the arity a column of
+# An `AbstractDynamicWeights` that states the vector arity, which is the arity a column of
 # the sample takes.
-struct CalibrationEWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+struct CalibrationEWeights <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::CalibrationEWeights,
                                                      X::PortfolioOptimisers.VecNum;
                                                      kwargs...)
     return pweights(range(; start = 1, stop = 2, length = length(X)))
 end
 
-# A `DynamicAbstractWeights` that states no arity at all, which is the refusal under test.
-struct CalibrationNoWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+# An `AbstractDynamicWeights` that states no arity at all, which is the refusal under test.
+struct CalibrationNoWeights <: PortfolioOptimisers.AbstractDynamicWeights end
 
 @testset "effective_sample_size: one definition, and the weights union read once" begin
     # No weights is the row count of the record, and stated weights are Kish's count.
@@ -4253,7 +4256,7 @@ struct CalibrationNoWeights <: PortfolioOptimisers.DynamicAbstractWeights end
           DualNormRadius(; confidence = 0.95)(:r, PR60_H, nothing, nothing,
                                               CalibrationContext())
 
-    # -- A `DynamicAbstractWeights` that states the vector arity now resolves, in every one
+    # -- An `AbstractDynamicWeights` that states the vector arity now resolves, in every one
     # of the four rules, to the count its weights carry.
     dyn = CalibrationEWeights()
     dyn_kish = sum(WTS)^2 / sum(abs2, WTS)
@@ -4271,7 +4274,7 @@ struct CalibrationNoWeights <: PortfolioOptimisers.DynamicAbstractWeights end
           DualNormRadius(; confidence = 0.95)(:r, PR60_H, WTS, nothing,
                                               CalibrationContext())
 
-    # -- The defect. A `DynamicAbstractWeights` that states no arity raises the library's
+    # -- The defect. An `AbstractDynamicWeights` that states no arity raises the library's
     # own named error in all four rules. Before this change, only `TailTermParity` did, and
     # the four copies raised a bare `MethodError` off `sum`.
     none = CalibrationNoWeights()
@@ -4299,7 +4302,7 @@ struct CalibrationNoWeights <: PortfolioOptimisers.DynamicAbstractWeights end
     catch e
         e
     end
-    @test occursin("CalibrationNoWeights is a DynamicAbstractWeights", err.msg)
+    @test occursin("CalibrationNoWeights is an AbstractDynamicWeights", err.msg)
 end
 
 #=
@@ -4321,7 +4324,7 @@ the calibrated path alone: a stated number takes the fallback method and meets n
         PO.set_model_scales!(model, mr.opt.sc, mr.opt.so)
         PO.set_model_observations!(model, size(attrs.pr.X, 1))
         PO.set_maximum_ratio_factor_variables!(model, mr.obj)
-        PO.set_w!(model, attrs.pr.X, mr.wi)
+        PO.set_w!(model, attrs.pr.X, mr.w_ini)
         PO.assemble_jump_model!(model, mr, mr.opt, attrs, rd, mr.r, mr.obj)
         return model
     end
@@ -4780,7 +4783,7 @@ end
         PO.set_model_scales!(model, mr.opt.sc, mr.opt.so)
         PO.set_model_observations!(model, size(attrs.pr.X, 1))
         PO.set_maximum_ratio_factor_variables!(model, mr.obj)
-        PO.set_w!(model, attrs.pr.X, mr.wi)
+        PO.set_w!(model, attrs.pr.X, mr.w_ini)
         PO.assemble_jump_model!(model, mr, mr.opt, attrs, RD60, mr.r, mr.obj)
         return model
     end
@@ -4832,9 +4835,9 @@ calibration resolution runs at assembly, against the prior of the period that wa
 
     # The selection carries the schedule's occupant out unchanged. It does not resolve it,
     # and it has no prior result with which it could.
-    ctx1 = TimeDependentContext(; i = 1, n = 2, rd = RD60, train_idx = [1:20, 1:40],
+    ctx1 = TimeDependentContext(; i = 1, n_folds = 2, rd = RD60, train_idx = [1:20, 1:40],
                                 test_idx = [21:40, 41:60])
-    ctx2 = TimeDependentContext(; i = 2, n = 2, rd = RD60, train_idx = [1:20, 1:40],
+    ctx2 = TimeDependentContext(; i = 2, n_folds = 2, rd = RD60, train_idx = [1:20, 1:40],
                                 test_idx = [21:40, 41:60])
     @test PO.time_dependent_value(td, ctx1) === crule
     @test PO.time_dependent_value(td, ctx2) == 0.6
@@ -5066,7 +5069,7 @@ path alone: a stated ceiling takes the fallback method and meets no check.
         PO.set_model_scales!(model, mr.opt.sc, mr.opt.so)
         PO.set_model_observations!(model, size(attrs.pr.X, 1))
         PO.set_maximum_ratio_factor_variables!(model, mr.obj)
-        PO.set_w!(model, attrs.pr.X, mr.wi)
+        PO.set_w!(model, attrs.pr.X, mr.w_ini)
         PO.assemble_jump_model!(model, mr, mr.opt, attrs, RD60, mr.r, mr.obj)
         return model
     end
@@ -5373,33 +5376,33 @@ end
 end
 
 @testset "Significance calibration: the value-at-risk formulation resolves beside alpha" begin
-    # `ValueatRisk` and `ValueatRiskRange` declare `alg` in `deferred_slots` and had no
+    # `ValueatRisk` and `ValueatRiskRange` declare `formulation` in `deferred_slots` and had no
     # resolver of their own. A per-type resolver is more specific than the derived
     # recursion, so it must carry the child itself or the formulation stops resolving.
     ce = PortfolioOptimisersCovariance()
     rule = CountOf(4)
     v = PO.resolve_deferred_quantities(ValueatRisk(; alpha = rule,
-                                                   alg = DistributionValueatRisk(;
-                                                                                 sigma = ce)),
+                                                   formulation = DistributionValueatRisk(;
+                                                                                         sigma = ce)),
                                        PR120_S)
     @test v.alpha ≈ 4 / 120
-    @test v.alg.sigma ≈ PR120_S.sigma
+    @test v.formulation.sigma ≈ PR120_S.sigma
 
     vr = PO.resolve_deferred_quantities(ValueatRiskRange(; alpha = rule, beta = CountOf(6),
-                                                         alg = DistributionValueatRisk(;
-                                                                                       sigma = ce)),
+                                                         formulation = DistributionValueatRisk(;
+                                                                                               sigma = ce)),
                                         PR120_S)
     @test vr.alpha ≈ 4 / 120
     @test vr.beta ≈ 6 / 120
-    @test vr.alg.sigma ≈ PR120_S.sigma
+    @test vr.formulation.sigma ≈ PR120_S.sigma
 
     # A stated number beside a deferred formulation still resolves the formulation alone.
     v2 = PO.resolve_deferred_quantities(ValueatRisk(;
-                                                    alg = DistributionValueatRisk(;
-                                                                                  sigma = ce)),
+                                                    formulation = DistributionValueatRisk(;
+                                                                                          sigma = ce)),
                                         PR120_S)
     @test v2.alpha == 0.05
-    @test v2.alg.sigma ≈ PR120_S.sigma
+    @test v2.formulation.sigma ≈ PR120_S.sigma
 end
 
 @testset "Significance calibration: alpha and kappa are a travelling pair" begin
@@ -5689,7 +5692,7 @@ end
                                            OrderedWeightsArrayTailGini(; alpha_i = 2e-4,
                                                                        alpha = sig_head(3),
                                                                        a_sim = 88),
-                                  alg = ExactOrderedWeightsArray())
+                                  formulation = ExactOrderedWeightsArray())
     out = PO.resolve_deferred_quantities(tg, PR60_S)
     @test out.owa_lo.alpha ≈ 0.05
     @test out.owa_hi.inner.alpha ≈ 0.05
@@ -5698,7 +5701,7 @@ end
     @test out.owa_lo.a_sim === tg.owa_lo.a_sim
     @test out.owa_hi.inner.a_sim === tg.owa_hi.inner.a_sim
     @test out.settings === tg.settings
-    @test out.alg === tg.alg
+    @test out.formulation === tg.formulation
 
     # A measure whose slots all resolved to themselves is the object the caller passed in,
     # so the common case allocates nothing.
@@ -5725,12 +5728,12 @@ end
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                  check_sol = (; allow_local = true, allow_almost = true),
                  settings = Dict("verbose" => false))
-    # 3 rows give `k = 1` order statistics, below the floor of `kmin`: a row count.
+    # 3 rows give `k = 1` order statistics, below the floor of `min_k`: a row count.
     res = optimise(MeanRisk(; r = RelativisticValueatRisk(; kappa = RadialTailDecay()),
                             opt = JuMPOptimiser(; slv = slv), fb = EqualWeighted()), rd)
     @test isa(res.retcode, OptimisationSuccess)
     @test isa(res.fb[1][2].retcode, OptimisationFailure)
-    @test occursin("`RadialTailDecay.kmin` puts the floor", res.fb[1][2].retcode.res)
+    @test occursin("`RadialTailDecay.min_k` puts the floor", res.fb[1][2].retcode.res)
     @test res.w ≈ fill(0.25, 4)
     pr = prior(EmpiricalPrior(), rd)
     ctx = PO.CalibrationContext(; alpha = 0.05)

@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Moves weights into their bounds by the exact Euclidean projection, which needs no solver.
 
-It solves the programme of a [`JuMPWeightFinaliser`](@ref) with `ErrorWeightFinaliser(; alg = L2Norm(), dev = AbsoluteWeightDeviation())` in closed form. It keeps any budget that the input weights carry, a zero or a negative budget too, and it accepts long-short bounds. When the budget lies outside the sums of the bounds, no projection exists, and [`finalise_weight_bounds`](@ref) then reports an [`OptimisationFailure`](@ref).
+It solves the programme of a [`JuMPWeightFinaliser`](@ref) with `ErrorWeightFinaliser(; norm = L2Norm(), dev = AbsoluteWeightDeviation())` in closed form. It keeps any budget that the input weights carry, a zero or a negative budget too, and it accepts long-short bounds. When the budget lies outside the sums of the bounds, no projection exists, and [`finalise_weight_bounds`](@ref) then reports an [`OptimisationFailure`](@ref).
 
 The projection moves every free weight by the same amount, so it does not keep the ratios of the free weights. [`EntropicWeightFinaliser`](@ref) and [`IterativeWeightFinaliser`](@ref) scale them instead. Under `ub = 0.5`, the weights `[0.9, 0.09, 0.01]` become `[0.5, 0.29, 0.21]` here and `[0.5, 0.45, 0.05]` there.
 
@@ -60,12 +60,12 @@ julia> PortfolioOptimisers.opt_weight_bounds(EuclideanWeightFinaliser(),
 
 # Related
 
-  - [`WeightFinaliser`](@ref)
+  - [`AbstractWeightFinaliser`](@ref)
   - [`IterativeWeightFinaliser`](@ref)
   - [`EntropicWeightFinaliser`](@ref)
   - [`JuMPWeightFinaliser`](@ref)
 """
-struct EuclideanWeightFinaliser <: WeightFinaliser end
+struct EuclideanWeightFinaliser <: AbstractWeightFinaliser end
 """
     weights_break_bounds(wb::WeightBounds, w::VecNum) -> Bool
 
@@ -242,12 +242,12 @@ julia> PortfolioOptimisers.opt_weight_bounds(EntropicWeightFinaliser(),
 
 # Related
 
-  - [`WeightFinaliser`](@ref)
+  - [`AbstractWeightFinaliser`](@ref)
   - [`IterativeWeightFinaliser`](@ref)
   - [`EuclideanWeightFinaliser`](@ref)
   - [`JuMPWeightFinaliser`](@ref)
 """
-struct EntropicWeightFinaliser <: WeightFinaliser end
+struct EntropicWeightFinaliser <: AbstractWeightFinaliser end
 """
     entropic_weight_projection(w::VecNum, wb::WeightBounds) -> VecNum
 
@@ -427,7 +427,7 @@ function opt_weight_bounds(wf::IterativeWeightFinaliser, wb::WeightBounds, w::Ve
     ub = isnothing(wb.ub) ? absent_weight_bound(typemax, T) : wb.ub
     w0 = w
     s1 = sum(w)
-    for _ in 1:(wf.iter)
+    for _ in 1:(wf.max_iters)
         old_w = w
         w = max.(min.(w, ub), lb)
         idx = w .< ub .&& w .> lb
@@ -694,7 +694,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Removes each held position under a least weight, holds the bounds, and moves the mass inside each side by a rule.
 
-It needs no solver and no binary variable. The least weight of a long is `lt`, and the least absolute weight of a short is `st`. The greatest absolute weight is the cap that the weight bounds give: `ub` for a long and `-lb` for a short. The rule `wr` is a member of [`AbstractWeightRedistributionAlgorithm`](@ref), or `nothing`, and it states where every moved mass goes. Each side keeps its sign, and a zero weight stays zero unless its bounds force a holding. Unlike the other members of [`WeightFinaliser`](@ref), it changes weights that lie in their bounds when a held weight is under its threshold.
+It needs no solver and no binary variable. The least weight of a long is `lt`, and the least absolute weight of a short is `st`. The greatest absolute weight is the cap that the weight bounds give: `ub` for a long and `-lb` for a short. The rule `wr` is a member of [`AbstractWeightRedistributionAlgorithm`](@ref), or `nothing`, and it states where every moved mass goes. Each side keeps its sign, and a zero weight stays zero unless its bounds force a holding. Unlike the other members of [`AbstractWeightFinaliser`](@ref), it changes weights that lie in their bounds when a held weight is under its threshold.
 
 The rules of a threshold and a bound are those of the mixed-integer threshold of a [`JuMPOptimiser`](@ref), so the feasible set is the same. A long with `ub < lt` must be zero, and the finaliser removes it first. A long with `lb > 0` must be held, so its floor is `max(lb, lt)`, and the finaliser never removes it. The bounds give the side of an asset when they exclude one sign. The short side is the mirror.
 
@@ -836,7 +836,7 @@ julia> PortfolioOptimisers.opt_weight_bounds(ThresholdWeightFinaliser(; lt = Thr
 
 # Related
 
-  - [`WeightFinaliser`](@ref)
+  - [`AbstractWeightFinaliser`](@ref)
   - [`Threshold`](@ref)
   - [`ThresholdEstimator`](@ref)
   - [`AbstractWeightRedistributionAlgorithm`](@ref)
@@ -847,7 +847,7 @@ julia> PortfolioOptimisers.opt_weight_bounds(ThresholdWeightFinaliser(; lt = Thr
   - [`weight_finaliser_constraints`](@ref)
   - [`port_opt_view`](@ref)
 """
-@propagatable @concrete struct ThresholdWeightFinaliser <: WeightFinaliser
+@propagatable @concrete struct ThresholdWeightFinaliser <: AbstractWeightFinaliser
     """
     $(field_dict[:lt])
     """
@@ -892,7 +892,7 @@ function name_keyed(wf::ThresholdWeightFinaliser)
     return name_keyed(wf.lt) || name_keyed(wf.st)
 end
 """
-    weight_finaliser_constraints(wf::WeightFinaliser, args...; kwargs...)
+    weight_finaliser_constraints(wf::AbstractWeightFinaliser, args...; kwargs...)
     weight_finaliser_constraints(wf::ThresholdWeightFinaliser,
                                  sets::Option{<:UniverseSets} = nothing;
                                  datatype::DataType = Float64, strict::Bool = false)
@@ -914,7 +914,7 @@ A head with a `wf` field calls it through [`investable_finaliser`](@ref). The he
 
 # Returns
 
-  - `wf::WeightFinaliser`: The finaliser with each threshold resolved to a [`Threshold`](@ref).
+  - `wf::AbstractWeightFinaliser`: The finaliser with each threshold resolved to a [`Threshold`](@ref).
 
 # Related
 
@@ -923,7 +923,7 @@ A head with a `wf` field calls it through [`investable_finaliser`](@ref). The he
   - [`weight_bounds_constraints`](@ref)
   - [`name_keyed`](@ref)
 """
-function weight_finaliser_constraints(wf::WeightFinaliser, args...; kwargs...)
+function weight_finaliser_constraints(wf::AbstractWeightFinaliser, args...; kwargs...)
     return wf
 end
 function weight_finaliser_constraints(wf::ThresholdWeightFinaliser,

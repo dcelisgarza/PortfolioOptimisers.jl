@@ -111,13 +111,13 @@ julia> function PortfolioOptimisers._denoise!(dn::MyDenoiseAlgorithm,
            return X
        end
 
-julia> denoise!(Denoise(; alg = MyDenoiseAlgorithm()), [2.0 1.0; 1.0 2.0], 1 / 100)
+julia> denoise!(Denoise(; noise = MyDenoiseAlgorithm()), [2.0 1.0; 1.0 2.0], 1 / 100)
 Denoising matrix using custom algorithm...
 2×2 Matrix{Float64}:
  2.0  1.0
  1.0  2.0
 
-julia> denoise(Denoise(; alg = MyDenoiseAlgorithm()), [2.0 1.0; 1.0 2.0], 1 / 100)
+julia> denoise(Denoise(; noise = MyDenoiseAlgorithm()), [2.0 1.0; 1.0 2.0], 1 / 100)
 Denoising matrix using custom algorithm...
 2×2 Matrix{Float64}:
  2.0  1.0
@@ -505,7 +505,7 @@ $(DocStringExtensions.FIELDS)
 
     Denoise(;
         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
-        alg::AbstractDenoiseAlgorithm = ShrunkDenoise(),
+        noise::AbstractDenoiseAlgorithm = ShrunkDenoise(),
         args::Tuple = (),
         kwargs::NamedTuple = (;),
         kernel = AverageShiftedHistograms.Kernels.gaussian,
@@ -528,7 +528,7 @@ Denoise
      pdm ┼ PositiveDefinite
          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-     alg ┼ ShrunkDenoise
+   noise ┼ ShrunkDenoise
          │   alpha ┴ Float64: 0.0
     args ┼ Tuple{}: ()
   kwargs ┼ @NamedTuple{}: NamedTuple()
@@ -536,12 +536,12 @@ Denoise
        m ┼ Int64: 10
        n ┴ Int64: 1000
 
-julia> Denoise(; alg = SpectralDenoise(), m = 20, n = 500)
+julia> Denoise(; noise = SpectralDenoise(), m = 20, n = 500)
 Denoise
      pdm ┼ PositiveDefinite
          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-     alg ┼ SpectralDenoise()
+   noise ┼ SpectralDenoise()
     args ┼ Tuple{}: ()
   kwargs ┼ @NamedTuple{}: NamedTuple()
   kernel ┼ typeof(AverageShiftedHistograms.Kernels.gaussian): AverageShiftedHistograms.Kernels.gaussian
@@ -574,7 +574,7 @@ Denoise
     """
     The denoising algorithm.
     """
-    alg
+    noise
     """
     The positional arguments of the univariate [Optim.optimize](https://julianlsolvers.github.io/Optim.jl/stable/user/minimization/#Minimizing-a-univariate-function-on-a-bounded-interval).
     """
@@ -596,24 +596,24 @@ Denoise
     """
     n
     function Denoise(pdm::Option{<:AbstractPositiveDefiniteEstimator},
-                     alg::AbstractDenoiseAlgorithm, args::Tuple, kwargs::NamedTuple, kernel,
-                     m::Integer, n::Integer)::Denoise
+                     noise::AbstractDenoiseAlgorithm, args::Tuple, kwargs::NamedTuple,
+                     kernel, m::Integer, n::Integer)::Denoise
         @argcheck(1 < m,
                   DomainError(m,
                               "`Denoise.m` is $m, and the average shifted histogram smooths over `m` adjacent histograms, so it needs more than one. State an integer greater than `1`."))
         @argcheck(1 < n,
                   DomainError(n,
                               "`Denoise.n` is $n, and the average shifted histogram evaluates the eigenvalue density at `n` points, so it needs more than one. State an integer greater than `1`."))
-        return new{typeof(pdm), typeof(alg), typeof(args), typeof(kwargs), typeof(kernel),
-                   typeof(m), typeof(n)}(pdm, alg, args, kwargs, kernel, m, n)
+        return new{typeof(pdm), typeof(noise), typeof(args), typeof(kwargs), typeof(kernel),
+                   typeof(m), typeof(n)}(pdm, noise, args, kwargs, kernel, m, n)
     end
 end
 function Denoise(; pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
-                 alg::AbstractDenoiseAlgorithm = ShrunkDenoise(), args::Tuple = (),
+                 noise::AbstractDenoiseAlgorithm = ShrunkDenoise(), args::Tuple = (),
                  kwargs::NamedTuple = (;),
                  kernel = AverageShiftedHistograms.Kernels.gaussian, m::Integer = 10,
                  n::Integer = 1000)::Denoise
-    return Denoise(pdm, alg, args, kwargs, kernel, m, n)
+    return Denoise(pdm, noise, args, kwargs, kernel, m, n)
 end
 """
     _denoise!(
@@ -1053,7 +1053,7 @@ Where:
   - $(math_dict[:sigma2_noise])
   - $(math_dict[:q_mp])
 
-This function adds only the split. The closed form of `dn.alg` states what happens on each side of it.
+This function adds only the split. The closed form of `dn.noise` states what happens on each side of it.
 
 # Algorithm
 
@@ -1063,7 +1063,7 @@ This function adds only the split. The closed form of `dn.alg` states what happe
  4. Eigendecompose `X` into the ascending eigenvalues `vals` and the eigenvectors `vecs`.
  5. Fit the Marčenko-Pastur density to `vals` with [`find_max_eval`](@ref) to get `max_val`, the upper edge of the noise band.
  6. Count the eigenvalues that are not larger than `max_val`. The count is `num_factors`, the number of noise eigenvalues.
- 7. Rebuild `X` from the split spectrum with [`_denoise!`](@ref), through the branch that `dn.alg` selects.
+ 7. Rebuild `X` from the split spectrum with [`_denoise!`](@ref), through the branch that `dn.noise` selects.
  8. Repair the rebuilt matrix with [`posdef!`](@ref), under `dn.pdm`.
  9. When step 3 converted a covariance matrix, convert `X` back with `StatsBase.cor2cov!`. The standard deviations are the ones read in step 3, so the original diagonal returns exactly.
 
@@ -1151,7 +1151,7 @@ function denoise!(dn::Denoise, X::MatNum, q::Number)
     vals, vecs = LinearAlgebra.eigen(X)
     max_val = find_max_eval(vals, q, dn.kernel, dn.m, dn.n, dn.args, dn.kwargs)
     num_factors = searchsortedlast(vals, max_val)
-    _denoise!(dn.alg, X, vals, vecs, num_factors)
+    _denoise!(dn.noise, X, vals, vecs, num_factors)
     posdef!(dn.pdm, X)
     if iscov
         StatsBase.cor2cov!(X, s)

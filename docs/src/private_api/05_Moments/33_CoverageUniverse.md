@@ -8,7 +8,7 @@ The coverage universe of a fit is the set of assets whose returns are finite, an
 
 Every moment function takes the asset panel as its third positional argument. Its panel method does this reduction and expansion. An estimator that reads the active mask itself replaces that method, and takes the whole window.
 
-A matrix call can give the active mask as the `active_mask` keyword, with no panel. The panel method reads that mask as it reads the mask of a panel, so both calls reach the same coverage universe.
+A matrix call can give the active mask as the `amsk` keyword, with no panel. The panel method reads that mask as it reads the mask of a panel, so both calls reach the same coverage universe.
 
 ## The universe and the reduction
 

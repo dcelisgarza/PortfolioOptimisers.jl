@@ -74,8 +74,8 @@ unique_key_dict!(math_dict, :math_dict,
                  :l_ek => "``l``: Tail-term weight of the Esfahani-Kuhn loss, ``l > 0``. It does not scale the mean term.",#
                  :tau_ek => "``\\tau``: Esfahani-Kuhn level, the variable the worst-case expected loss is minimised over.",#
                  :pos_part => "``(\\cdot)_{+} = \\max(\\cdot, 0)``: Positive part.",#
-                 # The exceedance rows of the compact robust tail form, which a
-                 # `RobustTailFormulation` writes.
+                 # The exceedance rows of the compact robust tail form, which an
+                 # `AbstractRobustTailFormulation` writes.
                  :ab_rtf => "``a_{k}``, ``b_{k}``: The coefficients of piece ``k`` of the loss, as in [`DistributionallyRobustConditionalValueatRisk`](@ref).",#
                  :r_hat_rtf => "``\\hat{r}_{t}``: The value of the series at observation ``t``: the net portfolio return for the robust CVaR, the drawdown for the robust CDaR.",#
                  :A_t_rtf => "``\\boldsymbol{A}_{t}``: Row ``t`` of the ambiguity matrix, ``N \\times 1``.",#
@@ -121,7 +121,7 @@ unique_key_dict!(math_dict, :math_dict,
                  # The value level of a risk measure: a vector of measures, its
                  # scalariser, the homogeneity correction of a risk contribution and
                  # the rolling window.
-                 :S_sca_vec => "``S``: Scalariser that combines the scaled risks of a vector of risk measures into one number.",#
+                 :S_sca_vec => "``S``: AbstractScalariser that combines the scaled risks of a vector of risk measures into one number.",#
                  :s_k_scale => "``s_k``: `scale` of the ``k``-th risk measure of a vector, its weight in the combination.",#
                  :R_k_vec => "``R_k(\\boldsymbol{w})``: Element risk, the risk of the ``k``-th risk measure of a vector.",#
                  :p_k_chain => "``p_k``: Chain-rule weight of the ``k``-th risk measure of a vector, the partial derivative of ``S`` with respect to its ``k``-th argument at ``s_k R_k(\\boldsymbol{w})``.",#
@@ -158,7 +158,7 @@ unique_key_dict!(math_dict, :math_dict,
                  :mu_hat_ucs => "``\\hat{\\boldsymbol{\\mu}}``: Centre of the mean uncertainty set, ``N \\times 1``. It is the centre that the set carries, else the `mu` of the term, else the expected returns of the prior.",#
                  :r_f_ratio => "``r_f``: Risk-free rate of the ratio objective, the `rf` field of [`MaximumRatio`](@ref).",#
                  :ohf_ratio => "``\\mathrm{ohf}``: Normalisation factor of the ratio problem, the model's `:ohf`. It is positive.",#
-                 :k_min => "``k_{\\min}``: Lower bound on the homogenisation variable ``k``, the field `kmin` of the optimiser or a size that the model derives. It is not negative, and zero turns the floor off.",#
+                 :k_min => "``k_{\\min}``: Lower bound on the homogenisation variable ``k``, the field `min_k` of the optimiser or a size that the model derives. It is not negative, and zero turns the floor off.",#
                  :k_ceil => "``\\bar{k}``: Upper estimate of the homogenisation variable ``k``, the model's `:k_ceil`. It holds a margin, and it sizes the big-M constant of the mixed-integer rows.",#
                  :y_homog => "``\\boldsymbol{y} = k \\boldsymbol{w}``: Homogenised weights, the weight variable of the model under the ratio objective.",#
                  :l_utility => "``l``: Risk aversion of the utility objective, the `l` field of [`MaximumUtility`](@ref). It is non-negative.",#
@@ -243,7 +243,7 @@ unique_key_dict!(math_dict, :math_dict,
                  :c_k_comb => "``c_k``: Coefficient of sub-portfolio ``k`` in the combination.",#
                  # A search over a parameter grid. The two methods of the grid search score
                  # folds and paths, and both select the winner by one rule.
-                 :Theta_grid => "``\\Theta``: Search grid, the sequence of grid points that [`lens_val_grid`](@ref) builds from `p`. For a [`Pipeline`](@ref), [`pipeline_lens_val_grid`](@ref) builds it.",#
+                 :Theta_grid => "``\\Theta``: Search grid, the sequence of grid points that [`lens_val_grid`](@ref) builds from `grid`. For a [`Pipeline`](@ref), [`pipeline_lens_val_grid`](@ref) builds it.",#
                  :V_j_grid => "``V_j``: Candidate values of the ``j``-th key of one parameter set, the value vector that the set gives the key.",#
                  :k_grid_keys => "``k``: Key count of one parameter set.",#
                  :Theta_l_grid => "``\\Theta^{(l)}``: Grid of the ``l``-th parameter set, by the first two equations.",#
@@ -258,7 +258,7 @@ unique_key_dict!(math_dict, :math_dict,
                  :S_C_search => "``\\mathbf{S}_{:,\\,\\mathcal{C}}``: Finished columns, the columns of ``\\mathbf{S}`` at the finished candidates, in grid order.",#
                  :c_j_search => "``c_j``: Finished candidate ``j``, the ``j``-th smallest entry of ``\\mathcal{C}``.",#
                  :theta_i_cand => "``\\theta_i``: Candidate ``i``, the estimator with each tuned parameter set to its value at grid point ``i``. Column ``i`` of every score matrix belongs to it.",#
-                 :O_search => "``\\mathcal{O}``: Oriented score under `r`, from [`oriented_score`](@ref) with the reduction `r_sca` and the keyword arguments `kwargs`. Each measure is oriented so that a higher score is always better, and `r_sca` reduces a vector of measures to one score. For one measure, ``\\mathcal{O}`` is its expected risk, negated when a smaller value is better.",#
+                 :O_search => "``\\mathcal{O}``: Oriented score under `r`, from [`oriented_score`](@ref) with the reduction `r_sca` and the keyword arguments `r_kwargs`. Each measure is oriented so that a higher score is always better, and `r_sca` reduces a vector of measures to one score. For one measure, ``\\mathcal{O}`` is its expected risk, negated when a smaller value is better.",#
                  :C_finite_cand => "``\\mathcal{C}``: Finished candidates, the candidates with no `NaN` score. A failed fold scores `NaN`, so a candidate that failed one is not in ``\\mathcal{C}``. An infinite score is a true value.",#
                  :sigma_scorer => "``\\sigma``: Search scorer `scorer`, a map from a score matrix to the position of its best column. The default [`HighestMeanScore`](@ref) takes the column of greatest mean.",#
                  :v_cand_scores => "``v``: Value per candidate of the scorer, or of the vector of scorers reduced through `s_sca`, [`candidate_values`](@ref), one entry per column of the matrix that it receives, bigger is better.",#

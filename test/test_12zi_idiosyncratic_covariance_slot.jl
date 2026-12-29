@@ -38,19 +38,18 @@ function ics_issuers(rd, issuer)
 end
 ics_rows(rd, r) = ICS.port_opt_view(rd, r, :)
 function ics_prior(ce; kw...)
-    return CrossSectionalFactorPrior(; lambda = 1, factors = ics_factors(), minra = 5,
+    return CrossSectionalFactorPrior(; lambda = 1, factors = ics_factors(), min_assets = 5,
                                      ce = ce, kw...)
 end
 # The standardised idiosyncratic returns that the slot reads, and the active mask of their rows.
 function ics_residuals(pe, pr, rd)
     r = (size(rd.X, 1) - size(pr.rr.vs, 1) + 1):size(rd.X, 1)
     amr, emr = rd.pnl.amsk[r, :], rd.pnl.emsk[r, :]
-    eps = ICS.leverage_one_residuals(pe.l1mask, pr.rr.csr.h1, pr.rr.csr.eps)
+    eps = ICS.leverage_one_residuals(pe.leverage_one_mask, pr.rr.csr.h1, pr.rr.csr.eps)
     # The variance reads the residual of a Leverage-One Pair under its own rule (#3165).
-    gap = isa(pe.variance_l1mask, MaskedLeverageOne)
+    gap = isa(pe.variance_leverage_one_mask, MaskedLeverageOne)
     Ev = gap ? ifelse.(pr.rr.csr.h1, NaN, pr.rr.csr.eps) : pr.rr.csr.eps
-    _, V = ICS.warmup_variance_series(pe.ve, Ev; dims = 1, estimation_mask = emr,
-                                      active_mask = amr)
+    _, V = ICS.warmup_variance_series(pe.ve, Ev; dims = 1, emsk = emr, amsk = amr)
     return ICS.cross_sectional_standardised_residuals(eps, V, amr, nothing), amr, r
 end
 ics_investable(pr) = findall(isfinite, diag(pr.sigma))
@@ -70,7 +69,8 @@ end
 
 @testset "The idiosyncratic covariance slot" begin
     rd = ics_panel()
-    shares = BlockDiagonalCovariance(; group = "issuer", links = nothing, weak = nothing)
+    shares = BlockDiagonalCovariance(; group = "issuer", links = nothing,
+                                     min_group_cor = nothing)
     ew = ExpWeightedCovariance(; centring = PreCentred())
 
     @testset "The risk of a pair of share classes reads their common part" begin
@@ -93,7 +93,7 @@ end
                            CategoricalPanelInput(; name = "issuer", vals = issuer)])
         rs = ReturnsResult(; nx = ["a$i" for i in 1:N], X = X, pnl = pnl)
         function risk(ce)
-            pr = prior(CrossSectionalFactorPrior(; lambda = 1, bp = 0.0, minra = 5,
+            pr = prior(CrossSectionalFactorPrior(; lambda = 1, bp = 0.0, min_assets = 5,
                                                  factors = ["market" => ConstantExposure()],
                                                  ve = SimpleVariance(), ce = ce), rs)
             w = [1.0; -1.0; zeros(N - 2)]
@@ -105,7 +105,7 @@ end
         @test isapprox(v0, diagonal; rtol = 0.1)
         inner = Covariance()
         for ce in (BlockDiagonalCovariance(; ce = inner, group = "issuer", links = nothing,
-                                           weak = nothing),
+                                           min_group_cor = nothing),
                    ThresholdedCovariance(; ce = inner, t = 0.3))
             v, p = risk(ce)
             @test isapprox(v, truth; rtol = 0.15)
@@ -144,10 +144,10 @@ end
         S, amr, r = ics_residuals(pe, pr, rd)
         ev = pr.rr.vs[end, :]
         grp = ICS.cross_sectional_known_groups(ce, rd.pnl, r)
-        D = ICS.cross_sectional_idiosyncratic_covariance(ce, pe.scomp, pe.mincore, S, ev,
+        D = ICS.cross_sectional_idiosyncratic_covariance(ce, pe.scomp, pe.min_core, S, ev,
                                                          amr, grp)
         kw = isnothing(grp) ? (;) : (; groups = grp.codes)
-        C = cov(ce, S; active_mask = amr, kw...)
+        C = cov(ce, S; amsk = amr, kw...)
         i = findall(isfinite, ev)
         R = cov2cor(C[i, i])
         @test isapprox(D[i, i], ifelse.(isfinite.(R), R, 0.0) .* sqrt.(ev[i] * ev[i]');
@@ -218,11 +218,13 @@ end
             pe = ics_prior(ce; ve = ve)
             pr = prior(pe, rd)
             Sw, amr, r = ics_residuals(pe, pr, rd)
-            eps = ICS.leverage_one_residuals(pe.l1mask, pr.rr.csr.h1, pr.rr.csr.eps)
+            eps = ICS.leverage_one_residuals(pe.leverage_one_mask, pr.rr.csr.h1,
+                                             pr.rr.csr.eps)
             S = ICS.cross_sectional_standardised_residuals(eps, pr.rr.vs, amr, nothing)
             grp = ICS.cross_sectional_known_groups(ce, rd.pnl, r)
-            D(S) = ICS.cross_sectional_idiosyncratic_covariance(ce, pe.scomp, pe.mincore, S,
-                                                                pr.rr.vs[end, :], amr, grp)
+            D(S) = ICS.cross_sectional_idiosyncratic_covariance(ce, pe.scomp, pe.min_core,
+                                                                S, pr.rr.vs[end, :], amr,
+                                                                grp)
             @test count(isfinite, Sw) > count(isfinite, S)
             @test ics_close(pr.rr.esigma, D(S)) && !ics_close(pr.rr.esigma, D(Sw))
             st = partial_fit!(pe, ics_rows(rd, 1:60))
@@ -242,7 +244,7 @@ end
                                                                               BlockDiagonalCovariance(;
                                                                                                       group = "issuer",
                                                                                                       links = nothing,
-                                                                                                      weak = nothing),
+                                                                                                      min_group_cor = nothing),
                                                                               BlockDiagonalCovariance(;
                                                                                                       ce = ExpWeightedCovariance()))
         # The label of asset 5 changes inside the rows of the second step, so the fold must
@@ -277,7 +279,7 @@ end
                                                                                                                                          t = 0.05),
                                                                                                                    shares)
         # Asset 1 is alone in its industry up to row 70, where asset 3 joins it. Its residual
-        # is zero up to there. `variance_l1mask` states whether the variance reads the zeros.
+        # is zero up to there. `variance_leverage_one_mask` states whether the variance reads the zeros.
         rng = StableRNG(3165)
         T, N = 120, 12
         lvl = repeat(permutedims([a == 1 ? "A" : (a in (2, 4) ? "B" : "C") for a in 1:N]),
@@ -294,11 +296,11 @@ end
                                                                T))])
         rl = ReturnsResult(; nx = ["a$i" for i in 1:N], X = X, pnl = pnl)
         blocks = map((UnmaskedLeverageOne(), MaskedLeverageOne())) do rule
-            pe = CrossSectionalFactorPrior(; lambda = 1, minra = 3, ce = ce,
+            pe = CrossSectionalFactorPrior(; lambda = 1, min_assets = 3, ce = ce,
                                            ve = ExpWeightedVariance(;
                                                                     centring = PreCentred(),
                                                                     min_obs = 10),
-                                           variance_l1mask = rule,
+                                           variance_leverage_one_mask = rule,
                                            families = ["industry" => nothing],
                                            factors = ["market" => ConstantExposure(),
                                                       "industry" => OneHotExposure(;
@@ -308,7 +310,7 @@ end
             @test all(pr.rr.csr.h1[1:69, 1]) && !any(pr.rr.csr.h1[71:end, 1])
             S, amr, r = ics_residuals(pe, pr, rl)
             grp = ICS.cross_sectional_known_groups(ce, pnl, r)
-            D = ICS.cross_sectional_idiosyncratic_covariance(ce, pe.scomp, pe.mincore, S,
+            D = ICS.cross_sectional_idiosyncratic_covariance(ce, pe.scomp, pe.min_core, S,
                                                              pr.rr.vs[end, :], amr, grp)
             @test ics_close(pr.rr.esigma, D)
             @test all(isfinite, D) && count(!iszero, D) > N
@@ -338,7 +340,7 @@ end
         end
         # A Panel Field that the panel does not hold is refused by the fit.
         bad = BlockDiagonalCovariance(; group = "not_there", links = nothing,
-                                      weak = nothing)
+                                      min_group_cor = nothing)
         @test_throws KeyError prior(ics_prior(bad), rd)
         @test_throws r"holds no Panel Field named `not_there`" prior(ics_prior(bad), rd)
     end
@@ -369,8 +371,8 @@ end
                                                                 [1.0, 9.0])) ≈
               [1.0 1.5; 1.5 9.0]
         @test f(nothing) === ev
-        @test f(BlockDiagonalCovariance(; group = "x", links = nothing, weak = nothing)) isa
-              Matrix{Float64}
+        @test f(BlockDiagonalCovariance(; group = "x", links = nothing,
+                                        min_group_cor = nothing)) isa Matrix{Float64}
         @test eltype(ICS.cross_sectional_rescaled_covariance(Float32[4 1; 1 1],
                                                              Float32[1, 9])) === Float32
     end

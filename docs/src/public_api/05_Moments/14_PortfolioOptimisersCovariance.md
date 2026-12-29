@@ -6,8 +6,8 @@ Description = "PortfolioOptimisersCovariance, public API of PortfolioOptimisers.
 
 ```@docs
 PortfolioOptimisersCovariance
-cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-cor(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+cor(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
 cov(ce::PortfolioOptimisersCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims = 1, kwargs...)
 var(ce::PortfolioOptimisersCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
 PortfolioOptimisers.supports_partial_fit(ce::PortfolioOptimisersCovariance)

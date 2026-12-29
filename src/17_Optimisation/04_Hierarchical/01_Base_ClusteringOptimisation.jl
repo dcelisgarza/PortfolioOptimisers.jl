@@ -7,11 +7,12 @@ A subtype is not an optimiser, so [`optimise`](@ref) does not take one. [`Hierar
 
 # Related
 
-  - [`BaseOptimisationEstimator`](@ref)
+  - [`AbstractBaseOptimisationEstimator`](@ref)
   - [`HierarchicalOptimiser`](@ref)
-  - [`ClusteringOptimisationEstimator`](@ref)
+  - [`AbstractClusteringOptimisationEstimator`](@ref)
 """
-abstract type BaseClusteringOptimisationEstimator <: BaseOptimisationEstimator end
+abstract type AbstractBaseClusteringOptimisationEstimator <:
+              AbstractBaseOptimisationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -21,14 +22,15 @@ It has four subtypes. [`HierarchicalRiskParity`](@ref), [`HierarchicalEqualRiskC
 
 # Related
 
-  - [`NonFiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationEstimator`](@ref)
   - [`HierarchicalRiskParity`](@ref)
   - [`HierarchicalEqualRiskContribution`](@ref)
   - [`SchurComplementHierarchicalRiskParity`](@ref)
   - [`NestedClustered`](@ref)
-  - [`BaseClusteringOptimisationEstimator`](@ref)
+  - [`AbstractBaseClusteringOptimisationEstimator`](@ref)
 """
-abstract type ClusteringOptimisationEstimator <: NonFiniteAllocationOptimisationEstimator end
+abstract type AbstractClusteringOptimisationEstimator <:
+              AbstractNonFiniteAllocationOptimisationEstimator end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -56,13 +58,13 @@ The optimiser is time-dependent when any one of three things holds:
   - [`reset_time_dependent_estimator`](@ref)
   - [`time_dependent_fields`](@ref)
 """
-function is_time_dependent(opt::ClusteringOptimisationEstimator)
+function is_time_dependent(opt::AbstractClusteringOptimisationEstimator)
     return (!isempty(time_dependent_fields(opt)) ||
             is_time_dependent(opt.opt) ||
             is_time_dependent(opt.fb))
 end
-function assert_time_dependent_fold_count(opt::ClusteringOptimisationEstimator, n::Integer,
-                                          all_binds::Bool = true)::Nothing
+function assert_time_dependent_fold_count(opt::AbstractClusteringOptimisationEstimator,
+                                          n::Integer, all_binds::Bool = true)::Nothing
     assert_time_dependent_fields_fold_count(opt, n, all_binds)
     assert_time_dependent_fold_count(opt.opt, n, all_binds)
     assert_time_dependent_fold_count(opt.fb, n, all_binds)
@@ -98,7 +100,7 @@ The fallback is resolved after the optimiser's own fields, so a fallback that a 
   - [`reset_time_dependent_estimator`](@ref)
   - [`TimeDependentContext`](@ref)
 """
-function update_time_dependent_estimator(opt::ClusteringOptimisationEstimator,
+function update_time_dependent_estimator(opt::AbstractClusteringOptimisationEstimator,
                                          ctx::TimeDependentContext, all_binds::Bool = true)
     if !is_time_dependent(opt)
         return opt
@@ -136,7 +138,7 @@ A fold-less [`optimise`](@ref) calls it first, so the optimiser runs with each s
   - [`update_time_dependent_estimator`](@ref)
   - [`hierarchical_optimiser_td_defaults`](@ref)
 """
-function reset_time_dependent_estimator(opt::ClusteringOptimisationEstimator)
+function reset_time_dependent_estimator(opt::AbstractClusteringOptimisationEstimator)
     if !is_time_dependent(opt)
         return opt
     end
@@ -154,7 +156,7 @@ The order or the clustering that the allocation read is not a shared field. [`Hi
 
 [`HierarchicalRiskParityResult`](@ref) and [`HierarchicalEqualRiskContributionResult`](@ref) each hold it as their first field, `hr`, as a JuMP result holds a [`JuMPOptimisationResult`](@ref) as `jr`. Each of the two adds the risk measures and the scalarisers of its own estimator, and ends in the fallback field `fb`.
 
-The core holds no `fb`. The generic `factory(res, fb)` rebuilds a result from all of its fields but the last, and puts `fb` in the last field. Each of the two results ends in `fb`, so that method keeps the core unchanged. The core is not an [`OptimisationResult`](@ref), so `factory(res, fb)` does not take it.
+The core holds no `fb`. The generic `factory(res, fb)` rebuilds a result from all of its fields but the last, and puts `fb` in the last field. Each of the two results ends in `fb`, so that method keeps the core unchanged. The core is not an [`AbstractOptimisationResult`](@ref), so `factory(res, fb)` does not take it.
 
 # Fields
 
@@ -166,7 +168,7 @@ $(DocStringExtensions.FIELDS)
         pr::Option{<:AbstractPriorResult},
         wb::Option{<:WeightBounds},
         fees::Option{<:Fees},
-        retcode::OptimisationReturnCode,
+        retcode::AbstractOptimisationReturnCode,
         w::Option{<:VecNum},
         wl::Option{<:WeightLevels} = nothing,
         imsk::Option{<:BitVector} = nothing
@@ -178,13 +180,13 @@ The keyword constructor expands `w` from the investable assets to the full unive
 
 # Related
 
-  - [`BaseHierarchicalOptimisationResult`](@ref)
+  - [`AbstractBaseHierarchicalOptimisationResult`](@ref)
   - [`HierarchicalRiskParityResult`](@ref)
   - [`HierarchicalEqualRiskContributionResult`](@ref)
   - [`investable_reduction`](@ref)
   - [`expand_investable_weights`](@ref)
 """
-@concrete struct HierarchicalResult <: BaseHierarchicalOptimisationResult
+@concrete struct HierarchicalResult <: AbstractBaseHierarchicalOptimisationResult
     """
     $(field_dict[:pr])
     """
@@ -215,14 +217,15 @@ The keyword constructor expands `w` from the investable assets to the full unive
     imsk
     function HierarchicalResult(pr::Option{<:AbstractPriorResult},
                                 wb::Option{<:WeightBounds}, fees::Option{<:Fees},
-                                retcode::OptimisationReturnCode, w::Option{<:VecNum},
-                                wl::Option{<:WeightLevels}, imsk::Option{<:BitVector})
+                                retcode::AbstractOptimisationReturnCode,
+                                w::Option{<:VecNum}, wl::Option{<:WeightLevels},
+                                imsk::Option{<:BitVector})
         return new{typeof(pr), typeof(wb), typeof(fees), typeof(retcode), typeof(w),
                    typeof(imsk)}(pr, wb, fees, retcode, w, wl, imsk)
     end
 end
 function HierarchicalResult(; pr::Option{<:AbstractPriorResult}, wb::Option{<:WeightBounds},
-                            fees::Option{<:Fees}, retcode::OptimisationReturnCode,
+                            fees::Option{<:Fees}, retcode::AbstractOptimisationReturnCode,
                             w::Option{<:VecNum}, wl::Option{<:WeightLevels} = nothing,
                             imsk::Option{<:BitVector} = nothing)::HierarchicalResult
     return HierarchicalResult(pr, wb, fees, retcode, expand_investable_weights(imsk, w),
@@ -287,7 +290,7 @@ $(DocStringExtensions.FIELDS)
         hr::HierarchicalResult,
         ser::AbstractSeriationResult,
         r::BaseRM_VecBaseRM,
-        sca::Option{<:Scalariser},
+        sca::Option{<:AbstractScalariser},
         fb::Option{<:OptE_Opt_FbChain}
     ) -> HierarchicalRiskParityResult
 
@@ -295,12 +298,12 @@ Keywords correspond to the struct's fields.
 
 # Related
 
-  - [`HierarchicalOptimisationResult`](@ref)
+  - [`AbstractHierarchicalOptimisationResult`](@ref)
   - [`HierarchicalResult`](@ref)
   - [`HierarchicalRiskParity`](@ref)
   - [`HierarchicalEqualRiskContributionResult`](@ref)
 """
-@concrete struct HierarchicalRiskParityResult <: HierarchicalOptimisationResult
+@concrete struct HierarchicalRiskParityResult <: AbstractHierarchicalOptimisationResult
     """
     $(field_dict[:hr_core])
     """
@@ -316,21 +319,21 @@ Keywords correspond to the struct's fields.
     """
     $(field_dict[:sca_res])
     """
-    sca::Option{<:Scalariser}
+    sca::Option{<:AbstractScalariser}
     """
     $(field_dict[:fb_res])
     """
     fb
     function HierarchicalRiskParityResult(hr::HierarchicalResult,
                                           ser::AbstractSeriationResult, r::BaseRM_VecBaseRM,
-                                          sca::Option{<:Scalariser},
+                                          sca::Option{<:AbstractScalariser},
                                           fb::Option{<:OptE_Opt_FbChain})
         return new{typeof(hr), typeof(ser), typeof(fb)}(hr, ser, r, sca, fb)
     end
 end
 function HierarchicalRiskParityResult(; hr::HierarchicalResult,
                                       ser::AbstractSeriationResult, r::BaseRM_VecBaseRM,
-                                      sca::Option{<:Scalariser},
+                                      sca::Option{<:AbstractScalariser},
                                       fb::Option{<:OptE_Opt_FbChain})::HierarchicalRiskParityResult
     return HierarchicalRiskParityResult(hr, ser, r, sca, fb)
 end
@@ -361,8 +364,8 @@ $(DocStringExtensions.FIELDS)
         clr::AbstractClusteringResult,
         ri::BaseRM_VecBaseRM,
         ro::BaseRM_VecBaseRM,
-        scai::Option{<:Scalariser},
-        scao::Option{<:Scalariser},
+        scai::Option{<:AbstractScalariser},
+        scao::Option{<:AbstractScalariser},
         fb::Option{<:OptE_Opt_FbChain}
     ) -> HierarchicalEqualRiskContributionResult
 
@@ -370,12 +373,13 @@ Keywords correspond to the struct's fields.
 
 # Related
 
-  - [`HierarchicalOptimisationResult`](@ref)
+  - [`AbstractHierarchicalOptimisationResult`](@ref)
   - [`HierarchicalResult`](@ref)
   - [`HierarchicalEqualRiskContribution`](@ref)
   - [`HierarchicalRiskParityResult`](@ref)
 """
-@concrete struct HierarchicalEqualRiskContributionResult <: HierarchicalOptimisationResult
+@concrete struct HierarchicalEqualRiskContributionResult <:
+                 AbstractHierarchicalOptimisationResult
     """
     $(field_dict[:hr_core])
     """
@@ -395,11 +399,11 @@ Keywords correspond to the struct's fields.
     """
     $(field_dict[:scai])
     """
-    scai::Option{<:Scalariser}
+    scai::Option{<:AbstractScalariser}
     """
     $(field_dict[:scao])
     """
-    scao::Option{<:Scalariser}
+    scao::Option{<:AbstractScalariser}
     """
     $(field_dict[:fb_res])
     """
@@ -408,8 +412,8 @@ Keywords correspond to the struct's fields.
                                                      clr::AbstractClusteringResult,
                                                      ri::BaseRM_VecBaseRM,
                                                      ro::BaseRM_VecBaseRM,
-                                                     scai::Option{<:Scalariser},
-                                                     scao::Option{<:Scalariser},
+                                                     scai::Option{<:AbstractScalariser},
+                                                     scao::Option{<:AbstractScalariser},
                                                      fb::Option{<:OptE_Opt_FbChain})
         return new{typeof(hr), typeof(clr), typeof(fb)}(hr, clr, ri, ro, scai, scao, fb)
     end
@@ -417,8 +421,8 @@ end
 function HierarchicalEqualRiskContributionResult(; hr::HierarchicalResult,
                                                  clr::AbstractClusteringResult,
                                                  ri::BaseRM_VecBaseRM, ro::BaseRM_VecBaseRM,
-                                                 scai::Option{<:Scalariser},
-                                                 scao::Option{<:Scalariser},
+                                                 scai::Option{<:AbstractScalariser},
+                                                 scao::Option{<:AbstractScalariser},
                                                  fb::Option{<:OptE_Opt_FbChain})::HierarchicalEqualRiskContributionResult
     return HierarchicalEqualRiskContributionResult(hr, clr, ri, ro, scai, scao, fb)
 end
@@ -475,7 +479,7 @@ $(DocStringExtensions.FIELDS)
         wb::TD_Option{<:WbE_Wb} = WeightBounds(),
         fees::TD_Option{<:FeesE_Fees} = nothing,
         sets::TD_Option{<:UniverseSets} = nothing,
-        wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+        wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
         strict::Bool = false,
         cache::Option{<:ReturnsBufferState} = nothing
     ) -> HierarchicalOptimiser
@@ -524,21 +528,21 @@ HierarchicalOptimiser
       pe ┼ EmpiricalPrior
          │           ce ┼ PortfolioOptimisersCovariance
          │              │   ce ┼ Covariance
-         │              │      │    me ┼ SimpleExpectedReturns
-         │              │      │       │   w ┴ nothing
-         │              │      │    ce ┼ GeneralCovariance
-         │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-         │              │      │       │    w ┴ nothing
-         │              │      │   alg ┼ FullMoment()
-         │              │      │     w ┴ nothing
+         │              │      │          me ┼ SimpleExpectedReturns
+         │              │      │             │   w ┴ nothing
+         │              │      │          ce ┼ GeneralCovariance
+         │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+         │              │      │             │    w ┴ nothing
+         │              │      │   deviation ┼ FullDeviation()
+         │              │      │           w ┴ nothing
          │              │   mp ┼ MatrixProcessing
-         │              │      │     pdm ┼ PositiveDefinite
-         │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-         │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-         │              │      │      dn ┼ nothing
-         │              │      │      dt ┼ nothing
-         │              │      │     alg ┼ nothing
-         │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+         │              │      │      pdm ┼ PositiveDefinite
+         │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+         │              │      │       dn ┼ nothing
+         │              │      │       dt ┼ nothing
+         │              │      │   custom ┼ nothing
+         │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
          │           me ┼ SimpleExpectedReturns
          │              │   w ┴ nothing
          │      horizon ┼ nothing
@@ -551,13 +555,13 @@ HierarchicalOptimiser
     fees ┼ nothing
     sets ┼ nothing
       wf ┼ IterativeWeightFinaliser
-         │   iter ┴ Int64: 100
+         │   max_iters ┴ Int64: 100
   strict ┴ Bool: false
 ```
 
 # Related
 
-  - [`BaseClusteringOptimisationEstimator`](@ref)
+  - [`AbstractBaseClusteringOptimisationEstimator`](@ref)
   - [`HierarchicalRiskParity`](@ref)
   - [`HierarchicalEqualRiskContribution`](@ref)
   - [`SchurComplementHierarchicalRiskParity`](@ref)
@@ -565,7 +569,8 @@ HierarchicalOptimiser
   - [`port_opt_view`](@ref)
   - [`obs_weights_view`](@ref)
 """
-@propagatable @concrete struct HierarchicalOptimiser <: BaseClusteringOptimisationEstimator
+@propagatable @concrete struct HierarchicalOptimiser <:
+                               AbstractBaseClusteringOptimisationEstimator
     """
     $(field_dict[:pe])
     """
@@ -601,7 +606,7 @@ HierarchicalOptimiser
     function HierarchicalOptimiser(pe::Onl{<:TD{<:PrE_Pr}}, slv::Option{<:Slv_VecSlv},
                                    wb::TD_Option{<:WbE_Wb}, fees::TD_Option{<:FeesE_Fees},
                                    sets::TD_Option{<:UniverseSets},
-                                   wf::TD{<:WeightFinaliser}, strict::Bool,
+                                   wf::TD{<:AbstractWeightFinaliser}, strict::Bool,
                                    cache::Option{<:ReturnsBufferState})
         if name_keyed(wb) || name_keyed(wf)
             @argcheck(!isnothing(sets), IsNothingError("sets cannot be nothing"))
@@ -620,7 +625,7 @@ function HierarchicalOptimiser(; pe::Onl{<:TD{<:PrE_Pr}} = EmpiricalPrior(),
                                wb::TD_Option{<:WbE_Wb} = WeightBounds(),
                                fees::TD_Option{<:FeesE_Fees} = nothing,
                                sets::TD_Option{<:UniverseSets} = nothing,
-                               wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+                               wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
                                strict::Bool = false,
                                cache::Option{<:ReturnsBufferState} = nothing)::HierarchicalOptimiser
     return HierarchicalOptimiser(pe, slv, wb, fees, sets, wf, strict, cache)
@@ -631,7 +636,7 @@ end
 """
     reader_frames(opt::HierarchicalOptimiser, path::AbstractString, refit::Bool) -> ReturnsFrames
     group_frames(opt::HierarchicalOptimiser) -> ReturnsFrames
-    group_frames(est::ClusteringOptimisationEstimator) -> ReturnsFrames
+    group_frames(est::AbstractClusteringOptimisationEstimator) -> ReturnsFrames
 
 Walk the readers of a hierarchical head, for the warning of a forgotten raw reader and the gap rule of the head.
 
@@ -660,7 +665,7 @@ end
 function group_frames(opt::HierarchicalOptimiser)
     return field_frames(opt, "", refits_regression(opt.pe))
 end
-function group_frames(est::ClusteringOptimisationEstimator)
+function group_frames(est::AbstractClusteringOptimisationEstimator)
     return field_frames(est, "", refits_regression(est.opt.pe))
 end
 """
@@ -785,7 +790,7 @@ function update_time_dependent_estimator(opt::HierarchicalOptimiser,
                           (; wf = update_time_dependent_estimator(opt.wf, ctx, all_binds)))
 end
 """
-    unitary_expected_risks(r::OptimisationRiskMeasure, X::MatNum,
+    unitary_expected_risks(r::AbstractOptimisationRiskMeasure, X::MatNum,
                            fees::Option{<:Fees} = nothing) -> Vector
     unitary_expected_risks(rs::VecOptRM, X::MatNum,
                            fees::Option{<:Fees} = nothing) -> Vector{<:Vector}
@@ -837,7 +842,7 @@ A vector of measures runs these steps for each measure. It then widens the vecto
   - [`HierarchicalRiskParity`](@ref)
   - [`HierarchicalEqualRiskContribution`](@ref)
 """
-function unitary_expected_risks(r::OptimisationRiskMeasure, X::MatNum,
+function unitary_expected_risks(r::AbstractOptimisationRiskMeasure, X::MatNum,
                                 fees::Option{<:Fees} = nothing)
     # The weights take the element type of the returns, and `map` takes the type of the
     # risks from the values `expected_risk` returns.
@@ -855,7 +860,7 @@ function unitary_expected_risks(rs::VecOptRM, X::MatNum, fees::Option{<:Fees} = 
     return convert(Vector{Vector{T}}, rks)
 end
 """
-    unitary_expected_risks!(wk::VecNum, rk::VecNum, r::OptimisationRiskMeasure,
+    unitary_expected_risks!(wk::VecNum, rk::VecNum, r::AbstractOptimisationRiskMeasure,
                             X::MatNum, fees::Option{<:Fees} = nothing) -> Nothing
 
 Write the expected risk of each asset held alone into `rk`.
@@ -885,7 +890,7 @@ This is the in-place form of [`unitary_expected_risks`](@ref), which states the 
   - [`HierarchicalRiskParity`](@ref)
   - [`HierarchicalEqualRiskContribution`](@ref)
 """
-function unitary_expected_risks!(wk::VecNum, rk::VecNum, r::OptimisationRiskMeasure,
+function unitary_expected_risks!(wk::VecNum, rk::VecNum, r::AbstractOptimisationRiskMeasure,
                                  X::MatNum, fees::Option{<:Fees} = nothing)
     fill!(rk, zero(eltype(rk)))
     for i in eachindex(wk)

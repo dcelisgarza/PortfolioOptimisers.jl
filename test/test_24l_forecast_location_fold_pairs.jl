@@ -37,7 +37,7 @@ function StatsBase.fit(ce::PairRobust, X::FP.MatNum; dims::Int = 1, mean = nothi
     n = size(X, 1)
     mu = isnothing(mean) ? [median(view(X, :, j)) for j in axes(X, 2)] : vec(mean)
     return FP.RobustCovarianceResult(; mu = mu, sigma = (X .- mu')' * (X .- mu') ./ n,
-                                     d2 = ones(n), w = ones(n), outlier = falses(n),
+                                     d2 = ones(n), w = ones(n), outliers = falses(n),
                                      intensity = nothing)
 end
 pair_same(a, b; rtol = 1e-8) = isapprox(a, b; rtol = rtol, nans = true)
@@ -94,7 +94,7 @@ end
                         (ThresholdedCovariance(; ce = PairRobust()), false),
                         (PortfolioOptimisersCovariance(; ce = fp_robust_centre()), false),
                         (GerberCovariance(; ve = centred), false),
-                        (Covariance(; alg = SemiMoment()), false),
+                        (Covariance(; deviation = DownsideDeviation()), false),
                         (StatsBase.SimpleCovariance(; corrected = true), false))
         @test FP.supports_partial_fit(ce) == folds
         rtol = isa(ce, GraphicalLassoCovariance) ? 1e-6 : 1e-8
@@ -107,9 +107,9 @@ end
 @testset "A bare prior over each other family of `me` (#3187)" begin
     robust_prior = EmpiricalPrior(; me = fp_robust_me())
     for (me, folds) in
-        ((PriorExpectedReturns(; pe = EmpiricalPrior(), rule = FoldOnStep()), true),
+        ((PriorExpectedReturns(; pe = EmpiricalPrior(), step_rule = FoldOnStep()), true),
          (PriorExpectedReturns(; pe = robust_prior), false),
-         (PriorExpectedReturns(; pe = robust_prior, rule = FoldOnStep()), true),
+         (PriorExpectedReturns(; pe = robust_prior, step_rule = FoldOnStep()), true),
          (MedianExpectedReturns(), false),
          (ExcessExpectedReturns(; me = fp_robust_me(), rf = 1e-4), false))
         @test FP.supports_partial_fit(me) == folds

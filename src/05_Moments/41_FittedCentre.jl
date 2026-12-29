@@ -97,10 +97,10 @@ function fitted_centre_estimator(cel, ce::Covariance, mean)
         cel
     end
 end
-# A `SemiMoment` fits its inner estimator about zero, which is a known centre, so it has no
+# A `DownsideDeviation` fits its inner estimator about zero, which is a known centre, so it has no
 # method here.
 function fitted_centre_estimator(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
-                                           Covariance{<:Any, <:Any, <:FullMoment},
+                                           Covariance{<:Any, <:Any, <:FullDeviation},
                                            CorrelationCovariance, ImpliedVolatility,
                                            WindowedCovariance, GeodesicShrinkageCovariance},
                                  ddof::Integer)

@@ -64,7 +64,7 @@ A node whose largest absolute `total` and largest `gross` are less than `weight_
   - `title`: The title of the report.
   - `groups`, `group`: The group of each prediction, an `AbstractString` or `nothing`, or `nothing` for no groups. A group is a label of the caller.
   - `meta`: The labels of each entry, each a vector of pairs `label => value` or `nothing`, or `nothing` for none. The second method takes the labels of its one entry.
-  - `allocs`, `alloc`: The finite allocation result of each prediction, a [`FiniteAllocationOptimisationResult`](@ref) or `nothing`, or `nothing` for none.
+  - `allocs`, `alloc`: The finite allocation result of each prediction, an [`AbstractFiniteAllocationOptimisationResult`](@ref) or `nothing`, or `nothing` for none.
   - `sets`: The [`UniverseSets`](@ref) of every prediction, or the sets of each prediction, a `UniverseSets` or `nothing`, or `nothing` for no Exposure section.
   - `taxonomy`: The names of the taxonomy columns of `sets`, as stated in `# The Exposure section`. An empty vector gives no Exposure section.
   - `dependency`: The pairs of the section "Dependency exposure", as stated in `# The Dependency exposure section`. An empty collection gives no section.
@@ -398,7 +398,9 @@ A figure is a column of the summary table other than the keys and the dates. For
   - [`performance_summary`](@ref)
 """
 function distribution_table(rows::DataFrames.AbstractDataFrame)
-    figs = [c for c in names(rows) if !(c in ("name", "path", "member", "date0", "date1"))]
+    figs = [c
+            for c in names(rows)
+            if !(c in ("name", "path", "member", "ts_first", "ts_last"))]
     q = [0, 0.25, 0.5, 0.75, 1]
     stats = map(figs) do c
         v = [x for x in rows[!, c] if x isa Real && isfinite(x)]
@@ -588,8 +590,8 @@ function exposure_section(sets::UniverseSets, key::AbstractString, ws::AbstractV
 end
 """
     allocation_weights(pred::AbstractPredictionResult, alloc::Nothing)
-    allocation_weights(pred::PredictionResult, alloc::FiniteAllocationOptimisationResult)
-    allocation_weights(pred::MultiPeriodPredictionResult, alloc::FiniteAllocationOptimisationResult)
+    allocation_weights(pred::PredictionResult, alloc::AbstractFiniteAllocationOptimisationResult)
+    allocation_weights(pred::MultiPeriodPredictionResult, alloc::AbstractFiniteAllocationOptimisationResult)
 
 The realised weights of a finite allocation on the names of the portfolio that it allocates, or `nothing` when the entry has no allocation.
 
@@ -613,11 +615,11 @@ function allocation_weights(::AbstractPredictionResult, ::Nothing)
     return nothing
 end
 function allocation_weights(pred::PredictionResult,
-                            alloc::FiniteAllocationOptimisationResult)
+                            alloc::AbstractFiniteAllocationOptimisationResult)
     return first(prediction_weights(pred)), alloc.w
 end
 function allocation_weights(pred::MultiPeriodPredictionResult,
-                            alloc::FiniteAllocationOptimisationResult)
+                            alloc::AbstractFiniteAllocationOptimisationResult)
     return allocation_weights(last(pred.pred), alloc)
 end
 """
@@ -833,9 +835,9 @@ function exposure_row_table(groups::AbstractVector, sums::AbstractVector,
 end
 """
     report_allocation(pred::AbstractPredictionResult, alloc::Nothing)
-    report_allocation(pred::PredictionResult, alloc::FiniteAllocationOptimisationResult)
-    report_allocation(pred::MultiPeriodPredictionResult, alloc::FiniteAllocationOptimisationResult)
-    report_allocation(pred::PopulationPredictionResult, alloc::FiniteAllocationOptimisationResult)
+    report_allocation(pred::PredictionResult, alloc::AbstractFiniteAllocationOptimisationResult)
+    report_allocation(pred::MultiPeriodPredictionResult, alloc::AbstractFiniteAllocationOptimisationResult)
+    report_allocation(pred::PopulationPredictionResult, alloc::AbstractFiniteAllocationOptimisationResult)
 
 The Allocation section of the entry of one prediction, or `nothing` when the entry has no allocation.
 
@@ -867,7 +869,7 @@ function report_allocation(::AbstractPredictionResult, ::Nothing)
     return nothing
 end
 function report_allocation(pred::PredictionResult,
-                           alloc::FiniteAllocationOptimisationResult)
+                           alloc::AbstractFiniteAllocationOptimisationResult)
     names = first(prediction_weights(pred))
     @argcheck(length(alloc.shares) == length(names),
               DimensionMismatch("the allocation carries $(length(alloc.shares)) shares, and the portfolio that it allocates holds $(length(names)) assets"))
@@ -881,11 +883,11 @@ function report_allocation(pred::PredictionResult,
                                                          sortable = true)])
 end
 function report_allocation(pred::MultiPeriodPredictionResult,
-                           alloc::FiniteAllocationOptimisationResult)
+                           alloc::AbstractFiniteAllocationOptimisationResult)
     return report_allocation(last(pred.pred), alloc)
 end
 function report_allocation(::PopulationPredictionResult,
-                           ::FiniteAllocationOptimisationResult)
+                           ::AbstractFiniteAllocationOptimisationResult)
     return throw(ArgumentError("a population holds no single portfolio to hold, so it has no allocation: allocate one of its paths, and report that path"))
 end
 

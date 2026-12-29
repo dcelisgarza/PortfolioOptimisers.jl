@@ -49,7 +49,7 @@ function parity_exposure_case(; fx = parity_small_panel(),
     T = size(amsk, 1)
     ccys = ["EUR", "JPY", "USD"]
     pf = [[NumericPanelInput(; name = n, vals = vals[n],
-                             alg = ForwardPanelFill(; val = 0.0))
+                             fill = ForwardPanelFill(; val = 0.0))
            for n in [names; "benchmark_weights"]];
           CategoricalPanelInput(; name = "industry", vals = repeat(permutedims(fx.ind), T));
           CategoricalPanelInput(; name = "currency",
@@ -128,10 +128,10 @@ function parity_neutralise_prior(; neutralise = nothing,
     pe = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
                         ce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred(),
                                                                  debias = nothing,
-                                                                 regime_lohi_mult = (0.7,
-                                                                                     1.6)))
+                                                                 regime_mult_bounds = (0.7,
+                                                                                       1.6)))
     return CrossSectionalFactorPrior(; lambda = 1, factors = factors,
-                                     neutralise = neutralise, minra = 5, pe = pe,
+                                     neutralise = neutralise, min_assets = 5, pe = pe,
                                      ve = PARITY_VE)
 end
 
@@ -174,11 +174,11 @@ end
         a = [1.0, 1.0, 2.0, 2.0]
         b = [1.0, 2.0, 3.0, 4.0]
         p = [2, 1, 4, 3]
-        @test PO.cs_spearman_correlation(a, b) ≈ 4 / sqrt(20) rtol = 1e-15
-        @test PO.cs_spearman_correlation(a[p], b[p]) ≈ 4 / sqrt(20) rtol = 1e-15
-        @test PO.cs_spearman_correlation(a, b; ties = :ordinal) == 1.0
-        @test PO.cs_spearman_correlation(a[p], b[p]; ties = :ordinal) ≈ 0.6 rtol = 1e-15
-        @test isnan(PO.cs_spearman_correlation(fill(1.0, 5), collect(1.0:5.0)))
+        @test PO.cross_sectional_spearman_correlation(a, b) ≈ 4 / sqrt(20) rtol = 1e-15
+        @test PO.cross_sectional_spearman_correlation(a[p], b[p]) ≈ 4 / sqrt(20) rtol = 1e-15
+        @test PO.cross_sectional_spearman_correlation(a, b; ties = :ordinal) == 1.0
+        @test PO.cross_sectional_spearman_correlation(a[p], b[p]; ties = :ordinal) ≈ 0.6 rtol = 1e-15
+        @test isnan(PO.cross_sectional_spearman_correlation(fill(1.0, 5), collect(1.0:5.0)))
     end
 
     # `parity_exposure_case()`, the members of `parity_exposures()`, one column per member, `vec`
@@ -282,9 +282,9 @@ end
         base = ["market" => ConstantExposure(), "style1" => parity_passthrough("style1")]
         po = prior(parity_neutralise_prior(; factors = [base; "macro" => obs]), rd)
         r = rd.E[:, findfirst(isequal("MACRO"), rd.ne)]
-        n = size(po.fpr.X, 1)
+        n = size(po.f_pr.X, 1)
         @test po.rr.nf == ["market", "style1", "macro"]
-        @test po.fpr.X[:, 3] == r[(end - n + 1):end]
+        @test po.f_pr.X[:, 3] == r[(end - n + 1):end]
         # The exposure of the wrapped member: the passthrough of `style2`, NaN outside the active
         # mask. A composite outside a prior reads a `benchmark_weights` field that the prior writes,
         # so the Descriptor gives it here.
@@ -466,8 +466,8 @@ const PARITY_CS_WEIGHT_CASES = ["Cap00" => (0.0, 0.0, 20.0, (0.025, 0.975)),
 function parity_cs_weights(fx, (p, lambda, ratio, wins);
                            ve = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(),
                                                                   debias = nothing,
-                                                                  regime_lohi_mult = (0.7,
-                                                                                      1.6)))
+                                                                  regime_mult_bounds = (0.7,
+                                                                                        1.6)))
     alg = if iszero(lambda)
         MarketCapWeights(; p = p)
     else
@@ -475,11 +475,12 @@ function parity_cs_weights(fx, (p, lambda, ratio, wins);
         BlendedInverseVarianceWeights(; p = p, lambda = lambda, ratio = ratio, wins = wins,
                                       inverse_variance_fill = ZeroInverseVarianceFill())
     end
-    W0 = PortfolioOptimisers.cs_weights_initial(alg, iszero(p) ? nothing : fx.mcap, fx.msk)
+    W0 = PortfolioOptimisers.cross_sectional_weights_initial(alg,
+                                                             iszero(p) ? nothing : fx.mcap,
+                                                             fx.msk)
     W1 = if PortfolioOptimisers.needs_second_pass(alg)
-        PortfolioOptimisers.cs_weights_refine(alg, W0, fx.eps, ve, fx.msk;
-                                              estimation_mask = fx.emsk,
-                                              active_mask = fx.amsk)
+        PortfolioOptimisers.cross_sectional_weights_refine(alg, W0, fx.eps, ve, fx.msk;
+                                                           emsk = fx.emsk, amsk = fx.amsk)
     else
         W0
     end
@@ -539,7 +540,7 @@ end
         # The weighted coefficient of determination of each observation, and its mean. The
         # oracle's per-observation value is its own score of a one-observation model. Measured
         # maxrel 1.8e-15 and 2.3e-16.
-        @test parity_compare(cs_regression_r2(csr, d.Z, d.X, d.W),
+        @test parity_compare(cross_sectional_regression_r2(csr, d.Z, d.X, d.W),
                              vec(loadl("Dense", "R2")); name = "Dense r2").ok
         @test parity_compare([mean_cross_sectional_regression_r2(csr, d.Z, d.X, d.W)],
                              vec(loadl("Dense", "Score")); name = "Dense score").ok
@@ -579,7 +580,7 @@ end
         @test parity_compare(csr.eps, loadl("Deficient", "Eps"); scale = :array,
                              name = "Deficient eps").ok
         # The empty observation has no ratio on either side. Measured maxrel 7.0e-16.
-        r2 = cs_regression_r2(csr, q.Z, q.X, q.W)
+        r2 = cross_sectional_regression_r2(csr, q.Z, q.X, q.W)
         @test parity_compare(r2, vec(loadl("Deficient", "R2")); name = "Deficient r2").ok
         @test isnan(r2[3])
         # The oracle's external-regressor member refuses the empty observation, and so does ours.
@@ -625,7 +626,7 @@ end
         # Every member that solves the design itself stays near the exact answer. Measured
         # 8.8e-11, and 2.4e-10 for the pseudo-inverse.
         for alg in (UncheckedSolve(), RankDeficiencyRefusal(), MinimumNormSolve())
-            @test relerr(cross_sectional_regression(lin(; alg = alg), s.Z, s.X, s.W).f) <
+            @test relerr(cross_sectional_regression(lin(; solve = alg), s.Z, s.X, s.W).f) <
                   1e-9
         end
     end
@@ -634,7 +635,7 @@ end
         d = parity_cs_dense()
         q = parity_cs_deficient()
         c = parity_cs_collinear()
-        fit(alg, x) = cross_sectional_regression(lin(; alg = alg), x.Z, x.X, x.W).f
+        fit(alg, x) = cross_sectional_regression(lin(; solve = alg), x.Z, x.X, x.W).f
         # A full-rank design: the four members agree. Measured maxrel 2.9e-15.
         f0 = fit(PseudoInverseFallback(), d)
         for alg in (UncheckedSolve(), RankDeficiencyRefusal(), MinimumNormSolve())
@@ -697,10 +698,10 @@ end
         stored = parity_load("BlendedInverseVarianceWeights", "Blend05Tiny", "W1")
         # The floor of the variance is off, so the inverse is infinite, as in the oracle.
         ve = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(), debias = nothing,
-                                               regime_lohi_mult = (0.7, 1.6), min_val = 0.0)
+                                               regime_mult_bounds = (0.7, 1.6),
+                                               min_val = 0.0)
         wz = parity_cs_weights_fixture(; zero = true)
-        V = PortfolioOptimisers.variance_series(ve, wz.eps; estimation_mask = wz.emsk,
-                                                active_mask = wz.amsk)
+        V = PortfolioOptimisers.variance_series(ve, wz.eps; emsk = wz.emsk, amsk = wz.amsk)
         IV = PortfolioOptimisers.cross_sectional_lagged_inverse(V, wz.msk, nothing)
         @test count(isinf, view(IV, :, 2)) == 20
         W1 = parity_cs_weights(wz, cfg; ve = ve).W1
@@ -723,8 +724,9 @@ end
     # inverse-variance part, and each finite entry none.
     @testset "Half or more zero idiosyncratic variances: the limit" begin
         alg = BlendedInverseVarianceWeights(; p = 1.0, lambda = 0.5)
-        blend(IV, W0) = PortfolioOptimisers.cs_weights_blend(alg, W0, copy(IV),
-                                                             trues(size(IV)), nothing)
+        blend(IV, W0) = PortfolioOptimisers.cross_sectional_weights_blend(alg, W0, copy(IV),
+                                                                          trues(size(IV)),
+                                                                          nothing)
         cap = [0.1 0.2 0.3 0.4]
         r = blend([1.0 2.0 Inf Inf], cap)
         @test r ≈ 0.5 .* cap .+ 0.5 .* [0.0 0.0 0.5 0.5] rtol = 1e-15
@@ -760,11 +762,11 @@ end
         # The full weight step against the oracle, which refuses an infinity, on the residuals
         # `1e-100` times the shared series. Our answers at zero and at 1e-100 are both its limit.
         ve = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(), debias = nothing,
-                                               regime_lohi_mult = (0.7, 1.6), min_val = 0.0)
+                                               regime_mult_bounds = (0.7, 1.6),
+                                               min_val = 0.0)
         cfg = ("Blend05" => (0.5, 0.5, 20.0, (0.025, 0.975)))[2]
         hz = parity_cs_weights_half()
-        V = PortfolioOptimisers.variance_series(ve, hz.eps; estimation_mask = hz.emsk,
-                                                active_mask = hz.amsk)
+        V = PortfolioOptimisers.variance_series(ve, hz.eps; emsk = hz.emsk, amsk = hz.amsk)
         IV = PortfolioOptimisers.cross_sectional_lagged_inverse(V, hz.msk, nothing)
         rows = [t for t in axes(IV, 1) if any(isinf, view(IV, t, :))]
         @test length(rows) == 20
@@ -792,7 +794,7 @@ end
 
     @testset "The weights inside the prior, at parity" begin
         # Each stored case is the fit of `parity_small_panel()` with a market factor, the two
-        # passthrough styles and `minra = 5`, under the weight policy the case names. The factor
+        # passthrough styles and `min_assets = 5`, under the weight policy the case names. The factor
         # covariance and the idiosyncratic variance clip their regime multiplier to (0.7, 1.6),
         # and the variance has no floor, as the oracle's defaults state. Both are set here, so
         # the defaults of the prior, which #1383 measures, do not move these cases. The outputs
@@ -808,10 +810,11 @@ end
                             ce = RegimeAdjustedExpWeightedCovariance(;
                                                                      centring = PreCentred(),
                                                                      debias = nothing,
-                                                                     regime_lohi_mult = (0.7,
-                                                                                         1.6)))
+                                                                     regime_mult_bounds = (0.7,
+                                                                                           1.6)))
         ve = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(), debias = nothing,
-                                               regime_lohi_mult = (0.7, 1.6), min_val = 0.0)
+                                               regime_mult_bounds = (0.7, 1.6),
+                                               min_val = 0.0)
         # Asset 4 is in its warm-up at the latest observation: both sides state its mean and
         # its covariances, and neither states its variance (#1384).
         load(c, o) = parity_load("CrossSectionalFactorPrior", c, o)
@@ -826,8 +829,9 @@ end
                                             BlendedInverseVarianceWeights(; p = 1.0, lambda = 0.5,
                                                                           inverse_variance_fill = ZeroInverseVarianceFill()),
                                         "WeightsCap10" => MarketCapWeights(; p = 1.0))
-            pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors, minra = 5,
-                                                 wa = wa, pe = pe, ve = ve), fx.rd)
+            pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
+                                                 min_assets = 5, wa = wa, pe = pe, ve = ve),
+                       fx.rd)
             # Measured maxrel 4.5e-14, 1.2e-15, 1.9e-15 and 3.9e-14 at most.
             @test parity_compare(pr.rr.csr.f, load(c, "FactorReturns"); name = "$(c) f").ok
             @test parity_compare(pr.rr.rw, load(c, "RegressionWeights"); name = "$(c) rw").ok
@@ -854,7 +858,7 @@ end
         only(filter(f -> f.name == "market_cap", fx.rd.pnl.pf)).vals[46, 8] = NaN
         pr = prior(CrossSectionalFactorPrior(; lambda = 1,
                                              factors = ["market" => ConstantExposure()],
-                                             minra = 5,
+                                             min_assets = 5,
                                              wa = BlendedInverseVarianceWeights(;
                                                                                 lambda = 0.5)),
                    fx.rd)
@@ -865,8 +869,8 @@ end
         @test isapprox(sum(pr.rr.rw[46, :]), 1; rtol = 1e-12)
         @test all(isfinite, pr.rr.csr.f)
         # The weight policy alone refuses the capitalisation of an eligible pair, and names it.
-        @test_throws DomainError PortfolioOptimisers.cs_weights_initial(MarketCapWeights(),
-                                                                        [NaN 1.0],
-                                                                        [true true])
+        @test_throws DomainError PortfolioOptimisers.cross_sectional_weights_initial(MarketCapWeights(),
+                                                                                     [NaN 1.0],
+                                                                                     [true true])
     end
 end

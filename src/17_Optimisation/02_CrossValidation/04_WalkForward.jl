@@ -10,13 +10,13 @@ Walk-forward estimators split time series data into sequential training and test
   - [`IndexWalkForward`](@ref)
   - [`DateWalkForward`](@ref)
   - [`WalkForwardResult`](@ref)
-  - [`SequentialCrossValidationEstimator`](@ref)
+  - [`AbstractSequentialCrossValidationEstimator`](@ref)
 """
-abstract type WalkForwardEstimator <: SequentialCrossValidationEstimator end
+abstract type AbstractWalkForwardEstimator <: AbstractSequentialCrossValidationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Result type produced by [`WalkForwardEstimator`](@ref) subtypes after splitting time series data.
+Result type produced by [`AbstractWalkForwardEstimator`](@ref) subtypes after splitting time series data.
 
 Stores the train and test index vectors for each fold of the walk-forward cross-validation.
 
@@ -38,12 +38,12 @@ Keywords correspond to the struct's fields.
 
 # Related
 
-  - [`WalkForwardEstimator`](@ref)
+  - [`AbstractWalkForwardEstimator`](@ref)
   - [`IndexWalkForward`](@ref)
   - [`DateWalkForward`](@ref)
-  - [`SequentialCrossValidationResult`](@ref)
+  - [`AbstractSequentialCrossValidationResult`](@ref)
 """
-@concrete struct WalkForwardResult <: SequentialCrossValidationResult
+@concrete struct WalkForwardResult <: AbstractSequentialCrossValidationResult
     """
     $(field_dict[:train_idx])
     """
@@ -66,20 +66,21 @@ function WalkForwardResult(; train_idx::VecVecInt, test_idx::VecVecInt)::WalkFor
     return WalkForwardResult(train_idx, test_idx)
 end
 """
-    const WalkForward_Onl = Union{WalkForwardEstimator, Online{<:WalkForwardEstimator}}
+    const WalkForward_Onl = Union{AbstractWalkForwardEstimator, Online{<:AbstractWalkForwardEstimator}}
 
 Alias for a walk-forward scheme, plain or an Online Scheme.
 
-An Online Scheme is an [`Online`](@ref) around a walk-forward, built by the scheme's function constructor — [`OnlineIndexWalkForward`](@ref), [`OnlineDateWalkForward`](@ref), [`OnlineHindsightSplit`](@ref). It is not a [`WalkForwardEstimator`](@ref) by supertype, because a struct has one, so every bound that admits a walk-forward is written on this alias and the wrapped form reaches the same methods as the plain one. `split`, `n_splits` and [`fold_evaluation`](@ref) forward to the wrapped scheme; [`folds_are_stepped`](@ref) is where the two differ.
+An Online Scheme is an [`Online`](@ref) around a walk-forward, built by the scheme's function constructor — [`OnlineIndexWalkForward`](@ref), [`OnlineDateWalkForward`](@ref), [`OnlineHindsightSplit`](@ref). It is not an [`AbstractWalkForwardEstimator`](@ref) by supertype, because a struct has one, so every bound that admits a walk-forward is written on this alias and the wrapped form reaches the same methods as the plain one. `split`, `n_splits` and [`fold_evaluation`](@ref) forward to the wrapped scheme; [`folds_are_stepped`](@ref) is where the two differ.
 
 # Related
 
-  - [`WalkForwardEstimator`](@ref)
+  - [`AbstractWalkForwardEstimator`](@ref)
   - [`Online`](@ref)
   - [`CVE_Onl`](@ref)
   - [`WFCVER`](@ref)
 """
-const WalkForward_Onl = Union{WalkForwardEstimator, Online{<:WalkForwardEstimator}}
+const WalkForward_Onl = Union{AbstractWalkForwardEstimator,
+                              Online{<:AbstractWalkForwardEstimator}}
 """
     const WFCVER = Union{WalkForward_Onl, WalkForwardResult}
 
@@ -92,21 +93,21 @@ Alias for a walk-forward cross-validation scheme, plain or online, or its result
 """
 const WFCVER = Union{WalkForward_Onl, WalkForwardResult}
 """
-    const OptCVE_Onl = Union{OptimisationCrossValidationEstimator, Online{<:WalkForwardEstimator}}
+    const OptCVE_Onl = Union{AbstractOptimisationCrossValidationEstimator, Online{<:AbstractWalkForwardEstimator}}
 
 Alias for the schemes that the `cv` field of a meta-optimiser takes: an optimisation cross-validation scheme, plain or an Online Scheme.
 
-[`NestedClustered`](@ref) and [`Stacking`](@ref) bind their `cv` field to it, and [`predict_outer_returns`](@ref) dispatches on it. It takes no split result, because an estimator holds no result. An Online Scheme is an [`Online`](@ref) around a walk-forward, so it is not an [`OptimisationCrossValidationEstimator`](@ref) by supertype, and the alias names it.
+[`NestedClustered`](@ref) and [`Stacking`](@ref) bind their `cv` field to it, and [`predict_outer_returns`](@ref) dispatches on it. It takes no split result, because an estimator holds no result. An Online Scheme is an [`Online`](@ref) around a walk-forward, so it is not an [`AbstractOptimisationCrossValidationEstimator`](@ref) by supertype, and the alias names it.
 
 # Related
 
-  - [`OptimisationCrossValidationEstimator`](@ref)
+  - [`AbstractOptimisationCrossValidationEstimator`](@ref)
   - [`WalkForward_Onl`](@ref)
   - [`CVE_Onl`](@ref)
   - [`predict_outer_returns`](@ref)
 """
-const OptCVE_Onl = Union{OptimisationCrossValidationEstimator,
-                         Online{<:WalkForwardEstimator}}
+const OptCVE_Onl = Union{AbstractOptimisationCrossValidationEstimator,
+                         Online{<:AbstractWalkForwardEstimator}}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -183,7 +184,7 @@ IndexWalkForward
 
   - [`cross_val_predict`](@ref)
   - [`search_cross_validation`](@ref)
-  - [`WalkForwardEstimator`](@ref)
+  - [`AbstractWalkForwardEstimator`](@ref)
   - [`WalkForwardResult`](@ref)
   - [`OnlineIndexWalkForward`](@ref)
   - [`n_splits`](@ref)
@@ -193,7 +194,7 @@ IndexWalkForward
   - $(ref_dict[:cajas2025]) Section 15.1.
   - $(ref_dict[:lopezdeprado2018]) Chapter 7.
 """
-@concrete struct IndexWalkForward <: WalkForwardEstimator
+@concrete struct IndexWalkForward <: AbstractWalkForwardEstimator
     """
     $(field_dict[:train_size])
     """
@@ -431,7 +432,7 @@ reaches a [`DateWalkForward`](@ref) through its `adjuster` field, whose type bou
 
 # Interfaces
 
-To implement a new date adjuster, subtype `DateAdjusterEstimator` and make an instance callable as below.
+To implement a new date adjuster, subtype `AbstractDateAdjusterEstimator` and make an instance callable as below.
 
 ## Call
 
@@ -451,7 +452,7 @@ To implement a new date adjuster, subtype `DateAdjusterEstimator` and make an in
 A date adjuster that moves a date on a weekend to the next Monday.
 
 ```jldoctest
-julia> struct NextWeekday <: PortfolioOptimisers.DateAdjusterEstimator end
+julia> struct NextWeekday <: PortfolioOptimisers.AbstractDateAdjusterEstimator end
 
 julia> function (::NextWeekday)(dates)
            return unique!([Dates.dayofweek(d) > 5 ? d + Dates.Day(8 - Dates.dayofweek(d)) : d
@@ -474,7 +475,7 @@ NextWeekday()
   - [`walk_forward_date_range`](@ref)
   - [`date_index_positions`](@ref)
 """
-abstract type DateAdjusterEstimator <: AbstractEstimator end
+abstract type AbstractDateAdjusterEstimator <: AbstractEstimator end
 """
     const DatesUnionPeriod = Union{Dates.Period, Dates.CompoundPeriod}
 
@@ -502,18 +503,18 @@ Matches either a plain integer (number of observations) or a date period ([`Date
 """
 const IntPeriodDateRange = Union{Integer, DatesUnionPeriod}
 """
-    const DateAdjType = Union{Function, DateAdjusterEstimator}
+    const DateAdjType = Union{Function, AbstractDateAdjusterEstimator}
 
 Alias for a date adjustment function or estimator.
 
-Matches either a plain `Function` or a [`DateAdjusterEstimator`](@ref) for adjusting dates in walk-forward cross-validation.
+Matches either a plain `Function` or an [`AbstractDateAdjusterEstimator`](@ref) for adjusting dates in walk-forward cross-validation.
 
 # Related
 
-  - [`DateAdjusterEstimator`](@ref)
+  - [`AbstractDateAdjusterEstimator`](@ref)
   - [`DateWalkForward`](@ref)
 """
-const DateAdjType = Union{Function, DateAdjusterEstimator}
+const DateAdjType = Union{Function, AbstractDateAdjusterEstimator}
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -632,7 +633,7 @@ DateWalkForward
 
   - [`cross_val_predict`](@ref)
   - [`search_cross_validation`](@ref)
-  - [`WalkForwardEstimator`](@ref)
+  - [`AbstractWalkForwardEstimator`](@ref)
   - [`WalkForwardResult`](@ref)
   - [`OnlineDateWalkForward`](@ref)
   - [`n_splits`](@ref)
@@ -642,7 +643,7 @@ DateWalkForward
   - $(ref_dict[:cajas2025]) Section 15.1.
   - $(ref_dict[:lopezdeprado2018]) Chapter 7.
 """
-@concrete struct DateWalkForward <: WalkForwardEstimator
+@concrete struct DateWalkForward <: AbstractWalkForwardEstimator
     """
     $(field_dict[:train_size])
     """
@@ -1345,7 +1346,7 @@ $(DocStringExtensions.TYPEDEF)
 
 A cross-validator whose training set contains its test row by design: fold `t` trains on the rows through `t`, or on row `t` alone, and tests on row `t`.
 
-`HindsightSplit` is the Hindsight Comparator rule of [`log_wealth_regret`](@ref) taken per row. An estimator run through it with [`cross_val_predict`](@ref) reads the row it is scored on before it is scored on it, which no causal scheme may do and which this scheme does by declaration, so that the run yields the per-row comparators dynamic regret is stated against. Under `prefix = true` fold `t` trains on rows `1:t`: [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref) and [`MaximumReturn`](@ref), or [`BestConstantRebalancedPortfolio`](@ref), is then **be-the-leader**, the best constant rebalanced portfolio over the rows through `t` played on row `t`. Under `prefix = false` fold `t` trains on row `t` alone: the top-1 [`ScoreSelector`](@ref) under [`RankRule`](@ref)`(; best = 1)` and [`MeanReturn`](@ref)`(; flag = true)` composed with [`EqualWeighted`](@ref) in a [`Pipeline`](@ref) is then the **per-period minimiser**, one-hot on the row's best asset, whose terminal wealth is ``\\prod_t \\max_i x_{t,i}`` over the price relatives ``x``. A ``K``-switch comparator is any piecewise-constant path the caller builds. The test window is one row, and every row from `start` to the last is a fold, so the scheme's rows are those of an [`IndexWalkForward`](@ref)`(start - 1, 1)` over the same data, and the two prediction results share the timestamps the regret verb demands.
+`HindsightSplit` is the Hindsight Comparator rule of [`log_wealth_regret`](@ref) taken per row. An estimator run through it with [`cross_val_predict`](@ref) reads the row it is scored on before it is scored on it, which no causal scheme may do and which this scheme does by declaration, so that the run yields the per-row comparators dynamic regret is stated against. Under `expand_train = true` fold `t` trains on rows `1:t`: [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref) and [`MaximumReturn`](@ref), or [`BestConstantRebalancedPortfolio`](@ref), is then **be-the-leader**, the best constant rebalanced portfolio over the rows through `t` played on row `t`. Under `expand_train = false` fold `t` trains on row `t` alone: the top-1 [`ScoreSelector`](@ref) under [`RankRule`](@ref)`(; best = 1)` and [`MeanReturn`](@ref)`(; log_returns = true)` composed with [`EqualWeighted`](@ref) in a [`Pipeline`](@ref) is then the **per-period minimiser**, one-hot on the row's best asset, whose terminal wealth is ``\\prod_t \\max_i x_{t,i}`` over the price relatives ``x``. A ``K``-switch comparator is any piecewise-constant path the caller builds. The test window is one row, and every row from `start` to the last is a fold, so the scheme's rows are those of an [`IndexWalkForward`](@ref)`(start - 1, 1)` over the same data, and the two prediction results share the timestamps the regret verb demands.
 
 The scheme is a walk-forward in every other respect: its folds are a timeline, it carries the Weight Drift, the Previous-Weights Source, the Fee Clock and the two flags of [`IndexWalkForward`](@ref), and [`fold_evaluation`](@ref) reads them. Its online form is [`OnlineHindsightSplit`](@ref), the prefix split under which the training windows are nested and the loop steps; the row-alone split has none.
 
@@ -1359,7 +1360,7 @@ $(DocStringExtensions.FIELDS)
 
     HindsightSplit(;
         start::Integer = 1,
-        prefix::Bool = true,
+        expand_train::Bool = true,
         wd::Option{<:AbstractWeightDrift} = nothing,
         pws::Option{<:AbstractPreviousWeightsSource} = nothing,
         fa::Option{<:AbstractFeeAmortisation} = nothing,
@@ -1379,10 +1380,10 @@ than to the estimator, so [`Base.split`](@ref) checks it.
 # Examples
 
 ```jldoctest
-julia> HindsightSplit(; start = 21, prefix = false)
+julia> HindsightSplit(; start = 21, expand_train = false)
 HindsightSplit
               start ┼ Int64: 21
-             prefix ┼ Bool: false
+       expand_train ┼ Bool: false
                  wd ┼ nothing
                 pws ┼ nothing
                  fa ┼ nothing
@@ -1396,21 +1397,21 @@ HindsightSplit
   - [`LogWealthRegretResult`](@ref)
   - [`cross_val_predict`](@ref)
   - [`IndexWalkForward`](@ref)
-  - [`WalkForwardEstimator`](@ref)
+  - [`AbstractWalkForwardEstimator`](@ref)
   - [`WalkForwardResult`](@ref)
   - [`BestConstantRebalancedPortfolio`](@ref)
   - [`OnlineHindsightSplit`](@ref)
   - [`n_splits`](@ref)
 """
-@concrete struct HindsightSplit <: WalkForwardEstimator
+@concrete struct HindsightSplit <: AbstractWalkForwardEstimator
     """
     `start`: First row scored. Every row from it to the last is a fold, so a scheme over the rows of an [`IndexWalkForward`](@ref)`(train_size, 1)` sets `start = train_size + 1`.
     """
     start
     """
-    `prefix`: If `true`, fold `t` trains on rows `1:t`, the prefix through its test row; if `false`, on row `t` alone.
+    `expand_train`: If `true`, fold `t` trains on rows `1:t`, the prefix through its test row; if `false`, on row `t` alone.
     """
-    prefix
+    expand_train
     """
     $(field_dict[:wd])
     """
@@ -1431,22 +1432,23 @@ HindsightSplit
     $(field_dict[:cv_strict])
     """
     strict
-    function HindsightSplit(start::Integer, prefix::Bool, wd::Option{<:AbstractWeightDrift},
+    function HindsightSplit(start::Integer, expand_train::Bool,
+                            wd::Option{<:AbstractWeightDrift},
                             pws::Option{<:AbstractPreviousWeightsSource},
                             fa::Option{<:AbstractFeeAmortisation}, store_weight_path::Bool,
                             strict::Bool)
         assert_nonempty_gt0_finite_val(start, :start)
-        return new{typeof(start), typeof(prefix), typeof(wd), typeof(pws), typeof(fa),
-                   typeof(store_weight_path), typeof(strict)}(start, prefix, wd, pws, fa,
-                                                              store_weight_path, strict)
+        return new{typeof(start), typeof(expand_train), typeof(wd), typeof(pws), typeof(fa),
+                   typeof(store_weight_path), typeof(strict)}(start, expand_train, wd, pws,
+                                                              fa, store_weight_path, strict)
     end
 end
-function HindsightSplit(; start::Integer = 1, prefix::Bool = true,
+function HindsightSplit(; start::Integer = 1, expand_train::Bool = true,
                         wd::Option{<:AbstractWeightDrift} = nothing,
                         pws::Option{<:AbstractPreviousWeightsSource} = nothing,
                         fa::Option{<:AbstractFeeAmortisation} = nothing,
                         store_weight_path::Bool = false, strict::Bool = false)
-    return HindsightSplit(start, prefix, wd, pws, fa, store_weight_path, strict)
+    return HindsightSplit(start, expand_train, wd, pws, fa, store_weight_path, strict)
 end
 """
     OnlineHindsightSplit(;
@@ -1469,7 +1471,7 @@ julia> OnlineHindsightSplit(; start = 21)
 Online
           est ┼ HindsightSplit
               │               start ┼ Int64: 21
-              │              prefix ┼ Bool: true
+              │        expand_train ┼ Bool: true
               │                  wd ┼ nothing
               │                 pws ┼ nothing
               │                  fa ┼ nothing
@@ -1499,7 +1501,7 @@ end
     Base.split(hs::HindsightSplit, rd::Prices_RR) -> WalkForwardResult
 
 Split the returns data `rd` into one fold per row from `start` to the last: fold `t` tests on
-row `t` and trains on rows `1:t` under `prefix = true`, on row `t` alone otherwise.
+row `t` and trains on rows `1:t` under `expand_train = true`, on row `t` alone otherwise.
 
 # Arguments
 
@@ -1521,7 +1523,7 @@ row `t` and trains on rows `1:t` under `prefix = true`, on row `t` alone otherwi
   - [`n_splits`](@ref)
 """
 function Base.split(hs::HindsightSplit, rd::Prices_RR)
-    prefix = hs.prefix
+    prefix = hs.expand_train
     T = cv_nobs(rd)
     start = size_in_rows(hs.start, T)
     @argcheck(start <= T,
@@ -1539,14 +1541,14 @@ function calibrates_out_of_fold(hs::HindsightSplit, rd::ReturnsResult)::Bool
     return cv_nobs(rd) >= hs.start
 end
 """
-    Base.split(o::Online{<:WalkForwardEstimator}, rd::Prices_RR) -> WalkForwardResult
-    n_splits(o::Online{<:WalkForwardEstimator}, rd::Prices_RR) -> Integer
-    fold_evaluation(o::Online{<:WalkForwardEstimator})
-    folds_are_stepped(o::Online{<:WalkForwardEstimator}) -> Bool
-    splits_by_date(o::Online{<:WalkForwardEstimator}) -> Bool
-    calibrates_out_of_fold(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult) -> Bool
-    purge_empties_training(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult) -> Bool
-    calibration_split(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult, usable)
+    Base.split(o::Online{<:AbstractWalkForwardEstimator}, rd::Prices_RR) -> WalkForwardResult
+    n_splits(o::Online{<:AbstractWalkForwardEstimator}, rd::Prices_RR) -> Integer
+    fold_evaluation(o::Online{<:AbstractWalkForwardEstimator})
+    folds_are_stepped(o::Online{<:AbstractWalkForwardEstimator}) -> Bool
+    splits_by_date(o::Online{<:AbstractWalkForwardEstimator}) -> Bool
+    calibrates_out_of_fold(o::Online{<:AbstractWalkForwardEstimator}, rd::ReturnsResult) -> Bool
+    purge_empties_training(o::Online{<:AbstractWalkForwardEstimator}, rd::ReturnsResult) -> Bool
+    calibration_split(o::Online{<:AbstractWalkForwardEstimator}, rd::ReturnsResult, usable)
         -> Option{<:Tuple}
 
 The scheme verbs of an Online Scheme.
@@ -1561,36 +1563,38 @@ The fold enumeration is the wrapped walk-forward's and does not change, and neit
   - [`OnlineHindsightSplit`](@ref)
   - [`fold_loop`](@ref)
 """
-function Base.split(o::Online{<:WalkForwardEstimator}, rd::Prices_RR)
+function Base.split(o::Online{<:AbstractWalkForwardEstimator}, rd::Prices_RR)
     return split(o.est, rd)
 end
-function n_splits(o::Online{<:WalkForwardEstimator}, rd::Prices_RR)
+function n_splits(o::Online{<:AbstractWalkForwardEstimator}, rd::Prices_RR)
     return n_splits(o.est, rd)
 end
-function fold_evaluation(o::Online{<:WalkForwardEstimator})
+function fold_evaluation(o::Online{<:AbstractWalkForwardEstimator})
     return fold_evaluation(o.est)
 end
-function folds_are_stepped(::Online{<:WalkForwardEstimator})
+function folds_are_stepped(::Online{<:AbstractWalkForwardEstimator})
     return true
 end
-function splits_by_date(o::Online{<:WalkForwardEstimator})::Bool
+function splits_by_date(o::Online{<:AbstractWalkForwardEstimator})::Bool
     return splits_by_date(o.est)
 end
-function calibrates_out_of_fold(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult)::Bool
+function calibrates_out_of_fold(o::Online{<:AbstractWalkForwardEstimator},
+                                rd::ReturnsResult)::Bool
     return calibrates_out_of_fold(o.est, rd)
 end
-function purge_empties_training(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult)::Bool
+function purge_empties_training(o::Online{<:AbstractWalkForwardEstimator},
+                                rd::ReturnsResult)::Bool
     return purge_empties_training(o.est, rd)
 end
-function calibration_split(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult,
+function calibration_split(o::Online{<:AbstractWalkForwardEstimator}, rd::ReturnsResult,
                            usable::F)::Option{<:Tuple} where {F}
     return calibration_split(o.est, rd, usable)
 end
 function fit_and_predict(opt::Union{OptE_TD,
-                                    Online{<:NonFiniteAllocationOptimisationEstimator}},
+                                    Online{<:AbstractNonFiniteAllocationOptimisationEstimator}},
                          rd::ReturnsResult, cv::WFCVER,
-                         cv_res::SequentialCrossValidationResult = split(cv, rd); cols = :,
-                         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
+                         cv_res::AbstractSequentialCrossValidationResult = split(cv, rd);
+                         cols = :, ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                          id = nothing)
     (; train_idx, test_idx) = cv_res
     assert_unshuffled_folds(cv, train_idx)
@@ -1604,9 +1608,9 @@ function fit_and_predict(opt::Union{OptE_TD,
     end
     return MultiPeriodPredictionResult(; pred = predictions, id = id, opt = est)
 end
-function fit_and_predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
-                         cv::WFCVER,
-                         cv_res::SequentialCrossValidationResult = split(cv, rd);
+function fit_and_predict(res::AbstractNonFiniteAllocationOptimisationResult,
+                         rd::ReturnsResult, cv::WFCVER,
+                         cv_res::AbstractSequentialCrossValidationResult = split(cv, rd);
                          ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                          id = nothing)
     test_idx = cv_res.test_idx
@@ -1670,7 +1674,7 @@ function resolve_previous_weights_source(pws::AbstractPreviousWeightsSource,
     return pws
 end
 """
-    fold_evaluation(cv::WalkForwardEstimator)
+    fold_evaluation(cv::AbstractWalkForwardEstimator)
 
 Read the evaluation switches of a walk-forward scheme, in one record.
 
@@ -1691,10 +1695,10 @@ The folds of a walk-forward scheme are a timeline, so it carries both weight swi
   - [`resolve_previous_weights_source`](@ref)
   - [`override_fee_amortisation`](@ref)
 """
-function fold_evaluation(cv::WalkForwardEstimator)
+function fold_evaluation(cv::AbstractWalkForwardEstimator)
     return FoldEvaluation(cv.wd, resolve_previous_weights_source(cv.pws, cv.wd), cv.fa,
                           cv.store_weight_path, cv.strict)
 end
 export WalkForwardResult, IndexWalkForward, DateWalkForward, HindsightSplit,
        OnlineIndexWalkForward, OnlineDateWalkForward, OnlineHindsightSplit, n_splits
-public DateAdjusterEstimator
+public AbstractDateAdjusterEstimator

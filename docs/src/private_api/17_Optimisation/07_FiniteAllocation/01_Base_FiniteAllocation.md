@@ -1,11 +1,11 @@
 ```@meta
-Description = "Base finite allocation, private API of PortfolioOptimisers.jl: FiniteAllocationOptimisationResult, FOptE_FOpt, FOptE_FOpt_FbChain, CollateralAlg_Func, …"
+Description = "Base finite allocation, private API of PortfolioOptimisers.jl: AbstractFiniteAllocationOptimisationResult, FOptE_FOpt, FOptE_FOpt_FbChain, …"
 ```
 
 # Base finite allocation: private API
 
 ```@docs
-FiniteAllocationOptimisationResult
+AbstractFiniteAllocationOptimisationResult
 FOptE_FOpt
 FOptE_FOpt_FbChain
 CollateralAlg_Func

@@ -3,9 +3,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all Gerber IQ covariance estimators.
 
-Every concrete or abstract type that implements a Gerber IQ covariance estimator must subtype `BaseGerberIQCovariance`. Gerber IQ is the Gerber Informational Quality statistic.
+Every concrete or abstract type that implements a Gerber IQ covariance estimator must subtype `AbstractBaseGerberIQCovariance`. Gerber IQ is the Gerber Informational Quality statistic.
 
-The family adds two things to [`BaseGerberCovariance`](@ref). It gives a co-movement the weight of the channel of the return plane that the co-movement falls in, not a count of one. It also discounts a co-movement by its age. [`GerberCovarianceAlgorithm`](@ref) states the Gerber statistic that these estimators reduce to, and this docstring does not repeat it.
+The family adds two things to [`AbstractBaseGerberCovariance`](@ref). It gives a co-movement the weight of the channel of the return plane that the co-movement falls in, not a count of one. It also discounts a co-movement by its age. [`AbstractGerberCovarianceAlgorithm`](@ref) states the Gerber statistic that these estimators reduce to, and this docstring does not repeat it.
 
 # Interfaces
 
@@ -13,21 +13,21 @@ A new subtype must follow the interface of [`AbstractCovarianceEstimator`](@ref)
 
 # Related
 
-  - [`BaseGerberCovariance`](@ref)
+  - [`AbstractBaseGerberCovariance`](@ref)
   - [`GerberIQCovariance`](@ref)
-  - [`GerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
 
 # References
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.
 """
-abstract type BaseGerberIQCovariance <: BaseGerberCovariance end
+abstract type AbstractBaseGerberIQCovariance <: AbstractBaseGerberCovariance end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all Gerber IQ squeezing templates.
 
-Every concrete or abstract type that implements a Gerber IQ squeezing template must subtype `GerberIQCovarianceAlgorithm`. A subtype goes in the `kind` field of a [`GerberIQCovariance`](@ref) estimator.
+Every concrete or abstract type that implements a Gerber IQ squeezing template must subtype `AbstractGerberIQCovarianceAlgorithm`. A subtype goes in the `template` field of a [`GerberIQCovariance`](@ref) estimator.
 
 A squeezing template cuts the plane of the returns of two assets into channels. It gives the weight of a co-movement in each channel. The library ships the three templates of the source. In the order of the number of channels, they are:
 
@@ -37,7 +37,7 @@ A squeezing template cuts the plane of the returns of two assets into channels. 
 
 # Interfaces
 
-To add a squeezing template, subtype `GerberIQCovarianceAlgorithm` with its boundaries and its weights as fields. Then implement these methods:
+To add a squeezing template, subtype `AbstractGerberIQCovarianceAlgorithm` with its boundaries and its weights as fields. Then implement these methods:
 
 ## `gerber_iq_weight`
 
@@ -69,12 +69,12 @@ To add a squeezing template, subtype `GerberIQCovarianceAlgorithm` with its boun
 
 ## `clamp_gerber_iq_n` (optional)
 
-  - `clamp_gerber_iq_n(kind::MyGerberIQ, alg::GerberCovarianceAlgorithm) -> MyGerberIQ`: The template, with each weight lowered that `alg` needs lower. The fall-through returns `kind` unchanged.
+  - `clamp_gerber_iq_n(kind::MyGerberIQ, alg::AbstractGerberCovarianceAlgorithm) -> MyGerberIQ`: The template, with each weight lowered that `alg` needs lower. The fall-through returns `kind` unchanged.
 
 ### Arguments
 
   - `kind`: The instance of the subtype.
-  - `alg`: The [`GerberCovarianceAlgorithm`](@ref) marker.
+  - `alg`: The [`AbstractGerberCovarianceAlgorithm`](@ref) marker.
 
 ### Returns
 
@@ -94,13 +94,13 @@ To add a squeezing template, subtype `GerberIQCovarianceAlgorithm` with its boun
 
   - $(ref_dict[:gerber2025squeezing]) Sections 3.3.3 to 3.3.5.
 """
-abstract type GerberIQCovarianceAlgorithm <: AbstractAlgorithm end
+abstract type AbstractGerberIQCovarianceAlgorithm <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns a Gerber IQ squeezing template unchanged, for each pair of a template and a marker that needs no clamp.
 
-Every pair of a template and a [`GerberCovarianceAlgorithm`](@ref) marker that this file does not clamp comes to this method. Two cases come to it:
+Every pair of a template and an [`AbstractGerberCovarianceAlgorithm`](@ref) marker that this file does not clamp comes to this method. Two cases come to it:
 
   - [`Gerber0`](@ref) and [`Gerber1`](@ref) divide the net weighted count by a sum of the same weights. So the statistic is in ``[-1, 1]`` for every template.
   - Under [`Gerber2`](@ref), [`BasicGerberIQ`](@ref) needs no clamp. Its diagonal weights are `1` and `n`, and its one mixed weight `n^2` is at most their geometric mean ``\\sqrt{n}``.
@@ -108,7 +108,7 @@ Every pair of a template and a [`GerberCovarianceAlgorithm`](@ref) marker that t
 # Arguments
 
   - `kind`: The squeezing template.
-  - `args...`: The [`GerberCovarianceAlgorithm`](@ref) marker. The method does not read it.
+  - `args...`: The [`AbstractGerberCovarianceAlgorithm`](@ref) marker. The method does not read it.
 
 # Returns
 
@@ -117,12 +117,12 @@ Every pair of a template and a [`GerberCovarianceAlgorithm`](@ref) marker that t
 # Related
 
   - [`GerberIQCovariance`](@ref)
-  - [`GerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`Gerber0`](@ref)
   - [`Gerber1`](@ref)
   - [`Gerber2`](@ref)
 """
-function clamp_gerber_iq_n(kind::GerberIQCovarianceAlgorithm, args...)
+function clamp_gerber_iq_n(kind::AbstractGerberIQCovarianceAlgorithm, args...)
     return kind
 end
 """
@@ -130,13 +130,13 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all estimators of the delay of the Gerber IQ decay.
 
-Every concrete or abstract type that implements an estimator of the Gerber IQ delay must subtype `GerberIQEpsilonEstimator`.
+Every concrete or abstract type that implements an estimator of the Gerber IQ delay must subtype `AbstractGerberIQEpsilonEstimator`.
 
 A subtype computes the delay of the temporal vector of the source. The delay is the number of periods before the last observation in which a co-movement keeps its full weight. The source names it ``\\varepsilon``, and it leaves the value to expert judgement or to an outer optimisation. The library adds a default formula, [`SampleShapeGerberIQDelay`](@ref), the default `e` of [`ExpGerberIQDecay`](@ref).
 
 # Interfaces
 
-To add a delay estimator, subtype `GerberIQEpsilonEstimator` and make an instance callable, as a function that computes the delay is:
+To add a delay estimator, subtype `AbstractGerberIQEpsilonEstimator` and make an instance callable, as a function that computes the delay is:
 
 ## Call
 
@@ -158,7 +158,7 @@ A subtype that rounds its delay owns its mode, as [`SampleShapeGerberIQDelay`](@
 A delay of half the observations.
 
 ```jldoctest
-julia> struct HalfDelay <: PortfolioOptimisers.GerberIQEpsilonEstimator end
+julia> struct HalfDelay <: PortfolioOptimisers.AbstractGerberIQEpsilonEstimator end
 
 julia> (::HalfDelay)(X) = size(X, 1) ÷ 2
 
@@ -177,18 +177,18 @@ HalfDelay()
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.4.2.
 """
-abstract type GerberIQEpsilonEstimator <: AbstractEstimator end
+abstract type AbstractGerberIQEpsilonEstimator <: AbstractEstimator end
 """
-    const GerberIQEps = Union{Number, Function, GerberIQEpsilonEstimator}
+    const GerberIQEps = Union{Number, Function, AbstractGerberIQEpsilonEstimator}
 
-A type alias for the union of `Number`, `Function` and `GerberIQEpsilonEstimator`, the types that give the delay of the Gerber IQ decay.
+A type alias for the union of `Number`, `Function` and `AbstractGerberIQEpsilonEstimator`, the types that give the delay of the Gerber IQ decay.
 
-Each arm is one way to give the delay. A `Number` is the delay. A `Function` or a [`GerberIQEpsilonEstimator`](@ref) is a rule, and [`gerber_iq_eps`](@ref) calls it on the returns matrix. The default is [`SampleShapeGerberIQDelay`](@ref).
+Each arm is one way to give the delay. A `Number` is the delay. A `Function` or an [`AbstractGerberIQEpsilonEstimator`](@ref) is a rule, and [`gerber_iq_eps`](@ref) calls it on the returns matrix. The default is [`SampleShapeGerberIQDelay`](@ref).
 
 # Related
 
   - [`GerberIQCovariance`](@ref)
-  - [`GerberIQEpsilonEstimator`](@ref)
+  - [`AbstractGerberIQEpsilonEstimator`](@ref)
   - [`SampleShapeGerberIQDelay`](@ref)
   - [`ExpGerberIQDecay`](@ref)
 
@@ -196,7 +196,7 @@ Each arm is one way to give the delay. A `Number` is the delay. A `Function` or 
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.4.2.
 """
-const GerberIQEps = Union{Number, Function, GerberIQEpsilonEstimator}
+const GerberIQEps = Union{Number, Function, AbstractGerberIQEpsilonEstimator}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -251,7 +251,7 @@ julia> SampleShapeGerberIQDelay(; rounding = RoundDown)(ones(6, 4))
 
 # Related
 
-  - [`GerberIQEpsilonEstimator`](@ref)
+  - [`AbstractGerberIQEpsilonEstimator`](@ref)
   - [`GerberIQEps`](@ref)
   - [`AssetHalfLifeGerberIQRate`](@ref)
   - [`ExpGerberIQDecay`](@ref)
@@ -260,7 +260,7 @@ julia> SampleShapeGerberIQDelay(; rounding = RoundDown)(ones(6, 4))
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.4.2, Equation 5.
 """
-@concrete struct SampleShapeGerberIQDelay <: GerberIQEpsilonEstimator
+@concrete struct SampleShapeGerberIQDelay <: AbstractGerberIQEpsilonEstimator
     """
     $(field_dict[:rounding]) It rounds ``T - T/N`` to a whole number of periods.
     """
@@ -279,20 +279,20 @@ function (e::SampleShapeGerberIQDelay)(X::MatNum)
 end
 """
     gerber_iq_eps(e::Number, ::MatNum) -> Number
-    gerber_iq_eps(e::Union{Function, GerberIQEpsilonEstimator}, X::MatNum) -> Number
+    gerber_iq_eps(e::Union{Function, AbstractGerberIQEpsilonEstimator}, X::MatNum) -> Number
 
 Returns the delay `e` of the Gerber IQ decay. A rule in `e` computes the delay from `X`.
 
 # Algorithm
 
  1. Return `e` unchanged when it is a `Number`.
- 2. Call `e(X)` when `e` is a `Function` or a [`GerberIQEpsilonEstimator`](@ref), and return its result.
+ 2. Call `e(X)` when `e` is a `Function` or an [`AbstractGerberIQEpsilonEstimator`](@ref), and return its result.
 
 # Arguments
 
   - `e`: The delay, or the rule that computes it.
       + `::Number`: The method returns the number unchanged.
-      + `::Union{Function, GerberIQEpsilonEstimator}`: A rule that takes the data matrix `X` and returns a `Number`. [`SampleShapeGerberIQDelay`](@ref) is the default.
+      + `::Union{Function, AbstractGerberIQEpsilonEstimator}`: A rule that takes the data matrix `X` and returns a `Number`. [`SampleShapeGerberIQDelay`](@ref) is the default.
   - $(arg_dict[:X])
 
 # Returns
@@ -314,7 +314,7 @@ Returns the delay `e` of the Gerber IQ decay. A rule in `e` computes the delay f
 function gerber_iq_eps(e::Number, ::MatNum)
     return e
 end
-function gerber_iq_eps(e::Union{Function, GerberIQEpsilonEstimator}, X::MatNum)
+function gerber_iq_eps(e::Union{Function, AbstractGerberIQEpsilonEstimator}, X::MatNum)
     return e(X)
 end
 """
@@ -322,13 +322,13 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all estimators of the rate of the Gerber IQ decay.
 
-Every concrete or abstract type that implements an estimator of the Gerber IQ decay rate must subtype `GerberIQGammaEstimator`.
+Every concrete or abstract type that implements an estimator of the Gerber IQ decay rate must subtype `AbstractGerberIQGammaEstimator`.
 
 A subtype computes the decay rate of the temporal vector of the source. The decay applies this rate to a co-movement that is older than the delay. The source names the rate ``\\gamma`` and requires it to be positive. It leaves the value to expert judgement or to an outer optimisation. The library adds a default formula, [`AssetHalfLifeGerberIQRate`](@ref), the default `y` of [`ExpGerberIQDecay`](@ref).
 
 # Interfaces
 
-To add a decay rate estimator, subtype `GerberIQGammaEstimator` and make an instance callable, as a function that computes the rate is:
+To add a decay rate estimator, subtype `AbstractGerberIQGammaEstimator` and make an instance callable, as a function that computes the rate is:
 
 ## Call
 
@@ -348,7 +348,7 @@ To add a decay rate estimator, subtype `GerberIQGammaEstimator` and make an inst
 A decay rate with a half-life of ten periods.
 
 ```jldoctest
-julia> struct TenPeriodRate <: PortfolioOptimisers.GerberIQGammaEstimator end
+julia> struct TenPeriodRate <: PortfolioOptimisers.AbstractGerberIQGammaEstimator end
 
 julia> (::TenPeriodRate)(X) = log(2) / 10
 
@@ -367,18 +367,18 @@ TenPeriodRate()
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.4.3.
 """
-abstract type GerberIQGammaEstimator <: AbstractEstimator end
+abstract type AbstractGerberIQGammaEstimator <: AbstractEstimator end
 """
-    const GerberIQGamma = Union{Number, Function, GerberIQGammaEstimator}
+    const GerberIQGamma = Union{Number, Function, AbstractGerberIQGammaEstimator}
 
-A type alias for the union of `Number`, `Function` and `GerberIQGammaEstimator`, the types that give the rate of the Gerber IQ decay.
+A type alias for the union of `Number`, `Function` and `AbstractGerberIQGammaEstimator`, the types that give the rate of the Gerber IQ decay.
 
-Each arm is one way to give the decay rate. A `Number` is the rate. A `Function` or a [`GerberIQGammaEstimator`](@ref) is a rule, and [`gerber_iq_gamma`](@ref) calls it on the returns matrix. The default is [`AssetHalfLifeGerberIQRate`](@ref).
+Each arm is one way to give the decay rate. A `Number` is the rate. A `Function` or an [`AbstractGerberIQGammaEstimator`](@ref) is a rule, and [`gerber_iq_gamma`](@ref) calls it on the returns matrix. The default is [`AssetHalfLifeGerberIQRate`](@ref).
 
 # Related
 
   - [`GerberIQCovariance`](@ref)
-  - [`GerberIQGammaEstimator`](@ref)
+  - [`AbstractGerberIQGammaEstimator`](@ref)
   - [`AssetHalfLifeGerberIQRate`](@ref)
   - [`ExpGerberIQDecay`](@ref)
 
@@ -386,7 +386,7 @@ Each arm is one way to give the decay rate. A `Number` is the rate. A `Function`
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.4.3.
 """
-const GerberIQGamma = Union{Number, Function, GerberIQGammaEstimator}
+const GerberIQGamma = Union{Number, Function, AbstractGerberIQGammaEstimator}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -425,7 +425,7 @@ true
 
 # Related
 
-  - [`GerberIQGammaEstimator`](@ref)
+  - [`AbstractGerberIQGammaEstimator`](@ref)
   - [`GerberIQGamma`](@ref)
   - [`SampleShapeGerberIQDelay`](@ref)
   - [`ExpGerberIQDecay`](@ref)
@@ -434,26 +434,26 @@ true
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.4.3, Equation 5, and Table 2.
 """
-struct AssetHalfLifeGerberIQRate <: GerberIQGammaEstimator end
+struct AssetHalfLifeGerberIQRate <: AbstractGerberIQGammaEstimator end
 function (::AssetHalfLifeGerberIQRate)(X::MatNum)
     return log(2) / size(X, 2)
 end
 """
     gerber_iq_gamma(y::Number, ::MatNum) -> Number
-    gerber_iq_gamma(y::Union{Function, GerberIQGammaEstimator}, X::MatNum) -> Number
+    gerber_iq_gamma(y::Union{Function, AbstractGerberIQGammaEstimator}, X::MatNum) -> Number
 
 Returns the rate `y` of the Gerber IQ decay. A rule in `y` computes the rate from `X`.
 
 # Algorithm
 
  1. Return `y` unchanged when it is a `Number`.
- 2. Call `y(X)` when `y` is a `Function` or a [`GerberIQGammaEstimator`](@ref), and return its result.
+ 2. Call `y(X)` when `y` is a `Function` or an [`AbstractGerberIQGammaEstimator`](@ref), and return its result.
 
 # Arguments
 
   - `y`: The decay rate, or the rule that computes it.
       + `::Number`: The method returns the number unchanged.
-      + `::Union{Function, GerberIQGammaEstimator}`: A rule that takes the data matrix `X` and returns a `Number`. [`AssetHalfLifeGerberIQRate`](@ref) is the default.
+      + `::Union{Function, AbstractGerberIQGammaEstimator}`: A rule that takes the data matrix `X` and returns a `Number`. [`AssetHalfLifeGerberIQRate`](@ref) is the default.
   - $(arg_dict[:X])
 
 # Returns
@@ -475,7 +475,7 @@ Returns the rate `y` of the Gerber IQ decay. A rule in `y` computes the rate fro
 function gerber_iq_gamma(y::Number, ::MatNum)
     return y
 end
-function gerber_iq_gamma(y::Union{Function, GerberIQGammaEstimator}, X::MatNum)
+function gerber_iq_gamma(y::Union{Function, AbstractGerberIQGammaEstimator}, X::MatNum)
     return y(X)
 end
 """
@@ -483,7 +483,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all threshold scalers of the Gerber IQ statistic.
 
-Every concrete or abstract type that implements a Gerber IQ threshold scaler must subtype `GerberIQScalerEstimator`.
+Every concrete or abstract type that implements a Gerber IQ threshold scaler must subtype `AbstractGerberIQScalerEstimator`.
 
 A subtype sets the units of the thresholds of a pair of assets. The source names four choices:
 
@@ -496,7 +496,7 @@ The library ships the first choice as [`AssetVolatilityGerberIQScaler`](@ref). `
 
 # Interfaces
 
-To add a scaler, subtype `GerberIQScalerEstimator` and make an instance callable, as a function that scales the thresholds is:
+To add a scaler, subtype `AbstractGerberIQScalerEstimator` and make an instance callable, as a function that scales the thresholds is:
 
 ## Call
 
@@ -516,7 +516,7 @@ To add a scaler, subtype `GerberIQScalerEstimator` and make an instance callable
 A scaler that gives both assets the larger of the two volatilities.
 
 ```jldoctest
-julia> struct MaxVolatilityScaler <: PortfolioOptimisers.GerberIQScalerEstimator end
+julia> struct MaxVolatilityScaler <: PortfolioOptimisers.AbstractGerberIQScalerEstimator end
 
 julia> (::MaxVolatilityScaler)(sdi, sdj) = (max(sdi, sdj), max(sdi, sdj))
 
@@ -535,18 +535,18 @@ julia> MaxVolatilityScaler()(0.1, 0.2)
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.3.1, Section 4 and Table 2.
 """
-abstract type GerberIQScalerEstimator <: AbstractEstimator end
+abstract type AbstractGerberIQScalerEstimator <: AbstractEstimator end
 """
-    const GerberIQScaler = Union{Function, GerberIQScalerEstimator}
+    const GerberIQScaler = Union{Function, AbstractGerberIQScalerEstimator}
 
-A type alias for the union of `Function` and `GerberIQScalerEstimator`, the types that scale the thresholds of the Gerber IQ statistic.
+A type alias for the union of `Function` and `AbstractGerberIQScalerEstimator`, the types that scale the thresholds of the Gerber IQ statistic.
 
-The alias has no `Number` arm, because a scaler is a rule on the two standard deviations of the pair, not a value. A `Function` takes `sdi` and `sdj` and returns the two scaled values. A callable [`GerberIQScalerEstimator`](@ref) does the same through [`gerber_iq_scaling`](@ref).
+The alias has no `Number` arm, because a scaler is a rule on the two standard deviations of the pair, not a value. A `Function` takes `sdi` and `sdj` and returns the two scaled values. A callable [`AbstractGerberIQScalerEstimator`](@ref) does the same through [`gerber_iq_scaling`](@ref).
 
 # Related
 
   - [`GerberIQCovariance`](@ref)
-  - [`GerberIQScalerEstimator`](@ref)
+  - [`AbstractGerberIQScalerEstimator`](@ref)
   - [`AssetVolatilityGerberIQScaler`](@ref)
   - [`gerber_iq_scaling`](@ref)
 
@@ -554,7 +554,7 @@ The alias has no `Number` arm, because a scaler is a rule on the two standard de
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.3.1, Section 4 and Table 2.
 """
-const GerberIQScaler = Union{Function, GerberIQScalerEstimator}
+const GerberIQScaler = Union{Function, AbstractGerberIQScalerEstimator}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -588,7 +588,7 @@ AssetVolatilityGerberIQScaler()
 
 # Related
 
-  - [`GerberIQScalerEstimator`](@ref)
+  - [`AbstractGerberIQScalerEstimator`](@ref)
   - [`GerberIQScaler`](@ref)
   - [`GerberIQCovariance`](@ref)
   - [`gerber_iq_scaling`](@ref)
@@ -597,7 +597,7 @@ AssetVolatilityGerberIQScaler()
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.3.1 and Section 4.
 """
-struct AssetVolatilityGerberIQScaler <: GerberIQScalerEstimator end
+struct AssetVolatilityGerberIQScaler <: AbstractGerberIQScalerEstimator end
 function (::AssetVolatilityGerberIQScaler)(sdi::Number, sdj::Number)
     return sdi, sdj
 end
@@ -632,7 +632,7 @@ Where:
 # Algorithm
 
  1. Compute `(sdi + sdj) / 2` once for `nothing`, and return it for both axes.
- 2. Call `sca(sdi, sdj)` for a `Function` or a [`GerberIQScalerEstimator`](@ref), and return its result. [`AssetVolatilityGerberIQScaler`](@ref) returns `(sdi, sdj)` unchanged.
+ 2. Call `sca(sdi, sdj)` for a `Function` or an [`AbstractGerberIQScalerEstimator`](@ref), and return its result. [`AssetVolatilityGerberIQScaler`](@ref) returns `(sdi, sdj)` unchanged.
 
 # Arguments
 
@@ -640,7 +640,7 @@ Where:
 
       + `::Nothing`: The default. The method returns the mean of `sdi` and `sdj` for both assets.
       + `::Function`: A function that takes `sdi` and `sdj` and returns the two scaling factors.
-      + `::GerberIQScalerEstimator`: A callable subtype that takes `sdi` and `sdj` and returns the two scaling factors. [`AssetVolatilityGerberIQScaler`](@ref) returns `sdi` and `sdj` unchanged, so each asset has the units of its own volatility.
+      + `::AbstractGerberIQScalerEstimator`: A callable subtype that takes `sdi` and `sdj` and returns the two scaling factors. [`AssetVolatilityGerberIQScaler`](@ref) returns `sdi` and `sdj` unchanged, so each asset has the units of its own volatility.
 
   - `sdi`: Standard deviation of asset `i`.
 
@@ -654,7 +654,7 @@ Where:
 # Related
 
   - [`GerberIQScaler`](@ref)
-  - [`GerberIQScalerEstimator`](@ref)
+  - [`AbstractGerberIQScalerEstimator`](@ref)
   - [`AssetVolatilityGerberIQScaler`](@ref)
   - [`GerberIQKernel`](@ref)
   - [`GerberIQCovariance`](@ref)
@@ -675,17 +675,17 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all Gerber IQ estimators that discount an observation by its age.
 
-Every concrete or abstract type that implements a Gerber IQ decay must subtype `GerberIQDecayEstimator`.
+Every concrete or abstract type that implements a Gerber IQ decay must subtype `AbstractGerberIQDecayEstimator`.
 
 A subtype is a non-increasing function of age. The source states that the age penalty can be any non-increasing function, and it uses the exponential form. [`ExpGerberIQDecay`](@ref) implements that form. A subtype is configuration, so it holds its parameters and never a Result. Two methods make a subtype work. [`regenerate_decay`](@ref) gives a value to each parameter that the caller did not set, and the functor returns the weight of one observation.
 
 # Interfaces
 
-To add a Gerber IQ decay, subtype `GerberIQDecayEstimator` with its parameters as fields. Then implement these methods:
+To add a Gerber IQ decay, subtype `AbstractGerberIQDecayEstimator` with its parameters as fields. Then implement these methods:
 
 ## `regenerate_decay`
 
-  - `regenerate_decay(decay::GerberIQDecayEstimator, X::AbstractMatrix) -> GerberIQDecayEstimator`: The decay with a number in each parameter. The method computes from `X` each parameter that the caller did not set. The library calls it, so a subtype that implements no method gets a `MethodError`. The library does not put another decay in its place.
+  - `regenerate_decay(decay::AbstractGerberIQDecayEstimator, X::AbstractMatrix) -> AbstractGerberIQDecayEstimator`: The decay with a number in each parameter. The method computes from `X` each parameter that the caller did not set. The library calls it, so a subtype that implements no method gets a `MethodError`. The library does not put another decay in its place.
 
 ### Arguments
 
@@ -694,11 +694,11 @@ To add a Gerber IQ decay, subtype `GerberIQDecayEstimator` with its parameters a
 
 ### Returns
 
-  - `decay::GerberIQDecayEstimator`: An instance of the subtype with a number in each parameter. It can be `decay` itself when each parameter is already a number.
+  - `decay::AbstractGerberIQDecayEstimator`: An instance of the subtype with a number in each parameter. It can be `decay` itself when each parameter is already a number.
 
 ## Functor
 
-  - `(decay::GerberIQDecayEstimator)(T::Number, k::Number) -> Number`: The weight of observation `k` of `T`.
+  - `(decay::AbstractGerberIQDecayEstimator)(T::Number, k::Number) -> Number`: The weight of observation `k` of `T`.
 
 ### Arguments
 
@@ -714,7 +714,7 @@ To add a Gerber IQ decay, subtype `GerberIQDecayEstimator` with its parameters a
 This example defines a Gaussian decay estimator.
 
 ```jldoctest
-julia> struct GaussianDecay{T} <: PortfolioOptimisers.GerberIQDecayEstimator
+julia> struct GaussianDecay{T} <: PortfolioOptimisers.AbstractGerberIQDecayEstimator
            a::T
            function GaussianDecay(a::Union{Nothing, Number})
                if isa(a, Number)
@@ -766,7 +766,7 @@ julia> cov(GerberIQCovariance(; decay = GaussianDecay()), [1.0 2.0; 0.3 0.7; 0.5
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.4.3.
 """
-abstract type GerberIQDecayEstimator <: AbstractEstimator end
+abstract type AbstractGerberIQDecayEstimator <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -841,7 +841,7 @@ ExpGerberIQDecay
 
 # Related
 
-  - [`GerberIQDecayEstimator`](@ref)
+  - [`AbstractGerberIQDecayEstimator`](@ref)
   - [`GerberIQCovariance`](@ref)
   - [`regenerate_decay`](@ref)
 
@@ -849,7 +849,7 @@ ExpGerberIQDecay
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.5, Equation 5.
 """
-@concrete struct ExpGerberIQDecay <: GerberIQDecayEstimator
+@concrete struct ExpGerberIQDecay <: AbstractGerberIQDecayEstimator
     """
     Delay. A co-movement that is no older than `e` periods keeps its full weight. The source names it ``\\varepsilon``. A number, or a rule that computes it from the returns matrix.
     """
@@ -933,7 +933,7 @@ Returns a decay with a number in each parameter. The function computes from `X` 
 
 The function allocates, and it never writes into its argument. A decay estimator is configuration, and the library does not change it. So a resolved parameter goes into a new [`ExpGerberIQDecay`](@ref). The function allocates nothing for an [`ExpGerberIQDecay`](@ref) whose two fields are already numbers. It then returns the same object. The caller must use the returned value, because the argument keeps the rules.
 
-A subtype of [`GerberIQDecayEstimator`](@ref) implements its own method, as the `# Interfaces` section of [`GerberIQDecayEstimator`](@ref) states. A subtype with no method gets a `MethodError`.
+A subtype of [`AbstractGerberIQDecayEstimator`](@ref) implements its own method, as the `# Interfaces` section of [`AbstractGerberIQDecayEstimator`](@ref) states. A subtype with no method gets a `MethodError`.
 
 # Algorithm
 
@@ -952,7 +952,7 @@ A subtype of [`GerberIQDecayEstimator`](@ref) implements its own method, as the 
 
 # Related
 
-  - [`GerberIQDecayEstimator`](@ref)
+  - [`AbstractGerberIQDecayEstimator`](@ref)
   - [`ExpGerberIQDecay`](@ref)
   - [`GerberIQCovariance`](@ref)
   - [`gerber_iq_eps`](@ref)
@@ -1064,14 +1064,14 @@ BasicGerberIQ
 
 # Related
 
-  - [`GerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`GerberIQCovariance`](@ref)
 
 # References
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.3.5, Figure 3.
 """
-@concrete struct BasicGerberIQ <: GerberIQCovarianceAlgorithm
+@concrete struct BasicGerberIQ <: AbstractGerberIQCovarianceAlgorithm
     """
     Significance threshold. A return that is `d` scaled units or more from zero is large. `d` has the units of the noise threshold `c` of [`GerberIQCovariance`](@ref), and it must be at least `c`.
     """
@@ -1112,7 +1112,7 @@ The two parameters are on the same axis, in the same scaled units. `c` is the up
 # Related
 
   - [`BasicGerberIQ`](@ref)
-  - [`GerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`GerberIQCovariance`](@ref)
 
 # References
@@ -1156,7 +1156,7 @@ Computes the weight of a co-movement from the channel of the [`BasicGerberIQ`](@
 # Related
 
   - [`BasicGerberIQ`](@ref)
-  - [`GerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`GerberIQCovariance`](@ref)
 
 # References
@@ -1286,14 +1286,14 @@ PartialGerberIQ
 
 # Related
 
-  - [`GerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`GerberIQCovariance`](@ref)
 
 # References
 
   - $(ref_dict[:gerber2025squeezing]) Section 2, Figure 1(b), and Section 3.3.2.
 """
-@concrete struct PartialGerberIQ <: GerberIQCovarianceAlgorithm
+@concrete struct PartialGerberIQ <: AbstractGerberIQCovarianceAlgorithm
     """
     Boundary of a concordant co-movement of two positive returns. A positive return at `dcp` or above is large.
     """
@@ -1502,7 +1502,7 @@ The tests go from the largest channel inwards. The first match gives the result,
 # Related
 
   - [`PartialGerberIQ`](@ref)
-  - [`GerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`GerberIQCovariance`](@ref)
 
 # References
@@ -1680,14 +1680,14 @@ FullGerberIQ
 
 # Related
 
-  - [`GerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`GerberIQCovariance`](@ref)
 
 # References
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.3.4, Figure 2.
 """
-@concrete struct FullGerberIQ <: GerberIQCovarianceAlgorithm
+@concrete struct FullGerberIQ <: AbstractGerberIQCovarianceAlgorithm
     """
     Outer positive boundary. A positive return at `dp1` or above is large. The constructor swaps `dp1` and `dp2` when necessary, so `dp1 >= dp2` always holds.
     """
@@ -1871,7 +1871,7 @@ Checks that the noise threshold `c` is at most each boundary of a [`PartialGerbe
 
   - [`PartialGerberIQ`](@ref)
   - [`FullGerberIQ`](@ref)
-  - [`GerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`GerberIQCovariance`](@ref)
 
 # References
@@ -2035,7 +2035,7 @@ Each test contains both orders of the pair, so the result is symmetric in the tw
 # Related
 
   - [`FullGerberIQ`](@ref)
-  - [`GerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`GerberIQCovariance`](@ref)
 
 # References
@@ -2107,7 +2107,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Estimates a covariance matrix from the weighted and age-discounted co-movements of each pair of assets.
 
-Four fields hold the parameters of the source. `c` is the noise threshold, and `kind` is the squeezing template that gives the weight of a co-movement. `sc` sets the units of the thresholds, and `decay` discounts a co-movement by its age. The source has no parameter for `alg`, because its statistic is the [`Gerber1`](@ref) statistic alone. This estimator also gives [`Gerber0`](@ref) and [`Gerber2`](@ref) from the classic Gerber family. [`gerber_IQ`](@ref) states the three statistics and their reduction to the Gerber family.
+Four fields hold the parameters of the source. `c` is the noise threshold, and `template` is the squeezing template that gives the weight of a co-movement. `scaler` sets the units of the thresholds, and `decay` discounts a co-movement by its age. The source has no parameter for `stat`, because its statistic is the [`Gerber1`](@ref) statistic alone. This estimator also gives [`Gerber0`](@ref) and [`Gerber2`](@ref) from the classic Gerber family. [`gerber_IQ`](@ref) states the three statistics and their reduction to the Gerber family.
 
 The lookback duration ``\\tau`` of the source has no field. The estimator always reads each row of `X`, and `decay` discounts the oldest rows. This is the case ``\\tau = T - 1`` of the source.
 
@@ -2128,11 +2128,11 @@ $(DocStringExtensions.FIELDS)
     GerberIQCovariance(; ve::StatsBase.CovarianceEstimator = SimpleVariance(),
                          me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
                          pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(), c::Number = 0.5,
-                         decay::GerberIQDecayEstimator = ExpGerberIQDecay(),
+                         decay::AbstractGerberIQDecayEstimator = ExpGerberIQDecay(),
                          oc::Option{<:AbstractObservationCountAlgorithm} = nothing,
-                         sc::Option{<:GerberIQScaler} = nothing,
-                         kind::GerberIQCovarianceAlgorithm = BasicGerberIQ(),
-                         alg::GerberCovarianceAlgorithm = Gerber1(),
+                         scaler::Option{<:GerberIQScaler} = nothing,
+                         template::AbstractGerberIQCovarianceAlgorithm = BasicGerberIQ(),
+                         stat::AbstractGerberCovarianceAlgorithm = Gerber1(),
                          ex::FLoops.Transducers.Executor = FLoops.Transducers.ThreadedEx(),
                          cache::Option{<:AbstractPartialFitState} = nothing)
 
@@ -2141,11 +2141,11 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - [`assert_nonempty_nonneg_finite_val`](@ref) checks that `c` is finite and non-negative.
-  - [`gerber_iq_assert_c_d`](@ref) checks that `c` is at most each boundary of `kind`.
+  - [`gerber_iq_assert_c_d`](@ref) checks that `c` is at most each boundary of `template`.
 
 !!! warning
 
-    The constructor can replace `kind`. It gives the template to [`clamp_gerber_iq_n`](@ref), which lowers some weights under [`Gerber2`](@ref). So the stored template is not always the template that the caller gave. Read `ce.kind`, not the argument, when the exact weights matter.
+    The constructor can replace `template`. It gives the template to [`clamp_gerber_iq_n`](@ref), which lowers some weights under [`Gerber2`](@ref). So the stored template is not always the template that the caller gave. Read `ce.template`, not the argument, when the exact weights matter.
 
 ## Propagated parameters
 
@@ -2154,7 +2154,7 @@ Keywords correspond to the struct's fields.
   - `ve`: Recursively updated through [`factory`](@ref).
   - `me`: Recursively updated through [`factory`](@ref).
   - `decay`: Recursively updated through [`factory`](@ref).
-  - `alg`: Recursively updated through [`factory`](@ref).
+  - `stat`: Recursively updated through [`factory`](@ref).
   - `cache`: Carried unchanged through [`factory`](@ref).
 
 ## View parameters
@@ -2170,38 +2170,38 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> GerberIQCovariance()
 GerberIQCovariance
-     ve ┼ SimpleVariance
-        │          me ┼ SimpleExpectedReturns
-        │             │   w ┴ nothing
-        │           w ┼ nothing
-        │   corrected ┴ Bool: true
-     me ┼ SimpleExpectedReturns
-        │   w ┴ nothing
-    pdm ┼ PositiveDefinite
-        │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │   kwargs ┴ @NamedTuple{}: NamedTuple()
-      c ┼ Float64: 0.5
-  decay ┼ ExpGerberIQDecay
-        │   e ┼ SampleShapeGerberIQDelay
-        │     │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
-        │   y ┴ AssetHalfLifeGerberIQRate()
-     oc ┼ nothing
-     sc ┼ nothing
-   kind ┼ BasicGerberIQ
-        │   d ┼ Float64: 2.0
-        │   n ┴ Float64: 0.5
-    alg ┼ Gerber1()
-     ex ┴ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
+        ve ┼ SimpleVariance
+           │          me ┼ SimpleExpectedReturns
+           │             │   w ┴ nothing
+           │           w ┼ nothing
+           │   corrected ┴ Bool: true
+        me ┼ SimpleExpectedReturns
+           │   w ┴ nothing
+       pdm ┼ PositiveDefinite
+           │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+           │   kwargs ┴ @NamedTuple{}: NamedTuple()
+         c ┼ Float64: 0.5
+     decay ┼ ExpGerberIQDecay
+           │   e ┼ SampleShapeGerberIQDelay
+           │     │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
+           │   y ┴ AssetHalfLifeGerberIQRate()
+        oc ┼ nothing
+    scaler ┼ nothing
+  template ┼ BasicGerberIQ
+           │   d ┼ Float64: 2.0
+           │   n ┴ Float64: 0.5
+      stat ┼ Gerber1()
+        ex ┴ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
 ```
 
 # Related
 
-  - [`BaseGerberIQCovariance`](@ref)
-  - [`GerberIQCovarianceAlgorithm`](@ref)
-  - [`GerberIQDecayEstimator`](@ref)
+  - [`AbstractBaseGerberIQCovariance`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQDecayEstimator`](@ref)
   - [`GerberIQScaler`](@ref)
   - [`AbstractObservationCountAlgorithm`](@ref)
-  - [`GerberCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberCovarianceAlgorithm`](@ref)
   - [`gerber_IQ`](@ref)
   - [`cor(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
   - [`cov(ce::GerberIQCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
@@ -2212,7 +2212,7 @@ GerberIQCovariance
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.5, Equations 1 to 5, and the Internet Appendix.
 """
-@propagatable @concrete struct GerberIQCovariance <: BaseGerberIQCovariance
+@propagatable @concrete struct GerberIQCovariance <: AbstractBaseGerberIQCovariance
     """
     $(field_dict[:ve])
     """
@@ -2226,11 +2226,11 @@ GerberIQCovariance
     """
     pdm
     """
-    Noise threshold. A return less than `c` scaled units from zero is noise, and a return of exactly zero is noise for each `c`. The statistic drops a co-movement whose two returns are both noise. `c` must be at most each boundary of `kind`.
+    Noise threshold. A return less than `c` scaled units from zero is noise, and a return of exactly zero is noise for each `c`. The statistic drops a co-movement whose two returns are both noise. `c` must be at most each boundary of `template`.
     """
     c
     """
-    Temporal decay, a [`GerberIQDecayEstimator`](@ref). It discounts a co-movement by its age.
+    Temporal decay, an [`AbstractGerberIQDecayEstimator`](@ref). It discounts a co-movement by its age.
     """
     @fprop decay
     """
@@ -2240,15 +2240,15 @@ GerberIQCovariance
     """
     Threshold scaler, a [`GerberIQScaler`](@ref). It sets the units of the thresholds of each pair. `nothing` gives both assets of a pair the mean of their two standard deviations.
     """
-    sc
+    scaler
     """
-    Squeezing template, a [`GerberIQCovarianceAlgorithm`](@ref). It gives the weight of a co-movement from the channel that the co-movement falls in.
+    Squeezing template, an [`AbstractGerberIQCovarianceAlgorithm`](@ref). It gives the weight of a co-movement from the channel that the co-movement falls in.
     """
-    kind
+    template
     """
     $(field_dict[:gerbalg])
     """
-    @fprop alg
+    @fprop stat
     """
     $(field_dict[:ex])
     """
@@ -2260,17 +2260,17 @@ GerberIQCovariance
     function GerberIQCovariance(ve::StatsBase.CovarianceEstimator,
                                 me::AbstractExpectedReturnsEstimator,
                                 pdm::Option{<:AbstractPositiveDefiniteEstimator}, c::Number,
-                                decay::GerberIQDecayEstimator,
+                                decay::AbstractGerberIQDecayEstimator,
                                 oc::Option{<:AbstractObservationCountAlgorithm},
-                                sc::Option{<:GerberIQScaler},
-                                kind::GerberIQCovarianceAlgorithm,
-                                alg::GerberCovarianceAlgorithm,
+                                scaler::Option{<:GerberIQScaler},
+                                template::AbstractGerberIQCovarianceAlgorithm,
+                                stat::AbstractGerberCovarianceAlgorithm,
                                 ex::FLoops.Transducers.Executor,
                                 cache::Option{<:AbstractPartialFitState})
         assert_nonempty_nonneg_finite_val(c, :c)
-        gerber_iq_assert_c_d(c, kind)
-        kind = clamp_gerber_iq_n(kind, alg)
-        fs = (ve, me, pdm, c, decay, oc, sc, kind, alg, ex, cache)
+        gerber_iq_assert_c_d(c, template)
+        template = clamp_gerber_iq_n(template, stat)
+        fs = (ve, me, pdm, c, decay, oc, scaler, template, stat, ex, cache)
         return new{map(typeof, fs)...}(fs...)
     end
 end
@@ -2278,18 +2278,19 @@ function GerberIQCovariance(; ve::StatsBase.CovarianceEstimator = SimpleVariance
                             me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
                             pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
                             c::Number = 0.5,
-                            decay::GerberIQDecayEstimator = ExpGerberIQDecay(),
+                            decay::AbstractGerberIQDecayEstimator = ExpGerberIQDecay(),
                             oc::Option{<:AbstractObservationCountAlgorithm} = nothing,
-                            sc::Option{<:GerberIQScaler} = nothing,
-                            kind::GerberIQCovarianceAlgorithm = BasicGerberIQ(),
-                            alg::GerberCovarianceAlgorithm = Gerber1(),
+                            scaler::Option{<:GerberIQScaler} = nothing,
+                            template::AbstractGerberIQCovarianceAlgorithm = BasicGerberIQ(),
+                            stat::AbstractGerberCovarianceAlgorithm = Gerber1(),
                             ex::FLoops.Transducers.Executor = FLoops.Transducers.ThreadedEx(),
                             cache::Option{<:AbstractPartialFitState} = nothing)
-    return GerberIQCovariance(ve, me, pdm, c, decay, oc, sc, kind, alg, ex, cache)
+    return GerberIQCovariance(ve, me, pdm, c, decay, oc, scaler, template, stat, ex, cache)
 end
 
 export AssetVolatilityGerberIQScaler, SampleShapeGerberIQDelay, AssetHalfLifeGerberIQRate,
        BasicGerberIQ, PartialGerberIQ, FullGerberIQ, ExpGerberIQDecay, GerberIQCovariance
-public BaseGerberIQCovariance, GerberIQCovarianceAlgorithm, GerberIQEpsilonEstimator,
-       GerberIQGammaEstimator, GerberIQScalerEstimator, GerberIQDecayEstimator,
-       regenerate_decay, clamp_gerber_iq_n, gerber_iq_assert_c_d, gerber_iq_weight
+public AbstractBaseGerberIQCovariance, AbstractGerberIQCovarianceAlgorithm,
+       AbstractGerberIQEpsilonEstimator, AbstractGerberIQGammaEstimator,
+       AbstractGerberIQScalerEstimator, AbstractGerberIQDecayEstimator, regenerate_decay,
+       clamp_gerber_iq_n, gerber_iq_assert_c_d, gerber_iq_weight

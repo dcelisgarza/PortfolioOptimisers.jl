@@ -49,14 +49,14 @@
     rf = 4.2 / 100 / 252
     algs = [BasicRelaxedRiskBudgeting(), RegularisedRelaxedRiskBudgeting(),
             RegularisedPenalisedRelaxedRiskBudgeting(),
-            RegularisedPenalisedRelaxedRiskBudgeting(; p = 50)]
+            RegularisedPenalisedRelaxedRiskBudgeting(; pen = 50)]
     @testset "Asset Risk Budgeting" begin
         df = CSV.read(joinpath(@__DIR__, "./assets/RelaxedAssetRiskBudgeting1.csv.gz"),
                       DataFrame)
         r = factory(StandardDeviation(), pr, slv)
         for (i, alg) in enumerate(algs)
             opt = JuMPOptimiser(; pe = pr, slv = slv)
-            rb = RelaxedRiskBudgeting(; opt = opt, alg = alg)
+            rb = RelaxedRiskBudgeting(; opt = opt, relaxation = alg)
             res = optimise(rb)
             @test isa(res.retcode, OptimisationSuccess)
             rkc = risk_contribution(r, res.w, pr.X)
@@ -97,7 +97,7 @@
                                       rba = AssetRiskBudgeting(;
                                                                rkb = RiskBudget(;
                                                                                 val = 20:-1:1)),
-                                      alg = alg)
+                                      relaxation = alg)
             res = optimise(rb)
             @test isa(res.retcode, OptimisationSuccess)
             rkc = risk_contribution(r, res.w, pr.X)
@@ -127,7 +127,7 @@
             @test success
         end
 
-        res = optimise(RelaxedRiskBudgeting(; wi = w0,
+        res = optimise(RelaxedRiskBudgeting(; w_ini = w0,
                                             opt = JuMPOptimiser(; pe = pr,
                                                                 slv = Solver(;
                                                                              solver = Clarabel.Optimizer,
@@ -147,7 +147,7 @@
                             wb = WeightBounds(; lb = nothing, ub = nothing))
         rr = regression(StepwiseRegression(), rd)
         for (i, alg) in enumerate(algs)
-            rb = RelaxedRiskBudgeting(; opt = opt, alg = alg,
+            rb = RelaxedRiskBudgeting(; opt = opt, relaxation = alg,
                                       rba = FactorRiskBudgeting(; re = rr))
             res = optimise(rb, rd)
             rkc = factor_risk_contribution(factory(r, pr, slv), res.w, pr.X;
@@ -175,7 +175,7 @@
         df = CSV.read(joinpath(@__DIR__, "./assets/RelaxedFactorRiskBudgeting2.csv.gz"),
                       DataFrame)
         for (i, alg) in enumerate(algs)
-            rb = RelaxedRiskBudgeting(; opt = opt, alg = alg,
+            rb = RelaxedRiskBudgeting(; opt = opt, relaxation = alg,
                                       rba = FactorRiskBudgeting(; re = rr,
                                                                 rkb = RiskBudget(;
                                                                                  val = 1:5)))

@@ -82,7 +82,7 @@ end
                  plain_regime(; centring = PreCentred(), pair_variance = rule, kw...))
             end
             for ce in ces
-                S = unrepaired(ce, X; active_mask = mask)
+                S = unrepaired(ce, X; amsk = mask)
                 for i in 1:N, j in 1:N
                     if i == j || !isfinite(S[i, j])
                         continue
@@ -132,7 +132,7 @@ end
             return (1 - l / (L + 1)) * λ^(d / 2) * X[t - l, i]
         end
         S = unrepaired(plain_regime(; decay = λ, hac_lags = L, centring = PreCentred()), X;
-                       active_mask = trues(size(X)))
+                       amsk = trues(size(X)))
         for i in 1:N, j in (i + 1):N
             rows = findall(t -> isfinite(X[t, i]) && isfinite(X[t, j]), 1:T)
             w = λ .^ (length(rows) .- eachindex(rows))
@@ -162,8 +162,8 @@ end
     ch = plain_regime(; decay = 0.93, hac_lags = 2)
     for r in 1:R
         X = ifelse.(V, 0.4 .+ randn(rng, T, 2) .* transpose(σ), NaN)
-        sp = partial_fit!(cp, X; active_mask = active).cache
-        sh = partial_fit!(ch, X; active_mask = active).cache.hac
+        sp = partial_fit!(cp, X; amsk = active).cache
+        sh = partial_fit!(ch, X; amsk = active).cache.hac
         plain[:, r] = vec(PVR.shared_row_variance(SharedRowVariance(), sp.shared, sp.weight,
                                                   1:2))
         hac[:, r] = vec(PVR.shared_row_variance(SharedRowVariance(), sh.shared,
@@ -201,8 +201,8 @@ const PVR_CASES = (rule -> ExpWeightedCovariance(; decay = 0.9, min_obs = 2,
     X[[7, 31], :] .= NaN
     mask = trues(size(X))
     for f in PVR_CASES
-        shared = partial_fit!(f(SharedRowVariance()), X; active_mask = mask)
-        own = partial_fit!(f(OwnRowVariance()), X; active_mask = mask)
+        shared = partial_fit!(f(SharedRowVariance()), X; amsk = mask)
+        own = partial_fit!(f(OwnRowVariance()), X; amsk = mask)
         @test isequal(cov(shared), cov(own)) && isequal(cor(shared), cor(own))
         @test isnothing(shared.cache.shared[]) && isnothing(own.cache.shared)
         if hasproperty(shared.cache, :hac) && !isnothing(shared.cache.hac)
@@ -226,9 +226,9 @@ end
     blocks = (1:3, 4:21, 22:26, 27:50)
     for f in PVR_CASES, rule in (SharedRowVariance(), OwnRowVariance())
         ce = f(rule)
-        whole = cov(ce, X; active_mask = mask)
+        whole = cov(ce, X; amsk = mask)
         fold(parts) = foldl(parts; init = ce) do c, b
-            return partial_fit!(c, X[b, :]; active_mask = mask[b, :])
+            return partial_fit!(c, X[b, :]; amsk = mask[b, :])
         end
         @test isequal(cov(fold(blocks)), whole)
         @test isequal(cov(fold([t:t for t in axes(X, 1)])), whole)
@@ -240,16 +240,16 @@ end
         if isa(ce, ExpWeightedCovariance)
             # The diagonal reads no rule of the pairs, and a row of the sample can be a column.
             own = f(OwnRowVariance())
-            @test diag(whole)[g] ≈ diag(cov(own, X; active_mask = mask))[g]
-            @test isequal(cov(ce, permutedims(X); dims = 2,
-                              active_mask = permutedims(mask)), whole)
+            @test diag(whole)[g] ≈ diag(cov(own, X; amsk = mask))[g]
+            @test isequal(cov(ce, permutedims(X); dims = 2, amsk = permutedims(mask)),
+                          whole)
         end
     end
     # `partial_fit` copies the squares, so a fold on the copy does not reach the original.
     ce = partial_fit!(ExpWeightedCovariance(; decay = 0.9, min_obs = 2), X[1:30, :];
-                      active_mask = mask[1:30, :])
+                      amsk = mask[1:30, :])
     before = copy(ce.cache.shared[])
-    c2 = PVR.partial_fit(ce, X[31:50, :]; active_mask = mask[31:50, :])
+    c2 = PVR.partial_fit(ce, X[31:50, :]; amsk = mask[31:50, :])
     @test ce.cache.shared[] == before && c2.cache.shared[] != before
 end
 
@@ -260,12 +260,12 @@ end
     mask = trues(5, 2)
     mask[3, 2] = false
     ce = ExpWeightedCovariance(; decay = 0.5, min_obs = 1, centring = PreCentred())
-    c = partial_fit!(ce, X[1:3, :]; active_mask = mask[1:3, :])
+    c = partial_fit!(ce, X[1:3, :]; amsk = mask[1:3, :])
     V = c.cache.shared[]
     @test V[1, 1] == c.cache.covariance[1, 1]
     @test iszero(V[1, 2]) && iszero(V[2, 1]) && iszero(V[2, 2])
     # The pair reads the last two rows alone.
-    S = cov(ce, X; active_mask = mask)
+    S = cov(ce, X; amsk = mask)
     @test S[1, 2] ≈ cor(ce, X[4:5, :])[1, 2] * sqrt(S[1, 1] * S[2, 2])
 end
 
@@ -299,7 +299,7 @@ end
     ce(holiday; kw...) = plain_regime(; decay = 0.6, hac_lags = 2, centring = PreCentred(),
                                       holiday = holiday, kw...)
     function state(holiday)
-        return partial_fit!(ce(holiday), X[1:3, :]; active_mask = trues(3, 2)).cache
+        return partial_fit!(ce(holiday), X[1:3, :]; amsk = trues(3, 2)).cache
     end
     st, none = state(ScaleHolidayPairs()), state(nothing)
     # The holiday term, written out: the lag weights 2/3 and 1/3, and no damping of asset 2.
@@ -322,9 +322,9 @@ end
         end
         for kw in ((;), (; cor_decay = 0.8))
             scaled = ce(ScaleHolidayPairs(); kw...)
-            a = partial_fit!(scaled, Y; active_mask = mask).cache
+            a = partial_fit!(scaled, Y; amsk = mask).cache
             A = PVR.regime_adjusted_covariance(a, scaled; repair = false)
-            B = unrepaired(ce(nothing; kw...), Y; active_mask = mask)
+            B = unrepaired(ce(nothing; kw...), Y; amsk = mask)
             @test isequal(isnan.(A), isnan.(B))
             @test isapprox(filter(isfinite, A), filter(isfinite, B); rtol = 1e-10)
             @test minimum(eigvals(Symmetric(a.hac.total))) >=
@@ -348,13 +348,13 @@ end
               rule -> plain_regime(; pair_variance = rule, kw...),
               rule -> plain_regime(; pair_variance = rule, cor_decay = 0.95, kw...))
         shared, own = f(SharedRowVariance()), f(OwnRowVariance())
-        ss = partial_fit!(shared, X; active_mask = mask).cache
-        so = partial_fit!(own, X; active_mask = mask).cache
+        ss = partial_fit!(shared, X; amsk = mask).cache
+        so = partial_fit!(own, X; amsk = mask).cache
         if hasproperty(so, :hac) && !isnothing(so.hac)
             @test isnothing(so.hac.shared) && isnothing(so.hac.shared_total)
         end
         # A state of the shared rows holds what the other rule reads.
-        @test isequal(cov(own, ss), cov(own, X; active_mask = mask))
+        @test isequal(cov(own, ss), cov(own, X; amsk = mask))
         @test !isequal(cov(shared, ss), cov(own, ss))
         # A state of the own rows holds no shared square.
         @test_throws ArgumentError cov(shared, so)
@@ -362,8 +362,8 @@ end
     end
     # The variance series reads the diagonal alone, which is the same under each rule.
     ce = PVR_CASES[1](SharedRowVariance())
-    @test isequal(PVR.variance_series(ce, X; active_mask = mask)[end, :],
-                  diag(cov(ce, X; active_mask = mask)))
+    @test isequal(PVR.variance_series(ce, X; amsk = mask)[end, :],
+                  diag(cov(ce, X; amsk = mask)))
 end
 
 @testset "The regime statistic reads the pairs of the report" begin
@@ -375,7 +375,7 @@ end
             ce = RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 2,
                                                      regime_min_obs = 5, debias = nothing,
                                                      pair_variance = rule, kw...)
-            st = partial_fit!(ce, X; active_mask = mask).cache
+            st = partial_fit!(ce, X; amsk = mask).cache
             idx = findall(st.active)
             @test PVR.regime_covariance_block(st, ce, idx) ≈
                   PVR.bias_corrected_covariance(st, ce)[idx, idx]
@@ -394,7 +394,7 @@ end
     for ce in (ExpWeightedCovariance(; decay = 0.8, min_obs = 1, centring = PreCentred()),
                plain_regime(; decay = 0.8, centring = PreCentred()),
                plain_regime(; decay = 0.8, cor_decay = 0.9, centring = PreCentred()))
-        S = cov(ce, X; active_mask = trues(size(X)))
+        S = cov(ce, X; amsk = trues(size(X)))
         @test all(isfinite, S) && all(>(0), diag(S))
         @test iszero(S[1, 2]) && iszero(S[1, 3]) && !iszero(S[2, 3])
     end

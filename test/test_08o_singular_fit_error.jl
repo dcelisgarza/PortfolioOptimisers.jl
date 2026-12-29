@@ -60,7 +60,7 @@ end
     Y = randn(StableRNG(1), 400, 3)
     Y[2:400, 3] .= 0
     joint_nothing = TylerCovariance(;
-                                    shr = TylerShrinkage(; alg = pn,
+                                    shr = TylerShrinkage(; form = pn,
                                                          intensity = ConditionNumberIntensity(;
                                                                                               joint_fit = nothing)))
     # One call for each fit that raises, with a phrase of its cause.
@@ -68,7 +68,7 @@ end
               "the Tyler shape became singular in its fixed point"),
              ("an intensity below the bound of the span of the data (#2633)",
               () -> cov(TylerCovariance(; me = MedianExpectedReturns(),
-                                        shr = TylerShrinkage(; alg = pn, intensity = 0.5)),
+                                        shr = TylerShrinkage(; form = pn, intensity = 0.5)),
                         X[1:2, :]), "span fewer dimensions than in general position"),
              ("the joint fit of `ClimbJointFit`",
               () -> PO.joint_fit_intensity(tight(ClimbJointFit()), pn, W, nothing, r0,
@@ -76,7 +76,7 @@ end
               "finds no intensity below one"),
              ("the joint fit of `BisectJointFit`",
               () -> cov(TylerCovariance(;
-                                        shr = TylerShrinkage(; alg = pn,
+                                        shr = TylerShrinkage(; form = pn,
                                                              intensity = tight(BisectJointFit()))),
                         X), "finds no intensity below one"),
              ("the joint fit of `joint_fit = nothing`",
@@ -111,7 +111,7 @@ end
     @testset "$(name)" for (name, f, phrase) in sites
         err = singular_fit_raise(() -> with_logger(f, NullLogger()))
         @test err isa SingularFitError
-        @test err isa PO.PortfolioOptimisersError
+        @test err isa PO.AbstractPortfolioOptimisersError
         @test occursin(phrase, err.msg)
         @test occursin("SingularFitError: ", sprint(showerror, err))
     end
@@ -137,7 +137,7 @@ end
     @test_throws DomainError cov(TylerCovariance(), randn(StableRNG(1), 3, 3))
     @test_throws DomainError cov(MinimumCovarianceDeterminant(), randn(StableRNG(1), 3, 3))
     @test_throws DomainError cov(TylerCovariance(;
-                                                 shr = TylerShrinkage(; alg = pn,
+                                                 shr = TylerShrinkage(; form = pn,
                                                                       intensity = 0.2)),
                                  randn(StableRNG(1), 4, 5))
 end
@@ -304,7 +304,7 @@ end
                                                      () -> :held, X)
 end
 # Dynamic weights that resolve to zeros over every window.
-struct ZeroSumWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+struct ZeroSumWeights <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::ZeroSumWeights,
                                                      X::PortfolioOptimisers.MatNum;
                                                      dims::Int = 1, kwargs...)
@@ -395,17 +395,17 @@ end
             @test_throws cause cov(Covariance(; w = w), X; mean = mu)
             @test_throws cause cor(Covariance(; w = w), X; mean = mu)
             @test_throws cause var(SimpleVariance(; w = w), X; mean = mu)
-            for alg in (FullMoment(), SemiMoment())
-                @test_throws cause PO.coskewness(Coskewness(; w = w, alg = alg), X;
+            for alg in (FullDeviation(), DownsideDeviation())
+                @test_throws cause PO.coskewness(Coskewness(; w = w, deviation = alg), X;
                                                  mean = mu)
-                @test_throws cause PO.cokurtosis(Cokurtosis(; w = w, alg = alg), X;
+                @test_throws cause PO.cokurtosis(Cokurtosis(; w = w, deviation = alg), X;
                                                  mean = mu)
             end
             @test_throws cause cov(WindowedCovariance(; w = w), X)
             @test_throws cause var(WindowedVariance(; w = w), x)
-            for alg in (FullMoment(), SemiMoment())
-                @test_throws cause PO.coskewness(Coskewness(; w = w, alg = alg), X)
-                @test_throws cause PO.cokurtosis(Cokurtosis(; w = w, alg = alg), X)
+            for alg in (FullDeviation(), DownsideDeviation())
+                @test_throws cause PO.coskewness(Coskewness(; w = w, deviation = alg), X)
+                @test_throws cause PO.cokurtosis(Cokurtosis(; w = w, deviation = alg), X)
             end
             @test_throws cause StatsAPI.fit(PO.LinearModel(; kwargs = (; weights = w)), Xd,
                                             x)
@@ -505,20 +505,20 @@ end
     # with the `NaN` correlation of the previous release.
     for alg in (CorrelationComponents(; ce = Covariance(; w = ZeroSumWeights())),
                 PairwiseCorrelation(; ce = Covariance(; w = ZeroSumWeights())))
-        sel = RedundancySelector(; alg = alg, score = SCM())
+        sel = RedundancySelector(; rule = alg, score = SCM())
         res = @test_logs((:warn,
                           Regex("^RedundancySelector cannot fit the training window, so it keeps every asset of the Coverage Universe: $cause")),
                          match_mode = :any, fit_preprocessing(sel, rd))
         @test res.nx == rd.nx
     end
     stub = RedundancySelector(;
-                              alg = CorrelationComponents(;
-                                                          ce = SingularFitStub(DomainError(1,
-                                                                                           "stub"))))
+                              rule = CorrelationComponents(;
+                                                           ce = SingularFitStub(DomainError(1,
+                                                                                            "stub"))))
     @test_throws "stub" fit_preprocessing(stub, rd)
 end
 # Dynamic weights that resolve to ones, the control of a dynamic weight with a positive entry.
-struct OneSumWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+struct OneSumWeights <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::OneSumWeights,
                                                      X::PortfolioOptimisers.MatNum;
                                                      dims::Int = 1, kwargs...)
@@ -562,11 +562,13 @@ end
         @test_throws cause var(SimpleVariance(; w = w, cvg = cvg), Xn)
         @test_throws cause var(SimpleVariance(; w = w, cvg = cvg), Xn[:, 1])
         @test_throws cause std(SimpleVariance(; w = w, cvg = cvg), Xn)
-        for alg in (FullMoment(), SemiMoment())
-            @test_throws cause cov(Covariance(; alg = alg, w = w, cvg = cvg), Xn)
-            @test_throws cause cor(Covariance(; alg = alg, w = w, cvg = cvg), Xn)
-            @test_throws cause PO.coskewness(Coskewness(; alg = alg, w = w, cvg = cvg), Xn)
-            @test_throws cause PO.cokurtosis(Cokurtosis(; alg = alg, w = w, cvg = cvg), Xn)
+        for alg in (FullDeviation(), DownsideDeviation())
+            @test_throws cause cov(Covariance(; deviation = alg, w = w, cvg = cvg), Xn)
+            @test_throws cause cor(Covariance(; deviation = alg, w = w, cvg = cvg), Xn)
+            @test_throws cause PO.coskewness(Coskewness(; deviation = alg, w = w,
+                                                        cvg = cvg), Xn)
+            @test_throws cause PO.cokurtosis(Cokurtosis(; deviation = alg, w = w,
+                                                        cvg = cvg), Xn)
         end
     end
     # A block with no valid entry is a matter of coverage, so the weights pass it.
@@ -711,7 +713,8 @@ end
                                              pf = [NumericPanelField(; name = "a",
                                                                      vals = V)], amsk = a,
                                              emsk = a))
-    de(alg) = FeatureDistance(; alg = alg, metric = PO.Distances.Euclidean(), sel = ["a"])
+    de(alg) = FeatureDistance(; collapse = alg, metric = PO.Distances.Euclidean(),
+                              sel = ["a"])
     herc(d; kw...) = HierarchicalEqualRiskContribution(; cle = ClustersEstimator(; de = d),
                                                        fb = EqualWeighted(), kw...)
     Z = randn(StableRNG(7), 4, 2, 40)
@@ -731,7 +734,7 @@ end
         # A mean collapse raised a `DomainError` on a `NaN` distance, a median collapse an
         # `ArgumentError`, and the active rows an `ArgumentError`. Each stopped the solve.
         for est in (herc(de(AggregateFeatures(; w = w))),
-                    herc(de(AggregateFeatures(; w = w, alg = MedianCollapse()))),
+                    herc(de(AggregateFeatures(; w = w, agg = MedianCollapse()))),
                     herc(de(AggregateDistances(; w = w))))
             @test falls_back_with(est, mkrd(trues(40, 4)), cause)
         end
@@ -765,14 +768,15 @@ end
     priors(re) = (FactorPrior(; re = re), FactorBlackLittermanPrior(; re = re, views = fv),
                   AugmentedBlackLittermanPrior(; re = re, a_views = av, f_views = fv))
     lm = StepwiseRegression(;
-                            tgt = PO.LinearModel(; kwargs = (; weights = ZeroSumWeights())))
-    en = StepwiseRegression(; crit = Val(:aic), tgt = ElasticNet(; w = ZeroSumWeights()))
+                            target = PO.LinearModel(;
+                                                    kwargs = (; weights = ZeroSumWeights())))
+    en = StepwiseRegression(; crit = Val(:aic), target = ElasticNet(; w = ZeroSumWeights()))
     dr = DimensionReductionRegression(; ve = SimpleVariance(; w = ZeroSumWeights()))
     # The mean of the response of a dimension reduction reads the weights of its target too.
     dt = DimensionReductionRegression(;
-                                      retgt = PO.LinearModel(;
-                                                             kwargs = (;
-                                                                       weights = ZeroSumWeights())))
+                                      target = PO.LinearModel(;
+                                                              kwargs = (;
+                                                                        weights = ZeroSumWeights())))
     zv = SimpleVariance(; w = ZeroSumWeights())
     # The regression raises in each factor prior, and the residual variances under `rsd`
     # raise in the two that lift the factor moments.
@@ -824,7 +828,7 @@ end
 end
 # Dynamic weights that resolve to zeros over a window of fewer than 30 rows, and to ones over
 # a longer window.
-struct ShortZeroWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+struct ShortZeroWeights <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::ShortZeroWeights,
                                                      X::PortfolioOptimisers.MatNum;
                                                      dims::Int = 1, kwargs...)
@@ -836,7 +840,7 @@ function PortfolioOptimisers.get_observation_weights(::ShortZeroWeights,
     return aweights(fill(length(X) < 30 ? 0.0 : 1.0, length(X)))
 end
 # Dynamic weights that raise another error when they resolve.
-struct RaisingWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+struct RaisingWeights <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::RaisingWeights,
                                                      X::PortfolioOptimisers.VecNum_MatNum;
                                                      kwargs...)
@@ -852,8 +856,9 @@ end
     priors(re) = (FactorPrior(; re = re), FactorBlackLittermanPrior(; re = re, views = fv),
                   AugmentedBlackLittermanPrior(; re = re, a_views = av, f_views = fv))
     lm = StepwiseRegression(; choice = PinnedChoice(),
-                            tgt = PO.LinearModel(;
-                                                 kwargs = (; weights = ShortZeroWeights())))
+                            target = PO.LinearModel(;
+                                                    kwargs = (;
+                                                              weights = ShortZeroWeights())))
     dr = DimensionReductionRegression(; choice = PinnedChoice(),
                                       ve = SimpleVariance(; w = ShortZeroWeights()))
     quiet(f) = with_logger(f, NullLogger())
@@ -879,7 +884,8 @@ end
         end
     end
     lr = StepwiseRegression(; choice = PinnedChoice(),
-                            tgt = PO.LinearModel(; kwargs = (; weights = RaisingWeights())))
+                            target = PO.LinearModel(;
+                                                    kwargs = (; weights = RaisingWeights())))
     drr = DimensionReductionRegression(; choice = PinnedChoice(),
                                        ve = SimpleVariance(; w = RaisingWeights()))
     for re in (lr, drr)
@@ -890,9 +896,9 @@ end
     X = [sin(1.3i + 0.7j + 0.37i * j) / 100 for i in 1:40, j in 1:4]
     F = [cos(0.9i + 0.3j) / 100 for i in 1:40, j in 1:2]
     pe = FactorPrior()
-    fpr = prior(pe.pe, F)
+    f_pr = prior(pe.pe, F)
     rr, pX = PO.factor_reconstruction(pe.re, X, F)
-    lift(ve, rsd) = PO.factor_lift(pe.mp, ve, rsd, rr, fpr.mu, fpr.sigma, X, pX,
+    lift(ve, rsd) = PO.factor_lift(pe.mp, ve, rsd, rr, f_pr.mu, f_pr.sigma, X, pX,
                                    "FactorPrior", nothing)
     zv = SimpleVariance(; w = ZeroSumWeights())
     @test isnothing(@test_logs((:warn, r"FactorPrior prices no asset of the window"),
@@ -912,7 +918,7 @@ end
     pr6 = LowOrderPrior(; X = X6, mu = vec(sum(X6; dims = 1)) ./ 40, sigma = S6)
     w = [1, 1, 1, 0, 0, 0] ./ 3
     for r in (Variance(), StandardDeviation(), UncertaintySetVariance(),
-              ValueatRisk(; alg = DistributionValueatRisk(; mu = pr6.mu, sigma = S6)))
+              ValueatRisk(; formulation = DistributionValueatRisk(; mu = pr6.mu, sigma = S6)))
         err = try
             expected_risk(r, w, pr6)
         catch e
@@ -966,7 +972,7 @@ end
     sch = SchurComplementHierarchicalRiskParity(;
                                                 params = SchurComplementParameters(;
                                                                                    r = Variance(),
-                                                                                   alg = MonotonicSchurComplement()),
+                                                                                   gamma_rule = MonotonicSchurComplement()),
                                                 opt = HierarchicalOptimiser(; pe = pr6),
                                                 fb = EqualWeighted())
     res = optimise(sch, rd6)
@@ -979,18 +985,18 @@ end
     X = F * transpose(B) + randn(rng, 260, 7) .* 0.02
     rr = Regression(; M = B, b = zeros(7),
                     esigma = vec(var(X - F * transpose(B); dims = 1)), edof = fill(256, 7))
-    fpr = LowOrderPrior(; X = F, mu = vec(mean(F; dims = 1)), sigma = cov(F))
+    f_pr = LowOrderPrior(; X = F, mu = vec(mean(F; dims = 1)), sigma = cov(F))
     S = cov(X)
     e = fill(1 / 7, 7)
     # Shift every entry so the equal-weight variance is negative.
     Sn = S .- 2 * dot(e, S, e)
     prn = LowOrderPrior(; X = X, mu = vec(mean(X; dims = 1)), sigma = Sn, rr = rr,
-                        fpr = fpr)
+                        f_pr = f_pr)
     ue = OrthogonalUncertaintySet(; kappa = VarianceFraction(; f = 0.1))
     err = singular_fit_raise(() -> PO.sigma_ucs(ue, prn))
     @test isa(err, PO.SingularFitError)
     @test occursin("below zero beyond rounding", err.msg)
     @test PO.sigma_ucs(ue,
-                       LowOrderPrior(; X = X, mu = prn.mu, sigma = S, rr = rr, fpr = fpr)).kappa >
+                       LowOrderPrior(; X = X, mu = prn.mu, sigma = S, rr = rr, f_pr = f_pr)).kappa >
           0
 end

@@ -92,9 +92,9 @@
     end
 
     res = optimise(FactorRiskContribution(; r = [ConditionalValueatRisk(), Variance()],
-                                          wi = range(; start = inv(size(rd.F, 2)),
-                                                     stop = inv(size(rd.F, 2)),
-                                                     length = size(rd.F, 2)),
+                                          w_ini = range(; start = inv(size(rd.F, 2)),
+                                                        stop = inv(size(rd.F, 2)),
+                                                        length = size(rd.F, 2)),
                                           opt = JuMPOptimiser(; pe = pr,
                                                               slv = Solver(;
                                                                            solver = Clarabel.Optimizer,
@@ -215,7 +215,7 @@ end
                  check_sol = (; allow_local = true, allow_almost = true))
     opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), rd), slv = slv)
     A = [0 1 0; 1 0 0; 0 0 0]
-    function build(r, obj; p = 0.05, ple = SemiDefinitePhylogeny(; A = A, p = p))
+    function build(r, obj; p = 0.05, ple = SemiDefinitePhylogeny(; A = A, pen = p))
         res = optimise(FactorRiskContribution(; r = r, obj = obj, opt = opt, frc_ple = ple),
                        rd)
         @test isa(res.retcode, OptimisationSuccess)
@@ -265,7 +265,7 @@ end
                                                            [IntegerPhylogeny(; A = A,
                                                                              B = 1),
                                                             SemiDefinitePhylogeny(; A = A,
-                                                                                  p = 0.05)])
+                                                                                  pen = 0.05)])
     @test !haskey(m, :frc_sdp_plg_1) && haskey(m, :frc_sdp_plg_2)
     @test haskey(m, :frc_sdp_plg_p_2)
     # The asset phylogeny skips the same way.
@@ -276,7 +276,7 @@ end
     PortfolioOptimisers.set_sdp_phylogeny_constraints!(m,
                                                        [IntegerPhylogeny(; A = A, B = 1),
                                                         SemiDefinitePhylogeny(; A = A,
-                                                                              p = 0.05)])
+                                                                              pen = 0.05)])
     @test !haskey(m, :sdp_plg_1) && haskey(m, :sdp_plg_2) && haskey(m, :sdp_plg_p_2)
 
     # Under `MaximumRatio` a variance states its objective term on a lift of the objective.
@@ -293,7 +293,7 @@ end
     # those of the head with no phylogeny.
     ratio_w(ple) = optimise(FactorRiskContribution(; r = Variance(), obj = MaximumRatio(),
                                                    opt = opt, frc_ple = ple), rd).w
-    @test isapprox(ratio_w(SemiDefinitePhylogeny(; A = zeros(Int, 3, 3), p = 0.05)),
+    @test isapprox(ratio_w(SemiDefinitePhylogeny(; A = zeros(Int, 3, 3), pen = 0.05)),
                    ratio_w(nothing); atol = 1e-6)
 
     # An estimator resolves on the factor returns, and a keyword that the head does not read
@@ -315,7 +315,7 @@ end
                                 opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), rd),
                                                     slv = slv,
                                                     ple = SemiDefinitePhylogeny(; A = Aa,
-                                                                                p = p))),
+                                                                                pen = p))),
                        rd)
         return res.w
     end
@@ -333,7 +333,7 @@ end
     slv = Solver(; name = :placeholder, solver = nothing)
     Aa = zeros(Int, 6, 6)
     Aa[1, 2] = Aa[2, 1] = 1
-    sdp = SemiDefinitePhylogeny(; A = Aa, p = 0.05)
+    sdp = SemiDefinitePhylogeny(; A = Aa, pen = 0.05)
     ipl = IntegerPhylogeny(; A = Aa, B = 1)
     frc(ple) = FactorRiskContribution(; opt = JuMPOptimiser(; slv = slv, ple = ple))
     msg = "the `opt.ple` of `FactorRiskContribution` cannot hold a semidefinite phylogeny"
@@ -426,7 +426,7 @@ end
     # beside the factor ones. Assets 4 and 5 are both held without the asset rows.
     Aa = zeros(Int, N, N)
     Aa[4, 5] = Aa[5, 4] = 1
-    frc = [SemiDefinitePhylogeny(; A = A, p = 0.05), IntegerPhylogeny(; A = A, B = 1)]
+    frc = [SemiDefinitePhylogeny(; A = A, pen = 0.05), IntegerPhylogeny(; A = A, B = 1)]
     w = solve(MinimumRisk(), mip; frc = frc).w
     @test min(abs(w[4]), abs(w[5])) > 1e-3
     res = solve(MinimumRisk(), mip; frc = frc, ple = IntegerPhylogeny(; A = Aa, B = 1))

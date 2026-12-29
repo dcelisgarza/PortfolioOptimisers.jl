@@ -109,7 +109,7 @@ least(S) = minimum(eigvals(Symmetric(Matrix(S))))
         @test FCM.centre_is_fitted(WindowedExpectedReturns())
         @test FCM.centre_is_fitted(CustomValueExpectedReturns(; val = X -> vec(mean(X))))
         # The clipped returns of a semi-covariance are read about zero.
-        semi = Covariance(; alg = SemiMoment(), ce = ans)
+        semi = Covariance(; deviation = DownsideDeviation(), ce = ans)
         @test isapprox(cov(semi, X), cov(ans, min.(X .- mu, 0); mean = 0.0); rtol = 1e-6)
         @test FCM.fitted_centre_estimator(semi, 1) === semi
     end
@@ -164,8 +164,8 @@ least(S) = minimum(eigvals(Symmetric(Matrix(S))))
         for ce in (GeneralCovariance(), LinearShrinkage(DiagonalUnequalVariance()))
             @test cov(Covariance(; ce = ce, ddof = 3), X) == cov(Covariance(; ce = ce), X)
         end
-        @test cov(Covariance(; alg = SemiMoment(), ce = ans, ddof = 3), X) ==
-              cov(Covariance(; alg = SemiMoment(), ce = ans), X)
+        @test cov(Covariance(; deviation = DownsideDeviation(), ce = ans, ddof = 3), X) ==
+              cov(Covariance(; deviation = DownsideDeviation(), ce = ans), X)
         # The outer estimator fits the centre, so its field is the one that counts.
         @test cov(Covariance(; ce = Covariance(; ce = ans, ddof = 3), ddof = 2), X) ==
               cov(Covariance(; ce = ans, ddof = 2), X)

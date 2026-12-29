@@ -18,5 +18,5 @@ port_opt_view(csfm::CrossSectionalFactorModel, i, args...)
 regression(csfm::CrossSectionalFactorModel, args...)
 cross_sectional_factor_returns
 port_opt_view(r::FactorDiagnosticResult, i, args...)
-cs_diagnostic_factor_names
+cross_sectional_diagnostic_factor_names
 ```

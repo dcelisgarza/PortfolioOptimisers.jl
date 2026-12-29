@@ -1,19 +1,19 @@
 ```@meta
-Description = "JuMP optimisation types, public API of PortfolioOptimisers.jl: CustomJuMPConstraint, VecJuMPConstr, CustomJuMPObjective, VecJuMPObj, BoundBigM, …"
+Description = "JuMP optimisation types, public API of PortfolioOptimisers.jl: AbstractCustomJuMPConstraint, VecJuMPConstr, AbstractCustomJuMPObjective, VecJuMPObj, …"
 ```
 
 # JuMP optimisation types
 
 ```@docs
-CustomJuMPConstraint
+AbstractCustomJuMPConstraint
 VecJuMPConstr
-CustomJuMPObjective
+AbstractCustomJuMPObjective
 VecJuMPObj
 BoundBigM
 Num_BoundBigM
 JuMPOptimisationSolution
 add_custom_objective_term!
 add_custom_constraint!
-needs_previous_weights(::CustomJuMPConstraint)
-needs_previous_weights(::CustomJuMPObjective)
+needs_previous_weights(::AbstractCustomJuMPConstraint)
+needs_previous_weights(::AbstractCustomJuMPObjective)
 ```

@@ -25,7 +25,7 @@ end
     `src/01_Base/08_TypeAliases.jl`, such as `VecNum`, follow their own short form.
 
     THE WORDS. A name splits at each `_` and at each capital letter that starts a word, so
-    `ExpWeightedMean` is `Exp`, `Weighted`, `Mean`, and `GerberIQEpsilonEstimator` is `Gerber`,
+    `ExpWeightedMean` is `Exp`, `Weighted`, `Mean`, and `AbstractGerberIQEpsilonEstimator` is `Gerber`,
     `IQ`, `Epsilon`, `Estimator`. A name fails when one of its words is in `SHORT_FORMS`, the
     short forms that #2769 removed and the common ones of the same kind.
 

@@ -14,11 +14,11 @@ AbstractForecastErrorAlgorithm
 CurrentForecastError
 ForecastHistoryError
 spanned_forecast_sample
-AbstractForecastScaleWarmUpAlgorithm
-ThresholdWarmUp
-PlugInWarmUp
-PositivePartWarmUp
-forecast_scale_warm_up
+AbstractForecastScaleWarmupAlgorithm
+ThresholdWarmup
+PlugInWarmup
+PositivePartWarmup
+forecast_scale_warmup
 ```
 
 The member of the systematic repair rule of a [`CrossSectionalFactorPrior`](@ref), and the method that it implements, are on this page too. The rule stands in `srep`, and the default `nothing` does not repair the systematic block.

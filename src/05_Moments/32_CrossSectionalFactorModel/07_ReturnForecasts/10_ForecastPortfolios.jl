@@ -331,7 +331,7 @@ function forecast_book_summary(ret::VecNum, fe::ForecastEvaluationResult;
                                constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::PerformanceSummaryResult
     horizon::Integer = fe.horizon
     ppy::Real = fe.ppy
-    dates::AbstractVector{<:Integer} = fe.dates
+    dates::AbstractVector{<:Integer} = fe.idx
     keep = isfinite.(ret)
     ret = ret[keep]
     if isone(horizon)
@@ -359,7 +359,7 @@ end
 
 Mark the assets that one evaluation date can score, and build their sort key.
 
-An asset enters the cross-section of a date only where its forecast and its target are both finite there. So an asset that the panel does not carry, and an asset whose forward window does not close, take no part in the statistic. The key is the forecast inside the mask and `Inf` outside it, which is the form [`cs_ranks`](@ref) takes. The masked assets then sort to the end and take no rank.
+An asset enters the cross-section of a date only where its forecast and its target are both finite there. So an asset that the panel does not carry, and an asset whose forward window does not close, take no part in the statistic. The key is the forecast inside the mask and `Inf` outside it, which is the form [`cross_sectional_ranks`](@ref) takes. The masked assets then sort to the end and take no rank.
 
 # Mathematical definition
 
@@ -392,7 +392,7 @@ Where:
 
   - [`forecast_portfolio_weights`](@ref)
   - [`forecast_quantile_spread`](@ref)
-  - [`cs_ranks`](@ref)
+  - [`cross_sectional_ranks`](@ref)
 """
 function forecast_cross_section!(valid::AbstractVector{Bool}, key::AbstractVector{<:Real},
                                  alpha::AbstractMatrix{<:Real}, y::AbstractMatrix{<:Real},
@@ -501,7 +501,7 @@ This builder reads no threshold. A date whose cross-section is smaller than the 
 
  1. Allocate `w`, one row per evaluation date and one column per asset, and fill it with zeros.
  2. For each date, mark its cross-section with [`forecast_cross_section!`](@ref), giving `valid`, `key` and the count `n`. An empty cross-section copies the row of the date before it, and leaves the first row at zero.
- 3. Under `:rank`, rank `key` with [`cs_ranks`](@ref) under `ties`, giving the signal `s`. Under `:zscore`, take `key` itself as `s`.
+ 3. Under `:rank`, rank `key` with [`cross_sectional_ranks`](@ref) under `ties`, giving the signal `s`. Under `:zscore`, take `key` itself as `s`.
  4. Centre and rescale `s` into row `k` with [`forecast_centred_weights!`](@ref).
 
 # Arguments
@@ -510,12 +510,12 @@ This builder reads no threshold. A date whose cross-section is smaller than the 
   - `y`: Forward target `observations × assets`, on the same axis as `alpha`. The builder reads only whether each entry is finite, which defines the cross-section of a date.
   - `dates`: Row indices of the observations to build a portfolio at.
   - `kind`: `:rank` or `:zscore`.
-  - $(arg_dict[:cs_ties]) `:zscore` reads no rank, so it ignores `ties`.
+  - $(arg_dict[:cross_sectional_ties]) `:zscore` reads no rank, so it ignores `ties`.
 
 # Validation
 
   - `kind` is `:rank` or `:zscore`. Raises a [`ConflictingArgumentError`](@ref).
-  - The rules of [`cs_ranks`](@ref), under `:rank`.
+  - The rules of [`cross_sectional_ranks`](@ref), under `:rank`.
 
 # Returns
 
@@ -537,7 +537,7 @@ julia> PortfolioOptimisers.forecast_portfolio_weights(alpha, alpha, [1, 2], :zsc
   - [`forecast_portfolio`](@ref)
   - [`forecast_cross_section!`](@ref)
   - [`forecast_centred_weights!`](@ref)
-  - [`cs_ranks`](@ref)
+  - [`cross_sectional_ranks`](@ref)
   - [`ForecastEvaluationResult`](@ref)
 """
 function forecast_portfolio_weights(alpha::AbstractMatrix{<:Real},
@@ -554,7 +554,7 @@ function forecast_portfolio_weights(alpha::AbstractMatrix{<:Real},
     for (k, t) in enumerate(dates)
         n = forecast_cross_section!(valid, key, alpha, y, t)
         if !iszero(n)
-            s = kind === :rank ? cs_ranks(key, valid, ties) : key
+            s = kind === :rank ? cross_sectional_ranks(key, valid, ties) : key
             forecast_centred_weights!(w, k, s, valid, n)
         elseif k > 1
             w[k, :] .= view(w, k - 1, :)
@@ -639,7 +639,7 @@ function ForecastPortfolioResult(; w::MatNum, ret::VecNum, turnover::VecNum,
     return ForecastPortfolioResult(w, ret, turnover, summary, hit_rate, mean_turnover)
 end
 """
-    forecast_portfolio(fe::ForecastEvaluationResult; kind::Symbol = :rank,
+    forecast_portfolio(fe::ForecastEvaluationResult; book::Symbol = :rank,
                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
         -> ForecastPortfolioResult
 
@@ -689,7 +689,7 @@ The book of a gap date stays in `w`, because [`forecast_portfolio_weights`](@ref
 # Arguments
 
   - `fe`: The [`ForecastEvaluationResult`](@ref) to score.
-  - `kind`: `:rank` or `:zscore`, the two readings [`forecast_portfolio_weights`](@ref) states.
+  - `book`: `:rank` or `:zscore`, the two readings [`forecast_portfolio_weights`](@ref) states.
   - $(arg_dict[:constant_series])
 
 # Validation
@@ -719,14 +719,14 @@ The book of a gap date stays in `w`, because [`forecast_portfolio_weights`](@ref
   - [`performance_summary`](@ref)
   - [`calc_turnover`](@ref)
 """
-function forecast_portfolio(fe::ForecastEvaluationResult; kind::Symbol = :rank,
+function forecast_portfolio(fe::ForecastEvaluationResult; book::Symbol = :rank,
                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::ForecastPortfolioResult
     alpha::AbstractMatrix{<:Real} = fe.alpha
     y::AbstractMatrix{<:Real} = fe.y
-    dates::AbstractVector{<:Integer} = fe.dates
+    dates::AbstractVector{<:Integer} = fe.idx
     min_count::Integer = fe.min_count
     ties::Symbol = fe.ties
-    w = forecast_portfolio_weights(alpha, y, dates, kind, ties)
+    w = forecast_portfolio_weights(alpha, y, dates, book, ties)
     Tf = eltype(w)
     N = size(alpha, 2)
     ret = fill(Tf(NaN), length(dates))
@@ -811,7 +811,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The top-minus-bottom spread of a Return Forecast at each evaluation date, and the four figures of each column, one column per tail fraction.
 
-[`forecast_quantile_spread`](@ref) returns it. The four figures are those of [`forecast_series_summary`](@ref), one entry per column of `spread`. A caller reads the fields by name, as `q.spread` or `q.ann_ir`.
+[`forecast_quantile_spread`](@ref) returns it. The four figures are those of [`forecast_series_summary`](@ref), one entry per column of `spread`. A caller reads the fields by name, as `q.spread` or `q.sharpe`.
 
 # Fields
 
@@ -819,17 +819,17 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    ForecastQuantileSpreadResult(spread::MatNum, ann_mean::VecNum, ann_vol::VecNum,
-                                 ann_ir::VecNum, hit_rate::VecNum)
-    ForecastQuantileSpreadResult(; spread::MatNum, ann_mean::VecNum, ann_vol::VecNum,
-                                 ann_ir::VecNum, hit_rate::VecNum)
+    ForecastQuantileSpreadResult(spread::MatNum, ann_return::VecNum, ann_volatility::VecNum,
+                                 sharpe::VecNum, hit_rate::VecNum)
+    ForecastQuantileSpreadResult(; spread::MatNum, ann_return::VecNum, ann_volatility::VecNum,
+                                 sharpe::VecNum, hit_rate::VecNum)
 
 The positional constructor checks the values. The keyword constructor takes each field by name, with no default, and calls it.
 
 ## Validation
 
   - The four figures hold one entry for each column of `spread`. Otherwise, the constructor raises a `DimensionMismatch`.
-  - No entry of `ann_vol` is negative. A `NaN` passes. Otherwise, the constructor raises a `DomainError`.
+  - No entry of `ann_volatility` is negative. A `NaN` passes. Otherwise, the constructor raises a `DomainError`.
   - Each entry of `hit_rate` is `NaN` or in ``[0, 1]``. Otherwise, the constructor raises a `DomainError`.
 
 # Related
@@ -846,34 +846,37 @@ The positional constructor checks the values. The keyword constructor takes each
     """
     Annualised mean of each column of `spread`.
     """
-    ann_mean
+    ann_return
     """
     Annualised standard deviation of each column of `spread`.
     """
-    ann_vol
+    ann_volatility
     """
     Ratio of the annualised mean to the annualised standard deviation of each column.
     """
-    ann_ir
+    sharpe
     """
     Fraction of the finite dates of each column that are positive.
     """
     hit_rate
-    function ForecastQuantileSpreadResult(spread::MatNum, ann_mean::VecNum, ann_vol::VecNum,
-                                          ann_ir::VecNum, hit_rate::VecNum)
+    function ForecastQuantileSpreadResult(spread::MatNum, ann_return::VecNum,
+                                          ann_volatility::VecNum, sharpe::VecNum,
+                                          hit_rate::VecNum)
         Q = size(spread, 2)
-        @argcheck(all(v -> length(v) == Q, (ann_mean, ann_vol, ann_ir, hit_rate)),
-                  DimensionMismatch("ann_mean, ann_vol, ann_ir and hit_rate must each hold one entry per column of spread ($Q)"))
-        assert_nan_or_nonneg(ann_vol, :ann_vol)
+        @argcheck(all(v -> length(v) == Q, (ann_return, ann_volatility, sharpe, hit_rate)),
+                  DimensionMismatch("ann_return, ann_volatility, sharpe and hit_rate must each hold one entry per column of spread ($Q)"))
+        assert_nan_or_nonneg(ann_volatility, :ann_volatility)
         assert_nan_or_closed_unit_interval(hit_rate, :hit_rate)
-        return new{typeof(spread), typeof(ann_mean), typeof(ann_vol), typeof(ann_ir),
-                   typeof(hit_rate)}(spread, ann_mean, ann_vol, ann_ir, hit_rate)
+        return new{typeof(spread), typeof(ann_return), typeof(ann_volatility),
+                   typeof(sharpe), typeof(hit_rate)}(spread, ann_return, ann_volatility,
+                                                     sharpe, hit_rate)
     end
 end
-function ForecastQuantileSpreadResult(; spread::MatNum, ann_mean::VecNum, ann_vol::VecNum,
-                                      ann_ir::VecNum,
+function ForecastQuantileSpreadResult(; spread::MatNum, ann_return::VecNum,
+                                      ann_volatility::VecNum, sharpe::VecNum,
                                       hit_rate::VecNum)::ForecastQuantileSpreadResult
-    return ForecastQuantileSpreadResult(spread, ann_mean, ann_vol, ann_ir, hit_rate)
+    return ForecastQuantileSpreadResult(spread, ann_return, ann_volatility, sharpe,
+                                        hit_rate)
 end
 """
     forecast_quantile_spread(fe::ForecastEvaluationResult; quantiles = (0.1,),
@@ -927,7 +930,7 @@ function forecast_quantile_spread(fe::ForecastEvaluationResult; quantiles = (0.1
               DomainError(quantiles, "every quantile must be finite and in (0, 0.5]"))
     alpha::AbstractMatrix{<:Real} = fe.alpha
     y::AbstractMatrix{<:Real} = fe.y
-    dates::AbstractVector{<:Integer} = fe.dates
+    dates::AbstractVector{<:Integer} = fe.idx
     min_count::Integer = fe.min_count
     ppy::Real = fe.ppy
     horizon::Integer = fe.horizon

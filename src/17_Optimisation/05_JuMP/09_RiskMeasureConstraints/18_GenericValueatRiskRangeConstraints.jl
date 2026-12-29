@@ -6,7 +6,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add `GenericValueatRiskRange` constraints to `model` when both tails are a [`ValueatRisk`](@ref) with [`DistributionValueatRisk`](@ref).
 
-When the two tails read the same factor of the covariance matrix, they read one standard deviation variable and one cone, as [`ValueatRiskRange`](@ref) does. Otherwise each tail builds a cone of its own, as in the method of `set_risk_constraints!` for a [`RangeRiskMeasure`](@ref). The cone bounds the standard deviation ``\\lVert \\mathbf{G}\\boldsymbol{w} \\rVert_2``, which does not read the expected returns, so tails with different expected returns share it too. Each tail reads its own expected returns in its expression.
+When the two tails read the same factor of the covariance matrix, they read one standard deviation variable and one cone, as [`ValueatRiskRange`](@ref) does. Otherwise each tail builds a cone of its own, as in the method of `set_risk_constraints!` for an [`AbstractRangeRiskMeasure`](@ref). The cone bounds the standard deviation ``\\lVert \\mathbf{G}\\boldsymbol{w} \\rVert_2``, which does not read the expected returns, so tails with different expected returns share it too. Each tail reads its own expected returns in its expression.
 
 The cone bounds ``g`` from below only, so a model is bounded when the coefficient of ``g`` is not negative. With a cone for each tail, that is ``z_{\\mathrm{loss}} \\geq 0`` and ``z_{\\mathrm{gain}} \\geq 0``. A `Normal` with a mean ``m`` far from zero makes one of the two negative, and the minimisation then has no finite solution. With one cone, the condition is ``z_{\\mathrm{loss}} + z_{\\mathrm{gain}} \\geq 0``, the condition of [`ValueatRiskRange`](@ref), which does not depend on ``m``.
 
@@ -32,7 +32,7 @@ Where:
 # Algorithm
 
  1. Read the tails `loss` and `gain` with [`range_tails`](@ref), and the key `name` with [`range_risk_key`](@ref). Read the Cholesky factor of each tail with [`chol_sigma_selector`](@ref). When the two factors are equal, build the cone of the shared standard deviation `g_var` with [`set_distribution_var_cone!`](@ref). Otherwise `g_var` is `nothing`, and each tail builds a cone of its own.
- 2. Build the two tails, register their sum and bound it, as steps 2 to 5 of the method of `set_risk_constraints!` for a [`RangeRiskMeasure`](@ref) do. Each tail reads `g_var`. This copy of the steps agrees with that method.
+ 2. Build the two tails, register their sum and bound it, as steps 2 to 5 of the method of `set_risk_constraints!` for an [`AbstractRangeRiskMeasure`](@ref) do. Each tail reads `g_var`. This copy of the steps agrees with that method.
 
 # Arguments
 
@@ -55,7 +55,7 @@ Where:
 
   - [`GenericValueatRiskRange`](@ref)
   - [`ValueatRiskRange`](@ref)
-  - [`RangeRiskMeasure`](@ref)
+  - [`AbstractRangeRiskMeasure`](@ref)
   - [`range_risk_key`](@ref)
   - [`set_risk_frontier_owner!`](@ref)
   - [`GainTail`](@ref)
@@ -71,11 +71,11 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
     tails = range_tails(r)
     name = range_risk_key(r)
-    G = chol_sigma_selector(model, pr, tails.loss.alg)
+    G = chol_sigma_selector(model, pr, tails.loss.formulation)
     # The cone bounds the standard deviation, which reads `G` and not `mu`. Tails that read
     # different covariance matrices have different standard deviations, so each keeps a cone of
     # its own.
-    g_var = if G == chol_sigma_selector(model, pr, tails.gain.alg)
+    g_var = if G == chol_sigma_selector(model, pr, tails.gain.formulation)
         set_distribution_var_cone!(model, i, G, get_w(model, prefix), :g_var_range_,
                                    :cvar_range_soc_; prefix = prefix)
     else

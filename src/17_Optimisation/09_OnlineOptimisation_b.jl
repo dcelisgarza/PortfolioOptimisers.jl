@@ -44,15 +44,15 @@ function step_panel_kwargs(ce::AbstractCovarianceEstimator, ::SampleBufferState,
        !isnothing(pnl) &&
        !panel_is_static(pnl) &&
        !isnothing(pnl.pf)
-        return (; active_mask = pnl.amsk, estimation_mask = pnl.emsk, panel_fields = pnl.pf)
+        return (; amsk = pnl.amsk, emsk = pnl.emsk, panel_fields = pnl.pf)
     end
     amsk = step_active_mask(nothing, rd)
     return if isnothing(amsk)
         (;)
     elseif reads_estimation_mask(ce)
-        (; active_mask = amsk, estimation_mask = pnl.emsk)
+        (; amsk = amsk, emsk = pnl.emsk)
     else
-        (; active_mask = amsk)
+        (; amsk = amsk)
     end
 end
 function step_panel_kwargs(ce::AbstractCovarianceEstimator, ::Any, rd::ReturnsResult)
@@ -60,12 +60,12 @@ function step_panel_kwargs(ce::AbstractCovarianceEstimator, ::Any, rd::ReturnsRe
     return isnothing(amsk) ? (;) : fold_mask_keywords(ce, amsk, rd.pnl.emsk)
 end
 """
-    batch_from_state(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator})
+    batch_from_state(opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, AbstractBaseStackingOptimisationEstimator, AbstractBaseSubsetResamplingOptimisationEstimator})
     batch_from_state(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio})
-    batch_from_state(opt::JuMPOptimisationEstimator)
+    batch_from_state(opt::AbstractJuMPOptimisationEstimator)
     batch_from_state(opt::Union{HierarchicalRiskParity, HierarchicalEqualRiskContribution, SchurComplementHierarchicalRiskParity})
-    batch_from_state(opt::FiniteAllocationOptimisationEstimator)
-    batch_from_state(opt::OptimisationEstimator)
+    batch_from_state(opt::AbstractFiniteAllocationOptimisationEstimator)
+    batch_from_state(opt::AbstractPortfolioOptimiser)
 
 Turns a folded optimiser into the batch call that reads it out, an estimator and a [`ReturnsResult`](@ref) or `nothing`.
 
@@ -105,10 +105,11 @@ The `cache` of the optimiser selects the branch. An optimiser whose `cache` is `
   - [`prior_shared_series_rows`](@ref)
   - [`read_folded_prior`](@ref)
 """
-function batch_from_state(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
+function batch_from_state(opt::Union{JuMPOptimiser,
+                                     AbstractBaseClusteringOptimisationEstimator,
                                      InverseVolatility, NestedClustered,
-                                     BaseStackingOptimisationEstimator,
-                                     BaseSubsetResamplingOptimisationEstimator})
+                                     AbstractBaseStackingOptimisationEstimator,
+                                     AbstractBaseSubsetResamplingOptimisationEstimator})
     return batch_from_state(opt, opt.cache, opt.pe)
 end
 function batch_from_state(opt::Union{EqualWeighted, RandomWeighted,
@@ -176,7 +177,7 @@ function read_folded_prior(pe, rd::ReturnsResult)
         end
     end
 end
-function batch_from_state(opt::JuMPOptimisationEstimator)
+function batch_from_state(opt::AbstractJuMPOptimisationEstimator)
     inner, rd = batch_from_state(opt.opt)
     return rebuild_struct(opt, (; opt = inner)), rd
 end
@@ -313,9 +314,9 @@ end
 """
     online_wrapper_path(opt::Union{InverseVolatility, EqualWeighted, RandomWeighted,
                                    BestConstantRebalancedPortfolio,
-                                   BaseClusteringOptimisationEstimator, NestedClustered,
-                                   BaseStackingOptimisationEstimator,
-                                   BaseSubsetResamplingOptimisationEstimator})
+                                   AbstractBaseClusteringOptimisationEstimator, NestedClustered,
+                                   AbstractBaseStackingOptimisationEstimator,
+                                   AbstractBaseSubsetResamplingOptimisationEstimator})
 
 Name the first [`Online`](@ref) declaration in a head that holds a weight finaliser, or answer `nothing`.
 
@@ -341,9 +342,10 @@ The generic walk of [`online_wrapper_path`](@ref) reads the fields that hold an 
 """
 function online_wrapper_path(opt::Union{InverseVolatility, EqualWeighted, RandomWeighted,
                                         BestConstantRebalancedPortfolio,
-                                        BaseClusteringOptimisationEstimator,
-                                        NestedClustered, BaseStackingOptimisationEstimator,
-                                        BaseSubsetResamplingOptimisationEstimator})
+                                        AbstractBaseClusteringOptimisationEstimator,
+                                        NestedClustered,
+                                        AbstractBaseStackingOptimisationEstimator,
+                                        AbstractBaseSubsetResamplingOptimisationEstimator})
     path = invoke(online_wrapper_path,
                   Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}}, opt)
     return isnothing(path) ? finaliser_wrapper_path(opt.wf) : path
@@ -373,9 +375,9 @@ function finaliser_wrapper_path(wf)
 end
 """
     copy_states(opt::Union{InverseVolatility, EqualWeighted, RandomWeighted,
-                           BestConstantRebalancedPortfolio, BaseClusteringOptimisationEstimator,
-                           NestedClustered, BaseStackingOptimisationEstimator,
-                           BaseSubsetResamplingOptimisationEstimator})
+                           BestConstantRebalancedPortfolio, AbstractBaseClusteringOptimisationEstimator,
+                           NestedClustered, AbstractBaseStackingOptimisationEstimator,
+                           AbstractBaseSubsetResamplingOptimisationEstimator})
 
 Copy every partial-fit state of a head that holds a weight finaliser, the state of its finaliser among them.
 
@@ -388,26 +390,26 @@ The generic walk of [`copy_states`](@ref) reads the fields that hold an estimato
 """
 function copy_states(opt::Union{InverseVolatility, EqualWeighted, RandomWeighted,
                                 BestConstantRebalancedPortfolio,
-                                BaseClusteringOptimisationEstimator, NestedClustered,
-                                BaseStackingOptimisationEstimator,
-                                BaseSubsetResamplingOptimisationEstimator})
+                                AbstractBaseClusteringOptimisationEstimator,
+                                NestedClustered, AbstractBaseStackingOptimisationEstimator,
+                                AbstractBaseSubsetResamplingOptimisationEstimator})
     opt = invoke(copy_states,
                  Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}}, opt)
     wf = copy_states(opt.wf)
     return wf === opt.wf ? opt : rebuild_struct(opt, (; wf = wf))
 end
-function batch_from_state(opt::FiniteAllocationOptimisationEstimator)
+function batch_from_state(opt::AbstractFiniteAllocationOptimisationEstimator)
     return throw(ArgumentError("a `$(typeof(opt))` has no online step, so `optimise(opt)` with no returns has no state to read: a finite allocation reads no returns window. Allocate the result `res` of an optimiser with `optimise(da, FiniteAllocationInput(res; prices))`, or end a `Pipeline` with a `WeightsToShares` step, which allocates at the last price row."))
 end
-function batch_from_state(opt::OptimisationEstimator)
+function batch_from_state(opt::AbstractPortfolioOptimiser)
     return opt, nothing
 end
 """
-    no_returns_data_refusal(opt::OptimisationEstimator) -> IsNothingError
+    no_returns_data_refusal(opt::AbstractPortfolioOptimiser) -> IsNothingError
 
 Refusal of a head that reads the returns matrix of its window, when the call holds no returns data.
 
-A call on a prior result alone holds no returns data. A solve, `optimise(opt)`, passes `rd = nothing` to a fallback, and to the inner optimisers of a meta head such as [`NestedClustered`](@ref). The fit of an uncertainty set passes it to the reference optimiser of a [`VarianceFraction`](@ref). These heads read the returns matrix `rd.X`: [`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref), [`OnlinePortfolioSelection`](@ref), [`Blend`](@ref) and [`BudgetedHindsightPath`](@ref). The method of [`_optimise`](@ref) on `Nothing` of each throws this error.
+A call on a prior result alone holds no returns data. A solve, `optimise(opt)`, passes `rd = nothing` to a fallback, and to the inner optimisers of a meta head such as [`NestedClustered`](@ref). The fit of an uncertainty set passes it to the reference optimiser of a [`VarianceFraction`](@ref). These heads read the returns matrix `rd.X`: [`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref), [`OnlinePortfolioSelection`](@ref), [`Blend`](@ref) and [`BudgetedHindsightPath`](@ref). The method of [`optimise_once`](@ref) on `Nothing` of each throws this error.
 
 # Arguments
 
@@ -419,20 +421,20 @@ A call on a prior result alone holds no returns data. A solve, `optimise(opt)`, 
 
 # Related
 
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
   - [`batch_optimise`](@ref)
   - [`assert_returns_data_entry`](@ref)
 """
-function no_returns_data_refusal(opt::OptimisationEstimator)
+function no_returns_data_refusal(opt::AbstractPortfolioOptimiser)
     return IsNothingError("`$(nameof(typeof(opt)))` reads the returns matrix `rd.X` of its window, and this call holds no returns data. A call on a prior result alone passes none to this head: a solve, `optimise(opt)`, to the inner optimiser of a meta head or to a fallback, and the fit of an uncertainty set to the reference optimiser of a `VarianceFraction`. Pass the returns data to the call, as in `optimise(opt, rd)` or the fit of the set with `rd`, or state the reference portfolio `w0` of the `VarianceFraction` as a weight vector.")
 end
 # The docstring of `no_returns_data_refusal` states the methods on `Nothing`.
-function _optimise(opt::Union{EqualWeighted, RandomWeighted,
-                              BestConstantRebalancedPortfolio}, ::Nothing; kwargs...)
+function optimise_once(opt::Union{EqualWeighted, RandomWeighted,
+                                  BestConstantRebalancedPortfolio}, ::Nothing; kwargs...)
     return throw(no_returns_data_refusal(opt))
 end
 """
-    optimise(opt::OptimisationEstimator; kwargs...)
+    optimise(opt::AbstractPortfolioOptimiser; kwargs...)
 
 Reads out a folded optimiser. It rebuilds the [`ReturnsResult`](@ref) from the state and solves once over it.
 
@@ -462,7 +464,7 @@ res = optimise(mr)                                     # reads out; solves once
 
 # Returns
 
-  - `res::OptimisationResult`: The result that the batch function gives over the observations folded so far.
+  - `res::AbstractOptimisationResult`: The result that the batch function gives over the observations folded so far.
 
 # Related
 
@@ -472,7 +474,7 @@ res = optimise(mr)                                     # reads out; solves once
   - [`returns_result`](@ref)
   - [`update_online_estimator`](@ref): resolves an [`Online`](@ref) prior before the first step.
 """
-function optimise(opt::OptimisationEstimator; kwargs...)
+function optimise(opt::AbstractPortfolioOptimiser; kwargs...)
     opt, rd = batch_from_state(opt)
     return batch_optimise(opt, rd; kwargs...)
 end
@@ -486,7 +488,7 @@ The head holds `w` when `w` is set, as the batch verb does. With `w` unset the h
 # Algorithm
 
  1. Set every [`TimeDependent`](@ref) field of `pw` to its static default, with [`reset_time_dependent_estimator`](@ref).
- 2. Hold `w` with [`_optimise`](@ref), giving `res`.
+ 2. Hold `w` with [`optimise_once`](@ref), giving `res`.
  3. Walk the fallback chain after `res` with [`read_out_fallback`](@ref).
 
 # Arguments
@@ -500,7 +502,7 @@ The head holds `w` when `w` is set, as the batch verb does. With `w` unset the h
 
 # Returns
 
-  - `res::OptimisationResult`: The held weights, or the Result of the fallback chain when `w` is `nothing`.
+  - `res::AbstractOptimisationResult`: The held weights, or the Result of the fallback chain when `w` is `nothing`.
 
 # Related
 
@@ -511,7 +513,7 @@ The head holds `w` when `w` is set, as the batch verb does. With `w` unset the h
 """
 function optimise(pw::PreviousWeights; kwargs...)
     pw = reset_time_dependent_estimator(pw)
-    return read_out_fallback(pw, _optimise(pw); kwargs...)
+    return read_out_fallback(pw, optimise_once(pw); kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -533,10 +535,10 @@ The `cache` holds the state of an incremental fit, not the configuration that a 
   - [`show_fields`](@ref)
   - [`set_show_nothing_fields!`](@ref)
 """
-function show_fields(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
+function show_fields(opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator,
                                 InverseVolatility, EqualWeighted, RandomWeighted,
                                 BestConstantRebalancedPortfolio, NestedClustered,
-                                BaseStackingOptimisationEstimator,
-                                BaseSubsetResamplingOptimisationEstimator})
+                                AbstractBaseStackingOptimisationEstimator,
+                                AbstractBaseSubsetResamplingOptimisationEstimator})
     return filter(!=(:cache), fieldnames(typeof(opt)))
 end

@@ -117,7 +117,7 @@ res_replicate_ew = optimise(MeanRisk(;
 res_replicate_idx = optimise(MeanRisk(;
                                       r = TrackingRiskMeasure(;
                                                               tr = ReturnsTracking(;
-                                                                                   w = index_returns)),
+                                                                                   B = index_returns)),
                                       obj = MinimumRisk(),
                                       opt = JuMPOptimiser(; pe = pr, slv = slv)))
 
@@ -152,10 +152,10 @@ pretty_table(DataFrame("Tracking-error budget" => err_vals,
              title = "Drift from the equal-weight benchmark at four tracking-error budgets")
 
 #=
-The `alg` field of [`TrackingError`](@ref) sets the norm of the tracking error, which acts on
+The `norm` field of [`TrackingError`](@ref) sets the norm of the tracking error, which acts on
 the series of differences between the portfolio returns and the benchmark returns. The default
 is [`L2Norm`](@ref). [`L1Norm`](@ref) uses the sum of the absolute differences, [`LpNorm`](@ref)
-a p-norm of them, and [`LInfNorm`](@ref) the largest difference in one period. Each `alg`
+a p-norm of them, and [`LInfNorm`](@ref) the largest difference in one period. Each `norm`
 except `LInfNorm` divides its norm by a factor of the number of observations, and `err` is in
 the units of that result. With `L1Norm` the result is the mean absolute difference. `LInfNorm`
 does not divide, so its `err` bounds the largest difference in one period. [`SquaredL2Norm`](@ref)
@@ -170,14 +170,14 @@ w_sq = optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
                                              tr = TrackingError(;
                                                                 tr = WeightsTracking(;
                                                                                      w = equal_weight),
-                                                                alg = SquaredL2Norm(),
+                                                                norm = SquaredL2Norm(),
                                                                 err = err_vals[3]^2)))).w
 isapprox(w_l2, w_sq; atol = 1e-4)
 
 #=
 [`TrackingError`](@ref) bounds a norm of the difference of two return series. To bound a risk
-measure instead, put a [`RiskTrackingError`](@ref) in `tr`. Its `alg` takes one of two
-[`VariableTracking`](@ref) algorithms. [`IndependentVariableTracking`](@ref), the default, bounds
+measure instead, put a [`RiskTrackingError`](@ref) in `tr`. Its `tracking` takes one of two
+[`AbstractVariableTracking`](@ref) algorithms. [`IndependentVariableTracking`](@ref), the default, bounds
 the risk of the weight difference, `r(w - w_b)`. [`DependentVariableTracking`](@ref) bounds the
 absolute difference of the two risks, `|r(w) - r(w_b)|`. The default `err = 0.0` pins the portfolio
 to the benchmark, so give an `err`. The cell prints the risk gap that each algorithm leaves, for the
@@ -191,7 +191,7 @@ w_ind, w_dep = [optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
                                                                                                   w = equal_weight),
                                                                              r = StandardDeviation(),
                                                                              err = 0.005,
-                                                                             alg = alg)))).w
+                                                                             tracking = alg)))).w
                 for alg in (IndependentVariableTracking(), DependentVariableTracking())]
 sd_of(w) = sqrt(w' * pr.sigma * w)
 (independent = sd_of(w_ind - equal_weight),
@@ -222,4 +222,4 @@ plot_stacked_bar_composition(results, rd; xticks = (1:length(labels), labels))
 #src   - TurnoverRiskMeasure(w=ref) min → stays at ref (trivial alone; useful in multi-objective).
 #src - ReturnsTracking needs a benchmark return series length T (= rows of rd.X); built from
 #src   percentchange(SP500_idx) last 252. WeightsTracking needs a length-N weight vector.
-#src - Tracking norms L1/Lp/LInf via `alg` — mentioned, not swept (norm choice is qualitative).
+#src - Tracking norms L1/Lp/LInf via `norm` — mentioned, not swept (norm choice is qualitative).

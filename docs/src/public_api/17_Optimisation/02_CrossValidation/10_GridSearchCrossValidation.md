@@ -6,8 +6,8 @@ Description = "Grid search cross validation, public API of PortfolioOptimisers.j
 
 ```@docs
 GridSearchCrossValidation
-search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator, gscv::GridSearchCrossValidation, rd::ReturnsResult)
-search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator, gscv::GridSearchCrossValidation{<:Any, <:CombinatorialCrossValidation}, rd::ReturnsResult)
+search_cross_validation(opt::AbstractNonFiniteAllocationOptimisationEstimator, gscv::GridSearchCrossValidation, rd::ReturnsResult)
+search_cross_validation(opt::AbstractNonFiniteAllocationOptimisationEstimator, gscv::GridSearchCrossValidation{<:Any, <:CombinatorialCrossValidation}, rd::ReturnsResult)
 ```
 
 ## References

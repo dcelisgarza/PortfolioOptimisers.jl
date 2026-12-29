@@ -4,8 +4,8 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Add Power-Norm Value-at-Risk, PNVaR range, or Power-Norm Drawdown-at-Risk constraints to
 `model`.
 
-Each overload uses power cone constraints (`PowerCone`) parameterised by `r.p` (or `r.pa`,
-`r.pb` for the range variant) to encode the power-norm VaR. Auxiliary non-negative variables
+Each overload uses power cone constraints (`PowerCone`) parameterised by `r.p` (or `r.p_a`,
+`r.p_b` for the range variant) to encode the power-norm VaR. Auxiliary non-negative variables
 `pvar_w` and `pvar_v` encode per-observation exceedances, and a scalar `pvar_t` aggregates
 the total. The range variant introduces separate lower and upper tail variables. The drawdown
 variant operates on the drawdown path.
@@ -91,7 +91,7 @@ minus infinity.
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::RiskMeasure`: The power-norm risk measure, read for `alpha`, `p`, `w` and
+  - `r::AbstractRiskMeasure`: The power-norm risk measure, read for `alpha`, `p`, `w` and
     `settings`.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
@@ -112,7 +112,7 @@ minus infinity.
   - [`risk_series`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
-function set_power_norm_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,
+function set_power_norm_risk_constraints!(model::JuMP.Model, i::Any, r::AbstractRiskMeasure,
                                           opt::RiskConstraintOwner, pr::AbstractPriorResult,
                                           series, T::Int, keys::NamedTuple;
                                           prefix::Symbol = Symbol(""))

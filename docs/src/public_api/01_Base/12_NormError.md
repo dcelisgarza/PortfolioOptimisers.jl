@@ -1,11 +1,11 @@
 ```@meta
-Description = "Norm error, public API of PortfolioOptimisers.jl: NormError, L2Norm, SquaredL2Norm, L1Norm, LpNorm, LInfNorm, norm_factor."
+Description = "Norm error, public API of PortfolioOptimisers.jl: AbstractNormError, L2Norm, SquaredL2Norm, L1Norm, LpNorm, LInfNorm, norm_factor."
 ```
 
 # Norm error
 
 ```@docs
-NormError
+AbstractNormError
 L2Norm
 SquaredL2Norm
 L1Norm

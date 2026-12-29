@@ -229,7 +229,7 @@ row(counts, f) = ["raw" => counts[f]["raw"], "reviewed" => counts[f]["reviewed"]
 function print_reports(m, run, file)
     for r in get(m.reviewed, file, CodeHealth.Reviewed[])
         if r.run == run
-            println("    line ", r.line, ": ", r.kind, ": ",
+            println("    line ", r.line, ": ", r.template, ": ",
                     replace(r.message, '\n' => "\n      "))
         end
     end

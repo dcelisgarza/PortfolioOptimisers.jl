@@ -1,11 +1,11 @@
 ```@meta
-Description = "Stacking, private API of PortfolioOptimisers.jl: BaseStackingOptimisationEstimator, stacking_td_defaults, erase_optimiser_vector, is_time_dependent, …"
+Description = "Stacking, private API of PortfolioOptimisers.jl: AbstractBaseStackingOptimisationEstimator, stacking_td_defaults, erase_optimiser_vector, is_time_dependent, …"
 ```
 
 # Stacking: private API
 
 ```@docs
-BaseStackingOptimisationEstimator
+AbstractBaseStackingOptimisationEstimator
 stacking_td_defaults
 erase_optimiser_vector
 is_time_dependent(opt::Stacking)

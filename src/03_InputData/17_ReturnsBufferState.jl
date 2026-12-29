@@ -385,7 +385,7 @@ Folds the observations of a [`ReturnsResult`](@ref) into a [`ReturnsBufferState`
 
 The step of the state itself. The state always keeps the Exogenous Graphs, because no prior reads one. The optimiser decides once which columns the state owns. `own_returns` is `true` for a head that holds no prior, and for an optimiser whose prior folds another matrix than the raw returns, such as the returns in excess of the benchmark, because its buffer then holds no raw row. A state whose prior keeps the raw rows appends no `X` and no mask. `own_factors` is `false` when the prior's tree reads `F`. The prior's buffer then records the factor column, and its own first-append rule refuses a column that comes and goes, so this state does not keep `F` and does not check its presence. `own_exogenous` is `false` when the prior's tree reads the Exogenous Series. The prior's buffer then records every column of the series and its names, so this state keeps neither `E` nor `ne`, and the buffer pins the names.
 
-A state that keeps the returns keeps the active mask of a time-varying panel with them. It keeps the estimation mask when `estimation_mask` is `true`, which the head sets when an optimiser that it holds, such as its fallback, reads the mask. The Panel Fields do not reach the state. An optimiser with a prior refuses returns data that holds a part its route cannot record, in [`fold_prior`](@ref). The implied volatilities and `ivpa` travel with the returns, so the buffer that holds the rows records them: the prior's buffer, or the state's own `X` for a head that holds no prior.
+A state that keeps the returns keeps the active mask of a time-varying panel with them. It keeps the estimation mask when `emsk` is `true`, which the head sets when an optimiser that it holds, such as its fallback, reads the mask. The Panel Fields do not reach the state. An optimiser with a prior refuses returns data that holds a part its route cannot record, in [`fold_prior`](@ref). The implied volatilities and `ivpa` travel with the returns, so the buffer that holds the rows records them: the prior's buffer, or the state's own `X` for a head that holds no prior.
 
 # Algorithm
 
@@ -405,7 +405,7 @@ A state that keeps the returns keeps the active mask of a time-varying panel wit
   - `own_returns`: Whether the state keeps the returns. It is `true` for a head that holds no prior, and for an optimiser whose prior states a source other than `nothing` and `DataSource()`, such as `x_src = ExcessSource()`, and so folds another matrix than the raw returns, see [`folds_raw_returns`](@ref). It is `false` otherwise.
   - `own_factors`: Whether the state keeps the factor column. It is `true` for a head that holds no prior and for an optimiser whose prior's tree never reads `F`, and `false` otherwise.
   - `own_exogenous`: Whether the state keeps the Exogenous Series and its names. It is `true` for a head that holds no prior and for an optimiser whose prior's tree never reads the series, and `false` otherwise.
-  - `estimation_mask`: Whether a state that keeps the returns records the estimation mask of a time-varying panel beside the active mask. A state that keeps no returns ignores it.
+  - `emsk`: Whether a state that keeps the returns records the estimation mask of a time-varying panel beside the active mask. A state that keeps no returns ignores it.
 
 # Validation
 
@@ -429,7 +429,7 @@ A state that keeps the returns keeps the active mask of a time-varying panel wit
 """
 function partial_fit!(state::ReturnsBufferState, rd::ReturnsResult;
                       own_returns::Bool = false, own_factors::Bool = true,
-                      own_exogenous::Bool = true, estimation_mask::Bool = false)
+                      own_exogenous::Bool = true, emsk::Bool = false)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     static = isnothing(rd.pnl) || panel_is_static(rd.pnl)
     pnl = static ? rd.pnl : nothing
@@ -456,7 +456,7 @@ function partial_fit!(state::ReturnsBufferState, rd::ReturnsResult;
         assert_column_presence(state.ts, rd.ts, :ts)
     end
     X = if own_returns
-        fold_column_masked(state.X, rd, estimation_mask, state.max_history)
+        fold_column_masked(state.X, rd, emsk, state.max_history)
     else
         state.X
     end
@@ -564,13 +564,13 @@ The form of [`fold_column`](@ref) for the one column that carries a mask. The bu
 # Algorithm
 
  1. Seed a [`SampleBufferState`](@ref) with the cap when `buffer` is `nothing`.
- 2. Append `rd.X` to the buffer with [`partial_fit!`](@ref), with the active mask of [`step_active_kwargs`](@ref), with the estimation mask under `estimation_mask`, and with `rd.iv` and `rd.ivpa`.
+ 2. Append `rd.X` to the buffer with [`partial_fit!`](@ref), with the active mask of [`step_active_kwargs`](@ref), with the estimation mask under `emsk`, and with `rd.iv` and `rd.ivpa`.
 
 # Arguments
 
   - `buffer`: The returns buffer, or `nothing` before the first step.
   - `rd`: The returns data of the block. The function reads `X`, `iv`, `ivpa` and the masks of `pnl`.
-  - `estimation_mask`: Whether the buffer records the estimation mask of the block.
+  - `emsk`: Whether the buffer records the estimation mask of the block.
   - `max_history`: The cap of the state.
 
 # Returns
@@ -583,11 +583,11 @@ The form of [`fold_column`](@ref) for the one column that carries a mask. The bu
   - [`fold_column`](@ref)
 """
 function fold_column_masked(buffer::Option{<:SampleBufferState}, rd::ReturnsResult,
-                            estimation_mask::Bool, max_history::Option{<:Integer})
+                            emsk::Bool, max_history::Option{<:Integer})
     buffer = isnothing(buffer) ? SampleBufferState(; max_history = max_history) : buffer
     masks = step_active_kwargs(rd.pnl)
-    if estimation_mask && !isempty(masks)
-        masks = (; masks..., estimation_mask = rd.pnl.emsk)
+    if emsk && !isempty(masks)
+        masks = (; masks..., emsk = rd.pnl.emsk)
     end
     return partial_fit!(buffer, rd.X; masks..., iv = rd.iv, ivpa = rd.ivpa)
 end
@@ -685,7 +685,7 @@ function context_asset_panel(X::SampleBufferState, rows::SampleBufferState)
     if isnothing(X.M) || isnothing(pnl)
         return pnl
     end
-    emsk = Matrix(sample_buffer_kwargs(X).estimation_mask)
+    emsk = Matrix(sample_buffer_kwargs(X).emsk)
     return rebuild_struct(pnl, (; emsk = emsk))
 end
 """

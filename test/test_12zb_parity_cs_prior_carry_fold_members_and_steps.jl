@@ -124,7 +124,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -146,7 +146,7 @@ end
     function near(x, b; tol = 1e-12)
         return all(((p, q),) -> close_to(p, q; tol = tol),
                    ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
+                    (x.f_pr.X, b.f_pr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
                     (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
@@ -190,7 +190,7 @@ end
                 @test parity_compare(pr.mu, mu[k, :]; name = "$(unit_case) mu $(k)").ok
                 @test parity_compare(pr.sigma, S[((k - 1) * N + 1):(k * N), :];
                                      scale = :array, name = "$(unit_case) sigma $(k)").ok
-                @test parity_compare(pr.fpr.X, F[(r0 + 1):(r0 + n), :]; atol = 1e-15,
+                @test parity_compare(pr.f_pr.X, F[(r0 + 1):(r0 + n), :]; atol = 1e-15,
                                      name = "$(unit_case) factor returns $(k)").ok
                 r0 += n
             end
@@ -389,7 +389,7 @@ end
                 b = batch(pe, k, rd, e)
                 @test relerr(x.pr.mu, b.mu) < 1e-12 &&
                       relerr(x.pr.sigma, b.sigma) < 1e-12 &&
-                      relerr(x.pr.fpr.X, b.fpr.X) < 1e-12
+                      relerr(x.pr.f_pr.X, b.f_pr.X) < 1e-12
                 @test isequal(isnan.(x.pr.sigma), isnan.(b.sigma))
             end
             st = last(s).pe.cache

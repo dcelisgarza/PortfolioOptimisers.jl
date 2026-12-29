@@ -203,9 +203,9 @@ The set must be centred on the return term of this page, the volatilities. So it
 ue = CharacteristicUncertaintySet(;
                                   pe = EmpiricalPrior(;
                                                       me = StandardDeviationExpectedReturns()),
-                                  alg = L1UncertaintySetAlgorithm(;
-                                                                  method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                            active = CountOf(k))))
+                                  shape = L1UncertaintySetAlgorithm(;
+                                                                    radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                              active = CountOf(k))))
 lp_slv = Solver(; name = :highs,
                 solver = optimizer_with_attributes(HiGHS.Optimizer,
                                                    JuMP.MOI.Silent() => true),

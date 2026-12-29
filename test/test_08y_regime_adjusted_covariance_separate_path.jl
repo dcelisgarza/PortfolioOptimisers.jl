@@ -78,7 +78,7 @@ function oracle_estimator(; kwargs...)
     return RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 3,
                                                regime_decay = exp2(-2 / inv(log2(inv(0.9)))),
                                                regime_min_obs = 2,
-                                               regime_lohi_mult = (0.7, 1.6),
+                                               regime_mult_bounds = (0.7, 1.6),
                                                centring = PreCentred(), min_val = 1e-12,
                                                debias = nothing, kwargs...)
 end
@@ -144,7 +144,7 @@ weights, and `mahalanobis_regime_bias!` interpolates it over the count of observ
     A = randn(rng, na, na)
     U = cholesky(Symmetric(A * transpose(A) / na + Diagonal(rand(rng, na)))).U
     R = randn(rng, nr, na) * U .* 0.01
-    base = (; decay = lam, min_obs = 5, regime_lohi_mult = nothing,
+    base = (; decay = lam, min_obs = 5, regime_mult_bounds = nothing,
             regime_decay = 2.0^(-1 / 500), regime_min_obs = 1, centring = PreCentred())
     function multiplier(method)
         on = RegimeAdjustedExpWeightedCovariance(; base...,
@@ -219,7 +219,7 @@ a child issue of map #1375; #1439 then added the spread of each method (the test
     A = randn(rng, na, na)
     U = cholesky(Symmetric(A * transpose(A) / na + Diagonal(rand(rng, na)))).U
     R = randn(rng, nr, na) * U .* 0.01
-    base = (; decay = lam, cor_decay = lamc, min_obs = 5, regime_lohi_mult = nothing,
+    base = (; decay = lam, cor_decay = lamc, min_obs = 5, regime_mult_bounds = nothing,
             regime_decay = 2.0^(-1 / 500), regime_min_obs = 1, centring = PreCentred())
     function multiplier(method; extra...)
         on = RegimeAdjustedExpWeightedCovariance(; base..., extra...,
@@ -401,7 +401,8 @@ built asset, and `PortfolioTarget` refuses a direction with a variance at or bel
     X[21:69, 3] .= 0
     function sep(target)
         return RegimeAdjustedExpWeightedCovariance(; decay = 0.99, cor_decay = 0.5,
-                                                   min_obs = 5, regime_lohi_mult = nothing,
+                                                   min_obs = 5,
+                                                   regime_mult_bounds = nothing,
                                                    regime_min_obs = 1,
                                                    centring = PreCentred(),
                                                    regime_target = target)
@@ -418,7 +419,7 @@ built asset, and `PortfolioTarget` refuses a direction with a variance at or bel
         @test PO.regime_block_built(cache, ce) == [true, true, false]
         @test iszero(cache.covariance[3, :]) && iszero(cache.covariance[:, 3])
         full = partial_fit!(ce, X).cache
-        masked = partial_fit!(ce, X; estimation_mask = mask).cache
+        masked = partial_fit!(ce, X; emsk = mask).cache
         @test isequal(full.regime_state, masked.regime_state)
         @test 0 < full.regime_state < 10
     end
@@ -523,7 +524,7 @@ Issue #1736. A block of assets with different histories can be indefinite, and a
 small positive variance on it scores a large statistic. On seed 398 of the case below, at a
 correlation of 0.9 and with holidays in a third of the cells, the block after 9 rows has the
 smallest eigenvalue -0.43, and the next row scores 19 for each asset. `PortfolioTarget`
-holds the rule in its field `indefinite`: `RefuseIndefiniteWarmUp()`, the default, refuses such a
+holds the rule in its field `indefinite`: `RefuseIndefiniteWarmup()`, the default, refuses such a
 block while the gate of the Mahalanobis target for the same assets is closed;
 `ClipIndefiniteBlock()` clips the eigenvalues of its correlation; `ScoreIndefiniteBlock()` scores
 it as it is.
@@ -544,14 +545,14 @@ it as it is.
         return RegimeAdjustedExpWeightedCovariance(; kw..., pair_variance = pair_variance,
                                                    decay = 2.0^(-1 / 10),
                                                    cor_decay = 2.0^(-1 / 20), min_obs = 5,
-                                                   regime_lohi_mult = nothing,
+                                                   regime_mult_bounds = nothing,
                                                    regime_decay = 2.0^(-1 / 6000),
                                                    regime_min_obs = 1,
                                                    centring = PreCentred(),
                                                    regime_target = target,
                                                    regime_method = PO.RootMeanSquaredAdjusted())
     end
-    @test PortfolioTarget().indefinite === RefuseIndefiniteWarmUp()
+    @test PortfolioTarget().indefinite === RefuseIndefiniteWarmup()
     # A fit of 9 rows, then the transformed statistic of row 10 over the assets that it scores.
     idx = [2, 3, 4, 6, 7, 8]
     function state(rule)
@@ -569,13 +570,13 @@ it as it is.
         @test lo < eigmin(Symmetric(C)) < 0
     end
     # The block is young and indefinite, so the default rule does not score the row.
-    @test isnothing(state(RefuseIndefiniteWarmUp())[2])
+    @test isnothing(state(RefuseIndefiniteWarmup())[2])
     # The Mahalanobis target holds the same rule, and it refuses the same young block. The
     # rule acts on the block: the refusal drops it, and the score keeps it. A kept block this
     # indefinite then fails the Cholesky of the target, so the statistic does not show the
     # rule.
     for (rule, refused) in
-        ((RefuseIndefiniteWarmUp(), true), (ScoreIndefiniteBlock(), false))
+        ((RefuseIndefiniteWarmup(), true), (ScoreIndefiniteBlock(), false))
         ce = sep(rule; target = MahalanobisTarget(; indefinite = rule))
         cache = partial_fit!(ce, X).cache
         C = PO.regime_covariance_block(cache, ce, idx)
@@ -584,7 +585,7 @@ it as it is.
     end
     # With no debias the bias factor is one, so the statistic of the young block reaches the
     # rule, and the refusal returns `nothing`.
-    let rule = RefuseIndefiniteWarmUp()
+    let rule = RefuseIndefiniteWarmup()
         ce = sep(rule; target = MahalanobisTarget(; indefinite = rule), debias = nothing)
         cache = partial_fit!(ce, X).cache
         @test isnothing(PO.regime_target_statistic(ce.regime_target, cache, ce, row, idx))
@@ -600,12 +601,12 @@ it as it is.
     C = (C + transpose(C)) / 2
     P = [2.0 0.5 0.1; 0.5 3.0 0.2; 0.1 0.2 4.0]
     @test eigmin(Symmetric(C)) < 0
-    @test isnothing(PO.indefinite_block(RefuseIndefiniteWarmUp(), C, true))
-    @test PO.indefinite_block(RefuseIndefiniteWarmUp(), C, false) === C
-    @test PO.indefinite_block(RefuseIndefiniteWarmUp(), P, true) === P
+    @test isnothing(PO.indefinite_block(RefuseIndefiniteWarmup(), C, true))
+    @test PO.indefinite_block(RefuseIndefiniteWarmup(), C, false) === C
+    @test PO.indefinite_block(RefuseIndefiniteWarmup(), P, true) === P
     Z = [1.0 2.0 0.5; -0.5 1.0 2.0]
     S = transpose(Z) * Z
-    @test !isposdef(S) && PO.indefinite_block(RefuseIndefiniteWarmUp(), S, true) === S
+    @test !isposdef(S) && PO.indefinite_block(RefuseIndefiniteWarmup(), S, true) === S
     @test PO.indefinite_block(ScoreIndefiniteBlock(), C, true) === C
     Cc = PO.indefinite_block(ClipIndefiniteBlock(), C, true)
     @test Cc !== C && diag(Cc) ≈ diag(C) && eigmin(Symmetric(Cc)) > -1e-12
@@ -632,7 +633,7 @@ it as it is.
         stat = PO.regime_target_statistic(ce.regime_target, cache, ce, Xh[t, :], idx)
         return eigmin(Symmetric(Matrix(C))), gate, stat
     end
-    lo, gate, stat = row_stat(RefuseIndefiniteWarmUp(), 53)
+    lo, gate, stat = row_stat(RefuseIndefiniteWarmup(), 53)
     @test findall(!isnan, Xh[53, :]) == [1, 3, 5, 6, 7, 8]
     @test lo < -1 && gate && !isnothing(stat)
     @test isequal(stat, row_stat(ScoreIndefiniteBlock(), 53)[3])

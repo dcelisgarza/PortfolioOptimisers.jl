@@ -18,7 +18,7 @@ Every stored case under `test/assets/Parity_FullRun_<Case>_<Output>.csv.gz` is a
     same prior: `W`, `FoldW`, the ordered leaves, the linkage, and `OurOrderW`, the oracle's
     bisection on the leaf order of the library for the full fit and each fold.
   - `Ccy`: `ccy_fixture()`, two passthrough styles, the market factor and the Currency Factors,
-    `minra = 3`, at the oracle's defaults, under `MeanRisk` at its defaults. `FullW`, `FoldW` and
+    `min_assets = 3`, at the oracle's defaults, under `MeanRisk` at its defaults. `FullW`, `FoldW` and
     `OosRet` of a walk-forward of 60 and 20, and `SubW`, the oracle's `MeanRisk` on each
     sub-universe that `Subsets` states: the four clusters of a `NestedClustered`, then the four
     subsets of a `SubsetResampling`.
@@ -81,17 +81,17 @@ end
     pe = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
                         ce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred(),
                                                                  debias = nothing,
-                                                                 regime_lohi_mult = (0.7,
-                                                                                     1.6)))
+                                                                 regime_mult_bounds = (0.7,
+                                                                                       1.6)))
     ve = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(), debias = nothing,
-                                           regime_lohi_mult = (0.7, 1.6), min_val = 0.0)
+                                           regime_mult_bounds = (0.7, 1.6), min_val = 0.0)
     est() = CrossSectionalFactorPrior(; lambda = 1, factors = factors, pe = pe, ve = ve)
     slv = Solver(; name = :clarabel_1391, solver = Clarabel.Optimizer,
                  check_sol = (; allow_local = true, allow_almost = true),
                  settings = Dict("verbose" => false, "tol_gap_abs" => 1e-12,
                                  "tol_gap_rel" => 1e-12, "tol_feas" => 1e-12,
                                  "max_iter" => 500))
-    um = OrthogonalUncertaintySet(; q = 0.1)
+    um = OrthogonalUncertaintySet(; alpha = 0.1)
     uc = OrthogonalUncertaintySet(; kappa = 1.0)
     function strat(ub)
         wb = isnothing(ub) ? WeightBounds() : WeightBounds(; lb = 0.0, ub = ub)
@@ -352,7 +352,7 @@ end
                                                    "style2" => ccy_pass("style2", "style"),
                                                    "market" => ConstantExposure(),
                                                    "currency" => CurrencyExposure()],
-                                        minra = 3, pe = PARITY_PE, ve = PARITY_VE)
+                                        min_assets = 3, pe = PARITY_PE, ve = PARITY_VE)
         inner = MeanRisk(; opt = JuMPOptimiser(; pe = pec, slv = slv))
         # The variance that each side's weights reach, on the library's prior of the fit.
         function variances(res, wo)
@@ -393,7 +393,7 @@ end
         @test cls == [findall(==(1), S[:, k]) for k in 1:4]
         @test all(k -> sort(sr.idx[:, k]) == findall(==(1), S[:, 4 + k]), 1:4)
         Ws = load("Ccy", "SubW")
-        for (k, r) in enumerate(vcat(nco.resi, sr.ress))
+        for (k, r) in enumerate(vcat(nco.resi, sr.res))
             wo = Ws[findall(==(1), S[:, k]), k]
             # Each side stops at its own duality gap. The largest relative difference of the
             # variance, 1.3e-11 on the fourth cluster, is an absolute 7.4e-15, far inside the

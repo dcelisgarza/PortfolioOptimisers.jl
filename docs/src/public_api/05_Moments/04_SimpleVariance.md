@@ -36,6 +36,6 @@ With a [`CoveragePolicy`](@ref) in its `cvg` field, the variance of each asset u
 
 ```@docs
 partial_fit!(state::SimpleVarianceState, x::VecNum, ::Nothing, ::Option{<:AbstractVector{<:Bool}})
-partial_fit!(state::SimpleVarianceState, x::VecNum, cvg::CoveragePolicy, active_mask::Option{<:AbstractVector{<:Bool}})
+partial_fit!(state::SimpleVarianceState, x::VecNum, cvg::CoveragePolicy, amsk::Option{<:AbstractVector{<:Bool}})
 fold_inactive!(::ResetCoverage, state::SimpleVarianceState, ni::AbstractVector{<:Bool})
 ```

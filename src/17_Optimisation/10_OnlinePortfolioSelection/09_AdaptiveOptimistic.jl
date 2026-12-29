@@ -499,11 +499,11 @@ Keywords correspond to the struct's fields. The predictor needs as many rows as 
 # Examples
 
 ```jldoctest
-julia> ForecastGradient(; me = PriceLevelExpectedReturns(; alg = MovingAverage(; window = 3)))
+julia> ForecastGradient(; me = PriceLevelExpectedReturns(; stat = MovingAverage(; window = 3)))
 ForecastGradient
   me ┼ PriceLevelExpectedReturns
-     │   alg ┼ MovingAverage
-     │       │   window ┴ Int64: 3
+     │   stat ┼ MovingAverage
+     │        │   window ┴ Int64: 3
 ```
 
 # Related
@@ -686,7 +686,7 @@ Where:
   - $(math_dict[:W_aset])
   - $(math_dict[:D_Psi_breg])
 
-The rate is the cap ``R_{\\max}`` while ``S_{t-1} = 0``. With ``R_{\\max}`` at that supremum, [rakhlin2013nips](@citet) bound the regret over ``T`` periods by ``3.5 R_{\\max} (\\sqrt{S_T} + 1)``. Under the Euclidean geometry on the simplex the supremum is one, the default `rmax`. Under the entropic geometry the supremum is infinite, and the uniform mix `alpha` of the rule does not bound it, because the mix applies to the played allocation and not to the secondary iterate. There `rmax` is a tuning constant, and the bound does not hold.
+The rate is the cap ``R_{\\max}`` while ``S_{t-1} = 0``. With ``R_{\\max}`` at that supremum, [rakhlin2013nips](@citet) bound the regret over ``T`` periods by ``3.5 R_{\\max} (\\sqrt{S_T} + 1)``. Under the Euclidean geometry on the simplex the supremum is one, the default `max_r`. Under the entropic geometry the supremum is infinite, and the uniform mix `alpha` of the rule does not bound it, because the mix applies to the played allocation and not to the secondary iterate. There `max_r` is a tuning constant, and the bound does not hold.
 
 # Fields
 
@@ -694,20 +694,20 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    HintResidualRate(; rmax::Real = 1) -> HintResidualRate
+    HintResidualRate(; max_r::Real = 1) -> HintResidualRate
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `rmax > 0`. A `DomainError` is thrown otherwise.
+  - `max_r > 0`. A `DomainError` is thrown otherwise.
 
 # Examples
 
 ```jldoctest
 julia> HintResidualRate()
 HintResidualRate
-  rmax ┴ Int64: 1
+  max_r ┴ Int64: 1
 ```
 
 # Related
@@ -724,14 +724,14 @@ HintResidualRate
     """
     The cap ``R_{\\max}``, which scales the rate and caps it. It is ``R_{\\max}`` in [rakhlin2013nips](@cite).
     """
-    rmax
-    function HintResidualRate(rmax::Real)
-        @argcheck(rmax > zero(rmax), DomainError(rmax, "rmax must be positive"))
-        return new{typeof(rmax)}(rmax)
+    max_r
+    function HintResidualRate(max_r::Real)
+        @argcheck(max_r > zero(max_r), DomainError(max_r, "max_r must be positive"))
+        return new{typeof(max_r)}(max_r)
     end
 end
-function HintResidualRate(; rmax::Real = 1)::HintResidualRate
-    return HintResidualRate(rmax)
+function HintResidualRate(; max_r::Real = 1)::HintResidualRate
+    return HintResidualRate(max_r)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -800,9 +800,9 @@ end
 function learning_rate(sched::HintResidualRate, ::Integer, st::OptimisticMirrorDescentState)
     a = sqrt(st.res[1]) + sqrt(st.res[2])
     if !(a > zero(a))
-        return sched.rmax
+        return sched.max_r
     end
-    return sched.rmax * min(inv(a), one(a))
+    return sched.max_r * min(inv(a), one(a))
 end
 function learning_rate(::HintResidualRate, ::Integer, st)
     return throw(ArgumentError("a `HintResidualRate` reads the hint residuals that a `MirrorDescent` with a `predictor` keeps in its state, and a `$(typeof(st).name.name)` holds none: the schedule is the optimistic step's, on the `eta` of a rule with a predictor."))

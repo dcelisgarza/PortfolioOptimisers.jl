@@ -1,5 +1,5 @@
 #! Start: Overload these for all estimators which can use time-dependent constraints.
-function needs_previous_weights(::TimeDependentCallable)::Bool
+function needs_previous_weights(::AbstractTimeDependentCallable)::Bool
     return false
 end
 """
@@ -9,21 +9,21 @@ Abstract supertype for the callable structs whose value at a fold is a constrain
 
 A constraint value is any value of a [`TimeDependent`](@ref) that is not an optimiser, for example a budget, a set of weight bounds, a fee structure or a turnover limit. When the fold loop puts the value into its field, the keyword constructor of the optimiser that holds the field checks it.
 
-A functor that returns an optimiser subtypes [`TimeDependentOptimiserCallable`](@ref) instead.
+A functor that returns an optimiser subtypes [`AbstractTimeDependentOptimiserCallable`](@ref) instead.
 
 # Interfaces
 
-The methods are those of [`TimeDependentCallable`](@ref): the functor `(x::MySubtype)(ctx::TimeDependentContext)`, and the optional `needs_previous_weights`. This child adds no method. It states that the functor returns a constraint value.
+The methods are those of [`AbstractTimeDependentCallable`](@ref): the functor `(x::MySubtype)(ctx::TimeDependentContext)`, and the optional `needs_previous_weights`. This child adds no method. It states that the functor returns a constraint value.
 
 # Related
 
-  - [`TimeDependentCallable`](@ref)
-  - [`TimeDependentOptimiserCallable`](@ref)
+  - [`AbstractTimeDependentCallable`](@ref)
+  - [`AbstractTimeDependentOptimiserCallable`](@ref)
   - [`TimeDependent`](@ref)
   - [`TimeDependentContext`](@ref)
   - [`needs_previous_weights`](@ref)
 """
-abstract type TimeDependentConstraintCallable <: TimeDependentCallable end
+abstract type AbstractTimeDependentConstraintCallable <: AbstractTimeDependentCallable end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -33,17 +33,17 @@ The functor returns an [`OptE_Opt`](@ref), so a [`TimeDependent`](@ref) that hol
 
 # Interfaces
 
-The methods are those of [`TimeDependentCallable`](@ref): the functor `(x::MySubtype)(ctx::TimeDependentContext)`, and the optional `needs_previous_weights`. This child adds no method. It states that the functor returns an [`OptE_Opt`](@ref), and `assert_time_dependent_optimiser` checks the value when the fold loop puts it into the field.
+The methods are those of [`AbstractTimeDependentCallable`](@ref): the functor `(x::MySubtype)(ctx::TimeDependentContext)`, and the optional `needs_previous_weights`. This child adds no method. It states that the functor returns an [`OptE_Opt`](@ref), and `assert_time_dependent_optimiser` checks the value when the fold loop puts it into the field.
 
 # Related
 
-  - [`TimeDependentCallable`](@ref)
-  - [`TimeDependentConstraintCallable`](@ref)
+  - [`AbstractTimeDependentCallable`](@ref)
+  - [`AbstractTimeDependentConstraintCallable`](@ref)
   - [`TimeDependent`](@ref)
   - [`TD_OptE_Opt`](@ref)
   - [`TimeDependentContext`](@ref)
 """
-abstract type TimeDependentOptimiserCallable <: TimeDependentCallable end
+abstract type AbstractTimeDependentOptimiserCallable <: AbstractTimeDependentCallable end
 function needs_previous_weights(::PreviousWeightsFunction)::Bool
     return true
 end
@@ -64,12 +64,12 @@ $(DocStringExtensions.FIELDS)
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
   - [`TimeDependent`](@ref)
   - [`NoDefault`](@ref)
   - [`reset_time_dependent_estimator`](@ref)
 """
-@concrete struct TimeDependentDefaultError <: PortfolioOptimisersError
+@concrete struct TimeDependentDefaultError <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -80,13 +80,13 @@ function Online(::TimeDependent, args...; kwargs...)
 end
 """
     const TD_OptE_Opt = Union{TimeDependent{<:AbstractVector{<:OptE_Opt}},
-                              TimeDependent{<:TimeDependentOptimiserCallable},
+                              TimeDependent{<:AbstractTimeDependentOptimiserCallable},
                               TimeDependent{<:PreviousWeightsFunction},
                               TimeDependent{<:Base.Callable}}
 
 Alias for the [`TimeDependent`](@ref) forms that a field which holds an optimiser takes, where the schedule changes the optimiser itself.
 
-The type of two forms states their value before any fold runs. The first is a vector whose entries are all [`OptE_Opt`](@ref). An entry is an optimiser or a precomputed result, so a mixed schedule optimises at some folds and predicts at others. The second is a [`TimeDependentOptimiserCallable`](@ref).
+The type of two forms states their value before any fold runs. The first is a vector whose entries are all [`OptE_Opt`](@ref). An entry is an optimiser or a precomputed result, so a mixed schedule optimises at some folds and predicts at others. The second is an [`AbstractTimeDependentOptimiserCallable`](@ref).
 
 The other two forms are a bare function `ctx -> optimiser` and a [`PreviousWeightsFunction`](@ref) that holds one. Their value is not known before they run, so it is checked when the fold loop puts it into place. In a field of an estimator, the keyword constructor of the estimator checks it. When the schedule is the optimiser itself, [`assert_time_dependent_optimiser`](@ref) checks it.
 
@@ -95,13 +95,13 @@ A field that holds an optimiser is required, and it has no static default. So a 
 # Related
 
   - [`TimeDependent`](@ref)
-  - [`TimeDependentOptimiserCallable`](@ref)
+  - [`AbstractTimeDependentOptimiserCallable`](@ref)
   - [`TDO_Option`](@ref)
   - [`TD_Option`](@ref)
   - [`OptE_Opt`](@ref)
 """
 const TD_OptE_Opt = Union{TimeDependent{<:AbstractVector{<:OptE_Opt}},
-                          TimeDependent{<:TimeDependentOptimiserCallable},
+                          TimeDependent{<:AbstractTimeDependentOptimiserCallable},
                           TimeDependent{<:PreviousWeightsFunction},
                           TimeDependent{<:Base.Callable}}
 """
@@ -136,7 +136,7 @@ The field takes `nothing`, a static value of type `X`, or a schedule of optimise
 """
 const TDO_Option{X} = Union{Nothing, TDO_OptE_Opt, X}
 """
-    const OptE_TD = Union{NonFiniteAllocationOptimisationEstimator, TD_OptE_Opt}
+    const OptE_TD = Union{AbstractNonFiniteAllocationOptimisationEstimator, TD_OptE_Opt}
 
 Alias for an optimisation estimator, or a [`TimeDependent`](@ref) schedule in the place of one.
 
@@ -148,7 +148,7 @@ The cross-validation fold loops that fit take this type. A schedule given direct
   - [`OptE_Opt_TD`](@ref)
   - [`cross_val_predict`](@ref)
 """
-const OptE_TD = Union{NonFiniteAllocationOptimisationEstimator, TD_OptE_Opt}
+const OptE_TD = Union{AbstractNonFiniteAllocationOptimisationEstimator, TD_OptE_Opt}
 """
     const OptE_Opt_TD = Union{OptE_Opt, TD_OptE_Opt}
 
@@ -178,7 +178,7 @@ A field needs it when a fold loop reads each entry of the vector as an optimiser
 const VecOptE_Opt_TD = AbstractVector{<:OptE_Opt_TD}
 """
     const TD_VecOptE_Opt = Union{TimeDependent{<:AbstractVector{<:VecOptE_Opt_TD}},
-                                 TimeDependent{<:TimeDependentOptimiserCallable},
+                                 TimeDependent{<:AbstractTimeDependentOptimiserCallable},
                                  TimeDependent{<:PreviousWeightsFunction},
                                  TimeDependent{<:Base.Callable}}
 
@@ -192,7 +192,7 @@ A vector schedule holds one vector of optimisers for each fold, and a function r
   - [`VecOptE_Opt_TD`](@ref)
 """
 const TD_VecOptE_Opt = Union{TimeDependent{<:AbstractVector{<:VecOptE_Opt_TD}},
-                             TimeDependent{<:TimeDependentOptimiserCallable},
+                             TimeDependent{<:AbstractTimeDependentOptimiserCallable},
                              TimeDependent{<:PreviousWeightsFunction},
                              TimeDependent{<:Base.Callable}}
 """
@@ -213,7 +213,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     TimeDependentContext(;
-        i::Integer, n::Integer, rd::Prices_RR, train_idx, test_idx,
+        i::Integer, n_folds::Integer, rd::Prices_RR, train_idx, test_idx,
         w_prev::Option{<:VecNum} = nothing, path_id::Option{<:Integer} = nothing
     ) -> TimeDependentContext
 
@@ -221,7 +221,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `1 <= i <= n`.
+  - `1 <= i <= n_folds`.
 
 # Related
 
@@ -236,7 +236,7 @@ Keywords correspond to the struct's fields.
     """
     Number of folds in the path.
     """
-    n
+    n_folds
     """
     Input data of the fold loop, which can be a view of a subset of the assets.
     """
@@ -257,19 +257,20 @@ Keywords correspond to the struct's fields.
     Identifier of the path under a scheme with many paths, else `nothing`.
     """
     path_id
-    function TimeDependentContext(i::Integer, n::Integer, rd::Prices_RR, train_idx,
+    function TimeDependentContext(i::Integer, n_folds::Integer, rd::Prices_RR, train_idx,
                                   test_idx, w_prev::Option{<:VecNum},
                                   path_id::Option{<:Integer})
-        @argcheck(1 <= i <= n, DomainError(i, "fold index i must be in 1:$n"))
-        return new{typeof(i), typeof(n), typeof(rd), typeof(train_idx), typeof(test_idx),
-                   typeof(w_prev), typeof(path_id)}(i, n, rd, train_idx, test_idx, w_prev,
-                                                    path_id)
+        @argcheck(1 <= i <= n_folds, DomainError(i, "fold index i must be in 1:$n_folds"))
+        return new{typeof(i), typeof(n_folds), typeof(rd), typeof(train_idx),
+                   typeof(test_idx), typeof(w_prev), typeof(path_id)}(i, n_folds, rd,
+                                                                      train_idx, test_idx,
+                                                                      w_prev, path_id)
     end
 end
-function TimeDependentContext(; i::Integer, n::Integer, rd::Prices_RR, train_idx, test_idx,
-                              w_prev::Option{<:VecNum} = nothing,
+function TimeDependentContext(; i::Integer, n_folds::Integer, rd::Prices_RR, train_idx,
+                              test_idx, w_prev::Option{<:VecNum} = nothing,
                               path_id::Option{<:Integer} = nothing)::TimeDependentContext
-    return TimeDependentContext(i, n, rd, train_idx, test_idx, w_prev, path_id)
+    return TimeDependentContext(i, n_folds, rd, train_idx, test_idx, w_prev, path_id)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -306,7 +307,7 @@ A bare function gives `false`, because no code can find out what it reads.
 # Algorithm
 
  1. When `td.val` is a [`PreviousWeightsFunction`](@ref), return `true`.
- 2. When `td.val` is a [`TimeDependentCallable`](@ref), return its own `needs_previous_weights`.
+ 2. When `td.val` is an [`AbstractTimeDependentCallable`](@ref), return its own `needs_previous_weights`.
  3. When `td.val` is a vector, return `true` if any entry needs the previous weights, by the method of [`needs_previous_weights`](@ref) for the type of the entry.
  4. Else return `false`.
 
@@ -319,7 +320,7 @@ function needs_previous_weights(td::TimeDependent)::Bool
     v = td.val
     if isa(v, PreviousWeightsFunction)
         return true
-    elseif isa(v, TimeDependentCallable)
+    elseif isa(v, AbstractTimeDependentCallable)
         return needs_previous_weights(v)
     elseif isa(v, AbstractVector)
         return any(needs_previous_weights, v)
@@ -357,8 +358,8 @@ The walk reads every schedule, whatever its `bind`. A schedule that a loop neare
 # Algorithm
 
  1. A [`TimeDependent`](@ref) whose value is a vector returns `true` if one of its entries does, by this function. An entry is a fixed value, so it reads no context. An optimiser entry can hold a schedule of its own.
- 2. Any other [`TimeDependent`](@ref) answers as [`needs_previous_weights`](@ref) does: `true` for a [`PreviousWeightsFunction`](@ref), the answer of a [`TimeDependentCallable`](@ref), and `false` for a bare function.
- 3. An optimisation estimator returns `true` if one of the fields of [`schedule_tree_fields`](@ref) does. An [`OnlinePortfolioSelection`](@ref) adds its rule tree on `alg`, and a rule walks the fields of [`rule_tree_fields`](@ref).
+ 2. Any other [`TimeDependent`](@ref) answers as [`needs_previous_weights`](@ref) does: `true` for a [`PreviousWeightsFunction`](@ref), the answer of an [`AbstractTimeDependentCallable`](@ref), and `false` for a bare function.
+ 3. An optimisation estimator returns `true` if one of the fields of [`schedule_tree_fields`](@ref) does. An [`OnlinePortfolioSelection`](@ref) adds its rule tree on `rule`, and a rule walks the fields of [`rule_tree_fields`](@ref).
  4. A vector of optimisers or of rules returns `true` if one of its elements does, and so does a vector whose type [`schedule_reachable`](@ref) accepts.
  5. Another [`NestedScheduleHolder`](@ref), such as a prior, returns `true` if one of the fields of [`time_dependent_candidate_fields`](@ref) does.
  6. Every other value returns `false`.
@@ -461,7 +462,7 @@ Returns the names of the fields of `opt` that the optimiser gives to a fold loop
 
 For such a field, the fold loop that reaches the optimiser is not the nearest fold loop. The fallback returns an empty tuple, because an ordinary optimiser opens no inner fold loop. Then the loop that reaches it is the outermost and the nearest loop for every field.
 
-A meta-optimiser whose inner cross-validation reads a field directly names that field here. For example, `NestedClustered` names `opti`, which it runs once for each cluster as `cross_val_predict(opti, …; cols = cl)`. Then [`time_dependent_fields`](@ref) leaves a schedule with `bind = :nearest` in that field for the inner loop, and so do the update, the reset and the check of the fold count. Without this rule, the reset at the start of `_optimise` replaces such a schedule with its `default` before the inner cross-validation reads it.
+A meta-optimiser whose inner cross-validation reads a field directly names that field here. For example, `NestedClustered` names `opti`, which it runs once for each cluster as `cross_val_predict(opti, …; cols = cl)`. Then [`time_dependent_fields`](@ref) leaves a schedule with `bind = :nearest` in that field for the inner loop, and so do the update, the reset and the check of the fold count. Without this rule, the reset at the start of `optimise_once` replaces such a schedule with its `default` before the inner cross-validation reads it.
 
 # Related
 
@@ -499,7 +500,7 @@ Returns the names under which `opt` can hold a [`TimeDependent`](@ref).
 
 [`time_dependent_fields`](@ref) reads the values of these names only. The fallback returns the fields of [`typed_time_dependent_fields`](@ref), then the fields of [`nested_schedule_fields`](@ref). An owner of a [`ConstraintBlock`](@ref), such as [`JuMPOptimiser`](@ref), also returns the slots of its block that can hold a schedule, under their flat names. [`time_dependent_slot`](@ref) reads such a name, and [`rebuild_struct`](@ref) passes it to the keyword constructor of the owner, which replaces that slot of the block.
 
-For a `JuMPOptimiser` that holds no schedule, the tuple is empty at compile time, so `split` and `_optimise` read none of its fields.
+For a `JuMPOptimiser` that holds no schedule, the tuple is empty at compile time, so `split` and `optimise_once` read none of its fields.
 
 # Related
 
@@ -740,15 +741,15 @@ Returns `true` if an optimiser configuration holds a schedule in one of its fiel
 
 # Related
 
-  - [`BaseOptimisationEstimator`](@ref)
+  - [`AbstractBaseOptimisationEstimator`](@ref)
   - [`TimeDependent`](@ref)
   - [`is_time_dependent`](@ref)
 """
-function is_time_dependent(opt::BaseOptimisationEstimator)
+function is_time_dependent(opt::AbstractBaseOptimisationEstimator)
     return !isempty(time_dependent_fields(opt))
 end
-function assert_time_dependent_fold_count(opt::BaseOptimisationEstimator, n::Integer,
-                                          all_binds::Bool = true)::Nothing
+function assert_time_dependent_fold_count(opt::AbstractBaseOptimisationEstimator,
+                                          n::Integer, all_binds::Bool = true)::Nothing
     assert_time_dependent_fields_fold_count(opt, n, all_binds)
     return nothing
 end
@@ -761,11 +762,11 @@ The function rebuilds the configuration with its keyword constructor, which chec
 
 # Related
 
-  - [`BaseOptimisationEstimator`](@ref)
+  - [`AbstractBaseOptimisationEstimator`](@ref)
   - [`update_time_dependent_estimator`](@ref)
   - [`update_time_dependent_fields`](@ref)
 """
-function update_time_dependent_estimator(opt::BaseOptimisationEstimator,
+function update_time_dependent_estimator(opt::AbstractBaseOptimisationEstimator,
                                          ctx::TimeDependentContext, all_binds::Bool = true)
     return update_time_dependent_fields(opt, ctx, all_binds)
 end
@@ -776,11 +777,11 @@ Replaces the schedules of an optimiser configuration with their values outside e
 
 # Related
 
-  - [`BaseOptimisationEstimator`](@ref)
+  - [`AbstractBaseOptimisationEstimator`](@ref)
   - [`reset_time_dependent_estimator`](@ref)
   - [`reset_time_dependent_fields`](@ref)
 """
-function reset_time_dependent_estimator(opt::BaseOptimisationEstimator)
+function reset_time_dependent_estimator(opt::AbstractBaseOptimisationEstimator)
     return reset_time_dependent_fields(opt)
 end
 """
@@ -1024,7 +1025,7 @@ end
 
 Replaces each [`TimeDependent`](@ref) field of `opt` with its value outside every fold loop, and recurses into the optimisers that `opt` wraps.
 
-A schedule is defined only over the folds of a cross-validation scheme. So a solve with no fold runs with each scheduled field at its value outside every fold loop, which [`time_dependent_reset_value`](@ref) gives. The `_optimise` methods call this function first. An estimator that [`update_time_dependent_estimator`](@ref) resolved holds no schedule, so this function returns it unchanged.
+A schedule is defined only over the folds of a cross-validation scheme. So a solve with no fold runs with each scheduled field at its value outside every fold loop, which [`time_dependent_reset_value`](@ref) gives. The `optimise_once` methods call this function first. An estimator that [`update_time_dependent_estimator`](@ref) resolved holds no schedule, so this function returns it unchanged.
 
 This fallback serves every optimisation estimator and every optimisation result, and returns `opt` unchanged. An optimiser that can hold a schedule adds a method that rebuilds it, and an optimiser that wraps others adds a method that recurses.
 
@@ -1034,8 +1035,8 @@ This fallback serves every optimisation estimator and every optimisation result,
   - [`update_time_dependent_estimator`](@ref)
   - [`is_time_dependent`](@ref)
 """
-function reset_time_dependent_estimator(opt::Union{OptimisationEstimator,
-                                                   OptimisationResult})
+function reset_time_dependent_estimator(opt::Union{AbstractPortfolioOptimiser,
+                                                   AbstractOptimisationResult})
     return opt
 end
 function reset_time_dependent_estimator(::Nothing)
@@ -1143,7 +1144,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Checks that a [`TimeDependent`](@ref) in the place of an optimiser resolved to a value that can optimise or predict.
 
-The type of a vector schedule and of a [`TimeDependentOptimiserCallable`](@ref) states the kind of their value before any fold runs, see [`TD_OptE_Opt`](@ref). A bare function `ctx -> optimiser` and a [`PreviousWeightsFunction`](@ref) that holds one do not. So this function checks their value when the fold loop puts it into place.
+The type of a vector schedule and of an [`AbstractTimeDependentOptimiserCallable`](@ref) states the kind of their value before any fold runs, see [`TD_OptE_Opt`](@ref). A bare function `ctx -> optimiser` and a [`PreviousWeightsFunction`](@ref) that holds one do not. So this function checks their value when the fold loop puts it into place.
 
 # Validation
 
@@ -1510,5 +1511,5 @@ function assert_time_dependent_fold_count(opt::VecOptE_Opt_TD, n::Integer,
 end
 
 export TimeDependentContext, TimeDependentDefaultError
-public time_dependent_field_defaults, TimeDependentConstraintCallable,
-       TimeDependentOptimiserCallable
+public time_dependent_field_defaults, AbstractTimeDependentConstraintCallable,
+       AbstractTimeDependentOptimiserCallable

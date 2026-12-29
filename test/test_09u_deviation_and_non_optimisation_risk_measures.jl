@@ -22,13 +22,14 @@ const _rd609 = ReturnsResult(; nx = ["a", "b", "c", "d"], X = _X609)
         @test median(x) == 0.01
         @test isapprox(mean(x), 0.36 / 7)
         # About the median, |x - 0.01| sorted has the median 0.02.
-        @test isapprox(MedianAbsoluteDeviation(; flag = false)(w, X), 0.02)
+        @test isapprox(MedianAbsoluteDeviation(; normalise = false)(w, X), 0.02)
         # About the mean, |x - 0.36/7| sorted has the median 0.36/7, the deviation of 0.
-        @test isapprox(MedianAbsoluteDeviation(; mu = MeanCentering(), flag = false)(w, X),
+        @test isapprox(MedianAbsoluteDeviation(; mu = MeanCentring(), normalise = false)(w,
+                                                                                         X),
                        0.36 / 7)
         # The precomputed form agrees with the form of the weights and the returns.
         x2 = _X609 * _w609
-        for mu in (MedianCentering(), MeanCentering(), 0.001)
+        for mu in (MedianCentring(), MeanCentring(), 0.001)
             r = MedianAbsoluteDeviation(; mu = mu)
             @test r(x2) == r(_w609, _X609)
         end
@@ -38,7 +39,7 @@ const _rd609 = ReturnsResult(; nx = ["a", "b", "c", "d"], X = _X609)
         c = inv(quantile(Normal(), 3 / 4))
         @test isapprox(c, 1.4826022185056018)
         @test isapprox(MedianAbsoluteDeviation()(_x609) /
-                       MedianAbsoluteDeviation(; flag = false)(_x609), c)
+                       MedianAbsoluteDeviation(; normalise = false)(_x609), c)
         # The unweighted value is the one of `StatsBase.mad`, bit for bit.
         y = randn(StableRNG(3), 1001)
         @test MedianAbsoluteDeviation()(y) ==
@@ -47,8 +48,9 @@ const _rd609 = ReturnsResult(; nx = ["a", "b", "c", "d"], X = _X609)
         # the unscaled measure misses it by the factor.
         g = randn(StableRNG(1), 200_000) * 0.02
         @test isapprox(MedianAbsoluteDeviation()(g), std(g); rtol = 1e-2)
-        @test isapprox(MedianAbsoluteDeviation(; flag = false)(g) * c, std(g); rtol = 1e-2)
-        @test !isapprox(MedianAbsoluteDeviation(; flag = false)(g), std(g); rtol = 0.2)
+        @test isapprox(MedianAbsoluteDeviation(; normalise = false)(g) * c, std(g);
+                       rtol = 1e-2)
+        @test !isapprox(MedianAbsoluteDeviation(; normalise = false)(g), std(g); rtol = 0.2)
         # The element type of the data stays.
         @test isa(MedianAbsoluteDeviation()(Float32.(_x609)), Float32)
     end
@@ -60,16 +62,17 @@ const _rd609 = ReturnsResult(; nx = ["a", "b", "c", "d"], X = _X609)
         @test c == 0.1375
         # The weighted median of |x - 0.1375|. Before the fix the code took the unweighted
         # median of the same deviations, 0.1275.
-        @test isapprox(MedianAbsoluteDeviation(; w = ow, flag = false)(x), 0.11075)
-        @test isapprox(MedianAbsoluteDeviation(; w = ow, flag = false)(x),
+        @test isapprox(MedianAbsoluteDeviation(; w = ow, normalise = false)(x), 0.11075)
+        @test isapprox(MedianAbsoluteDeviation(; w = ow, normalise = false)(x),
                        median(abs.(x .- c), ow))
         cm = mean(x, ow)
-        @test isapprox(MedianAbsoluteDeviation(; w = ow, mu = MeanCentering(),
-                                               flag = false)(x), median(abs.(x .- cm), ow))
+        @test isapprox(MedianAbsoluteDeviation(; w = ow, mu = MeanCentring(),
+                                               normalise = false)(x),
+                       median(abs.(x .- cm), ow))
         # Equal weights give the unweighted value.
         eq = pweights(fill(1.0, length(x)))
-        @test MedianAbsoluteDeviation(; w = eq, flag = false)(x) ==
-              MedianAbsoluteDeviation(; flag = false)(x)
+        @test MedianAbsoluteDeviation(; w = eq, normalise = false)(x) ==
+              MedianAbsoluteDeviation(; normalise = false)(x)
         # The weighted form of the weights and the returns agrees with the precomputed form.
         ow2 = pweights(collect(range(0.5, 1.5; length = size(_X609, 1))))
         r = MedianAbsoluteDeviation(; w = ow2)
@@ -88,12 +91,12 @@ const _rd609 = ReturnsResult(; nx = ["a", "b", "c", "d"], X = _X609)
                        median(abs.(x .- dot(_w609, mu))) * k)
         @test isapprox(MedianAbsoluteDeviation(; mu = 0.001)(_w609, _X609),
                        median(abs.(x .- 0.001)) * k)
-        @test PO.weight_independent_target(MedianCentering()) === true
-        @test PO.weight_independent_target(MeanCentering()) === true
+        @test PO.weight_independent_target(MedianCentring()) === true
+        @test PO.weight_independent_target(MeanCentring()) === true
         # A centring function has nothing to slice, so a view of a subset keeps it.
-        @test PO.nothing_scalar_array_view(MedianCentering(), [1, 2]) === MedianCentering()
-        @test PO.port_opt_view(MedianAbsoluteDeviation(; mu = MeanCentering()), [1, 2]).mu ===
-              MeanCentering()
+        @test PO.nothing_scalar_array_view(MedianCentring(), [1, 2]) === MedianCentring()
+        @test PO.port_opt_view(MedianAbsoluteDeviation(; mu = MeanCentring()), [1, 2]).mu ===
+              MeanCentring()
         @test PO.port_opt_view(MedianAbsoluteDeviation(; mu = mu), [1, 2]).mu == mu[[1, 2]]
         @test PO.supports_precomputed_returns(MedianAbsoluteDeviation())
         @test PO.supports_precomputed_returns(MedianAbsoluteDeviation(; mu = 0.0))
@@ -109,9 +112,10 @@ const _rd609 = ReturnsResult(; nx = ["a", "b", "c", "d"], X = _X609)
         T = length(x)
         ow = pweights([1.0, 2, 1, 1, 3, 1, 1])
         @test isapprox(MeanReturn()(x), sum(x) / T)
-        @test isapprox(MeanReturn(; flag = true)(x), sum(log1p.(x)) / T)
+        @test isapprox(MeanReturn(; log_returns = true)(x), sum(log1p.(x)) / T)
         @test isapprox(MeanReturn(; w = ow)(x), 0.032)
-        @test isapprox(MeanReturn(; w = ow, flag = true)(x), sum(ow .* log1p.(x)) / sum(ow))
+        @test isapprox(MeanReturn(; w = ow, log_returns = true)(x),
+                       sum(ow .* log1p.(x)) / sum(ow))
         @test PO.bigger_is_better(MeanReturn())
     end
 
@@ -165,33 +169,33 @@ const _rd609 = ReturnsResult(; nx = ["a", "b", "c", "d"], X = _X609)
         @test isapprox(expected_risk(r, w, X), num / den)
         @test isapprox(r(X * w), num / den)
         @test PO.bigger_is_better(r)
-        # With a standard deviation in `rk`, the ratio is the reward-to-variability ratio.
+        # With a standard deviation in `r`, the ratio is the reward-to-variability ratio.
         pr = prior(EmpiricalPrior(), _rd609)
-        sr = factory(MeanReturnRiskRatio(; rk = StandardDeviation(), rf = 0.0002), pr)
+        sr = factory(MeanReturnRiskRatio(; r = StandardDeviation(), rf = 0.0002), pr)
         x = _X609 * _w609
         @test isapprox(expected_risk(sr, _w609, _X609), (mean(x) - 0.0002) / std(x))
         # A zero risk follows IEEE division.
         z = fill(0.5, 8)
-        rk = LowOrderMoment(; alg = MeanAbsoluteDeviation())
+        rk = LowOrderMoment(; moment = MeanAbsoluteDeviation())
         @test iszero(rk(z))
-        @test MeanReturnRiskRatio(; rk = rk)(z) == Inf
-        @test isnan(MeanReturnRiskRatio(; rk = rk, rf = 0.5)(z))
-        @test MeanReturnRiskRatio(; rk = rk, rf = 1.0)(z) == -Inf
-        @test_throws PO.IsEmptyError MeanReturnRiskRatio(; rk = ConditionalValueatRisk[])
+        @test MeanReturnRiskRatio(; r = rk)(z) == Inf
+        @test isnan(MeanReturnRiskRatio(; r = rk, rf = 0.5)(z))
+        @test MeanReturnRiskRatio(; r = rk, rf = 1.0)(z) == -Inf
+        @test_throws PO.IsEmptyError MeanReturnRiskRatio(; r = ConditionalValueatRisk[])
     end
 
-    @testset "needs_previous_weights of the ratio answers as rk does" begin
+    @testset "needs_previous_weights of the ratio answers as r does" begin
         tn = TurnoverRiskMeasure(; w = fill(0.25, 4))
         @test !PO.needs_previous_weights(MeanReturnRiskRatio())
-        @test PO.needs_previous_weights(MeanReturnRiskRatio(; rk = tn))
+        @test PO.needs_previous_weights(MeanReturnRiskRatio(; r = tn))
         @test PO.needs_previous_weights(MeanReturnRiskRatio(;
-                                                            rk = [ConditionalValueatRisk(),
-                                                                  tn]))
+                                                            r = [ConditionalValueatRisk(),
+                                                                 tn]))
         @test !PO.needs_previous_weights(MeanReturnRiskRatio(;
-                                                             rk = TurnoverRiskMeasure(;
-                                                                                      w = fill(0.25,
-                                                                                               4),
-                                                                                      fixed = true)))
+                                                             r = TurnoverRiskMeasure(;
+                                                                                     w = fill(0.25,
+                                                                                              4),
+                                                                                     fixed = true)))
         @test !PO.needs_previous_weights(MeanReturn())
         @test !PO.needs_previous_weights(ThirdCentralMoment())
         @test !PO.needs_previous_weights(MedianAbsoluteDeviation())
@@ -209,7 +213,7 @@ const _rd609 = ReturnsResult(; nx = ["a", "b", "c", "d"], X = _X609)
                 e
             end
             @test isa(err, TypeError)
-            @test occursin("RiskMeasure", sprint(showerror, err))
+            @test occursin("AbstractRiskMeasure", sprint(showerror, err))
         end
         for r in (MeanReturn(), ThirdCentralMoment(), MeanReturnRiskRatio())
             for mk in (r -> HierarchicalRiskParity(; r = r),
@@ -221,7 +225,7 @@ const _rd609 = ReturnsResult(; nx = ["a", "b", "c", "d"], X = _X609)
                     e
                 end
                 @test isa(err, TypeError)
-                @test occursin("OptimisationRiskMeasure", sprint(showerror, err))
+                @test occursin("AbstractOptimisationRiskMeasure", sprint(showerror, err))
             end
         end
         # A hierarchical optimiser takes the median absolute deviation.

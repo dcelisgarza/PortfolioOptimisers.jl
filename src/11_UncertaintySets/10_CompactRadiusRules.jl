@@ -7,9 +7,9 @@ The compact set adds no variance on the directions that the factors span. On the
 
 The rule reads the sampling law of each variance off the block, because only the fit knows it. The `edof` field of the block is the degrees of freedom of each variance, and its `ediv` field is the divisor. [`FactorPrior`](@ref), [`FactorBlackLittermanPrior`](@ref) and a Cross-Sectional Factor Prior write both beside `esigma`, per asset, so a stepwise fit that keeps a different number of factors for each asset is priced per asset. A block that records no degrees of freedom is refused unless `dof` states them. That is a block built by hand, a block from a regression estimator that records no count, or a block whose variance estimator states no count through [`variance_count`](@ref). [`VarianceFraction`](@ref) assumes no sampling law, so it serves such a block.
 
-The level `1 - q` is exact for Gaussian residuals whose variance is an unweighted sum of squares. Under observation weights, and under the exponentially weighted variance that a Cross-Sectional Factor Prior uses by default, the counts are Kish's, and the level is an approximation.
+The level `1 - alpha` is exact for Gaussian residuals whose variance is an unweighted sum of squares. Under observation weights, and under the exponentially weighted variance that a Cross-Sectional Factor Prior uses by default, the counts are Kish's, and the level is an approximation.
 
-The `q` of the owning [`OrthogonalUncertaintySet`](@ref) also sizes its mean set. Under the default [`ChiSquaredKUncertaintyAlgorithm`](@ref) the mean set inverts a chi-squared distribution at the dimension of the Orthogonal Subspace and reads no sample size, while this rule inverts one at the degrees of freedom of each variance. A smaller `q` makes both radii larger, so `q = nothing` reads the owner's `q` and one level sets both.
+The `alpha` of the owning [`OrthogonalUncertaintySet`](@ref) also sizes its mean set. Under the default [`ChiSquaredKUncertaintyAlgorithm`](@ref) the mean set inverts a chi-squared distribution at the dimension of the Orthogonal Subspace and reads no sample size, while this rule inverts one at the degrees of freedom of each variance. A smaller `alpha` makes both radii larger, so `alpha = nothing` reads the owner's `alpha` and one level sets both.
 
 # Mathematical definition
 
@@ -54,7 +54,7 @@ The branch of [`k_compact`](@ref) that this rule selects runs these steps.
  3. Settle `nu`, the degrees of freedom, as `alg.dof` for every asset when the rule states it, and as the `edof` of the block otherwise. Refuse a block that records none when the rule states none.
  4. Settle `m`, the divisors, as the `ediv` of the block, or as `nu` when the block records none.
  5. Refuse an entry of `nu` that is not finite and positive, with a `DomainError` that names the asset.
- 6. Settle `qe` as `alg.q`, or as the owner's `q` when the rule states none.
+ 6. Settle `qe` as `alg.alpha`, or as the owner's `alpha` when the rule states none.
  7. Form `rho`, the relative inflation of each asset at `qe`, floored at zero.
  8. Form `P`, the projector ``\\mathbf{P}``.
  9. Scale row `i` of `P` by `sqrt(rho[i] * d[i]) / C[i]`, the diagonal entry of ``\\mathbf{R}^{1/2}\\mathbf{D}^{1/2}\\mathbf{W}^{1/2}``. Where `C[i]` is zero, the weight is the infinite inverse of the variance, and the entry is `sqrt(rho[i])`.
@@ -67,7 +67,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ResidualInflation(;
-        q::Option{<:Number} = nothing,
+        alpha::Option{<:Number} = nothing,
         dof::Option{<:Number} = nothing
     ) -> ResidualInflation
 
@@ -75,7 +75,7 @@ Keywords correspond to the struct's fields. Both default to `nothing`, so a bare
 
 ## Validation
 
-  - If `q` is not `nothing`: `0 < q < 1`.
+  - If `alpha` is not `nothing`: `0 < alpha < 1`.
   - If `dof` is not `nothing`: `isfinite(dof)` and `dof > 0`.
 
 # Examples
@@ -83,15 +83,15 @@ Keywords correspond to the struct's fields. Both default to `nothing`, so a bare
 ```jldoctest
 julia> ResidualInflation()
 ResidualInflation
-    q ┼ nothing
-  dof ┴ nothing
+  alpha ┼ nothing
+    dof ┴ nothing
 ```
 
 ```jldoctest
-julia> ResidualInflation(; q = 0.01, dof = 240)
+julia> ResidualInflation(; alpha = 0.01, dof = 240)
 ResidualInflation
-    q ┼ Float64: 0.01
-  dof ┴ Int64: 240
+  alpha ┼ Float64: 0.01
+    dof ┴ Int64: 240
 ```
 
 # Related
@@ -105,27 +105,28 @@ ResidualInflation
 """
 @concrete struct ResidualInflation <: AbstractCompactRadiusAlgorithm
     """
-    Confidence level of the variance bound (`0 < q < 1`), or `nothing` to read the `q` of the owning estimator. The bound holds with probability `1 - q`, so a smaller `q` gives a larger radius.
+    Confidence level of the variance bound (`0 < alpha < 1`), or `nothing` to read the `alpha` of the owning estimator. The bound holds with probability `1 - alpha`, so a smaller `alpha` gives a larger radius.
     """
-    q
+    alpha
     """
     Degrees of freedom of every idiosyncratic variance, or `nothing` to read the `edof` that the fit recorded on the block. A stated count serves every asset, and the divisor is still read off the block when the block records one.
     """
     dof
-    function ResidualInflation(q::Option{<:Number}, dof::Option{<:Number})
-        if !isnothing(q)
-            @argcheck(zero(q) < q < one(q), DomainError(q, "q must be in (0, 1)"))
+    function ResidualInflation(alpha::Option{<:Number}, dof::Option{<:Number})
+        if !isnothing(alpha)
+            @argcheck(zero(alpha) < alpha < one(alpha),
+                      DomainError(alpha, "alpha must be in (0, 1)"))
         end
         if !isnothing(dof)
             @argcheck(isfinite(dof) && dof > zero(dof),
                       DomainError(dof, "dof must be finite and > 0"))
         end
-        return new{typeof(q), typeof(dof)}(q, dof)
+        return new{typeof(alpha), typeof(dof)}(alpha, dof)
     end
 end
-function ResidualInflation(; q::Option{<:Number} = nothing,
+function ResidualInflation(; alpha::Option{<:Number} = nothing,
                            dof::Option{<:Number} = nothing)::ResidualInflation
-    return ResidualInflation(q, dof)
+    return ResidualInflation(alpha, dof)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -176,7 +177,7 @@ $(DocStringExtensions.FIELDS)
 
     VarianceFraction(;
         f::Number = 0.1,
-        w0::Union{Nothing, VecNum, NonFiniteAllocationOptimisationEstimator} = nothing
+        w0::Union{Nothing, VecNum, AbstractNonFiniteAllocationOptimisationEstimator} = nothing
     ) -> VarianceFraction
 
 Keywords correspond to the struct's fields. Both have defaults, so a bare call sets the penalty at a tenth of the nominal variance of the equal-weight portfolio.
@@ -208,7 +209,7 @@ VarianceFraction
   - [`ResidualInflation`](@ref)
   - [`k_compact`](@ref)
   - [`compact_reference_weights`](@ref)
-  - [`NonFiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationEstimator`](@ref)
   - [`OrthogonalUncertaintySet`](@ref)
 """
 @concrete struct VarianceFraction <: AbstractCompactRadiusAlgorithm
@@ -222,7 +223,7 @@ VarianceFraction
     w0
     function VarianceFraction(f::Number,
                               w0::Union{Nothing, VecNum,
-                                        NonFiniteAllocationOptimisationEstimator})
+                                        AbstractNonFiniteAllocationOptimisationEstimator})
         @argcheck(isfinite(f) && f > zero(f), DomainError(f, "f must be finite and > 0"))
         if isa(w0, AbstractVector)
             @argcheck(!isempty(w0), IsEmptyError("w0 cannot be empty"))
@@ -232,13 +233,13 @@ VarianceFraction
 end
 function VarianceFraction(; f::Number = 0.1,
                           w0::Union{Nothing, VecNum,
-                                    NonFiniteAllocationOptimisationEstimator} = nothing)::VarianceFraction
+                                    AbstractNonFiniteAllocationOptimisationEstimator} = nothing)::VarianceFraction
     return VarianceFraction(f, w0)
 end
 """
     compact_reference_weights(::Nothing, N::Integer, ::Any, ::Type{E}) where {E}
     compact_reference_weights(w0::VecNum, N::Integer, ::Any, ::Type)
-    compact_reference_weights(w0::NonFiniteAllocationOptimisationEstimator, N::Integer,
+    compact_reference_weights(w0::AbstractNonFiniteAllocationOptimisationEstimator, N::Integer,
                               rd::Option{<:ReturnsResult}, ::Type)
 
 Reference portfolio at which a [`VarianceFraction`](@ref) sizes its penalty.
@@ -281,8 +282,8 @@ function compact_reference_weights(w0::VecNum, N::Integer, ::Any, ::Type)
               DimensionMismatch("`w0` must carry one entry per asset of the span:\nlength(w0) => $(length(w0))\nN => $(N)"))
     return w0
 end
-function compact_reference_weights(w0::NonFiniteAllocationOptimisationEstimator, N::Integer,
-                                   rd::Option{<:ReturnsResult}, ::Type)
+function compact_reference_weights(w0::AbstractNonFiniteAllocationOptimisationEstimator,
+                                   N::Integer, rd::Option{<:ReturnsResult}, ::Type)
     w = batch_optimise(w0, rd).w
     @argcheck(length(w) == N,
               DimensionMismatch("the reference optimiser returned weights over a different universe than the span:\nlength(w) => $(length(w))\nN => $(N)"))
@@ -335,7 +336,7 @@ Radius of a [`CompactCovarianceUncertaintySet`](@ref), from the prior result and
   - [`VarianceFraction`](@ref)
   - [`CompactCovarianceUncertaintySet`](@ref)
   - [`OrthogonalUncertaintySet`](@ref)
-  - [`k_norm_ball`](@ref): the radius of the mean set, which the `method` field of the same estimator sizes.
+  - [`k_norm_ball`](@ref): the radius of the mean set, which the `mu_radius` field of the same estimator sizes.
 """
 function k_compact(kappa::Number, args...)::Number
     return kappa
@@ -354,7 +355,7 @@ function k_compact(alg::ResidualInflation, q::Number,
                   DomainError(nui,
                               "the fit behind the loadings block left no degrees of freedom in the idiosyncratic variance of asset $i, so no variance bound is defined.\nFit the prior on a longer sample, or state `dof` on the rule.\nGot\ni => $(i)\ndof => $(nui)"))
     end
-    qe = isnothing(alg.q) ? q : alg.q
+    qe = isnothing(alg.alpha) ? q : alg.alpha
     rho = m ./ Distributions.quantile.(Distributions.Chisq.(nu), qe) .- one(qe)
     rho = max.(rho, zero(eltype(rho)))
     # `C` is the inverse square root of the metric, so its element-wise inverse is `W^{1/2}`

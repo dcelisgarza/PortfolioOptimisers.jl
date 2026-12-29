@@ -459,7 +459,7 @@ end
 end
 """
     window_covers_an_asset(rows::ReturnsResult, pe)
-    window_covers_an_asset(rows::ReturnsResult, opt::JuMPOptimisationEstimator)
+    window_covers_an_asset(rows::ReturnsResult, opt::AbstractJuMPOptimisationEstimator)
     window_covers_an_asset(rows::ReturnsResult, opt::Nothing)
 
 Answers whether an asset is in the Coverage Universe of the rows `rows` in the frame of the reader that fits them.
@@ -495,7 +495,7 @@ function window_covers_an_asset(rows::ReturnsResult, pe)
     x_src = returns_source(pe)
     return any(window_coverage_flags(rows, x_src, x_src, reads_factor_returns(pe)))
 end
-function window_covers_an_asset(rows::ReturnsResult, opt::JuMPOptimisationEstimator)
+function window_covers_an_asset(rows::ReturnsResult, opt::AbstractJuMPOptimisationEstimator)
     return any(optimiser_coverage_flags(rows, opt)) && window_covers_an_asset(rows, opt.fb)
 end
 function window_covers_an_asset(::ReturnsResult, ::Nothing)
@@ -843,7 +843,7 @@ $(DocStringExtensions.FIELDS)
   - [`projection_entry`](@ref)
   - [`HoldWholeStep`](@ref)
 """
-@concrete struct UnpricedAssetHold <: PortfolioOptimisersError
+@concrete struct UnpricedAssetHold <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """

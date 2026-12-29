@@ -1,11 +1,11 @@
 ```@meta
-Description = "Smyth-Broby Covariance, private API of PortfolioOptimisers.jl: SmythBrobyCovarianceAlgorithm, GerberComovementZero, GerberComovementOne, …"
+Description = "Smyth-Broby Covariance, private API of PortfolioOptimisers.jl: AbstractSmythBrobyCovarianceAlgorithm, GerberComovementZero, GerberComovementOne, …"
 ```
 
 # Smyth-Broby Covariance: private API
 
 ```@docs
-SmythBrobyCovarianceAlgorithm
+AbstractSmythBrobyCovarianceAlgorithm
 GerberComovementZero
 GerberComovementOne
 GerberComovementTwo

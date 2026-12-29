@@ -16,7 +16,7 @@ holds_node_reader
 assert_outer_readers
 assert_estimated_prior
 holds_precomputed
-assert_external_optimiser(opt::ClusteringOptimisationEstimator)
+assert_external_optimiser(opt::AbstractClusteringOptimisationEstimator)
 assert_rc_variance
 _update_asset_sets
 ```

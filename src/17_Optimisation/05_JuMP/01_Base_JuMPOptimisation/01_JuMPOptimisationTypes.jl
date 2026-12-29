@@ -7,10 +7,10 @@ A subtype, such as [`JuMPOptimiser`](@ref), holds the problem definition that ev
 
 # Related
 
-  - [`BaseOptimisationEstimator`](@ref)
+  - [`AbstractBaseOptimisationEstimator`](@ref)
   - [`JuMPOptimiser`](@ref)
 """
-abstract type BaseJuMPOptimisationEstimator <: BaseOptimisationEstimator end
+abstract type AbstractBaseJuMPOptimisationEstimator <: AbstractBaseOptimisationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -20,13 +20,14 @@ A subtype holds a [`JuMPOptimiser`](@ref) in its `opt` field and a fallback in i
 
 # Related
 
-  - [`NonFiniteAllocationOptimisationEstimator`](@ref)
-  - [`RiskJuMPOptimisationEstimator`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractRiskJuMPOptimisationEstimator`](@ref)
   - [`MeanRisk`](@ref)
 """
-abstract type JuMPOptimisationEstimator <: NonFiniteAllocationOptimisationEstimator end
+abstract type AbstractJuMPOptimisationEstimator <:
+              AbstractNonFiniteAllocationOptimisationEstimator end
 """
-    const ProgrammeBlockOwner = Union{AbstractProgrammeAllocationSet, WeightFinaliser}
+    const ProgrammeBlockOwner = Union{AbstractProgrammeAllocationSet, AbstractWeightFinaliser}
 
 Groups the owners of a [`ConstraintBlock`](@ref) that project a vector onto its feasible set, and minimise no risk.
 
@@ -35,10 +36,10 @@ A programme Allocation Set projects the step of an online head, and a [`JuMPWeig
 # Related
 
   - [`AbstractProgrammeAllocationSet`](@ref)
-  - [`WeightFinaliser`](@ref)
+  - [`AbstractWeightFinaliser`](@ref)
   - [`RiskConstraintOwner`](@ref)
 """
-const ProgrammeBlockOwner = Union{AbstractProgrammeAllocationSet, WeightFinaliser}
+const ProgrammeBlockOwner = Union{AbstractProgrammeAllocationSet, AbstractWeightFinaliser}
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -50,13 +51,13 @@ Return `true` when the optimiser, its inner [`JuMPOptimiser`](@ref) or its fallb
  2. Otherwise return `true` when the inner optimiser `opt.opt` is time dependent.
  3. Otherwise return whether the fallback `opt.fb` is time dependent.
 """
-function is_time_dependent(opt::JuMPOptimisationEstimator)
+function is_time_dependent(opt::AbstractJuMPOptimisationEstimator)
     return (!isempty(time_dependent_fields(opt)) ||
             is_time_dependent(opt.opt) ||
             is_time_dependent(opt.fb))
 end
-function assert_time_dependent_fold_count(opt::JuMPOptimisationEstimator, n::Integer,
-                                          all_binds::Bool = true)::Nothing
+function assert_time_dependent_fold_count(opt::AbstractJuMPOptimisationEstimator,
+                                          n::Integer, all_binds::Bool = true)::Nothing
     assert_time_dependent_fields_fold_count(opt, n, all_binds)
     assert_time_dependent_fold_count(opt.opt, n, all_binds)
     assert_time_dependent_fold_count(opt.fb, n, all_binds)
@@ -76,7 +77,7 @@ The optimiser's own scheduled fields take their value for the fold first. The fa
  3. Resolve the inner optimiser `opt.opt` and the fallback `opt.fb` of the new `opt` with the same `ctx`.
  4. Rebuild `opt` with the two resolved values.
 """
-function update_time_dependent_estimator(opt::JuMPOptimisationEstimator,
+function update_time_dependent_estimator(opt::AbstractJuMPOptimisationEstimator,
                                          ctx::TimeDependentContext, all_binds::Bool = true)
     if !is_time_dependent(opt)
         return opt
@@ -98,7 +99,7 @@ Replace the time-dependent fields of the optimiser, its inner [`JuMPOptimiser`](
  3. Reset the inner optimiser `opt.opt` and the fallback `opt.fb` of the new `opt`.
  4. Rebuild `opt` with the two reset values.
 """
-function reset_time_dependent_estimator(opt::JuMPOptimisationEstimator)
+function reset_time_dependent_estimator(opt::AbstractJuMPOptimisationEstimator)
     if !is_time_dependent(opt)
         return opt
     end
@@ -116,24 +117,24 @@ A subtype minimises a risk measure, or bounds one, as the core of its model.
 
 # Related
 
-  - [`JuMPOptimisationEstimator`](@ref)
+  - [`AbstractJuMPOptimisationEstimator`](@ref)
   - [`MeanRisk`](@ref)
   - [`RiskBudgeting`](@ref)
 """
-abstract type RiskJuMPOptimisationEstimator <: JuMPOptimisationEstimator end
+abstract type AbstractRiskJuMPOptimisationEstimator <: AbstractJuMPOptimisationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the core that every JuMP optimisation result embeds.
 
-It is the result-side twin of [`BaseJuMPOptimisationEstimator`](@ref). It is not a member of the optimisation result hierarchy. A JuMP result holds its one concrete subtype, [`JuMPOptimisationResult`](@ref), in the field `jr`.
+It is the result-side twin of [`AbstractBaseJuMPOptimisationEstimator`](@ref). It is not a member of the optimisation result hierarchy. A JuMP result holds its one concrete subtype, [`JuMPOptimisationResult`](@ref), in the field `jr`.
 
 # Related
 
   - [`JuMPOptimisationResult`](@ref)
-  - [`RiskJuMPOptimisationResult`](@ref)
+  - [`AbstractRiskJuMPOptimisationResult`](@ref)
 """
-abstract type BaseJuMPOptimisationResult <: AbstractResult end
+abstract type AbstractBaseJuMPOptimisationResult <: AbstractResult end
 # The concrete core `JuMPOptimisationResult` is defined in 03_JuMPOptimiser_a.jl, after
 # `ResolvedJuMPOptimiser` and `JuMPOptimiser` — it is the result-side analogue
 # of `JuMPOptimiser` and its typed constructor binds `jor::ResolvedJuMPOptimiser`,
@@ -143,35 +144,37 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the JuMP optimisation results that carry a resolved risk measure.
 
-It is the result-side twin of [`RiskJuMPOptimisationEstimator`](@ref), and [`NonRiskJuMPOptimisationResult`](@ref) is its sibling for the results that carry no risk measure. A concrete subtype holds an embedded [`JuMPOptimisationResult`](@ref) in its first field `jr`, then its own fields, then the fallback `fb`. Every subtype carries a resolved `r`.
+It is the result-side twin of [`AbstractRiskJuMPOptimisationEstimator`](@ref), and [`AbstractNonRiskJuMPOptimisationResult`](@ref) is its sibling for the results that carry no risk measure. A concrete subtype holds an embedded [`JuMPOptimisationResult`](@ref) in its first field `jr`, then its own fields, then the fallback `fb`. Every subtype carries a resolved `r`.
 
 A concrete subtype declares a [`@forward_properties`](@ref) block that reads a field of the subtype directly and forwards every other name, `w` and the fields of `jor` among them, to `jr`. A subtype that holds a composed result in a field forwards into that field first, see [`RJR_NRJR`](@ref).
 
 # Related
 
-  - [`NonRiskJuMPOptimisationResult`](@ref)
+  - [`AbstractNonRiskJuMPOptimisationResult`](@ref)
   - [`RJR_NRJR`](@ref)
-  - [`NonJuMPOptimisationResult`](@ref)
+  - [`AbstractNonJuMPOptimisationResult`](@ref)
   - [`JuMPOptimisationResult`](@ref)
   - [`MeanRiskResult`](@ref)
 """
-abstract type RiskJuMPOptimisationResult <: NonFiniteAllocationOptimisationResult end
+abstract type AbstractRiskJuMPOptimisationResult <:
+              AbstractNonFiniteAllocationOptimisationResult end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the JuMP optimisation results that carry no risk measure.
 
-It is the sibling of [`RiskJuMPOptimisationResult`](@ref). A relaxed risk budgeting run builds its constraints from the covariance matrix `pr.sigma` and resolves no risk measure, so its result has no `r`. Two branches keep `r` mandatory on the risk branch, where one shared branch would make it optional. A concrete subtype has the same layout as its sibling: the embedded [`JuMPOptimisationResult`](@ref) `jr` first, then its own fields, then the fallback `fb`.
+It is the sibling of [`AbstractRiskJuMPOptimisationResult`](@ref). A relaxed risk budgeting run builds its constraints from the covariance matrix `pr.sigma` and resolves no risk measure, so its result has no `r`. Two branches keep `r` mandatory on the risk branch, where one shared branch would make it optional. A concrete subtype has the same layout as its sibling: the embedded [`JuMPOptimisationResult`](@ref) `jr` first, then its own fields, then the fallback `fb`.
 
 # Related
 
-  - [`RiskJuMPOptimisationResult`](@ref)
+  - [`AbstractRiskJuMPOptimisationResult`](@ref)
   - [`RJR_NRJR`](@ref)
   - [`RelaxedRiskBudgetingResult`](@ref)
 """
-abstract type NonRiskJuMPOptimisationResult <: NonFiniteAllocationOptimisationResult end
+abstract type AbstractNonRiskJuMPOptimisationResult <:
+              AbstractNonFiniteAllocationOptimisationResult end
 """
-    const RJR_NRJR = Union{RiskJuMPOptimisationResult, NonRiskJuMPOptimisationResult}
+    const RJR_NRJR = Union{AbstractRiskJuMPOptimisationResult, AbstractNonRiskJuMPOptimisationResult}
 
 Union of the two branches of JuMP optimisation results.
 
@@ -179,11 +182,12 @@ Every concrete member declares its own [`@forward_properties`](@ref) block, with
 
 # Related
 
-  - [`RiskJuMPOptimisationResult`](@ref)
-  - [`NonRiskJuMPOptimisationResult`](@ref)
+  - [`AbstractRiskJuMPOptimisationResult`](@ref)
+  - [`AbstractNonRiskJuMPOptimisationResult`](@ref)
   - [`@forward_properties`](@ref)
 """
-const RJR_NRJR = Union{RiskJuMPOptimisationResult, NonRiskJuMPOptimisationResult}
+const RJR_NRJR = Union{AbstractRiskJuMPOptimisationResult,
+                       AbstractNonRiskJuMPOptimisationResult}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -207,7 +211,7 @@ Four concrete subtypes are the four classic objectives of Section 8.2 of [cajas2
   - $(ref_dict[:markowitz1952]) Page 82.
   - $(ref_dict[:sharpe1964]) Page 432.
 """
-abstract type ObjectiveFunction <: AbstractEstimator end
+abstract type AbstractObjectiveFunction <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -230,24 +234,24 @@ The arithmetic return is the weighted sum of the expected returns of the assets,
   - $(ref_dict[:kelly1956]) Pages 919 and 920.
   - $(ref_dict[:markowitz1959]) Chapter 6, pages 120 and 121.
 """
-abstract type JuMPReturnsEstimator <: AbstractEstimator end
+abstract type AbstractJuMPReturnsEstimator <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the constraints that a user adds to a JuMP model.
 
-Do not subtype it directly. Subtype [`CustomJuMPConstraint`](@ref), implement [`add_custom_constraint!`](@ref) for the subtype, and give an instance to the `ccnt` field of [`JuMPOptimiser`](@ref).
+Do not subtype it directly. Subtype [`AbstractCustomJuMPConstraint`](@ref), implement [`add_custom_constraint!`](@ref) for the subtype, and give an instance to the `ccnt` field of [`JuMPOptimiser`](@ref).
 
-The objective-side extension point, [`CustomJuMPObjective`](@ref), subtypes [`AbstractEstimator`](@ref) and not this type. It is named here because it is the sibling extension point.
+The objective-side extension point, [`AbstractCustomJuMPObjective`](@ref), subtypes [`AbstractEstimator`](@ref) and not this type. It is named here because it is the sibling extension point.
 
 # Related
 
-  - [`CustomJuMPConstraint`](@ref)
+  - [`AbstractCustomJuMPConstraint`](@ref)
   - [`add_custom_constraint!`](@ref)
-  - [`CustomJuMPObjective`](@ref)
+  - [`AbstractCustomJuMPObjective`](@ref)
   - [`add_custom_objective_term!`](@ref)
 """
-abstract type JuMPConstraintEstimator <: AbstractConstraintEstimator end
+abstract type AbstractJuMPConstraintEstimator <: AbstractConstraintEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -257,7 +261,7 @@ Subtype it and implement [`add_custom_constraint!`](@ref) for the subtype. Give 
 
 # Interfaces
 
-To add a constraint, subtype `CustomJuMPConstraint` with the parameters of the constraint as fields, and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.add_custom_constraint!`.
+To add a constraint, subtype `AbstractCustomJuMPConstraint` with the parameters of the constraint as fields, and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.add_custom_constraint!`.
 
 ## `add_custom_constraint!`
 
@@ -286,22 +290,22 @@ An affine row ``\\boldsymbol{a}^\\intercal \\boldsymbol{w} \\leq c`` is ``\\bold
 
 A binary that gates a scaled row under a variable `k` needs the gate ``g = b\\, k``. Do not write `b * get_k(model)`. It is bilinear, and a conic mixed-integer solver refuses it. Do not write a bare `M * b`. It is wrong whenever `k` is not one.
 
-Call [`declare_mip_gate!`](@ref) with an [`AssetMIPSpace`](@ref) of your own prefix and your own key names. Then they do not collide with the keys of the library. Pass the big-M constant of the block, `attrs.cbr.ss`, so that a stated `ss` reaches the gate. Its default `nothing` takes the default constant, which under a variable `k` reads the ceiling of `k` after the last row of the model. It returns `(z, g)`, where `g` is `z` when `k` is the number `1`. Write the gated rows on `g`, for example `y[i] <= u * g[i]`, and count the binaries with `z`.
+Call [`declare_mip_gate!`](@ref) with an [`AssetMIPSpace`](@ref) of your own prefix and your own key names. Then they do not collide with the keys of the library. Pass the big-M constant of the block, `attrs.cbr.big_m`, so that a stated `big_m` reaches the gate. Its default `nothing` takes the default constant, which under a variable `k` reads the ceiling of `k` after the last row of the model. It returns `(z, g)`, where `g` is `z` when `k` is the number `1`. Write the gated rows on `g`, for example `y[i] <= u * g[i]`, and count the binaries with `z`.
 
-Pass the largest coefficient of your rows on the gate, here `u`, as the last argument `s`. The check of a Gate Leak scales the gate by it, so its tolerance is the largest term that your row lets leak ([`GateLeakAction`](@ref)).
+Pass the largest coefficient of your rows on the gate, here `u`, as the last argument `s`. The check of a Gate Leak scales the gate by it, so its tolerance is the largest term that your row lets leak ([`AbstractGateLeakAction`](@ref)).
 
 A bound of a JuMP variable that the constraint creates bounds the scaled variable and cannot take `k`. An example is `@variable(model, 0 <= t[1:N] <= 0.05)`. Write the bound as a row, `t .<= 0.05 * get_k(model)`. An integer variable, such as a lot count, cannot be scaled by a variable `k`, because the row needs ``n\\, k``. The library does not refuse such a variable. The user decides whether the constraint on the scaled variable is what they mean under a ratio objective.
 
 # Related
 
   - [`add_custom_constraint!`](@ref): the method to implement.
-  - [`CustomJuMPObjective`](@ref): the extension point for an objective term.
+  - [`AbstractCustomJuMPObjective`](@ref): the extension point for an objective term.
   - [`add_custom_objective_term!`](@ref)
   - [`JuMPOptimiser`](@ref): its `ccnt` field holds the custom constraint.
 """
-abstract type CustomJuMPConstraint <: JuMPConstraintEstimator end
+abstract type AbstractCustomJuMPConstraint <: AbstractJuMPConstraintEstimator end
 """
-    const VecJuMPConstr = AbstractVector{<:CustomJuMPConstraint}
+    const VecJuMPConstr = AbstractVector{<:AbstractCustomJuMPConstraint}
 
 Alias for a vector of custom JuMP constraints.
 
@@ -309,11 +313,11 @@ The `ccnt` field of [`JuMPOptimiser`](@ref) accepts a vector, and [`add_custom_c
 
 # Related
 
-  - [`CustomJuMPConstraint`](@ref)
+  - [`AbstractCustomJuMPConstraint`](@ref)
 """
-const VecJuMPConstr = AbstractVector{<:CustomJuMPConstraint}
+const VecJuMPConstr = AbstractVector{<:AbstractCustomJuMPConstraint}
 """
-    const JuMPConstr_VecJuMPConstr = Union{CustomJuMPConstraint, VecJuMPConstr}
+    const JuMPConstr_VecJuMPConstr = Union{AbstractCustomJuMPConstraint, VecJuMPConstr}
 
 Alias for one custom JuMP constraint or a vector of them.
 
@@ -321,10 +325,10 @@ The `ccnt` field of [`JuMPOptimiser`](@ref) accepts a value of this alias, `noth
 
 # Related
 
-  - [`CustomJuMPConstraint`](@ref)
+  - [`AbstractCustomJuMPConstraint`](@ref)
   - [`VecJuMPConstr`](@ref)
 """
-const JuMPConstr_VecJuMPConstr = Union{CustomJuMPConstraint, VecJuMPConstr}
+const JuMPConstr_VecJuMPConstr = Union{AbstractCustomJuMPConstraint, VecJuMPConstr}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -334,7 +338,7 @@ Subtype it and implement [`add_custom_objective_term!`](@ref) for the subtype. G
 
 # Interfaces
 
-To add a penalty or a reward, subtype `CustomJuMPObjective` with the parameters of the term as fields, and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.add_custom_objective_term!`.
+To add a penalty or a reward, subtype `AbstractCustomJuMPObjective` with the parameters of the term as fields, and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.add_custom_objective_term!`.
 
 ## `add_custom_objective_term!`
 
@@ -363,13 +367,13 @@ Read `effective_k` in a term and [`get_k`](@ref) in a constraint, because [`Risk
 # Related
 
   - [`add_custom_objective_term!`](@ref): the method to implement.
-  - [`CustomJuMPConstraint`](@ref): the extension point for a constraint.
+  - [`AbstractCustomJuMPConstraint`](@ref): the extension point for a constraint.
   - [`add_custom_constraint!`](@ref)
   - [`JuMPOptimiser`](@ref): its `cobj` field holds the custom term.
 """
-abstract type CustomJuMPObjective <: AbstractEstimator end
+abstract type AbstractCustomJuMPObjective <: AbstractEstimator end
 """
-    const VecJuMPObj = AbstractVector{<:CustomJuMPObjective}
+    const VecJuMPObj = AbstractVector{<:AbstractCustomJuMPObjective}
 
 Alias for a vector of custom JuMP objective terms.
 
@@ -377,11 +381,11 @@ The `cobj` field of [`JuMPOptimiser`](@ref) accepts a vector, and [`add_custom_o
 
 # Related
 
-  - [`CustomJuMPObjective`](@ref)
+  - [`AbstractCustomJuMPObjective`](@ref)
 """
-const VecJuMPObj = AbstractVector{<:CustomJuMPObjective}
+const VecJuMPObj = AbstractVector{<:AbstractCustomJuMPObjective}
 """
-    const JuMPObj_VecJuMPObj = Union{CustomJuMPObjective, VecJuMPObj}
+    const JuMPObj_VecJuMPObj = Union{AbstractCustomJuMPObjective, VecJuMPObj}
 
 Alias for one custom JuMP objective term or a vector of them.
 
@@ -389,10 +393,10 @@ The `cobj` field of [`JuMPOptimiser`](@ref) accepts a value of this alias, `noth
 
 # Related
 
-  - [`CustomJuMPObjective`](@ref)
+  - [`AbstractCustomJuMPObjective`](@ref)
   - [`VecJuMPObj`](@ref)
 """
-const JuMPObj_VecJuMPObj = Union{CustomJuMPObjective, VecJuMPObj}
+const JuMPObj_VecJuMPObj = Union{AbstractCustomJuMPObjective, VecJuMPObj}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -402,7 +406,7 @@ The default big-M constant of the mixed-integer rows, from the weight bounds.
 
 The data do not give that factor. A constant far above the gated terms loosens the relaxation, and a solver can then fail on a book that meets every constraint. A smaller `fac` can help a solver. A larger one keeps a book whose weights are far above the finite bounds.
 
-`ss = nothing` reads `BoundBigM()`, and a number states the constant itself.
+`big_m = nothing` reads `BoundBigM()`, and a number states the constant itself.
 
 # Fields
 
@@ -451,7 +455,7 @@ end
 
 Alias for a big-M constant that a number states, or that a [`BoundBigM`](@ref) derives from the weight bounds.
 
-The `ss` field of [`JuMPOptimiser`](@ref) and of [`ConstraintBlock`](@ref) accepts a value of this alias, `nothing`, or a time-dependent schedule of either.
+The `big_m` field of [`JuMPOptimiser`](@ref) and of [`ConstraintBlock`](@ref) accepts a value of this alias, `nothing`, or a time-dependent schedule of either.
 
 # Related
 
@@ -466,7 +470,7 @@ Return `false`, because a custom JuMP constraint never reads the previous portfo
 
 The method for a vector returns `true` when one of its entries does, so a vector reports `true` when one of its entries defines its own `true` method.
 """
-function needs_previous_weights(::CustomJuMPConstraint)
+function needs_previous_weights(::AbstractCustomJuMPConstraint)
     return false
 end
 function needs_previous_weights(c::VecJuMPConstr)
@@ -479,25 +483,25 @@ Return `false`, because a custom JuMP objective term never reads the previous po
 
 The method for a vector returns `true` when one of its entries does, so a vector reports `true` when one of its entries defines its own `true` method.
 """
-function needs_previous_weights(::CustomJuMPObjective)
+function needs_previous_weights(::AbstractCustomJuMPObjective)
     return false
 end
 function needs_previous_weights(c::VecJuMPObj)
     return any(needs_previous_weights, c)
 end
-function port_opt_view(::CustomJuMPConstraint, ::Any, args...; kwargs...)
+function port_opt_view(::AbstractCustomJuMPConstraint, ::Any, args...; kwargs...)
     return nothing
 end
-function port_opt_view(::CustomJuMPObjective, ::Any, args...; kwargs...)
+function port_opt_view(::AbstractCustomJuMPObjective, ::Any, args...; kwargs...)
     return nothing
 end
 """
     add_custom_objective_term!(model::JuMP.Model, obj, cobj::Nothing, optimiser, attrs)
-    add_custom_objective_term!(model::JuMP.Model, obj, cobj::CustomJuMPObjective, optimiser, attrs)
+    add_custom_objective_term!(model::JuMP.Model, obj, cobj::AbstractCustomJuMPObjective, optimiser, attrs)
 
 Add a custom term to the objective of the JuMP model.
 
-Implement this verb for a subtype of [`CustomJuMPObjective`](@ref) to price a preference that the library does not name. Add the term with [`add_to_objective_penalty!`](@ref), and do not write the objective expression. [`add_penalty_to_objective!`](@ref) adds the accumulated penalty with the sign that the sense of the objective needs, so a positive term always makes the objective worse, and a reward is a negative term. The implementer therefore does not read the sense, and one method is correct under every objective, [`MaximumRatio`](@ref) included.
+Implement this verb for a subtype of [`AbstractCustomJuMPObjective`](@ref) to price a preference that the library does not name. Add the term with [`add_to_objective_penalty!`](@ref), and do not write the objective expression. [`add_penalty_to_objective!`](@ref) adds the accumulated penalty with the sign that the sense of the objective needs, so a positive term always makes the objective worse, and a reward is a negative term. The implementer therefore does not read the sense, and one method is correct under every objective, [`MaximumRatio`](@ref) included.
 
 `add_to_objective_penalty!` changes an affine accumulator into a quadratic one when a term needs it, so a quadratic term is valid on every configuration.
 
@@ -514,14 +518,14 @@ A variable that the term creates cannot carry a bound of its own under a variabl
 # Arguments
 
   - `model::JuMP.Model`: The JuMP model while it is built.
-  - `obj`: The objective of the optimiser that builds the model. It is the `obj` of a [`MeanRisk`](@ref) or a [`FactorRiskContribution`](@ref), and [`MinimumRisk`](@ref) for [`RiskBudgeting`](@ref), [`RelaxedRiskBudgeting`](@ref) and the centring solve of [`NearOptimalCentering`](@ref). The end points of a frontier of a [`MaximumRatio`](@ref) solve a copy of the head with [`MinimumRisk`](@ref), so a term there gets [`MinimumRisk`](@ref). The projection programme of a [`ProgrammeAllocationSet`](@ref) gives its Projection Geometry.
+  - `obj`: The objective of the optimiser that builds the model. It is the `obj` of a [`MeanRisk`](@ref) or a [`FactorRiskContribution`](@ref), and [`MinimumRisk`](@ref) for [`RiskBudgeting`](@ref), [`RelaxedRiskBudgeting`](@ref) and the centring solve of [`NearOptimalCentring`](@ref). The end points of a frontier of a [`MaximumRatio`](@ref) solve a copy of the head with [`MinimumRisk`](@ref), so a term there gets [`MinimumRisk`](@ref). The projection programme of a [`ProgrammeAllocationSet`](@ref) gives its Projection Geometry.
   - `cobj`: The custom term, the argument to dispatch on.
   - `optimiser`: The owner of the term. For a term of a head it is the outer optimiser, for example the [`MeanRisk`](@ref), whose `opt` field is the [`JuMPOptimiser`](@ref). For a term in the `cobj` of a [`ProgrammeAllocationSet`](@ref) it is the set.
   - `attrs`: The resolved problem data. For a term of a head it is the [`ResolvedJuMPOptimiser`](@ref): the prior `attrs.pr`, the returns estimator `attrs.ret`, the weight bounds `attrs.wb` and the rest. For a term of a set it is the [`ResolvedConstraintBlock`](@ref) of the set, which holds the prior `attrs.pr`, the rows `attrs.rd` and the slots of the block, and no returns estimator.
 
 # Validation
 
-  - A subtype of [`CustomJuMPObjective`](@ref) with no method of its own raises an `ArgumentError` that names the subtype and the signature to define. A term with a wrong or stale signature therefore raises, and never adds an empty term in silence.
+  - A subtype of [`AbstractCustomJuMPObjective`](@ref) with no method of its own raises an `ArgumentError` that names the subtype and the signature to define. A term with a wrong or stale signature therefore raises, and never adds an empty term in silence.
 
 # Returns
 
@@ -529,17 +533,17 @@ A variable that the term creates cannot carry a bound of its own under a variabl
 
 # Related
 
-  - [`CustomJuMPObjective`](@ref)
+  - [`AbstractCustomJuMPObjective`](@ref)
   - [`add_to_objective_penalty!`](@ref): how to add a term.
   - [`add_custom_constraint!`](@ref): the verb for a constraint.
 """
 function add_custom_objective_term!(::JuMP.Model, ::Any, ::Nothing, ::Any, ::Any)
     return nothing
 end
-function add_custom_objective_term!(::JuMP.Model, ::Any, cobj::CustomJuMPObjective, ::Any,
-                                    ::Any)
+function add_custom_objective_term!(::JuMP.Model, ::Any, cobj::AbstractCustomJuMPObjective,
+                                    ::Any, ::Any)
     return throw(ArgumentError("""
-                               `$(nameof(typeof(cobj)))` subtypes `CustomJuMPObjective` but defines no `add_custom_objective_term!` method, so its term would contribute nothing.
+                               `$(nameof(typeof(cobj)))` subtypes `AbstractCustomJuMPObjective` but defines no `add_custom_objective_term!` method, so its term would contribute nothing.
 
                                Define one with the signature:
 
@@ -560,7 +564,7 @@ The terms add to one shared objective penalty, so a vector in the `cobj` field p
 
 # Related
 
-  - [`CustomJuMPObjective`](@ref)
+  - [`AbstractCustomJuMPObjective`](@ref)
   - [`VecJuMPObj`](@ref)
 """
 function add_custom_objective_term!(model::JuMP.Model, obj, cobjs::VecJuMPObj, optimiser,
@@ -572,17 +576,17 @@ function add_custom_objective_term!(model::JuMP.Model, obj, cobjs::VecJuMPObj, o
 end
 """
     add_custom_constraint!(model::JuMP.Model, ccnt::Nothing, optimiser, attrs)
-    add_custom_constraint!(model::JuMP.Model, ccnt::CustomJuMPConstraint, optimiser, attrs)
+    add_custom_constraint!(model::JuMP.Model, ccnt::AbstractCustomJuMPConstraint, optimiser, attrs)
 
 Add a custom constraint to the JuMP model.
 
-Implement this verb for a subtype of [`CustomJuMPConstraint`](@ref) to impose a preference that the library does not name. Multiply the constraint by [`get_constraint_scale`](@ref). Under a ratio objective the model solves for the scaled weights ``\\boldsymbol{y} = k \\boldsymbol{w}``. [`get_w`](@ref) returns ``\\boldsymbol{y}``, and [`get_k`](@ref) returns the variable `k`.
+Implement this verb for a subtype of [`AbstractCustomJuMPConstraint`](@ref) to impose a preference that the library does not name. Multiply the constraint by [`get_constraint_scale`](@ref). Under a ratio objective the model solves for the scaled weights ``\\boldsymbol{y} = k \\boldsymbol{w}``. [`get_w`](@ref) returns ``\\boldsymbol{y}``, and [`get_k`](@ref) returns the variable `k`.
 
 Write the row in conic form, then multiply the constant part of each cone argument by `get_k(model)`. The row then has degree one in ``(\\boldsymbol{y}, k)``, and it holds on the reported weights ``\\boldsymbol{w} = \\boldsymbol{y} / k``.
 
 An affine row ``\\boldsymbol{a}^\\intercal \\boldsymbol{w} \\leq c`` is ``\\boldsymbol{a}^\\intercal \\boldsymbol{y} \\leq c\\, k``. A row ``\\lVert \\boldsymbol{w} \\rVert_2^2 \\leq c`` is the cone `[sqrt(c) * k; y] in SecondOrderCone()`. Do not write ``\\lVert \\boldsymbol{y} \\rVert_2^2 \\leq c\\, k``, which states ``\\lVert \\boldsymbol{w} \\rVert_2^2 \\leq c / k``.
 
-A binary that gates a scaled row needs the gate ``g = b\\, k`` that [`declare_mip_gate!`](@ref) returns, and not `b * get_k(model)`. A bound of a variable that the constraint creates is a row, `t .<= c * get_k(model)`. An integer variable cannot take a variable `k`. See [`CustomJuMPConstraint`](@ref).
+A binary that gates a scaled row needs the gate ``g = b\\, k`` that [`declare_mip_gate!`](@ref) returns, and not `b * get_k(model)`. A bound of a variable that the constraint creates is a row, `t .<= c * get_k(model)`. An integer variable cannot take a variable `k`. See [`AbstractCustomJuMPConstraint`](@ref).
 
 `nothing`, the value when no custom constraint is configured, is the only no-op.
 
@@ -595,7 +599,7 @@ A binary that gates a scaled row needs the gate ``g = b\\, k`` that [`declare_mi
 
 # Validation
 
-  - A subtype of [`CustomJuMPConstraint`](@ref) with no method of its own raises an `ArgumentError` that names the subtype and the signature to define. A constraint with a wrong or stale signature therefore raises, and never adds an empty constraint in silence.
+  - A subtype of [`AbstractCustomJuMPConstraint`](@ref) with no method of its own raises an `ArgumentError` that names the subtype and the signature to define. A constraint with a wrong or stale signature therefore raises, and never adds an empty constraint in silence.
 
 # Returns
 
@@ -603,15 +607,16 @@ A binary that gates a scaled row needs the gate ``g = b\\, k`` that [`declare_mi
 
 # Related
 
-  - [`CustomJuMPConstraint`](@ref)
+  - [`AbstractCustomJuMPConstraint`](@ref)
   - [`add_custom_objective_term!`](@ref): the verb for an objective term.
 """
 function add_custom_constraint!(::JuMP.Model, ::Nothing, ::Any, ::Any)
     return nothing
 end
-function add_custom_constraint!(::JuMP.Model, ccnt::CustomJuMPConstraint, ::Any, ::Any)
+function add_custom_constraint!(::JuMP.Model, ccnt::AbstractCustomJuMPConstraint, ::Any,
+                                ::Any)
     return throw(ArgumentError("""
-                               `$(nameof(typeof(ccnt)))` subtypes `CustomJuMPConstraint` but defines no `add_custom_constraint!` method, so it would add no constraint.
+                               `$(nameof(typeof(ccnt)))` subtypes `AbstractCustomJuMPConstraint` but defines no `add_custom_constraint!` method, so it would add no constraint.
 
                                Define one with the signature:
 
@@ -630,7 +635,7 @@ Add each custom constraint of a vector to the model, in order.
 
 # Related
 
-  - [`CustomJuMPConstraint`](@ref)
+  - [`AbstractCustomJuMPConstraint`](@ref)
   - [`VecJuMPConstr`](@ref)
 """
 function add_custom_constraint!(model::JuMP.Model, ccnts::VecJuMPConstr, optimiser, attrs)
@@ -660,11 +665,11 @@ Keywords correspond to the struct's fields.
 
 # Related
 
-  - [`OptimisationModelResult`](@ref)
-  - [`JuMPOptimisationEstimator`](@ref)
+  - [`AbstractOptimisationModelResult`](@ref)
+  - [`AbstractJuMPOptimisationEstimator`](@ref)
   - [`process_model`](@ref)
 """
-@concrete struct JuMPOptimisationSolution <: OptimisationModelResult
+@concrete struct JuMPOptimisationSolution <: AbstractOptimisationModelResult
     """
     $(field_dict[:pw])
     """
@@ -736,5 +741,6 @@ The ceiling costs a pass over the assets and a sort of the returns. A ratio in i
 end
 
 export JuMPOptimisationSolution, JuMPOptimisationResult, BoundBigM
-public CustomJuMPObjective, CustomJuMPConstraint, VecJuMPObj, VecJuMPConstr, Num_BoundBigM,
-       add_custom_objective_term!, add_custom_constraint!, add_to_objective_penalty!
+public AbstractCustomJuMPObjective, AbstractCustomJuMPConstraint, VecJuMPObj, VecJuMPConstr,
+       Num_BoundBigM, add_custom_objective_term!, add_custom_constraint!,
+       add_to_objective_penalty!

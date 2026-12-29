@@ -277,7 +277,7 @@ The intercept column is the only active column there. When the design has none, 
   - [`lasso_path`](@ref)
 """
 function lasso_path_factor(prob::ElasticNetProblem, tol::Number)
-    (; P, v, pen, nrm2, r) = prob
+    (; P, v, penalised, nrm2, r) = prob
     T, K = size(P)
     X = isnothing(v) ? P : sqrt.(v) .* P
     y = isnothing(v) ? r : sqrt.(v) .* r
@@ -285,7 +285,7 @@ function lasso_path_factor(prob::ElasticNetProblem, tol::Number)
     n = min(T, K)
     fct = LassoPathFactor(X, y, transpose(X) * y, sqrt.(nrm2), zeros(Tf, T, n),
                           zeros(Tf, n, n), zeros(Tf, K, n), zeros(Tf, n), Int[])
-    for k in findall(!, pen)
+    for k in findall(!, penalised)
         lasso_path_add!(fct, k, tol)
     end
     return fct
@@ -406,10 +406,10 @@ Return the state of a lasso path at its start point.
   - [`lasso_path`](@ref)
 """
 function lasso_path_state(prob::ElasticNetProblem)
-    (; pen, nrm2, z) = prob
+    (; penalised, nrm2, z) = prob
     tol = length(z) * eps(eltype(z))
     fct = lasso_path_factor(prob, tol)
-    never = .!pen .| iszero.(nrm2)
+    never = .!penalised .| iszero.(nrm2)
     return LassoPathState(fct, zero(z), zeros(eltype(z), length(fct.A)),
                           fill(false, length(z)), copy(never), never, tol,
                           tol * LinearAlgebra.norm(fct.y))

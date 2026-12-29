@@ -124,7 +124,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -146,7 +146,7 @@ end
     function near(x, b; tol = 1e-12)
         return all(((p, q),) -> close_to(p, q; tol = tol),
                    ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
+                    (x.f_pr.X, b.f_pr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
                     (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
@@ -169,7 +169,7 @@ end
                                       nw = BlockRegressionWeights(), group = "industry")
         fw(nm, unit) = FixedWeightedReturnForecast(; scores = scores(nm), scale = 0.2,
                                                    weights = [1.0, -0.5, 0.25], unit = unit)
-        fk = (; lambda = 0.4, c = 0.6, minra = 5, pe = GRID_PE, ve = GRID_VE)
+        fk = (; lambda = 0.4, c = 0.6, min_assets = 5, pe = GRID_PE, ve = GRID_VE)
         e = (0, 90, 91, 92, 93, 170, 250)
         wv = WindowedVariance(;
                               ve = ExpWeightedVariance(; decay = 2.0^(-1 / 20),
@@ -193,13 +193,13 @@ end
                     @test isa(st.csr.f, SubArray) == !isa(pe.ve, WindowedVariance)
                 end
                 @test size(x.pe.cache.win.X, 1) == pe.lag + 1
-                @test size(st.fh) == size(st.vs) == size(b.rr.rf.hist)
+                @test size(st.fh) == size(st.vs) == size(b.rr.forecast.hist)
                 @test size(st.fsc.S, 3) == size(st.Ms, 3)
                 @test relerr(x.pr.mu, b.mu) < 1e-14 &&
                       relerr(x.pr.sigma, b.sigma) < 1e-14 &&
-                      relerr(x.pr.rr.rf.hist, b.rr.rf.hist) < 1e-14 &&
-                      x.pr.rr.rf.weights == b.rr.rf.weights
-                @test isequal(isnan.(x.pr.rr.rf.hist), isnan.(b.rr.rf.hist))
+                      relerr(x.pr.rr.forecast.hist, b.rr.forecast.hist) < 1e-14 &&
+                      x.pr.rr.forecast.weights == b.rr.forecast.weights
+                @test isequal(isnan.(x.pr.rr.forecast.hist), isnan.(b.rr.forecast.hist))
             end
         end
     end

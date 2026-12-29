@@ -85,7 +85,7 @@
 
     # `DiscreteAllocation` defaults `fb` to a `GreedyAllocation`, so every allocation
     # above walks the fallback chain of the generic `optimise`. An allocator with `fb =
-    # nothing` goes through the same driver (issue #2103): the chain runs `_optimise` once
+    # nothing` goes through the same driver (issue #2103): the chain runs `optimise_once` once
     # and returns it unwrapped, with no fallback chain in its type.
     da_nofb = DiscreteAllocation(; slv = mip_slv, fb = nothing)
     fai = FiniteAllocationInput(; w = res.w, prices = vec(values(X[end])), cash = 4206.9)
@@ -706,8 +706,8 @@ using JuMP
                        check_sol = (; allow_local = true, allow_almost = true))
     abs_dev = AbsoluteWeightDeviation()
     wfs = (ErrorWeightFinaliser(; dev = abs_dev),
-           ErrorWeightFinaliser(; alg = L2Norm(), dev = abs_dev), ErrorWeightFinaliser(),
-           ErrorWeightFinaliser(; alg = L2Norm()))
+           ErrorWeightFinaliser(; norm = L2Norm(), dev = abs_dev), ErrorWeightFinaliser(),
+           ErrorWeightFinaliser(; norm = L2Norm()))
     da(wf) = DiscreteAllocation(; slv = conic_slv, wf = wf, fb = nothing)
 
     @testset "validation" begin
@@ -725,7 +725,7 @@ using JuMP
         function objective(wf, w, p, C, x)
             we = map(v -> iszero(v) ? eps(eltype(w)) : v, w)
             r = C - dot(x, p)
-            q = isa(wf.alg, L1Norm) ? 1 : 2
+            q = isa(wf.norm, L1Norm) ? 1 : 2
             return r + if isa(wf.dev, AbsoluteWeightDeviation)
                 norm(w * C - x .* p, q)
             else
@@ -954,7 +954,8 @@ end
     # `factory` keeps every field and replaces the last one, `fb`.
     fai = FiniteAllocationInput(; w = [0.6, 0.4], prices = [10.0, 20.0], cash = 1000.0)
     g = optimise(GreedyAllocation(), fai)
-    chain = Tuple{PO.OptimisationEstimator, PO.OptimisationResult}[(GreedyAllocation(), g)]
+    chain = Tuple{PO.AbstractPortfolioOptimiser, PO.AbstractOptimisationResult}[(GreedyAllocation(),
+                                                                                 g)]
     gf = PO.factory(g, chain)
     @test gf.fb === chain
     @test all(getfield(gf, i) === getfield(g, i) for i in 1:(fieldcount(typeof(g)) - 1))

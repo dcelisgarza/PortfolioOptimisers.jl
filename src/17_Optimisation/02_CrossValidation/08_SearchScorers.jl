@@ -3,13 +3,13 @@ $(DocStringExtensions.TYPEDEF)
 
 Defines the interface for scoring strategies used in search cross-validation. Implementations select the optimal parameter set based on cross-validation scores.
 
-It is the branch of [`AbstractCrossValidationScorer`](@ref) that selects a candidate of a search. Its sibling [`PredictionScorer`](@ref) selects a path of a cross-validation.
+It is the branch of [`AbstractCrossValidationScorer`](@ref) that selects a candidate of a search. Its sibling [`AbstractPredictionScorer`](@ref) selects a path of a cross-validation.
 
 # Interfaces
 
-  - [`candidate_scores`](@ref)`(::CrossValidationSearchScorer, scores::AbstractMatrix)`: Returns one value per column of `scores`, bigger is better. The search orders the candidates by this value, so it can keep the `n_best` best ones, and it can combine the values of a vector of scorers through `s_sca`. A subtype that defines no method gives `nothing`, and the search then calls the index form below and keeps one candidate.
-  - `(::CrossValidationSearchScorer)(scores::AbstractMatrix)`: Returns the index of the optimal parameter set, the column with the best (highest) aggregate score. It must equal `argmax` of `candidate_scores` when the subtype defines both.
-  - [`scorer_scale`](@ref)`(::CrossValidationSearchScorer)`: Optional. Returns the weight of the scorer in a vector of scorers. The fallback gives `1`, so a subtype with a `scale` field defines this method to read it.
+  - [`candidate_scores`](@ref)`(::AbstractCrossValidationSearchScorer, scores::AbstractMatrix)`: Returns one value per column of `scores`, bigger is better. The search orders the candidates by this value, so it can keep the `n_best` best ones, and it can combine the values of a vector of scorers through `s_sca`. A subtype that defines no method gives `nothing`, and the search then calls the index form below and keeps one candidate.
+  - `(::AbstractCrossValidationSearchScorer)(scores::AbstractMatrix)`: Returns the index of the optimal parameter set, the column with the best (highest) aggregate score. It must equal `argmax` of `candidate_scores` when the subtype defines both.
+  - [`scorer_scale`](@ref)`(::AbstractCrossValidationSearchScorer)`: Optional. Returns the weight of the scorer in a vector of scorers. The fallback gives `1`, so a subtype with a `scale` field defines this method to read it.
 
 ## Arguments
 
@@ -35,7 +35,7 @@ An index does not show that a value is `NaN`, and `argmax` ranks a `NaN` first. 
 # Examples
 
 ```jldoctest
-julia> struct MyScore <: PortfolioOptimisers.CrossValidationSearchScorer end
+julia> struct MyScore <: PortfolioOptimisers.AbstractCrossValidationSearchScorer end
 
 julia> function PortfolioOptimisers.candidate_scores(::MyScore, X::AbstractMatrix)
            return vec(minimum(X; dims = 1))
@@ -65,11 +65,11 @@ julia> scorer(scores)
   - [`candidate_scores`](@ref)
   - [`AbstractSearchCrossValidationEstimator`](@ref)
 """
-abstract type CrossValidationSearchScorer <: AbstractCrossValidationScorer end
+abstract type AbstractCrossValidationSearchScorer <: AbstractCrossValidationScorer end
 """
-    const CrossValSearchScorer = Union{CrossValidationSearchScorer, Function}
+    const CrossValSearchScorer = Union{AbstractCrossValidationSearchScorer, Function}
 
-Union type for search cross-validation scoring strategies. Accepts either a subtype of `CrossValidationSearchScorer` or a plain function that gives what a search scorer gives.
+Union type for search cross-validation scoring strategies. Accepts either a subtype of `AbstractCrossValidationSearchScorer` or a plain function that gives what a search scorer gives.
 
 A function takes the score matrix and gives one of two forms. A vector holds one value per column, bigger is better, as [`candidate_scores`](@ref) does, so `X -> vec(mean(X; dims = 1))` does the job of [`HighestMeanScore`](@ref). An integer is the index of one winner, as the index form of a subtype is. The search reads the form from the type of the return.
 
@@ -79,10 +79,10 @@ One index cannot order more than one candidate, and it has no value to combine. 
 
 # Related
 
-  - [`CrossValidationSearchScorer`](@ref)
+  - [`AbstractCrossValidationSearchScorer`](@ref)
   - [`candidate_values`](@ref)
 """
-const CrossValSearchScorer = Union{CrossValidationSearchScorer, Function}
+const CrossValSearchScorer = Union{AbstractCrossValidationSearchScorer, Function}
 """
     candidate_scores(scorer::CrossValSearchScorer, X)
     candidate_scores(scorer::HighestMeanScore, X::MatNum)
@@ -91,12 +91,12 @@ Give one value per candidate of a search, bigger is better, so that the search c
 
 The column `j` of `X` holds the scores of candidate `j` over the rows of the scheme, signed so that a bigger score is better. The search sorts the candidates by these values, in descending order, and keeps the first `n_best`. The sort is stable, so a tie keeps the order of the grid.
 
-The method on [`CrossValSearchScorer`](@ref) is the fallback. It gives `nothing`, which states that the scorer gives no value through this method. A function scorer, and a subtype of [`CrossValidationSearchScorer`](@ref) that defines no method, give `nothing`. The search then calls the scorer, through [`scorer_return`](@ref), and reads the form from the return. A function can give a vector of values or an index, and the index form of a subtype gives an index. The search keeps one candidate for an index, and it refuses `n_best > 1` with an `ArgumentError`.
+The method on [`CrossValSearchScorer`](@ref) is the fallback. It gives `nothing`, which states that the scorer gives no value through this method. A function scorer, and a subtype of [`AbstractCrossValidationSearchScorer`](@ref) that defines no method, give `nothing`. The search then calls the scorer, through [`scorer_return`](@ref), and reads the form from the return. A function can give a vector of values or an index, and the index form of a subtype gives an index. The search keeps one candidate for an index, and it refuses `n_best > 1` with an `ArgumentError`.
 
 # Arguments
 
   - `scorer`: The search scorer.
-  - `X`: The `rows × candidates` score matrix that the scorer receives. No entry is `NaN`, and an entry can be infinite, see [`CrossValidationSearchScorer`](@ref).
+  - `X`: The `rows × candidates` score matrix that the scorer receives. No entry is `NaN`, and an entry can be infinite, see [`AbstractCrossValidationSearchScorer`](@ref).
 
 # Returns
 
@@ -114,7 +114,7 @@ julia> PortfolioOptimisers.candidate_scores(HighestMeanScore(), [0.5 0.75 0.25; 
 
 # Related
 
-  - [`CrossValidationSearchScorer`](@ref)
+  - [`AbstractCrossValidationSearchScorer`](@ref)
   - [`HighestMeanScore`](@ref)
   - [`finite_candidate_order`](@ref)
   - [`SearchCrossValidationResult`](@ref)
@@ -127,11 +127,11 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-A [`CrossValidationSearchScorer`](@ref) that selects the parameter set with the highest mean score across cross-validation splits.
+An [`AbstractCrossValidationSearchScorer`](@ref) that selects the parameter set with the highest mean score across cross-validation splits.
 
 When called with a score matrix (rows = CV splits, columns = parameter sets), it returns the column index with the largest mean score. Its [`candidate_scores`](@ref) are the column means, so a search orders its candidates by the mean score. A tie goes to the first column, in the index form and in the order.
 
-A score of `Inf` in one split gives the mean `Inf`, so the candidate ranks first, and a score of `-Inf` gives the last rank. [`CrossValidationSearchScorer`](@ref) states when a score is infinite. A column with both signs has the mean `NaN`, and neither form ranks it. The index form throws an `ArgumentError` when every mean is `NaN`.
+A score of `Inf` in one split gives the mean `Inf`, so the candidate ranks first, and a score of `-Inf` gives the last rank. [`AbstractCrossValidationSearchScorer`](@ref) states when a score is infinite. A column with both signs has the mean `NaN`, and neither form ranks it. The index form throws an `ArgumentError` when every mean is `NaN`.
 
 The scale is the weight of the scorer in a vector of search scorers, the same word and mechanism as `settings.scale` of a risk measure. A negative scale is a negative weight. The scale is inert for one scorer, so neither form above reads it.
 
@@ -167,13 +167,13 @@ julia> PortfolioOptimisers.candidate_scores(scorer, scores)
 
 # Related
 
-  - [`CrossValidationSearchScorer`](@ref)
+  - [`AbstractCrossValidationSearchScorer`](@ref)
   - [`CrossValSearchScorer`](@ref)
   - [`candidate_scores`](@ref)
   - [`scorer_scale`](@ref)
   - [`SearchCrossValidationResult`](@ref)
 """
-@concrete struct HighestMeanScore <: CrossValidationSearchScorer
+@concrete struct HighestMeanScore <: AbstractCrossValidationSearchScorer
     """
     $(field_dict[:scale_scorer])
     """
@@ -203,7 +203,7 @@ Give the weight of a search scorer in a vector of search scorers.
 
 [`candidate_values`](@ref) multiplies the values of each member of a vector by this weight before `s_sca` reduces them. It is the same word and mechanism as `settings.scale` of a risk measure, which [`oriented_member_score`](@ref) reads. A negative scale is a negative weight. The scale is inert for one scorer.
 
-The method on [`CrossValSearchScorer`](@ref) is the fallback, and it gives `1`. So a function, and a subtype of [`CrossValidationSearchScorer`](@ref) with no `scale` field, have the weight one. A subtype with a `scale` field defines a method that reads it. A function writes its weight into its own values.
+The method on [`CrossValSearchScorer`](@ref) is the fallback, and it gives `1`. So a function, and a subtype of [`AbstractCrossValidationSearchScorer`](@ref) with no `scale` field, have the weight one. A subtype with a `scale` field defines a method that reads it. A function writes its weight into its own values.
 
 # Arguments
 
@@ -227,7 +227,7 @@ julia> PortfolioOptimisers.scorer_scale(X -> vec(sum(X; dims = 1)))
 
   - [`HighestMeanScore`](@ref)
   - [`candidate_values`](@ref)
-  - [`CrossValidationSearchScorer`](@ref)
+  - [`AbstractCrossValidationSearchScorer`](@ref)
 """
 function scorer_scale(::CrossValSearchScorer)
     return 1
@@ -252,7 +252,7 @@ Order the candidates of a search, best first, keep the first `n_best`, and never
 
 A candidate that did not finish every fold carries a `NaN` in its column of the score matrix, and `argmax` over `[0.80, NaN, 0.50]` returns the position of the `NaN`. So the scorer receives the columns that hold **no** `NaN`, and the order that it gives, in positions of the matrix that it received, maps back to the grid through the list of those columns. The scorer therefore never sees a failed candidate.
 
-An infinite score is a true value and no mark of a failure, see [`CrossValidationSearchScorer`](@ref). `Inf` ranks first and `-Inf` ranks last. A scorer can give `NaN` for a column with an infinite score, for example a standard deviation, or a mean of both signs. That candidate has no place in the order, so it is left out, and the other candidates keep theirs. A scorer that gives an index does not receive a candidate with both signs, through [`scorer_return`](@ref).
+An infinite score is a true value and no mark of a failure, see [`AbstractCrossValidationSearchScorer`](@ref). `Inf` ranks first and `-Inf` ranks last. A scorer can give `NaN` for a column with an infinite score, for example a standard deviation, or a mean of both signs. That candidate has no place in the order, so it is left out, and the other candidates keep theirs. A scorer that gives an index does not receive a candidate with both signs, through [`scorer_return`](@ref).
 
 The **raw** matrix stays on the result, so its columns agree with the grid and a reader sees which fold failed.
 
@@ -329,7 +329,7 @@ Steps 1 to 3 are written twice, once for one matrix and once for the `K` matrice
   - [`scorer_return`](@ref)
   - [`candidate_values`](@ref)
   - [`candidate_scores`](@ref)
-  - [`CrossValidationSearchScorer`](@ref)
+  - [`AbstractCrossValidationSearchScorer`](@ref)
   - [`CrossValSearchScorer`](@ref)
   - [`search_cross_validation`](@ref)
   - [`IsNonFiniteError`](@ref)
@@ -410,7 +410,7 @@ function finite_candidate_order(scorer, cols::AbstractVector{<:Integer}, ::Integ
     return empty(cols), nothing
 end
 """
-    scorer_return(r_sca, s_sca, scorer::CrossValidationSearchScorer, test_scores::MatNum,
+    scorer_return(r_sca, s_sca, scorer::AbstractCrossValidationSearchScorer, test_scores::MatNum,
                   finished::AbstractVector{<:Integer})
     scorer_return(r_sca, s_sca, scorer::Function, test_scores::MatNum,
                   finished::AbstractVector{<:Integer})
@@ -425,7 +425,7 @@ A column that holds both `Inf` and `-Inf` has no mean. A scorer that gives value
 
 The method that Julia selects is the algorithm.
 
- 1. A subtype of [`CrossValidationSearchScorer`](@ref): call [`candidate_scores`](@ref) on every finished column, and return the values. When it gives `nothing`, the scorer gives an index, and [`single_sign_return`](@ref) calls it once.
+ 1. A subtype of [`AbstractCrossValidationSearchScorer`](@ref): call [`candidate_scores`](@ref) on every finished column, and return the values. When it gives `nothing`, the scorer gives an index, and [`single_sign_return`](@ref) calls it once.
  2. A function: call it through [`single_sign_return`](@ref). Return an index, or the return of a call that left no column out. Otherwise the function gives values, or no column was left for the call. Call it on every finished column, and return the values. An index of this second call describes columns that such a scorer must not receive, and `nothing` takes its place.
  3. A vector of scorers under a reduction `s_sca`: give the values of [`candidate_values`](@ref) over every finished column. That function refuses a member that gives an index.
 
@@ -452,7 +452,7 @@ A function gets a second call only when a column holds both signs. The result of
   - [`candidate_values`](@ref)
   - [`CrossValSearchScorer`](@ref)
 """
-function scorer_return(::Any, ::Any, scorer::CrossValidationSearchScorer,
+function scorer_return(::Any, ::Any, scorer::AbstractCrossValidationSearchScorer,
                        test_scores::MatNum, finished::AbstractVector{<:Integer})
     X = view(test_scores, :, finished)
     vals = candidate_scores(scorer, X)
@@ -616,10 +616,10 @@ end
 """
     candidate_values(r_sca, s_sca::Union{Option{<:Sca_VecToScaM}, EachValue},
                      scorer::CrossValSearchScorer, X::MatNum)
-    candidate_values(r_sca::PerCandidate{<:Option{<:Scalariser}},
+    candidate_values(r_sca::PerCandidate{<:Option{<:AbstractScalariser}},
                      s_sca::Union{Option{<:Sca_VecToScaM}, EachValue},
                      scorer::CrossValSearchScorer, Xs::AbstractVector{<:MatNum})
-    candidate_values(r_sca::PerCandidate{<:Union{VectorToScalarMeasure, Function}},
+    candidate_values(r_sca::PerCandidate{<:Union{AbstractVectorToScalarMeasure, Function}},
                      s_sca::Union{Option{<:Sca_VecToScaM}, EachValue},
                      scorer::CrossValSearchScorer, Xs::AbstractVector{<:MatNum})
     candidate_values(r_sca, s_sca::Option{<:Sca_VecToScaM}, scorers::AbstractVector, X)
@@ -630,15 +630,15 @@ One scorer gives its [`candidate_scores`](@ref). When these are `nothing`, it is
 
 Under [`PerCandidate`](@ref), `Xs` holds the view of each of the `K` score matrices at the same columns. The scorer gives its values on each view, as one scorer does, and `r_sca.sca` combines the `K` values of each candidate to one, by its type:
 
-  - A [`Scalariser`](@ref) or `nothing` combines through [`scalarise`](@ref), elementwise over the vectors of the measures. `nothing` gives the sum of [`SumScalariser`](@ref).
-  - A [`VectorToScalarMeasure`](@ref) or a function combines the vector of the `K` values of each candidate through [`vec_to_real_measure`](@ref).
+  - An [`AbstractScalariser`](@ref) or `nothing` combines through [`scalarise`](@ref), elementwise over the vectors of the measures. `nothing` gives the sum of [`SumScalariser`](@ref).
+  - An [`AbstractVectorToScalarMeasure`](@ref) or a function combines the vector of the `K` values of each candidate through [`vector_to_scalar_measure`](@ref).
 
 These are the two reductions of the scorers below, written once for the measures and once for the scorers, as the rule *one owner, one name* states. The two copies agree: each reduces by the type of its reduction in the same two ways. The tests of [`PerCandidate`](@ref) hold the copy for the measures, and the tests of a vector of scorers hold the copy for the scorers. The scale of each measure is in its matrix, so it is the weight of the measure. The scale of a scorer is read after this combination, so a vector of scorers weights the combined values.
 
 A vector of scorers gives one value per candidate. Each member gives its values as one scorer does, and the values of each member are multiplied by its scale. Then `s_sca` reduces the `L` values of each candidate to one, by its type:
 
-  - A [`Scalariser`](@ref) or `nothing` reduces through [`scalarise`](@ref), elementwise over the vectors of the members. `nothing` gives the sum of [`SumScalariser`](@ref).
-  - A [`VectorToScalarMeasure`](@ref) or a function reduces the vector of the `L` values of each candidate through [`vec_to_real_measure`](@ref).
+  - An [`AbstractScalariser`](@ref) or `nothing` reduces through [`scalarise`](@ref), elementwise over the vectors of the members. `nothing` gives the sum of [`SumScalariser`](@ref).
+  - An [`AbstractVectorToScalarMeasure`](@ref) or a function reduces the vector of the `L` values of each candidate through [`vector_to_scalar_measure`](@ref).
 
 Every value is bigger-is-better before the reduction, so [`MaximumScalariser`](@ref) and [`MaximumValue`](@ref) give the best scorer of each candidate, and [`MinimumScalariser`](@ref) and [`MinimumValue`](@ref) the worst. [`StandardDeviationValue`](@ref) gives the highest value to the largest spread.
 
@@ -703,7 +703,7 @@ function candidate_values(r_sca, ::Union{Option{<:Sca_VecToScaM}, EachValue},
     vals = candidate_scores(scorer, X)
     return isnothing(vals) ? scorer(X) : vals
 end
-function candidate_values(r_sca::PerCandidate{<:Option{<:Scalariser}},
+function candidate_values(r_sca::PerCandidate{<:Option{<:AbstractScalariser}},
                           s_sca::Union{Option{<:Sca_VecToScaM}, EachValue},
                           scorer::CrossValSearchScorer, Xs::AbstractVector{<:MatNum})
     vals = scalarise(X -> measure_candidate_values(scorer, X,
@@ -712,7 +712,8 @@ function candidate_values(r_sca::PerCandidate{<:Option{<:Scalariser}},
     assert_reduced_values(:r_sca, r_sca.sca, "$(length(Xs)) risk measures", vals, Xs)
     return vals
 end
-function candidate_values(r_sca::PerCandidate{<:Union{VectorToScalarMeasure, Function}},
+function candidate_values(r_sca::PerCandidate{<:Union{AbstractVectorToScalarMeasure,
+                                                      Function}},
                           s_sca::Union{Option{<:Sca_VecToScaM}, EachValue},
                           scorer::CrossValSearchScorer, Xs::AbstractVector{<:MatNum})
     V = map(X -> measure_candidate_values(scorer, X,
@@ -727,7 +728,7 @@ function candidate_values(r_sca, s_sca::Option{<:Sca_VecToScaM}, scorers::Abstra
     return vals
 end
 """
-    reduce_candidate(sca::Union{VectorToScalarMeasure, Function}, v::VecNum)
+    reduce_candidate(sca::Union{AbstractVectorToScalarMeasure, Function}, v::VecNum)
 
 Reduce the values of one candidate, one per risk measure or one per search scorer, to one value.
 
@@ -740,17 +741,17 @@ A `NaN` in `v` states that the candidate has no place in the order, see [`has_fi
 
 # Returns
 
-  - `val`: `vec_to_real_measure(sca, v)`, or the first `NaN` of `v`.
+  - `val`: `vector_to_scalar_measure(sca, v)`, or the first `NaN` of `v`.
 
 # Related
 
   - [`candidate_values`](@ref)
   - [`reduce_scorer_values`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
 """
-function reduce_candidate(sca::Union{VectorToScalarMeasure, Function}, v::VecNum)
+function reduce_candidate(sca::Union{AbstractVectorToScalarMeasure, Function}, v::VecNum)
     i = findfirst(isnan, v)
-    return isnothing(i) ? vec_to_real_measure(sca, v) : v[i]
+    return isnothing(i) ? vector_to_scalar_measure(sca, v) : v[i]
 end
 """
     assert_reduced_values(slot::Symbol, sca, what::AbstractString, vals::VecNum, X)
@@ -886,13 +887,13 @@ function member_candidate_values(scorer, ::Any, vals)
     return throw(ArgumentError("`$(typeof(scorer))` gave a `$(typeof(vals))` and no value for each candidate, so it cannot join a vector of search scorers under `s_sca`: an index has no value to combine. Make it give one value per column of the score matrix, bigger is better: a function returns the vector, and a subtype adds a method `PortfolioOptimisers.candidate_scores(::$(typeof(scorer)), X::AbstractMatrix)`. Or use it as the one scorer of the search."))
 end
 """
-    reduce_scorer_values(r_sca, s_sca::Option{<:Scalariser}, scorers::AbstractVector, X)
-    reduce_scorer_values(r_sca, s_sca::Union{VectorToScalarMeasure, Function},
+    reduce_scorer_values(r_sca, s_sca::Option{<:AbstractScalariser}, scorers::AbstractVector, X)
+    reduce_scorer_values(r_sca, s_sca::Union{AbstractVectorToScalarMeasure, Function},
                          scorers::AbstractVector, X)
 
 Reduce the scaled values of a vector of search scorers to one value per candidate.
 
-Each member gives its values on `X` through [`candidate_values`](@ref) with `r_sca`, checked and scaled by [`member_candidate_values`](@ref). Under [`PerCandidate`](@ref), `X` holds one view per measure, and the values of a member are the combination of its values over the measures. Let `v[l][j]` be the scaled value of candidate `j` from member `l`. A [`Scalariser`](@ref) or `nothing` reduces through [`scalarise`](@ref), elementwise over the vectors of the members, and `nothing` gives the sum. A [`VectorToScalarMeasure`](@ref) or a function reduces the vector `[v[l][j] for l]` of each candidate through [`reduce_candidate`](@ref). These are the two reductions of [`oriented_score`](@ref) for a vector of risk measures.
+Each member gives its values on `X` through [`candidate_values`](@ref) with `r_sca`, checked and scaled by [`member_candidate_values`](@ref). Under [`PerCandidate`](@ref), `X` holds one view per measure, and the values of a member are the combination of its values over the measures. Let `v[l][j]` be the scaled value of candidate `j` from member `l`. An [`AbstractScalariser`](@ref) or `nothing` reduces through [`scalarise`](@ref), elementwise over the vectors of the members, and `nothing` gives the sum. An [`AbstractVectorToScalarMeasure`](@ref) or a function reduces the vector `[v[l][j] for l]` of each candidate through [`reduce_candidate`](@ref). These are the two reductions of [`oriented_score`](@ref) for a vector of risk measures.
 
 # Arguments
 
@@ -910,15 +911,15 @@ Each member gives its values on `X` through [`candidate_values`](@ref) with `r_s
   - [`candidate_values`](@ref)
   - [`member_candidate_values`](@ref)
   - [`scalarise`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
 """
-function reduce_scorer_values(r_sca, s_sca::Option{<:Scalariser}, scorers::AbstractVector,
-                              X)
+function reduce_scorer_values(r_sca, s_sca::Option{<:AbstractScalariser},
+                              scorers::AbstractVector, X)
     return scalarise(s -> member_candidate_values(s, X,
                                                   candidate_values(r_sca, s_sca, s, X)),
                      s_sca, scorers)
 end
-function reduce_scorer_values(r_sca, s_sca::Union{VectorToScalarMeasure, Function},
+function reduce_scorer_values(r_sca, s_sca::Union{AbstractVectorToScalarMeasure, Function},
                               scorers::AbstractVector, X)
     V = map(s -> member_candidate_values(s, X, candidate_values(r_sca, s_sca, s, X)),
             scorers)
@@ -931,7 +932,7 @@ end
 
 Give the columns of a score matrix of a search that hold no `NaN`: the candidates that finished every fold.
 
-A failed fold scores `NaN`, and an infinite score is a true value, see [`CrossValidationSearchScorer`](@ref). The second form is the rule of a failed candidate under [`PerCandidate`](@ref): a column enters only when it holds no `NaN` in every matrix, because a value of fewer than `K` measures does not compare with a value of `K`.
+A failed fold scores `NaN`, and an infinite score is a true value, see [`AbstractCrossValidationSearchScorer`](@ref). The second form is the rule of a failed candidate under [`PerCandidate`](@ref): a column enters only when it holds no `NaN` in every matrix, because a value of fewer than `K` measures does not compare with a value of `K`.
 
 # Arguments
 
@@ -1254,7 +1255,7 @@ function assert_rank_predictions(rank_idx::AbstractArray{<:AbstractVector{<:Inte
 end
 
 export HighestMeanScore
-# The `# Interfaces`-marked type of #1138 (ADR 0154). `CrossValidationSearchScorer` names its
+# The `# Interfaces`-marked type of #1138 (ADR 0154). `AbstractCrossValidationSearchScorer` names its
 # callable shape and the verb `candidate_scores` (#1937), which a subtype implements, and
 # `scorer_scale` (#2000), which a subtype with a scale implements.
-public CrossValidationSearchScorer, candidate_scores, scorer_scale
+public AbstractCrossValidationSearchScorer, candidate_scores, scorer_scale

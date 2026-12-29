@@ -127,7 +127,7 @@ julia> function PortfolioOptimisers.matrix_processing_algorithm(alg::MyMatrixPro
            return PortfolioOptimisers.matrix_processing_algorithm!(alg, sigma, X; kwargs...)
        end
 
-julia> matrix_processing!(MatrixProcessing(; alg = MyMatrixProcessingAlgorithm()),
+julia> matrix_processing!(MatrixProcessing(; custom = MyMatrixProcessingAlgorithm()),
                           [1.0 2.0; 2.0 1.0], rand(10, 2))
 Applying custom matrix processing algorithm in-place...
 2×2 Matrix{Float64}:
@@ -156,7 +156,7 @@ abstract type AbstractMatrixProcessingAlgorithm <: AbstractAlgorithm end
 
 Returns `sigma` unchanged when no matrix processing algorithm is set.
 
-The `:alg` step of [`matrix_processing!`](@ref) calls this method when `mp.alg` is `nothing`. The method does nothing and returns `sigma`, so the pipeline skips the step.
+The `:custom` step of [`matrix_processing!`](@ref) calls this method when `mp.custom` is `nothing`. The method does nothing and returns `sigma`, so the pipeline skips the step.
 
 # Arguments
 
@@ -195,7 +195,7 @@ end
 
 Tells whether a matrix processing algorithm reads the values of the sample `X`.
 
-An incremental fit keeps a moment and a count, and not the observations. So it can run the `:alg` step of a [`MatrixProcessing`](@ref) only when the step reads no value of `X`. [`supports_shape_processing`](@ref) and [`assert_shape_only_matrix_processing`](@ref) read this answer. The estimate from the state then calls `matrix_processing_algorithm!(mpa, sigma)`, with no sample.
+An incremental fit keeps a moment and a count, and not the observations. So it can run the `:custom` step of a [`MatrixProcessing`](@ref) only when the step reads no value of `X`. [`supports_shape_processing`](@ref) and [`assert_shape_only_matrix_processing`](@ref) read this answer. The estimate from the state then calls `matrix_processing_algorithm!(mpa, sigma)`, with no sample.
 
 An algorithm of your own that reads no value of `X` adds a method that answers `false`, and a method of [`matrix_processing_algorithm!`](@ref) with no sample, as the interface of [`AbstractMatrixProcessingAlgorithm`](@ref) states. Without them, an incremental fit refuses the algorithm, and [`Online`](@ref) runs it over the observations that it keeps. A distance estimator or a distance algorithm of your own inside [`LoGo`](@ref) states its answer with the same verb.
 
@@ -250,53 +250,53 @@ $(DocStringExtensions.FIELDS)
         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
         dn::Option{<:AbstractDenoiseEstimator} = nothing,
         dt::Option{<:AbstractDetoneEstimator} = nothing,
-        alg::Option{<:AbstractMatrixProcessingAlgorithm} = nothing,
+        custom::Option{<:AbstractMatrixProcessingAlgorithm} = nothing,
         order::Union{Tuple{Vararg{Symbol}},
-                     AbstractVector{<:Symbol}} = (:pdm, :dn, :dt, :alg)
+                     AbstractVector{<:Symbol}} = (:pdm, :dn, :dt, :custom)
     ) -> MatrixProcessing
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - Every symbol in `order` names a field of `MatrixProcessing` other than `order` itself, so it is one of `:pdm`, `:dn`, `:dt` and `:alg`. The constructor raises an `ArgumentError` for any other symbol.
+  - Every symbol in `order` names a field of `MatrixProcessing` other than `order` itself, so it is one of `:pdm`, `:dn`, `:dt` and `:custom`. The constructor raises an `ArgumentError` for any other symbol.
 
 # Examples
 
 ```jldoctest
 julia> MatrixProcessing()
 MatrixProcessing
-    pdm ┼ PositiveDefinite
-        │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │   kwargs ┴ @NamedTuple{}: NamedTuple()
-     dn ┼ nothing
-     dt ┼ nothing
-    alg ┼ nothing
-  order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+     pdm ┼ PositiveDefinite
+         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │   kwargs ┴ @NamedTuple{}: NamedTuple()
+      dn ┼ nothing
+      dt ┼ nothing
+  custom ┼ nothing
+   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
 
 julia> MatrixProcessing(; dn = Denoise(), dt = Detone(; n = 2))
 MatrixProcessing
-    pdm ┼ PositiveDefinite
-        │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │   kwargs ┴ @NamedTuple{}: NamedTuple()
-     dn ┼ Denoise
-        │      pdm ┼ PositiveDefinite
-        │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │      alg ┼ ShrunkDenoise
-        │          │   alpha ┴ Float64: 0.0
-        │     args ┼ Tuple{}: ()
-        │   kwargs ┼ @NamedTuple{}: NamedTuple()
-        │   kernel ┼ typeof(AverageShiftedHistograms.Kernels.gaussian): AverageShiftedHistograms.Kernels.gaussian
-        │        m ┼ Int64: 10
-        │        n ┴ Int64: 1000
-     dt ┼ Detone
-        │   pdm ┼ PositiveDefinite
-        │       │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │       │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │     n ┴ Int64: 2
-    alg ┼ nothing
-  order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+     pdm ┼ PositiveDefinite
+         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │   kwargs ┴ @NamedTuple{}: NamedTuple()
+      dn ┼ Denoise
+         │      pdm ┼ PositiveDefinite
+         │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+         │    noise ┼ ShrunkDenoise
+         │          │   alpha ┴ Float64: 0.0
+         │     args ┼ Tuple{}: ()
+         │   kwargs ┼ @NamedTuple{}: NamedTuple()
+         │   kernel ┼ typeof(AverageShiftedHistograms.Kernels.gaussian): AverageShiftedHistograms.Kernels.gaussian
+         │        m ┼ Int64: 10
+         │        n ┴ Int64: 1000
+      dt ┼ Detone
+         │   pdm ┼ PositiveDefinite
+         │       │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │       │   kwargs ┴ @NamedTuple{}: NamedTuple()
+         │     n ┴ Int64: 2
+  custom ┼ nothing
+   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
 ```
 
 # Related
@@ -326,37 +326,39 @@ MatrixProcessing
     """
     An optional custom matrix processing algorithm.
     """
-    alg
+    custom
     """
-    A tuple or vector of symbols that names the processing steps in the order that they run. The steps are `:pdm`, `:dn`, `:dt` and `:alg`. The constructor refuses any other symbol.
+    A tuple or vector of symbols that names the processing steps in the order that they run. The steps are `:pdm`, `:dn`, `:dt` and `:custom`. The constructor refuses any other symbol.
     """
     order
     function MatrixProcessing(pdm::Option{<:AbstractPositiveDefiniteEstimator},
                               dn::Option{<:AbstractDenoiseEstimator},
                               dt::Option{<:AbstractDetoneEstimator},
-                              alg::Option{<:AbstractMatrixProcessingAlgorithm},
+                              custom::Option{<:AbstractMatrixProcessingAlgorithm},
                               order::Union{Tuple{Vararg{Symbol}}, AbstractVector{<:Symbol}} = (:pdm,
                                                                                                :dn,
                                                                                                :dt,
-                                                                                               :alg))
+                                                                                               :custom))
         keys = setdiff(fieldnames(MatrixProcessing), (:order,))
         inorder = (k in keys for k in order)
         @argcheck(all(inorder), "Unknown field name in order: $(order[.!inorder])")
-        return new{typeof(pdm), typeof(dn), typeof(dt), typeof(alg), typeof(order)}(pdm, dn,
-                                                                                    dt, alg,
-                                                                                    order)
+        return new{typeof(pdm), typeof(dn), typeof(dt), typeof(custom), typeof(order)}(pdm,
+                                                                                       dn,
+                                                                                       dt,
+                                                                                       custom,
+                                                                                       order)
     end
 end
 function MatrixProcessing(;
                           pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
                           dn::Option{<:AbstractDenoiseEstimator} = nothing,
                           dt::Option{<:AbstractDetoneEstimator} = nothing,
-                          alg::Option{<:AbstractMatrixProcessingAlgorithm} = nothing,
+                          custom::Option{<:AbstractMatrixProcessingAlgorithm} = nothing,
                           order::Union{Tuple{Vararg{Symbol}}, AbstractVector{<:Symbol}} = (:pdm,
                                                                                            :dn,
                                                                                            :dt,
-                                                                                           :alg))
-    return MatrixProcessing(pdm, dn, dt, alg, order)
+                                                                                           :custom))
+    return MatrixProcessing(pdm, dn, dt, custom, order)
 end
 """
     matrix_processing!(
@@ -369,14 +371,14 @@ end
 
 Runs the steps of a matrix processing estimator on the covariance or correlation matrix `sigma` in place.
 
-`mp.order` is a tuple or vector of the symbols `:pdm`, `:dn`, `:dt` and `:alg`, and it sets the steps and their order. [`matrix_processing_step!`](@ref) dispatches each step.
+`mp.order` is a tuple or vector of the symbols `:pdm`, `:dn`, `:dt` and `:custom`, and it sets the steps and their order. [`matrix_processing_step!`](@ref) dispatches each step.
 
 The method reads the number of observations as `T = size(X, 1)`, and gives it to [`sample_matrix_processing!`](@ref). A weighted moment is worth fewer observations, and its caller calls [`sample_matrix_processing!`](@ref) with the count of its weights.
 
 # Algorithm
 
- 1. Take the next symbol of `mp.order`. The default order is `(:pdm, :dn, :dt, :alg)`.
- 2. Wrap the symbol in a `Val` and apply [`matrix_processing_step!`](@ref) to `sigma`. Each step reads the estimator that the symbol names: `:pdm` reads `mp.pdm`, `:dn` reads `mp.dn` and the effective sample ratio `T / N` taken from the shape of `X`, `:dt` reads `mp.dt`, and `:alg` reads `mp.alg`. A step whose estimator is `nothing` does nothing, so a `nothing` field skips its step and does not remove it from the order.
+ 1. Take the next symbol of `mp.order`. The default order is `(:pdm, :dn, :dt, :custom)`.
+ 2. Wrap the symbol in a `Val` and apply [`matrix_processing_step!`](@ref) to `sigma`. Each step reads the estimator that the symbol names: `:pdm` reads `mp.pdm`, `:dn` reads `mp.dn` and the effective sample ratio `T / N` taken from the shape of `X`, `:dt` reads `mp.dt`, and `:custom` reads `mp.custom`. A step whose estimator is `nothing` does nothing, so a `nothing` field skips its step and does not remove it from the order.
  3. Repeat from step 1 until no symbol of `mp.order` is left. Then return `sigma`.
 
 The constructor checks `mp.order`, so no step of this loop names a field that `MatrixProcessing` does not have. A repeated symbol runs its step twice, and that is not an error.
@@ -519,7 +521,7 @@ The method that Julia selects is the algorithm. Each step is one method, and eac
  1. `Val{:pdm}`: apply [`posdef!`](@ref) to `sigma`, under `mp.pdm`. `X` and `T` are not read.
  2. `Val{:dn}`: read `N = size(X, 2)`, then apply [`denoise!`](@ref) to `sigma`, under `mp.dn`, `T` and `N`. A denoiser that reads no Observation Law reads the effective sample ratio `T / N`. This is the one step that reads `T`, and it reads only the number of columns of `X`.
  3. `Val{:dt}`: apply [`detone!`](@ref) to `sigma`, under `mp.dt`. `X` and `T` are not read.
- 4. `Val{:alg}`: apply [`matrix_processing_algorithm!`](@ref) to `sigma`, under `mp.alg`, and pass `X` and `kwargs` to it. This is the step that a caller extends.
+ 4. `Val{:custom}`: apply [`matrix_processing_algorithm!`](@ref) to `sigma`, under `mp.custom`, and pass `X` and `kwargs` to it. This is the step that a caller extends.
 
 No method exists for any other symbol, so another symbol raises a `MethodError`. The constructor of [`MatrixProcessing`](@ref) refuses such a symbol first, so only a hand-built `Val` gets to the `MethodError`.
 
@@ -530,7 +532,7 @@ No method exists for any other symbol, so another symbol raises a `MethodError`.
       + `:pdm`: The positive definite repair under `mp.pdm`.
       + `:dn`: The denoising under `mp.dn` and the ratio `T / N`, with `N` the number of columns of `X`.
       + `:dt`: The detoning under `mp.dt`.
-      + `:alg`: The optional custom algorithm `mp.alg`.
+      + `:custom`: The optional custom algorithm `mp.custom`.
       + Any other symbol: A `MethodError`.
 
   - `mp`: The matrix processing estimator that holds the estimator of each step.
@@ -565,9 +567,9 @@ function matrix_processing_step!(::Val{:dt}, mp::MatrixProcessing, sigma::MatNum
                                  ::Num_VecNum; kwargs...)
     return detone!(mp.dt, sigma)
 end
-function matrix_processing_step!(::Val{:alg}, mp::MatrixProcessing, sigma::MatNum,
+function matrix_processing_step!(::Val{:custom}, mp::MatrixProcessing, sigma::MatNum,
                                  X::MatNum, ::Num_VecNum; kwargs...)
-    return matrix_processing_algorithm!(mp.alg, sigma, X; kwargs...)
+    return matrix_processing_algorithm!(mp.custom, sigma, X; kwargs...)
 end
 """
     assert_shape_only_matrix_processing(mp::MatrixProcessing) -> nothing
@@ -575,15 +577,15 @@ end
 
 Refuses a matrix processing estimator whose steps need more than the shape of the sample.
 
-Three of the four steps of [`MatrixProcessing`](@ref) never read the sample. The steps `pdm` and `dt` read `sigma` alone, and `dn` reads only `size(X)`. The fourth step, `alg`, gets the whole of `X`, and [`reads_sample_values`](@ref) states whether it reads the values. The library ships [`LoGo`](@ref) for it. `LoGo` reads the values of `X` under a variation of information distance, and it reads the correlation matrix alone under the default [`CanonicalDistance`](@ref). An incremental fit keeps a moment and a count, and not the observations. So it can run the `alg` step only when the step reads no value of `X`.
+Three of the four steps of [`MatrixProcessing`](@ref) never read the sample. The steps `pdm` and `dt` read `sigma` alone, and `dn` reads only `size(X)`. The fourth step, `custom`, gets the whole of `X`, and [`reads_sample_values`](@ref) states whether it reads the values. The library ships [`LoGo`](@ref) for it. `LoGo` reads the values of `X` under a variation of information distance, and it reads the correlation matrix alone under the default [`CanonicalDistance`](@ref). An incremental fit keeps a moment and a count, and not the observations. So it can run the `custom` step only when the step reads no value of `X`.
 
-The refusal is an `ArgumentError` that names the type of `alg`. It also names the two ways that keep the observations. [`Online`](@ref) buffers them for the estimator itself, and a prior keeps them for one of its members.
+The refusal is an `ArgumentError` that names the type of `custom`. It also names the two ways that keep the observations. [`Online`](@ref) buffers them for the estimator itself, and a prior keeps them for one of its members.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. A [`MatrixProcessing`](@ref) passes when [`reads_sample_values`](@ref) answers `false` for `mp.alg`. It answers `false` for `nothing`.
+ 1. A [`MatrixProcessing`](@ref) passes when [`reads_sample_values`](@ref) answers `false` for `mp.custom`. It answers `false` for `nothing`.
  2. The function refuses every other subtype of [`AbstractMatrixProcessingEstimator`](@ref). Its interface states only [`matrix_processing!`](@ref) on the whole sample, so the shape of the sample cannot replace the sample.
 
 # Arguments
@@ -592,7 +594,7 @@ The method that Julia selects is the algorithm.
 
 # Validation
 
-  - `mp` is a [`MatrixProcessing`](@ref), and `reads_sample_values(mp.alg)` is `false`. Otherwise, the function raises an `ArgumentError`.
+  - `mp` is a [`MatrixProcessing`](@ref), and `reads_sample_values(mp.custom)` is `false`. Otherwise, the function raises an `ArgumentError`.
 
 # Returns
 
@@ -607,8 +609,8 @@ The method that Julia selects is the algorithm.
   - [`partial_fit!`](@ref)
 """
 function assert_shape_only_matrix_processing(mp::MatrixProcessing)
-    @argcheck(!reads_sample_values(mp.alg),
-              ArgumentError("`$(typeof(mp.alg))` is the `alg` step of a `MatrixProcessing`, and `reads_sample_values` states that it reads the values of the sample, so an incremental fit that keeps a moment and a count cannot run it. `LoGo` reads them under a variation of information distance, and it reads none under a distance that reads the correlation matrix alone, such as the default `CanonicalDistance`. Wrap the estimator in `Online`, which buffers the observations the algorithm reads, or put it in a prior that carries them."))
+    @argcheck(!reads_sample_values(mp.custom),
+              ArgumentError("`$(typeof(mp.custom))` is the `alg` step of a `MatrixProcessing`, and `reads_sample_values` states that it reads the values of the sample, so an incremental fit that keeps a moment and a count cannot run it. `LoGo` reads them under a variation of information distance, and it reads none under a distance that reads the correlation matrix alone, such as the default `CanonicalDistance`. Wrap the estimator in `Online`, which buffers the observations the algorithm reads, or put it in a prior that carries them."))
     return nothing
 end
 function assert_shape_only_matrix_processing(mp::AbstractMatrixProcessingEstimator)
@@ -626,7 +628,7 @@ This is the test of [`assert_shape_only_matrix_processing`](@ref) as a `Bool`. A
 
 The method that Julia selects is the algorithm.
 
- 1. A [`MatrixProcessing`](@ref) answers `true` when [`reads_sample_values`](@ref) answers `false` for `mp.alg`.
+ 1. A [`MatrixProcessing`](@ref) answers `true` when [`reads_sample_values`](@ref) answers `false` for `mp.custom`.
  2. Every other subtype of [`AbstractMatrixProcessingEstimator`](@ref) answers `false`.
 
 # Arguments
@@ -644,7 +646,7 @@ The method that Julia selects is the algorithm.
   - [`MatrixProcessing`](@ref)
 """
 function supports_shape_processing(mp::MatrixProcessing)
-    return !reads_sample_values(mp.alg)
+    return !reads_sample_values(mp.custom)
 end
 function supports_shape_processing(::AbstractMatrixProcessingEstimator)
     return false
@@ -824,11 +826,11 @@ An incremental fit calls this method when it makes the estimate from its state. 
 
 A caller passes `T = nothing` when [`matrix_processing_reads_count`](@ref) answers `false`, because then no step reads `T`. The caller then reads no count from the state, and a state that records no count works.
 
-`alg` is the one step that the shape can fail to replace. An `alg` that reads the values of `X`, as [`reads_sample_values`](@ref) states, has no answer from the shape. Before any step runs, [`assert_shape_only_matrix_processing`](@ref) refuses it with an `ArgumentError` that names its type. It also refuses a matrix processing estimator that a caller defines, because that interface states no shape method. An `alg` that reads no value of `X` runs with no sample.
+`custom` is the one step that the shape can fail to replace. An `custom` that reads the values of `X`, as [`reads_sample_values`](@ref) states, has no answer from the shape. Before any step runs, [`assert_shape_only_matrix_processing`](@ref) refuses it with an `ArgumentError` that names its type. It also refuses a matrix processing estimator that a caller defines, because that interface states no shape method. An `custom` that reads no value of `X` runs with no sample.
 
 # Algorithm
 
- 1. Refuse an `mp` that is not a [`MatrixProcessing`](@ref), and an `mp` whose `alg` reads the values of the sample.
+ 1. Refuse an `mp` that is not a [`MatrixProcessing`](@ref), and an `mp` whose `custom` reads the values of the sample.
  2. Run each step of `mp.order` in turn, through the shape methods of [`matrix_processing_step!`](@ref).
 
 # Arguments
@@ -841,7 +843,7 @@ A caller passes `T = nothing` when [`matrix_processing_reads_count`](@ref) answe
 
 # Validation
 
-  - `mp` is a [`MatrixProcessing`](@ref), and `reads_sample_values(mp.alg)` is `false`. Otherwise, the method raises an `ArgumentError`.
+  - `mp` is a [`MatrixProcessing`](@ref), and `reads_sample_values(mp.custom)` is `false`. Otherwise, the method raises an `ArgumentError`.
   - `T` is not `nothing` when `mp.dn` is not `nothing`. Otherwise, the denoising step raises an `ArgumentError`.
 
 # Returns
@@ -875,7 +877,7 @@ end
 
 Applies one named matrix processing step to `sigma` in place, from the shape of the sample.
 
-These methods are the shape forms of the matrix methods of [`matrix_processing_step!`](@ref), one method for each step. Only the shape method of [`matrix_processing!`](@ref) calls them. The steps `pdm` and `dt` read `sigma` alone, so they are the same as the matrix methods. The step `dn` takes `T` and `N` from the arguments and not from `X`. The step `alg` calls `matrix_processing_algorithm!(mp.alg, sigma)` with no sample. The caller refuses an `alg` that reads the values of the sample before the loop starts, so the step gets an `alg` that reads only `sigma`.
+These methods are the shape forms of the matrix methods of [`matrix_processing_step!`](@ref), one method for each step. Only the shape method of [`matrix_processing!`](@ref) calls them. The steps `pdm` and `dt` read `sigma` alone, so they are the same as the matrix methods. The step `dn` takes `T` and `N` from the arguments and not from `X`. The step `custom` calls `matrix_processing_algorithm!(mp.custom, sigma)` with no sample. The caller refuses an `custom` that reads the values of the sample before the loop starts, so the step gets an `custom` that reads only `sigma`.
 
 A `T` of `nothing` states that the caller read no count, because [`matrix_processing_reads_count`](@ref) answered `false`. The step `dn` then refuses a denoiser that is not `nothing`, because the ratio `T / N` has no value.
 
@@ -920,9 +922,9 @@ function matrix_processing_step!(::Val{:dt}, mp::MatrixProcessing, sigma::MatNum
                                  ::Option{<:Num_VecNum}, ::Integer; kwargs...)
     return detone!(mp.dt, sigma)
 end
-function matrix_processing_step!(::Val{:alg}, mp::MatrixProcessing, sigma::MatNum,
+function matrix_processing_step!(::Val{:custom}, mp::MatrixProcessing, sigma::MatNum,
                                  ::Option{<:Num_VecNum}, ::Integer; kwargs...)
-    return matrix_processing_algorithm!(mp.alg, sigma)
+    return matrix_processing_algorithm!(mp.custom, sigma)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

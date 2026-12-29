@@ -179,7 +179,7 @@ Return the assets of a loadings block whose latest idiosyncratic variance states
 
 # Algorithm
 
- 1. Return `nothing` for a block that carries no cross-sectional fit, or when [`leverage_one_variance_marks`](@ref) gives no mask for the rule `variance_l1mask` of the block. Under [`MaskedLeverageOne`](@ref) each finite variance rests on true residuals, so no asset has a mark.
+ 1. Return `nothing` for a block that carries no cross-sectional fit, or when [`leverage_one_variance_marks`](@ref) gives no mask for the rule `variance_leverage_one_mask` of the block. Under [`MaskedLeverageOne`](@ref) each finite variance rests on true residuals, so no asset has a mark.
  2. Mark each asset that [`variance_states_nothing`](@ref) answers `true` for at the latest observation, under the active mask of the block.
  3. Return the marks, or `nothing` when no asset has one.
 
@@ -203,7 +203,11 @@ function leverage_one_assets(::AbstractLoadingsRegressionResult)::Nothing
 end
 function leverage_one_assets(rr::CrossSectionalFactorModel)::Option{<:AbstractVector{Bool}}
     csr = rr.csr
-    h1 = isnothing(csr) ? nothing : leverage_one_variance_marks(rr.variance_l1mask, csr.h1)
+    h1 = if isnothing(csr)
+        nothing
+    else
+        leverage_one_variance_marks(rr.variance_leverage_one_mask, csr.h1)
+    end
     if isnothing(h1)
         return nothing
     end
@@ -384,23 +388,23 @@ end
 function orthogonality_weights(::BenchmarkWeightMetric, rr::CrossSectionalFactorModel)
     w = rr.bw
     @argcheck(!isnothing(w),
-              IsNothingError("`bw` is unset on this loadings block, so it carries no cross-sectional weight history to read.\nBuild the block with `bw` set, or select `InverseIdiosyncraticVarianceMetric` or `metric = nothing`, which read no weight history.\nGot\nrr => $(nameof(typeof(rr)))\nbw => nothing"))
+              IsNothingError("`bw` is unset on this loadings block, so it carries no cross-sectional weight history to read.\nBuild the block with `bw` set, or select `InverseIdiosyncraticVarianceMetric` or `weighting = nothing`, which read no weight history.\nGot\nrr => $(nameof(typeof(rr)))\nbw => nothing"))
     @argcheck(!isempty(w), IsEmptyError("bw cannot be empty"))
     wl = view(w, size(w, 1), :)
     @argcheck(all(x -> isfinite(x) && x > zero(x), wl),
               DomainError(wl,
-                          "every weight of the latest observation of bw must be finite and > 0; a weight of 0 excluded its asset from the latest cross-sectional fit and leaves the metric singular. An investable asset can sit outside the estimation universe of that fit; use `InverseIdiosyncraticVarianceMetric` or `metric = nothing`, which read no weight history"))
+                          "every weight of the latest observation of bw must be finite and > 0; a weight of 0 excluded its asset from the latest cross-sectional fit and leaves the metric singular. An investable asset can sit outside the estimation universe of that fit; use `InverseIdiosyncraticVarianceMetric` or `weighting = nothing`, which read no weight history"))
     return wl
 end
 function orthogonality_weights(::RegressionWeightMetric, rr::CrossSectionalFactorModel)
     w = rr.rw
     @argcheck(!isnothing(w),
-              IsNothingError("`rw` is unset on this loadings block, so it carries no cross-sectional weight history to read.\nBuild the block with `rw` set, or select `InverseIdiosyncraticVarianceMetric` or `metric = nothing`, which read no weight history.\nGot\nrr => $(nameof(typeof(rr)))\nrw => nothing"))
+              IsNothingError("`rw` is unset on this loadings block, so it carries no cross-sectional weight history to read.\nBuild the block with `rw` set, or select `InverseIdiosyncraticVarianceMetric` or `weighting = nothing`, which read no weight history.\nGot\nrr => $(nameof(typeof(rr)))\nrw => nothing"))
     @argcheck(!isempty(w), IsEmptyError("rw cannot be empty"))
     wl = view(w, size(w, 1), :)
     @argcheck(all(x -> isfinite(x) && x > zero(x), wl),
               DomainError(wl,
-                          "every weight of the latest observation of rw must be finite and > 0; a weight of 0 excluded its asset from the latest cross-sectional fit and leaves the metric singular. An investable asset can sit outside the estimation universe of that fit; use `InverseIdiosyncraticVarianceMetric` or `metric = nothing`, which read no weight history"))
+                          "every weight of the latest observation of rw must be finite and > 0; a weight of 0 excluded its asset from the latest cross-sectional fit and leaves the metric singular. An investable asset can sit outside the estimation universe of that fit; use `InverseIdiosyncraticVarianceMetric` or `weighting = nothing`, which read no weight history"))
     return wl
 end
 """
@@ -525,7 +529,7 @@ r &= N - r_{\\mathbf{B}}\\,, \\\\
 Where:
 
   - ``\\mathbf{B}``: Effective loadings, ``N \\times K``, reduced to a full-rank basis when a Factor Family was re-based.
-  - ``\\mathbf{W}``: Diagonal cross-sectional metric that the [`AbstractOrthogonalityMetric`](@ref) names, the identity under `metric = nothing`.
+  - ``\\mathbf{W}``: Diagonal cross-sectional metric that the [`AbstractOrthogonalityMetric`](@ref) names, the identity under `weighting = nothing`.
   - ``(\\cdot)^{+}``: Moore-Penrose pseudo-inverse.
   - $(math_dict[:Q_cpt])
   - ``r_{\\mathbf{B}}``: Numerical rank of ``\\mathbf{W}^{1/2}\\mathbf{B}``, the column count of ``\\mathbf{Q}``.
@@ -546,7 +550,7 @@ Where:
 
 A Leverage-One Pair has no variance that the fit states. The rule in `leverage_one_variance` states ``d_{i}`` for such an asset, and the metric, the scaling and the radius read that value.
 
-Both penalties are zero on a portfolio in the column space of ``\\mathbf{W}\\mathbf{B}``, because ``\\mathbf{G}^{\\intercal}\\mathbf{W}\\mathbf{B} = \\mathbf{0}`` and ``\\mathbf{C}\\mathbf{W}\\mathbf{B} = \\mathbf{W}^{1/2}\\mathbf{B}``. Every other portfolio pays on both axes when both radii are positive and ``\\mathbf{\\Lambda}`` is positive definite. Under `metric = nothing` that column space is the span of the loadings. Under any other metric it is a different space, and a portfolio along a column of ``\\mathbf{B}`` pays on both axes.
+Both penalties are zero on a portfolio in the column space of ``\\mathbf{W}\\mathbf{B}``, because ``\\mathbf{G}^{\\intercal}\\mathbf{W}\\mathbf{B} = \\mathbf{0}`` and ``\\mathbf{C}\\mathbf{W}\\mathbf{B} = \\mathbf{W}^{1/2}\\mathbf{B}``. Every other portfolio pays on both axes when both radii are positive and ``\\mathbf{\\Lambda}`` is positive definite. Under `weighting = nothing` that column space is the span of the loadings. Under any other metric it is a different space, and a portfolio along a column of ``\\mathbf{B}`` pays on both axes.
 
 The rank of the mean set is ``r``, not ``N``, because a flat set is a confidence region of its own subspace. Loadings that span the whole cross-section leave ``r = 0``, a mean set of radius zero and a covariance basis of ``N`` columns, so neither axis carries a penalty.
 
@@ -557,11 +561,11 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     OrthogonalUncertaintySet(;
-        q::Number = 0.05,
-        method::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
+        alpha::Number = 0.05,
+        mu_radius::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
         scaling::Option{<:AbstractOrthogonalScaling} = nothing,
         kappa::Num_CptRad = 1.0,
-        metric::Option{<:AbstractOrthogonalityMetric} = InverseIdiosyncraticVarianceMetric(),
+        weighting::Option{<:AbstractOrthogonalityMetric} = InverseIdiosyncraticVarianceMetric(),
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
         leverage_one_variance::AbstractLeverageOneVariance = MeanLeverageOneVariance()
     ) -> OrthogonalUncertaintySet
@@ -570,7 +574,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `0 < q < 1`.
+  - `0 < alpha < 1`.
   - If `kappa` is a number: `!(kappa isa Bool)`, else an `ArgumentError`, and `isfinite(kappa)` and `kappa >= 0`. A `Bool` is an `Integer` in Julia, so `true` would pass as the radius `1`, and a `Bool` in the radius slot is a flag in the wrong place. A rule is checked where its number lands, by the constructor of [`CompactCovarianceUncertaintySet`](@ref).
 
 # Examples
@@ -578,11 +582,11 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> OrthogonalUncertaintySet()
 OrthogonalUncertaintySet
-                      q ┼ Float64: 0.05
-                 method ┼ ChiSquaredKUncertaintyAlgorithm()
+                  alpha ┼ Float64: 0.05
+              mu_radius ┼ ChiSquaredKUncertaintyAlgorithm()
                 scaling ┼ nothing
                   kappa ┼ Float64: 1.0
-                 metric ┼ InverseIdiosyncraticVarianceMetric()
+              weighting ┼ InverseIdiosyncraticVarianceMetric()
                mtx_sqrt ┼ EigenFallbackSquareRoot()
   leverage_one_variance ┴ MeanLeverageOneVariance()
 ```
@@ -611,11 +615,11 @@ OrthogonalUncertaintySet
     """
     $(field_dict[:q_bs])
     """
-    q
+    alpha
     """
     Radius algorithm of the mean set, or the radius as a `Number`.
     """
-    method
+    mu_radius
     """
     Scaling of the mean set inside the Orthogonal Subspace, or `nothing` for a Euclidean ball. It changes the shape of the set and not the subspace the set lives in.
     """
@@ -627,7 +631,7 @@ OrthogonalUncertaintySet
     """
     Cross-sectional weighting under which the factor span is taken, or `nothing` for equal weights. It fixes the geometry of both sets, because both read one span.
     """
-    metric
+    weighting
     """
     Square-root algorithm of the scaling ``\\mathbf{\\Lambda}`` of the mean set, whose square root gives the geometry map ``\\mathbf{L}``, or `nothing` for the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix, and every algorithm refuses an indefinite one. The set of order `2` reads only ``\\mathbf{L} \\mathbf{L}^\\intercal``, so the algorithm does not change the set where two of them succeed. [`matrix_square_root`](@ref) states each algorithm.
     """
@@ -636,13 +640,14 @@ OrthogonalUncertaintySet
     Rule that states the idiosyncratic variance of a Leverage-One Pair, such as the only member of an industry. It changes a set only when the loadings of the latest observation hold another asset of the same level.
     """
     leverage_one_variance
-    function OrthogonalUncertaintySet(q::Number, method::Num_UcSK,
+    function OrthogonalUncertaintySet(alpha::Number, mu_radius::Num_UcSK,
                                       scaling::Option{<:AbstractOrthogonalScaling},
                                       kappa::Num_CptRad,
-                                      metric::Option{<:AbstractOrthogonalityMetric},
+                                      weighting::Option{<:AbstractOrthogonalityMetric},
                                       mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
                                       leverage_one_variance::AbstractLeverageOneVariance)
-        @argcheck(zero(q) < q < one(q), DomainError(q, "q must be in (0, 1)"))
+        @argcheck(zero(alpha) < alpha < one(alpha),
+                  DomainError(alpha, "alpha must be in (0, 1)"))
         # A rule states no number yet, so its range is checked where the number lands, in
         # `CompactCovarianceUncertaintySet`'s own constructor.
         if isa(kappa, Number)
@@ -651,24 +656,24 @@ OrthogonalUncertaintySet
             @argcheck(isfinite(kappa) && kappa >= zero(kappa),
                       DomainError(kappa, "kappa must be finite and >= 0"))
         end
-        return new{typeof(q), typeof(method), typeof(scaling), typeof(kappa),
-                   typeof(metric), typeof(mtx_sqrt), typeof(leverage_one_variance)}(q,
-                                                                                    method,
-                                                                                    scaling,
-                                                                                    kappa,
-                                                                                    metric,
-                                                                                    mtx_sqrt,
-                                                                                    leverage_one_variance)
+        return new{typeof(alpha), typeof(mu_radius), typeof(scaling), typeof(kappa),
+                   typeof(weighting), typeof(mtx_sqrt), typeof(leverage_one_variance)}(alpha,
+                                                                                       mu_radius,
+                                                                                       scaling,
+                                                                                       kappa,
+                                                                                       weighting,
+                                                                                       mtx_sqrt,
+                                                                                       leverage_one_variance)
     end
 end
-function OrthogonalUncertaintySet(; q::Number = 0.05,
-                                  method::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
+function OrthogonalUncertaintySet(; alpha::Number = 0.05,
+                                  mu_radius::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
                                   scaling::Option{<:AbstractOrthogonalScaling} = nothing,
                                   kappa::Num_CptRad = 1.0,
-                                  metric::Option{<:AbstractOrthogonalityMetric} = InverseIdiosyncraticVarianceMetric(),
+                                  weighting::Option{<:AbstractOrthogonalityMetric} = InverseIdiosyncraticVarianceMetric(),
                                   mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
                                   leverage_one_variance::AbstractLeverageOneVariance = MeanLeverageOneVariance())::OrthogonalUncertaintySet
-    return OrthogonalUncertaintySet(q, method, scaling, kappa, metric, mtx_sqrt,
+    return OrthogonalUncertaintySet(alpha, mu_radius, scaling, kappa, weighting, mtx_sqrt,
                                     leverage_one_variance)
 end
 """
@@ -721,7 +726,7 @@ function orthogonal_factor_span(ue::OrthogonalUncertaintySet, pr::AbstractPriorR
     @argcheck(iszero(nnf),
               IsNonFiniteError("`$(nameof(typeof(ue)))` takes the span of the factor loadings, and $(nnf) of the $(size(B, 1)) assets of `pr.rr` carry a loading that is not finite, so the span is not defined over them. The fit reduces the prior to its Investable Mask first, so every such asset has a finite `mu` and variance and a loadings row that is not: the prior estimator wrote a moment for an asset it fitted no loadings on.\nCheck the loadings block of the prior, `pr.rr.L`, on those assets.\nGot\npr => $(nameof(typeof(pr)))\nrr => $(nameof(typeof(rr)))\nassets with a non-finite loading => $(nnf)"))
     rr = leverage_one_variance_block(ue.leverage_one_variance, rr)
-    w = orthogonality_weights(ue.metric, rr)
+    w = orthogonality_weights(ue.weighting, rr)
     w_sqrt = isnothing(w) ? nothing : sqrt.(w)
     return rr, w_sqrt, weighted_factor_basis(B, w_sqrt)
 end
@@ -917,14 +922,15 @@ function orthogonal_mu_set(ue::OrthogonalUncertaintySet, pr::AbstractPriorResult
     r = size(G, 2)
     if iszero(r)
         return NormBallUncertaintySet(; kappa = zero(eltype(A)), L = zeros(eltype(A), N, 1),
-                                      p = 2, class = MuUncertaintySetClass(), val = pr.mu)
+                                      p = 2, class = MuUncertaintySetClass(),
+                                      centre = pr.mu)
     end
     lambda = orthogonal_scaling(ue.scaling, G, rr)
     L = G * matrix_square_root(ue.mtx_sqrt, lambda)
     return NormBallUncertaintySet(;
-                                  kappa = k_norm_ball(ue.method, ue.q, nothing, lambda, r),
-                                  L = L, p = 2, class = MuUncertaintySetClass(),
-                                  val = pr.mu)
+                                  kappa = k_norm_ball(ue.mu_radius, ue.alpha, nothing,
+                                                      lambda, r), L = L, p = 2,
+                                  class = MuUncertaintySetClass(), centre = pr.mu)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -963,8 +969,8 @@ function orthogonal_sigma_set(ue::OrthogonalUncertaintySet, pr::AbstractPriorRes
                               rr::AbstractLoadingsRegressionResult,
                               w_sqrt::Option{<:VecNum}, Q::MatNum, rd = nothing)
     C = isnothing(w_sqrt) ? ones(eltype(Q), size(Q, 1)) : inv.(w_sqrt)
-    kappa = k_compact(ue.kappa, ue.q, ue.metric, pr, rr, C, Q, rd)
-    return CompactCovarianceUncertaintySet(; kappa = kappa, C = C, Q = Q, val = pr.sigma)
+    kappa = k_compact(ue.kappa, ue.alpha, ue.weighting, pr, rr, C, Q, rd)
+    return CompactCovarianceUncertaintySet(; kappa = kappa, C = C, Q = Q, centre = pr.sigma)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1078,10 +1084,10 @@ function sigma_ucs(ue::OrthogonalUncertaintySet, pr::AbstractPriorResult; rd = n
 end
 
 """
-    cs_diagnostic_weights(weighting::Nothing, csfm::CrossSectionalFactorModel)
-    cs_diagnostic_weights(weighting::BenchmarkWeightMetric, csfm::CrossSectionalFactorModel)
-    cs_diagnostic_weights(weighting::RegressionWeightMetric, csfm::CrossSectionalFactorModel)
-    cs_diagnostic_weights(weighting::InverseIdiosyncraticVarianceMetric, csfm::CrossSectionalFactorModel)
+    cross_sectional_diagnostic_weights(weighting::Nothing, csfm::CrossSectionalFactorModel)
+    cross_sectional_diagnostic_weights(weighting::BenchmarkWeightMetric, csfm::CrossSectionalFactorModel)
+    cross_sectional_diagnostic_weights(weighting::RegressionWeightMetric, csfm::CrossSectionalFactorModel)
+    cross_sectional_diagnostic_weights(weighting::InverseIdiosyncraticVarianceMetric, csfm::CrossSectionalFactorModel)
 
 Return the cross-sectional weight history an [`AbstractOrthogonalityMetric`](@ref) names, over the whole observation axis of a factor model block.
 
@@ -1094,7 +1100,7 @@ Return the cross-sectional weight history an [`AbstractOrthogonalityMetric`](@re
  3. On [`RegressionWeightMetric`](@ref), refuse a `nothing` history `csfm.rw`, and return it otherwise.
  4. On [`InverseIdiosyncraticVarianceMetric`](@ref), read `vs`, the idiosyncratic variance history `csfm.vs`. Refuse a `nothing` history. Otherwise write `NaN` at every variance that last read a Leverage-One Pair with [`leverage_one_variances`](@ref), and return the element-wise inverse.
 
-The variance of a Leverage-One Pair states nothing about the asset, so its weight is `NaN`, and each diagnostic leaves the asset out of that observation. A block whose `variance_l1mask` is [`MaskedLeverageOne`](@ref) holds no such variance, and each finite variance gives a weight.
+The variance of a Leverage-One Pair states nothing about the asset, so its weight is `NaN`, and each diagnostic leaves the asset out of that observation. A block whose `variance_leverage_one_mask` is [`MaskedLeverageOne`](@ref) holds no such variance, and each finite variance gives a weight.
 
 Each of the three methods holds its own copy of the refusal, and the copies differ only in the name of the field and in what it holds.
 
@@ -1120,26 +1126,28 @@ Each of the three methods holds its own copy of the refusal, and the copies diff
   - [`leverage_one_variances`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function cs_diagnostic_weights(::Nothing, ::CrossSectionalFactorModel)
+function cross_sectional_diagnostic_weights(::Nothing, ::CrossSectionalFactorModel)
     return nothing
 end
-function cs_diagnostic_weights(::BenchmarkWeightMetric, csfm::CrossSectionalFactorModel)
+function cross_sectional_diagnostic_weights(::BenchmarkWeightMetric,
+                                            csfm::CrossSectionalFactorModel)
     @argcheck(!isnothing(csfm.bw),
               IsNothingError("bw cannot be nothing: an exposure diagnostic reads the benchmark weight history of the block"))
     return csfm.bw
 end
-function cs_diagnostic_weights(::RegressionWeightMetric, csfm::CrossSectionalFactorModel)
+function cross_sectional_diagnostic_weights(::RegressionWeightMetric,
+                                            csfm::CrossSectionalFactorModel)
     @argcheck(!isnothing(csfm.rw),
               IsNothingError("rw cannot be nothing: an exposure diagnostic reads the regression weight history of the block"))
     return csfm.rw
 end
-function cs_diagnostic_weights(::InverseIdiosyncraticVarianceMetric,
-                               csfm::CrossSectionalFactorModel)
+function cross_sectional_diagnostic_weights(::InverseIdiosyncraticVarianceMetric,
+                                            csfm::CrossSectionalFactorModel)
     vs = csfm.vs
     @argcheck(!isnothing(vs),
               IsNothingError("vs cannot be nothing: an exposure diagnostic reads the idiosyncratic variance history of the block"))
     return one(real(eltype(vs))) ./
-           leverage_one_variances(csfm.variance_l1mask, csfm.csr, vs, csfm.amr)
+           leverage_one_variances(csfm.variance_leverage_one_mask, csfm.csr, vs, csfm.amr)
 end
 
 export IdiosyncraticVarianceScaling, OrthogonalUncertaintySet, MeanLeverageOneVariance,

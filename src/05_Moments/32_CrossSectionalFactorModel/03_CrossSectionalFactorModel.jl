@@ -172,12 +172,12 @@ function assert_idiosyncratic_count(x::VecNum, N::Integer, sym::Symbol)::Nothing
     return nothing
 end
 """
-    cs_history_assets(A::Nothing, N::Integer, sym::Symbol)
-    cs_history_assets(A::MatNum, N::Integer, sym::Symbol)
+    cross_sectional_history_assets(A::Nothing, N::Integer, sym::Symbol)
+    cross_sectional_history_assets(A::MatNum, N::Integer, sym::Symbol)
 
 Check the asset axis of an optional per-asset history of a [`CrossSectionalFactorModel`](@ref), and return its observation count.
 
-A per-asset history holds one row per observation and one column per asset, so the asset axis is the second one. The method returns the observation count. The caller then checks the observation axes of two histories against each other with [`assert_cs_history_obs`](@ref), and needs no `isnothing` test.
+A per-asset history holds one row per observation and one column per asset, so the asset axis is the second one. The method returns the observation count. The caller then checks the observation axes of two histories against each other with [`assert_cross_sectional_history_obs`](@ref), and needs no `isnothing` test.
 
 # Arguments
 
@@ -197,24 +197,24 @@ A per-asset history holds one row per observation and one column per asset, so t
 # Related
 
   - [`CrossSectionalFactorModel`](@ref)
-  - [`assert_cs_history_obs`](@ref)
+  - [`assert_cross_sectional_history_obs`](@ref)
 """
-function cs_history_assets(::Nothing, ::Integer, ::Symbol)::Nothing
+function cross_sectional_history_assets(::Nothing, ::Integer, ::Symbol)::Nothing
     return nothing
 end
-function cs_history_assets(A::MatNum, N::Integer, sym::Symbol)
+function cross_sectional_history_assets(A::MatNum, N::Integer, sym::Symbol)
     @argcheck(!isempty(A), IsEmptyError("$sym cannot be empty"))
     @argcheck(size(A, 2) == N,
               DimensionMismatch("$sym ($(size(A, 2)) columns) must match the asset count ($N)"))
     return size(A, 1)
 end
 """
-    assert_cs_history_obs(a::Option{<:Integer}, b::Option{<:Integer}, asym::Symbol, bsym::Symbol)
-    assert_cs_history_obs(a::Integer, b::Integer, asym::Symbol, bsym::Symbol)
+    assert_cross_sectional_history_obs(a::Option{<:Integer}, b::Option{<:Integer}, asym::Symbol, bsym::Symbol)
+    assert_cross_sectional_history_obs(a::Integer, b::Integer, asym::Symbol, bsym::Symbol)
 
 Check that two per-asset histories of a [`CrossSectionalFactorModel`](@ref) agree on the observation axis.
 
-A history that the model does not carry needs no check. The method checks the pair only when [`cs_history_assets`](@ref) returns a count for both.
+A history that the model does not carry needs no check. The method checks the pair only when [`cross_sectional_history_assets`](@ref) returns a count for both.
 
 # Arguments
 
@@ -234,13 +234,14 @@ A history that the model does not carry needs no check. The method checks the pa
 # Related
 
   - [`CrossSectionalFactorModel`](@ref)
-  - [`cs_history_assets`](@ref)
+  - [`cross_sectional_history_assets`](@ref)
 """
-function assert_cs_history_obs(::Option{<:Integer}, ::Option{<:Integer}, ::Symbol,
-                               ::Symbol)::Nothing
+function assert_cross_sectional_history_obs(::Option{<:Integer}, ::Option{<:Integer},
+                                            ::Symbol, ::Symbol)::Nothing
     return nothing
 end
-function assert_cs_history_obs(a::Integer, b::Integer, asym::Symbol, bsym::Symbol)::Nothing
+function assert_cross_sectional_history_obs(a::Integer, b::Integer, asym::Symbol,
+                                            bsym::Symbol)::Nothing
     @argcheck(a == b,
               DimensionMismatch("$asym ($a rows) and $bsym ($b rows) must agree on the observation axis"))
     return nothing
@@ -285,8 +286,8 @@ function assert_exposure_history(Ms::Arr3Num, N::Integer, K::Integer)::Nothing
     return nothing
 end
 """
-    assert_cs_regression_assets(csr::Nothing, N::Integer)
-    assert_cs_regression_assets(csr::CrossSectionalRegression, N::Integer)
+    assert_cross_sectional_regression_assets(csr::Nothing, N::Integer)
+    assert_cross_sectional_regression_assets(csr::CrossSectionalRegression, N::Integer)
 
 Check the asset axis of the fit that a [`CrossSectionalFactorModel`](@ref) nests, against the asset count `N`.
 
@@ -310,10 +311,11 @@ The residuals of a [`CrossSectionalRegression`](@ref) hold one row per observati
   - [`CrossSectionalFactorModel`](@ref)
   - [`CrossSectionalRegression`](@ref)
 """
-function assert_cs_regression_assets(::Nothing, ::Integer)::Nothing
+function assert_cross_sectional_regression_assets(::Nothing, ::Integer)::Nothing
     return nothing
 end
-function assert_cs_regression_assets(csr::CrossSectionalRegression, N::Integer)::Nothing
+function assert_cross_sectional_regression_assets(csr::CrossSectionalRegression,
+                                                  N::Integer)::Nothing
     @argcheck(size(csr.eps, 2) == N,
               DimensionMismatch("csr.eps ($(size(csr.eps, 2)) columns) must match the asset count ($N)"))
     return nothing
@@ -334,7 +336,7 @@ A model carries the Return Forecast that its prior fitted, or `nothing`. The met
 # Validation
 
   - `length(rf.mu) == N`.
-  - The rules of [`cs_history_assets`](@ref) on `rf.hist`.
+  - The rules of [`cross_sectional_history_assets`](@ref) on `rf.hist`.
 
 # Returns
 
@@ -344,7 +346,7 @@ A model carries the Return Forecast that its prior fitted, or `nothing`. The met
 
   - [`CrossSectionalFactorModel`](@ref)
   - [`AbstractReturnForecastResult`](@ref)
-  - [`cs_history_assets`](@ref)
+  - [`cross_sectional_history_assets`](@ref)
 """
 function assert_return_forecast_assets(::Nothing, ::Integer)::Nothing
     return nothing
@@ -353,7 +355,7 @@ function assert_return_forecast_assets(rf::AbstractReturnForecastResult,
                                        N::Integer)::Nothing
     @argcheck(length(rf.mu) == N,
               DimensionMismatch("rf.mu ($(length(rf.mu))) must match the asset count ($N)"))
-    cs_history_assets(rf.hist, N, Symbol("rf.hist"))
+    cross_sectional_history_assets(rf.hist, N, Symbol("forecast.hist"))
     return nothing
 end
 """
@@ -383,7 +385,7 @@ A row key names the observation of the returns data that each row of a factor mo
 
 # Related
 
-  - [`assert_cs_block_rows`](@ref)
+  - [`assert_cross_sectional_block_rows`](@ref)
   - [`attribution_row_key`](@ref)
 """
 function assert_row_key_part(::Nothing, ::Any, ::Symbol)::Nothing
@@ -457,7 +459,7 @@ function row_key_length(key::AbstractVector)::Int
     return length(key)
 end
 """
-    assert_cs_block_rows(idx::Option{<:VecInt}, ts::Option{<:VecDate},
+    assert_cross_sectional_block_rows(idx::Option{<:VecInt}, ts::Option{<:VecDate},
                          csr::Option{<:CrossSectionalRegression})
 
 Check the row key of a [`CrossSectionalFactorModel`](@ref) against its fit.
@@ -485,8 +487,8 @@ The row key names the observation of the returns data that each row of the block
   - [`CrossSectionalRegression`](@ref)
   - [`assert_row_key_part`](@ref)
 """
-function assert_cs_block_rows(idx::Option{<:VecInt}, ts::Option{<:VecDate},
-                              csr::Option{<:CrossSectionalRegression})::Nothing
+function assert_cross_sectional_block_rows(idx::Option{<:VecInt}, ts::Option{<:VecDate},
+                                           csr::Option{<:CrossSectionalRegression})::Nothing
     @argcheck(!isnothing(csr),
               ArgumentError("idx and ts name the observation of each row of the fit, so a block that carries either one must carry csr"))
     Tb = size(csr.f, 1)
@@ -495,8 +497,8 @@ function assert_cs_block_rows(idx::Option{<:VecInt}, ts::Option{<:VecDate},
     return nothing
 end
 # A block that names no row key has no row to check.
-function assert_cs_block_rows(::Nothing, ::Nothing,
-                              ::Option{<:CrossSectionalRegression})::Nothing
+function assert_cross_sectional_block_rows(::Nothing, ::Nothing,
+                                           ::Option{<:CrossSectionalRegression})::Nothing
     return nothing
 end
 """
@@ -557,7 +559,7 @@ $(DocStringExtensions.FIELDS)
         fcb::Option{<:AbstractFactorFamilyBasis} = nothing,
         unseen::AbstractUnseenMemberRule = SolvedUnseenMember(),
         lag::Option{<:Integer} = nothing,
-        rf::Option{<:AbstractReturnForecastResult} = nothing,
+        forecast::Option{<:AbstractReturnForecastResult} = nothing,
         fx::Option{<:MatNum} = nothing,
         fr::Option{<:MatNum} = nothing,
         lambda::Option{<:Number} = nothing,
@@ -566,7 +568,7 @@ $(DocStringExtensions.FIELDS)
         ts::Option{<:VecDate} = nothing,
         amr::Option{<:AbstractMatrix{Bool}} = nothing,
         hist::Option{<:MatNum} = nothing,
-        variance_l1mask::AbstractLeverageOneMask = UnmaskedLeverageOne()
+        variance_leverage_one_mask::AbstractLeverageOneMask = UnmaskedLeverageOne()
     ) -> CrossSectionalFactorModel
 
 Keywords correspond to the struct's fields.
@@ -585,10 +587,10 @@ Keywords correspond to the struct's fields.
   - If provided, `!isempty(esigma)`, and `esigma` carries `size(M, 1)` entries when it is a vector, or is square with `size(M, 1)` rows when it is a matrix.
   - If provided, `edof` and `ediv` each carry `size(M, 1)` entries.
   - If provided, `lag >= 0`.
-  - If provided, `length(rf.mu) == size(M, 1)`, and `rf.hist` carries `size(M, 1)` columns when the member computes one.
+  - If provided, `length(forecast.mu) == size(M, 1)`, and `forecast.hist` carries `size(M, 1)` columns when the member computes one.
   - If provided, `fx` passes [`assert_observed_factor_returns`](@ref). That is, `csr` is given, `fx` has the rows of `csr.f`, and the two fill the column count of `L`, or of `M` when `L` is unset.
   - If provided, `fr` needs `fcb` and `csr`, and `size(fr) == (size(csr.f, 1), size(M, 2))`.
-  - The rules of [`assert_cs_block_rows`](@ref) on `idx` and `ts`.
+  - The rules of [`assert_cross_sectional_block_rows`](@ref) on `idx` and `ts`.
 
 ## View parameters
 
@@ -600,8 +602,8 @@ Keywords correspond to the struct's fields.
   - The method slices `vs`, `rw`, `bw`, `amr` and `hist` on their **second** axis, which is the asset axis of a per-asset history.
   - [`idiosyncratic_covariance_view`](@ref) slices `esigma`, on one axis or on both.
   - The method slices `edof` and `ediv` on their only axis, which is the asset axis.
-  - The [`port_opt_view`](@ref) method of `rf` takes its view, and cuts `mu` and `hist` on the asset axis.
-  - The method keeps `nf`, `fam`, `fcb`, `unseen`, `lag`, `fx`, `fr`, `lambda`, `c`, `idx`, `ts` and `variance_l1mask` unchanged. Their index is a factor, an observation, or nothing, and never an asset.
+  - The [`port_opt_view`](@ref) method of `forecast` takes its view, and cuts `mu` and `hist` on the asset axis.
+  - The method keeps `nf`, `fam`, `fcb`, `unseen`, `lag`, `fx`, `fr`, `lambda`, `c`, `idx`, `ts` and `variance_leverage_one_mask` unchanged. Their index is a factor, an observation, or nothing, and never an asset.
 
 # Examples
 
@@ -609,32 +611,32 @@ Keywords correspond to the struct's fields.
 julia> CrossSectionalFactorModel(; M = [1.0 2.0; 3.0 4.0; 5.0 6.0], b = [0.1, 0.2, 0.3],
                                  esigma = [0.4, 0.5, 0.6], fam = ["style", "style"], lag = 1)
 CrossSectionalFactorModel
-                M ┼ 3×2 Matrix{Float64}
-                L ┼ 3×2 Matrix{Float64}
-                b ┼ Vector{Float64}: [0.1, 0.2, 0.3]
-              csr ┼ nothing
-               Ms ┼ nothing
-               vs ┼ nothing
-           esigma ┼ Vector{Float64}: [0.4, 0.5, 0.6]
-             edof ┼ nothing
-             ediv ┼ nothing
-               rw ┼ nothing
-               bw ┼ nothing
-               nf ┼ nothing
-              fam ┼ Vector{String}: ["style", "style"]
-              fcb ┼ nothing
-           unseen ┼ SolvedUnseenMember()
-              lag ┼ Int64: 1
-               rf ┼ nothing
-               fx ┼ nothing
-               fr ┼ nothing
-           lambda ┼ nothing
-                c ┼ nothing
-              idx ┼ nothing
-               ts ┼ nothing
-              amr ┼ nothing
-             hist ┼ nothing
-  variance_l1mask ┴ UnmaskedLeverageOne()
+                           M ┼ 3×2 Matrix{Float64}
+                           L ┼ 3×2 Matrix{Float64}
+                           b ┼ Vector{Float64}: [0.1, 0.2, 0.3]
+                         csr ┼ nothing
+                          Ms ┼ nothing
+                          vs ┼ nothing
+                      esigma ┼ Vector{Float64}: [0.4, 0.5, 0.6]
+                        edof ┼ nothing
+                        ediv ┼ nothing
+                          rw ┼ nothing
+                          bw ┼ nothing
+                          nf ┼ nothing
+                         fam ┼ Vector{String}: ["style", "style"]
+                         fcb ┼ nothing
+                      unseen ┼ SolvedUnseenMember()
+                         lag ┼ Int64: 1
+                    forecast ┼ nothing
+                          fx ┼ nothing
+                          fr ┼ nothing
+                      lambda ┼ nothing
+                           c ┼ nothing
+                         idx ┼ nothing
+                          ts ┼ nothing
+                         amr ┼ nothing
+                        hist ┼ nothing
+  variance_leverage_one_mask ┴ UnmaskedLeverageOne()
 ```
 
 # Related
@@ -714,7 +716,7 @@ CrossSectionalFactorModel
     """
     The Return Forecast that the prior fitted, or `nothing`. The prior splits `b` out of its `mu`. A consumer reads the forecast that the split used from this field, and does not fit it again.
     """
-    rf
+    forecast
     """
     Returns of the observed factors, `observations × factors`, on the rows of `csr.f`, or `nothing` when the model has no observed factor. The fit observes these returns and does not estimate them, so `csr` does not carry them. An example is the Currency Excess Returns of the Currency Factors. The observed factors are the last columns of the raw axis and of the reduced axis, and [`cross_sectional_factor_returns`](@ref) puts them beside `csr.f`.
     """
@@ -748,9 +750,9 @@ CrossSectionalFactorModel
     """
     hist
     """
-    The Leverage-One Mask rule under which `vs` read the residual of a Leverage-One Pair, the field `variance_l1mask` of the [`CrossSectionalFactorPrior`](@ref) that built the block. Under [`UnmaskedLeverageOne`](@ref), the default, `vs` read the zero as it stands, so a reader of `vs` leaves out each variance that states nothing, see [`leverage_one_variances`](@ref). Under [`MaskedLeverageOne`](@ref), `vs` read a gap, so a reader takes each finite variance.
+    The Leverage-One Mask rule under which `vs` read the residual of a Leverage-One Pair, the field `variance_leverage_one_mask` of the [`CrossSectionalFactorPrior`](@ref) that built the block. Under [`UnmaskedLeverageOne`](@ref), the default, `vs` read the zero as it stands, so a reader of `vs` leaves out each variance that states nothing, see [`leverage_one_variances`](@ref). Under [`MaskedLeverageOne`](@ref), `vs` read a gap, so a reader takes each finite variance.
     """
-    variance_l1mask
+    variance_leverage_one_mask
     function CrossSectionalFactorModel(M::MatNum, L::Option{<:MatNum}, b::VecNum,
                                        csr::Option{<:CrossSectionalRegression},
                                        Ms::Option{<:Arr3Num}, vs::Option{<:MatNum},
@@ -761,13 +763,13 @@ CrossSectionalFactorModel
                                        fcb::Option{<:AbstractFactorFamilyBasis},
                                        unseen::AbstractUnseenMemberRule,
                                        lag::Option{<:Integer},
-                                       rf::Option{<:AbstractReturnForecastResult},
+                                       forecast::Option{<:AbstractReturnForecastResult},
                                        fx::Option{<:MatNum}, fr::Option{<:MatNum},
                                        lambda::Option{<:Number}, c::Option{<:Number},
                                        idx::Option{<:VecInt}, ts::Option{<:VecDate},
                                        amr::Option{<:AbstractMatrix{Bool}},
                                        hist::Option{<:MatNum},
-                                       variance_l1mask::AbstractLeverageOneMask)
+                                       variance_leverage_one_mask::AbstractLeverageOneMask)
         @argcheck(!isempty(M), IsEmptyError("M cannot be empty"))
         @argcheck(!isempty(b), IsEmptyError("b cannot be empty"))
         N = size(M, 1)
@@ -796,11 +798,11 @@ CrossSectionalFactorModel
             assert_nonneg(lag, :lag)
         end
         assert_exposure_history(Ms, N, K)
-        assert_cs_regression_assets(csr, N)
+        assert_cross_sectional_regression_assets(csr, N)
         assert_idiosyncratic_covariance(esigma, N)
         assert_idiosyncratic_count(edof, N, :edof)
         assert_idiosyncratic_count(ediv, N, :ediv)
-        assert_return_forecast_assets(rf, N)
+        assert_return_forecast_assets(forecast, N)
         assert_observed_factor_returns(fx, csr, isnothing(L) ? K : size(L, 2))
         if !isnothing(fr)
             @argcheck(!isnothing(fcb) && !isnothing(csr),
@@ -808,21 +810,21 @@ CrossSectionalFactorModel
             @argcheck(size(fr) == (size(csr.f, 1), K),
                       DimensionMismatch("fr ($(size(fr))) must have the rows of csr.f ($(size(csr.f, 1))) and the columns of M ($K)"))
         end
-        tvs = cs_history_assets(vs, N, :vs)
-        trw = cs_history_assets(rw, N, :rw)
-        tbw = cs_history_assets(bw, N, :bw)
-        assert_cs_history_obs(trw, tbw, :rw, :bw)
-        assert_cs_history_obs(trw, tvs, :rw, :vs)
-        assert_cs_history_obs(tbw, tvs, :bw, :vs)
-        tam = cs_history_assets(amr, N, :amr)
-        thi = cs_history_assets(hist, N, :hist)
-        assert_cs_history_obs(trw, tam, :rw, :amr)
-        assert_cs_history_obs(tvs, tam, :vs, :amr)
-        assert_cs_history_obs(trw, thi, :rw, :hist)
-        assert_cs_history_obs(tvs, thi, :vs, :hist)
-        assert_cs_block_rows(idx, ts, csr)
+        tvs = cross_sectional_history_assets(vs, N, :vs)
+        trw = cross_sectional_history_assets(rw, N, :rw)
+        tbw = cross_sectional_history_assets(bw, N, :bw)
+        assert_cross_sectional_history_obs(trw, tbw, :rw, :bw)
+        assert_cross_sectional_history_obs(trw, tvs, :rw, :vs)
+        assert_cross_sectional_history_obs(tbw, tvs, :bw, :vs)
+        tam = cross_sectional_history_assets(amr, N, :amr)
+        thi = cross_sectional_history_assets(hist, N, :hist)
+        assert_cross_sectional_history_obs(trw, tam, :rw, :amr)
+        assert_cross_sectional_history_obs(tvs, tam, :vs, :amr)
+        assert_cross_sectional_history_obs(trw, thi, :rw, :hist)
+        assert_cross_sectional_history_obs(tvs, thi, :vs, :hist)
+        assert_cross_sectional_block_rows(idx, ts, csr)
         fs = (M, L, b, csr, Ms, vs, esigma, edof, ediv, rw, bw, nf, fam, fcb, unseen, lag,
-              rf, fx, fr, lambda, c, idx, ts, amr, hist, variance_l1mask)
+              forecast, fx, fr, lambda, c, idx, ts, amr, hist, variance_leverage_one_mask)
         return new{map(typeof, fs)...}(fs...)
     end
 end
@@ -840,7 +842,7 @@ function CrossSectionalFactorModel(; M::MatNum, L::Option{<:MatNum} = nothing, b
                                    fcb::Option{<:AbstractFactorFamilyBasis} = nothing,
                                    unseen::AbstractUnseenMemberRule = SolvedUnseenMember(),
                                    lag::Option{<:Integer} = nothing,
-                                   rf::Option{<:AbstractReturnForecastResult} = nothing,
+                                   forecast::Option{<:AbstractReturnForecastResult} = nothing,
                                    fx::Option{<:MatNum} = nothing,
                                    fr::Option{<:MatNum} = nothing,
                                    lambda::Option{<:Number} = nothing,
@@ -849,10 +851,10 @@ function CrossSectionalFactorModel(; M::MatNum, L::Option{<:MatNum} = nothing, b
                                    ts::Option{<:VecDate} = nothing,
                                    amr::Option{<:AbstractMatrix{Bool}} = nothing,
                                    hist::Option{<:MatNum} = nothing,
-                                   variance_l1mask::AbstractLeverageOneMask = UnmaskedLeverageOne())::CrossSectionalFactorModel
+                                   variance_leverage_one_mask::AbstractLeverageOneMask = UnmaskedLeverageOne())::CrossSectionalFactorModel
     return CrossSectionalFactorModel(M, L, b, csr, Ms, vs, esigma, edof, ediv, rw, bw, nf,
-                                     fam, fcb, unseen, lag, rf, fx, fr, lambda, c, idx, ts,
-                                     amr, hist, variance_l1mask)
+                                     fam, fcb, unseen, lag, forecast, fx, fr, lambda, c,
+                                     idx, ts, amr, hist, variance_leverage_one_mask)
 end
 """
     cross_sectional_factor_returns(csfm::CrossSectionalFactorModel) -> MatNum
@@ -1020,7 +1022,7 @@ Return a view of a [`CrossSectionalFactorModel`](@ref) result over the assets th
  4. Take a view of `Ms` on its first axis, and of `vs`, `rw`, `bw`, `amr` and `hist` on their second axis. These are the histories of the selected assets.
  5. View `esigma` with [`idiosyncratic_covariance_view`](@ref), which reads its shape, and view `edof` and `ediv` with [`nothing_scalar_array_view`](@ref).
  6. View the Return Forecast with its own [`port_opt_view`](@ref) method, which cuts `mu` and `hist` on the asset axis.
- 7. Build a new [`CrossSectionalFactorModel`](@ref) from the views, with `nf`, `fam`, `fcb`, `unseen`, `lag`, `fx`, `fr`, `lambda`, `c`, `idx`, `ts` and `variance_l1mask` unchanged. The constructor runs every check again.
+ 7. Build a new [`CrossSectionalFactorModel`](@ref) from the views, with `nf`, `fam`, `fcb`, `unseen`, `lag`, `fx`, `fr`, `lambda`, `c`, `idx`, `ts` and `variance_leverage_one_mask` unchanged. The constructor runs every check again.
 
 # Arguments
 
@@ -1065,7 +1067,7 @@ function port_opt_view(csfm::CrossSectionalFactorModel, i,
     vs = csfm.vs
     rw = csfm.rw
     bw = csfm.bw
-    rf = csfm.rf
+    rf = csfm.forecast
     return CrossSectionalFactorModel(; M = view(csfm.M, i, :),
                                      L = isnothing(L) ? nothing : view(L, i, :),
                                      b = view(csfm.b, i),
@@ -1082,7 +1084,7 @@ function port_opt_view(csfm::CrossSectionalFactorModel, i,
                                      bw = isnothing(bw) ? nothing : view(bw, :, i),
                                      nf = csfm.nf, fam = csfm.fam, fcb = csfm.fcb,
                                      unseen = csfm.unseen, lag = csfm.lag,
-                                     rf = if isnothing(rf)
+                                     forecast = if isnothing(rf)
                                          nothing
                                      else
                                          port_opt_view(rf, i, args...)
@@ -1092,7 +1094,7 @@ function port_opt_view(csfm::CrossSectionalFactorModel, i,
                                                                                i),
                                      hist = nothing_scalar_array_view_odd_order(csfm.hist,
                                                                                 :, i),
-                                     variance_l1mask = csfm.variance_l1mask)
+                                     variance_leverage_one_mask = csfm.variance_leverage_one_mask)
 end
 """
     regression(csfm::CrossSectionalFactorModel, args...)
@@ -1167,7 +1169,7 @@ julia> PortfolioOptimisers.port_opt_view(r, ["tech"]).nf
 
   - [`port_opt_view`](@ref)
   - [`LabelGroup`](@ref)
-  - [`cs_diagnostic_factor_names`](@ref)
+  - [`cross_sectional_diagnostic_factor_names`](@ref)
   - [`FactorSummaryResult`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
@@ -1351,10 +1353,10 @@ function factor_table_fields(r::AbstractResult, i)
     return ntuple(k -> nothing_scalar_array_view(getfield(r, k), p), fieldcount(typeof(r)))
 end
 """
-    cs_diagnostic_factor_names(csfm::CrossSectionalFactorModel)
-    cs_diagnostic_factor_names(fcb::Option{<:AbstractFactorFamilyBasis}, nf::Nothing)
-    cs_diagnostic_factor_names(fcb::Nothing, nf::VecStr)
-    cs_diagnostic_factor_names(fcb::AbstractFactorFamilyBasis, nf::VecStr)
+    cross_sectional_diagnostic_factor_names(csfm::CrossSectionalFactorModel)
+    cross_sectional_diagnostic_factor_names(fcb::Option{<:AbstractFactorFamilyBasis}, nf::Nothing)
+    cross_sectional_diagnostic_factor_names(fcb::Nothing, nf::VecStr)
+    cross_sectional_diagnostic_factor_names(fcb::AbstractFactorFamilyBasis, nf::VecStr)
 
 Return the factor names of the axis that a cross-sectional regression diagnostic answers on.
 
@@ -1376,7 +1378,7 @@ A regression diagnostic that carries a factor axis answers on the design axis of
 julia> csfm = CrossSectionalFactorModel(; M = [1.0 2.0; 3.0 4.0], b = [0.1, 0.2],
                                         esigma = [0.4, 0.5], nf = ["value", "size"]);
 
-julia> PortfolioOptimisers.cs_diagnostic_factor_names(csfm)
+julia> PortfolioOptimisers.cross_sectional_diagnostic_factor_names(csfm)
 2-element Vector{String}:
  "value"
  "size"
@@ -1387,22 +1389,22 @@ julia> PortfolioOptimisers.cs_diagnostic_factor_names(csfm)
   - [`CrossSectionalFactorModel`](@ref)
   - [`FactorDiagnosticResult`](@ref)
   - [`reduce_factor_names`](@ref)
-  - [`cs_design_labels`](@ref)
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_design_labels`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
   - [`exposure_vif`](@ref)
 """
-function cs_diagnostic_factor_names(csfm::CrossSectionalFactorModel)
-    return cs_design_labels(csfm, csfm.nf)
+function cross_sectional_diagnostic_factor_names(csfm::CrossSectionalFactorModel)
+    return cross_sectional_design_labels(csfm, csfm.nf)
 end
-function cs_diagnostic_factor_names(::Option{<:AbstractFactorFamilyBasis},
-                                    ::Nothing)::Nothing
+function cross_sectional_diagnostic_factor_names(::Option{<:AbstractFactorFamilyBasis},
+                                                 ::Nothing)::Nothing
     return nothing
 end
-function cs_diagnostic_factor_names(::Nothing, nf::VecStr)::Vector{String}
+function cross_sectional_diagnostic_factor_names(::Nothing, nf::VecStr)::Vector{String}
     return String[String(n) for n in nf]
 end
-function cs_diagnostic_factor_names(fcb::AbstractFactorFamilyBasis,
-                                    nf::VecStr)::Vector{String}
+function cross_sectional_diagnostic_factor_names(fcb::AbstractFactorFamilyBasis,
+                                                 nf::VecStr)::Vector{String}
     return reduce_factor_names(fcb, nf)
 end
 """
@@ -1410,7 +1412,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The names and the unfitted-return mask of the factors of a cross-sectional factor prior.
 
-The factor prior of a [`CrossSectionalFactorPrior`](@ref) reads these factors. With these labels, the notice of a [`scenario_fill`](@ref) over them names factors, not assets. [`cs_diagnostic_factor_names`](@ref) maps the names onto the reduced axis.
+The factor prior of a [`CrossSectionalFactorPrior`](@ref) reads these factors. With these labels, the notice of a [`scenario_fill`](@ref) over them names factors, not assets. [`cross_sectional_diagnostic_factor_names`](@ref) maps the names onto the reduced axis.
 
 This type is an implementation detail and is not intended for direct use. Three calls make it: the batch fit, the refit under new scenario weights, and the call with no data of the carry fold. Each passes it as the keyword `fill_labels` to the fit of the factor prior, through [`cross_sectional_factor_moments`](@ref) or [`cross_sectional_factor_prior`](@ref). The `prior` methods of [`EmpiricalPrior`](@ref) take the keyword, and [`scenario_fill_msg`](@ref) reads it.
 
@@ -1421,7 +1423,7 @@ $(DocStringExtensions.FIELDS)
 # Related
 
   - [`scenario_fill_msg`](@ref)
-  - [`cs_diagnostic_factor_names`](@ref)
+  - [`cross_sectional_diagnostic_factor_names`](@ref)
   - [`MaskedUnfittedReturn`](@ref)
 """
 @concrete struct FactorFillLabels
@@ -1443,15 +1445,15 @@ $(DocStringExtensions.FIELDS)
     fcb
 end
 """
-    cs_design_labels(csfm::CrossSectionalFactorModel, labels::Option{<:VecStr})
+    cross_sectional_design_labels(csfm::CrossSectionalFactorModel, labels::Option{<:VecStr})
 
 Map labels of the raw factor axis onto the design axis of the cross-sectional regression.
 
-The design axis is the reduced axis less the observed factors, which [`cs_diagnostic_factor_names`](@ref) states. The labels are the names or the family labels of the raw axis.
+The design axis is the reduced axis less the observed factors, which [`cross_sectional_diagnostic_factor_names`](@ref) states. The labels are the names or the family labels of the raw axis.
 
 # Algorithm
 
- 1. Map the labels onto the whole reduced axis with the two-argument [`cs_diagnostic_factor_names`](@ref).
+ 1. Map the labels onto the whole reduced axis with the two-argument [`cross_sectional_diagnostic_factor_names`](@ref).
  2. Drop the last `size(csfm.fx, 2)` entries when the block carries observed factor returns.
 
 # Arguments
@@ -1465,19 +1467,20 @@ The design axis is the reduced axis less the observed factors, which [`cs_diagno
 
 # Related
 
-  - [`cs_diagnostic_factor_names`](@ref)
-  - [`cs_design_result`](@ref)
+  - [`cross_sectional_diagnostic_factor_names`](@ref)
+  - [`cross_sectional_design_result`](@ref)
 """
-function cs_design_labels(csfm::CrossSectionalFactorModel, labels::Option{<:VecStr})
-    lb = cs_diagnostic_factor_names(csfm.fcb, labels)
+function cross_sectional_design_labels(csfm::CrossSectionalFactorModel,
+                                       labels::Option{<:VecStr})
+    lb = cross_sectional_diagnostic_factor_names(csfm.fcb, labels)
     return isnothing(lb) || isnothing(csfm.fx) ? lb : lb[1:(end - size(csfm.fx, 2))]
 end
 """
-    cs_design_result(csfm::CrossSectionalFactorModel, X::AbstractArray)
+    cross_sectional_design_result(csfm::CrossSectionalFactorModel, X::AbstractArray)
 
 Wrap the answer of a regression diagnostic of a block in a [`FactorDiagnosticResult`](@ref) on the design axis.
 
-The last dimension of `X` is the factor axis. The names and the family labels are those of the design axis, from [`cs_design_labels`](@ref).
+The last dimension of `X` is the factor axis. The names and the family labels are those of the design axis, from [`cross_sectional_design_labels`](@ref).
 
 # Arguments
 
@@ -1491,14 +1494,15 @@ The last dimension of `X` is the factor axis. The names and the family labels ar
 # Related
 
   - [`FactorDiagnosticResult`](@ref)
-  - [`cs_design_labels`](@ref)
+  - [`cross_sectional_design_labels`](@ref)
   - [`exposure_vif`](@ref)
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
 """
-function cs_design_result(csfm::CrossSectionalFactorModel, X::AbstractArray)
-    return FactorDiagnosticResult(X, cs_design_labels(csfm, csfm.nf),
-                                  cs_design_labels(csfm, csfm.fam), (ndims(X),))
+function cross_sectional_design_result(csfm::CrossSectionalFactorModel, X::AbstractArray)
+    return FactorDiagnosticResult(X, cross_sectional_design_labels(csfm, csfm.nf),
+                                  cross_sectional_design_labels(csfm, csfm.fam),
+                                  (ndims(X),))
 end
 
 export CrossSectionalFactorModel, cross_sectional_factor_returns, FactorDiagnosticResult
-public cs_diagnostic_factor_names
+public cross_sectional_diagnostic_factor_names

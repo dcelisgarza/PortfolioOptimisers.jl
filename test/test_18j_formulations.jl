@@ -1,8 +1,8 @@
 include(joinpath(@__DIR__, "test18_setup.jl"))
 
 # A ratio of a user's own implements only the flag, as the `# Interfaces` section of
-# `RatioFormulation` states. The split of #1752 refused it in the semidefinite variance.
-struct UserLiftRatio <: PortfolioOptimisers.RatioFormulation
+# `AbstractRatioFormulation` states. The split of #1752 refused it in the semidefinite variance.
+struct UserLiftRatio <: PortfolioOptimisers.AbstractRatioFormulation
     lift::Bool
 end
 function PortfolioOptimisers.sdp_objective_lift_flag(model::PortfolioOptimisers.JuMP.Model,
@@ -17,10 +17,10 @@ end
     r = factory(Variance(), pr)
     res_min = optimise(MeanRisk(; r = r, opt = opt))
     res_max = optimise(MeanRisk(; r = r, obj = MaximumReturn(), opt = opt))
-    rk_min = expected_risk(r, res_min.w, pr)
-    rk_max = expected_risk(r, res_max.w, pr)
-    rt_min = expected_return(ArithmeticReturn(), res_min.w, pr)
-    rt_max = expected_return(ArithmeticReturn(), res_max.w, pr)
+    min_risk_rk = expected_risk(r, res_min.w, pr)
+    max_return_rk = expected_risk(r, res_max.w, pr)
+    min_risk_rt = expected_return(ArithmeticReturn(), res_min.w, pr)
+    max_return_rt = expected_return(ArithmeticReturn(), res_max.w, pr)
     res1 = optimise(MeanRisk(;
                              r = Variance(;
                                           settings = RiskMeasureSettings(;
@@ -28,7 +28,7 @@ end
                                                                                        N = 5))),
                              obj = MaximumReturn(), opt = opt))
     res2 = optimise(MeanRisk(;
-                             r = Variance(; alg = QuadraticRiskExpression(),
+                             r = Variance(; formulation = QuadraticRiskExpression(),
                                           settings = RiskMeasureSettings(;
                                                                          ub = Frontier(;
                                                                                        N = 5))),
@@ -41,25 +41,25 @@ end
     @test res
     rks = expected_risk.(r, res1.w, pr)
     @test issorted(rks)
-    @test all(rk_min - sqrt(eps()) .<= rks .<= rk_max + sqrt(eps()))
+    @test all(min_risk_rk - sqrt(eps()) .<= rks .<= max_return_rk + sqrt(eps()))
     rts = expected_return.(ArithmeticReturn(), res1.w, pr)
     @test issorted(rts)
-    @test all(rt_min - sqrt(eps()) .<= rts .<= rt_max + sqrt(eps()))
+    @test all(min_risk_rt - sqrt(eps()) .<= rts .<= max_return_rt + sqrt(eps()))
 
     res3 = optimise(MeanRisk(;
                              r = Variance(;
                                           settings = RiskMeasureSettings(;
                                                                          ub = range(;
-                                                                                    start = rk_min,
-                                                                                    stop = rk_max,
+                                                                                    start = min_risk_rk,
+                                                                                    stop = max_return_rk,
                                                                                     length = 5))),
                              obj = MaximumReturn(), opt = opt))
     res4 = optimise(MeanRisk(;
-                             r = Variance(; alg = QuadraticRiskExpression(),
+                             r = Variance(; formulation = QuadraticRiskExpression(),
                                           settings = RiskMeasureSettings(;
                                                                          ub = range(;
-                                                                                    start = rk_min,
-                                                                                    stop = rk_max,
+                                                                                    start = min_risk_rk,
+                                                                                    stop = max_return_rk,
                                                                                     length = 5))),
                              obj = MaximumReturn(), opt = opt))
     res = isapprox(hcat(res3.w...), hcat(res4.w...); rtol = 1e-6)
@@ -70,10 +70,10 @@ end
     @test res
     rks = expected_risk.(r, res3.w, pr)
     @test issorted(rks)
-    @test all(rk_min - sqrt(eps()) .<= rks .<= rk_max + sqrt(eps()))
+    @test all(min_risk_rk - sqrt(eps()) .<= rks .<= max_return_rk + sqrt(eps()))
     rts = expected_return.(ArithmeticReturn(), res3.w, pr)
     @test issorted(rts)
-    @test all(rt_min - sqrt(eps()) .<= rts .<= rt_max + sqrt(eps()))
+    @test all(min_risk_rt - sqrt(eps()) .<= rts .<= max_return_rt + sqrt(eps()))
 
     opt = JuMPOptimiser(; pe = pr, slv = slv,
                         ret = ArithmeticReturn(;
@@ -81,7 +81,8 @@ end
                                                                               lb = Frontier(;
                                                                                             N = 5))))
     res5 = optimise(MeanRisk(; r = Variance(;), opt = opt))
-    res6 = optimise(MeanRisk(; r = Variance(; alg = QuadraticRiskExpression()), opt = opt))
+    res6 = optimise(MeanRisk(; r = Variance(; formulation = QuadraticRiskExpression()),
+                             opt = opt))
     res = isapprox(hcat(res5.w...), hcat(res6.w...); rtol = 1e-3)
     if !res
         println("Frontier formulation failed")
@@ -90,20 +91,21 @@ end
     @test res
     rks = expected_risk.(r, res5.w, pr)
     @test issorted(rks)
-    @test all(rk_min - sqrt(eps()) .<= rks .<= rk_max + sqrt(eps()))
+    @test all(min_risk_rk - sqrt(eps()) .<= rks .<= max_return_rk + sqrt(eps()))
     rts = expected_return.(ArithmeticReturn(), res5.w, pr)
     @test issorted(rts)
-    @test all(rt_min - sqrt(eps()) .<= rts .<= rt_max + sqrt(eps()))
+    @test all(min_risk_rt - sqrt(eps()) .<= rts .<= max_return_rt + sqrt(eps()))
 
     opt = JuMPOptimiser(; pe = pr, slv = slv,
                         ret = ArithmeticReturn(;
                                                settings = JuMPReturnsSettings(;
                                                                               lb = range(;
-                                                                                         start = rt_min,
-                                                                                         stop = rt_max,
+                                                                                         start = min_risk_rt,
+                                                                                         stop = max_return_rt,
                                                                                          length = 5))))
     res7 = optimise(MeanRisk(; r = Variance(;), opt = opt))
-    res8 = optimise(MeanRisk(; r = Variance(; alg = QuadraticRiskExpression()), opt = opt))
+    res8 = optimise(MeanRisk(; r = Variance(; formulation = QuadraticRiskExpression()),
+                             opt = opt))
     res = isapprox(hcat(res7.w...), hcat(res8.w...); rtol = 1e-3)
     if !res
         println("Frontier formulation failed")
@@ -112,35 +114,37 @@ end
     @test res
     rks = expected_risk.(r, res7.w, pr)
     @test issorted(rks)
-    @test all(rk_min - sqrt(eps()) .<= rks .<= rk_max + sqrt(eps()))
+    @test all(min_risk_rk - sqrt(eps()) .<= rks .<= max_return_rk + sqrt(eps()))
     rts = expected_return.(ArithmeticReturn(), res7.w, pr)
     @test issorted(rts)
-    @test all(rt_min - sqrt(eps()) .<= rts .<= rt_max + sqrt(eps()))
+    @test all(min_risk_rt - sqrt(eps()) .<= rts .<= max_return_rt + sqrt(eps()))
 
     opt = JuMPOptimiser(; pe = pr, slv = slv)
-    r = factory(LowOrderMoment(; alg = SecondMoment(; alg2 = QuadraticRiskExpression())),
+    r = factory(LowOrderMoment(;
+                               moment = SecondMoment(;
+                                                     formulation = QuadraticRiskExpression())),
                 pr)
     res_min = optimise(MeanRisk(; r = r, opt = opt))
     res_max = optimise(MeanRisk(; r = r, obj = MaximumReturn(), opt = opt))
-    rk_min = expected_risk(r, res_min.w, pr)
-    rk_max = expected_risk(r, res_max.w, pr)
-    rt_min = expected_return(ArithmeticReturn(), res_min.w, pr)
-    rt_max = expected_return(ArithmeticReturn(), res_max.w, pr)
+    min_risk_rk = expected_risk(r, res_min.w, pr)
+    max_return_rk = expected_risk(r, res_max.w, pr)
+    min_risk_rt = expected_return(ArithmeticReturn(), res_min.w, pr)
+    max_return_rt = expected_return(ArithmeticReturn(), res_max.w, pr)
     res1 = optimise(MeanRisk(;
                              r = LowOrderMoment(;
                                                 settings = RiskMeasureSettings(;
                                                                                ub = Frontier(;
                                                                                              N = 5)),
-                                                alg = SecondMoment(;
-                                                                   alg2 = QuadraticRiskExpression())),
+                                                moment = SecondMoment(;
+                                                                      formulation = QuadraticRiskExpression())),
                              obj = MaximumReturn(), opt = opt))
     res2 = optimise(MeanRisk(;
                              r = LowOrderMoment(;
                                                 settings = RiskMeasureSettings(;
                                                                                ub = Frontier(;
                                                                                              N = 5)),
-                                                alg = SecondMoment(;
-                                                                   alg2 = RSOCRiskExpression())),
+                                                moment = SecondMoment(;
+                                                                      formulation = RSOCRiskExpression())),
                              obj = MaximumReturn(), opt = opt))
     res = isapprox(hcat(res1.w...), hcat(res2.w...); rtol = 5e-3)
     if !res
@@ -150,30 +154,30 @@ end
     @test res
     rks = expected_risk.(r, res1.w, pr)
     @test issorted(rks)
-    @test all(rk_min - sqrt(eps()) .<= rks .<= rk_max + sqrt(eps()))
+    @test all(min_risk_rk - sqrt(eps()) .<= rks .<= max_return_rk + sqrt(eps()))
     rts = expected_return.(ArithmeticReturn(), res1.w, pr)
     @test issorted(rts)
-    @test all(rt_min - sqrt(eps()) .<= rts .<= rt_max + sqrt(eps()))
+    @test all(min_risk_rt - sqrt(eps()) .<= rts .<= max_return_rt + sqrt(eps()))
 
     res3 = optimise(MeanRisk(;
                              r = LowOrderMoment(;
                                                 settings = RiskMeasureSettings(;
                                                                                ub = range(;
-                                                                                          start = rk_min,
-                                                                                          stop = rk_max,
+                                                                                          start = min_risk_rk,
+                                                                                          stop = max_return_rk,
                                                                                           length = 5)),
-                                                alg = SecondMoment(;
-                                                                   alg2 = QuadraticRiskExpression())),
+                                                moment = SecondMoment(;
+                                                                      formulation = QuadraticRiskExpression())),
                              obj = MaximumReturn(), opt = opt))
     res4 = optimise(MeanRisk(;
                              r = LowOrderMoment(;
                                                 settings = RiskMeasureSettings(;
                                                                                ub = range(;
-                                                                                          start = rk_min,
-                                                                                          stop = rk_max,
+                                                                                          start = min_risk_rk,
+                                                                                          stop = max_return_rk,
                                                                                           length = 5)),
-                                                alg = SecondMoment(;
-                                                                   alg2 = RSOCRiskExpression())),
+                                                moment = SecondMoment(;
+                                                                      formulation = RSOCRiskExpression())),
                              obj = MaximumReturn(), opt = opt))
     res = isapprox(hcat(res3.w...), hcat(res4.w...); rtol = 5e-6)
     if !res
@@ -183,10 +187,10 @@ end
     @test res
     rks = expected_risk.(r, res3.w, pr)
     @test issorted(rks)
-    @test all(rk_min - sqrt(eps()) .<= rks .<= rk_max + sqrt(eps()))
+    @test all(min_risk_rk - sqrt(eps()) .<= rks .<= max_return_rk + sqrt(eps()))
     rts = expected_return.(ArithmeticReturn(), res3.w, pr)
     @test issorted(rts)
-    @test all(rt_min - sqrt(eps()) .<= rts .<= rt_max + sqrt(eps()))
+    @test all(min_risk_rt - sqrt(eps()) .<= rts .<= max_return_rt + sqrt(eps()))
 
     opt = JuMPOptimiser(; pe = pr, slv = slv,
                         ret = ArithmeticReturn(;
@@ -195,13 +199,13 @@ end
                                                                                             N = 5))))
     res5 = optimise(MeanRisk(;
                              r = LowOrderMoment(;
-                                                alg = SecondMoment(;
-                                                                   alg2 = QuadraticRiskExpression())),
+                                                moment = SecondMoment(;
+                                                                      formulation = QuadraticRiskExpression())),
                              opt = opt))
     res6 = optimise(MeanRisk(;
                              r = LowOrderMoment(;
-                                                alg = SecondMoment(;
-                                                                   alg2 = RSOCRiskExpression())),
+                                                moment = SecondMoment(;
+                                                                      formulation = RSOCRiskExpression())),
                              opt = opt))
     res = isapprox(hcat(res5.w...), hcat(res6.w...); rtol = 5e-3)
     if !res
@@ -211,27 +215,27 @@ end
     @test res
     rks = expected_risk.(r, res5.w, pr)
     @test issorted(rks)
-    @test all(rk_min - sqrt(eps()) .<= rks .<= rk_max + sqrt(eps()))
+    @test all(min_risk_rk - sqrt(eps()) .<= rks .<= max_return_rk + sqrt(eps()))
     rts = expected_return.(ArithmeticReturn(), res5.w, pr)
     @test issorted(rts)
-    @test all(rt_min - sqrt(eps()) .<= rts .<= rt_max + sqrt(eps()))
+    @test all(min_risk_rt - sqrt(eps()) .<= rts .<= max_return_rt + sqrt(eps()))
 
     opt = JuMPOptimiser(; pe = pr, slv = slv,
                         ret = ArithmeticReturn(;
                                                settings = JuMPReturnsSettings(;
                                                                               lb = range(;
-                                                                                         start = rt_min,
-                                                                                         stop = rt_max,
+                                                                                         start = min_risk_rt,
+                                                                                         stop = max_return_rt,
                                                                                          length = 5))))
     res7 = optimise(MeanRisk(;
                              r = LowOrderMoment(; settings = RiskMeasureSettings(;),
-                                                alg = SecondMoment(;
-                                                                   alg2 = QuadraticRiskExpression())),
+                                                moment = SecondMoment(;
+                                                                      formulation = QuadraticRiskExpression())),
                              opt = opt))
     res8 = optimise(MeanRisk(;
                              r = LowOrderMoment(; settings = RiskMeasureSettings(;),
-                                                alg = SecondMoment(;
-                                                                   alg2 = RSOCRiskExpression())),
+                                                moment = SecondMoment(;
+                                                                      formulation = RSOCRiskExpression())),
                              opt = opt))
     res = isapprox(hcat(res7.w...), hcat(res8.w...); rtol = 5e-3)
     if !res
@@ -241,52 +245,53 @@ end
     @test res
     rks = expected_risk.(r, res7.w, pr)
     @test issorted(rks)
-    @test all(rk_min - sqrt(eps()) .<= rks .<= rk_max + sqrt(eps()))
+    @test all(min_risk_rk - sqrt(eps()) .<= rks .<= max_return_rk + sqrt(eps()))
     rts = expected_return.(ArithmeticReturn(), res7.w, pr)
     @test issorted(rts)
-    @test all(rt_min - sqrt(eps()) .<= rts .<= rt_max + sqrt(eps()))
+    @test all(min_risk_rt - sqrt(eps()) .<= rts .<= max_return_rt + sqrt(eps()))
 
     opt = JuMPOptimiser(; pe = pr, slv = slv)
     res9 = optimise(MeanRisk(;
                              r = ValueatRisk(;
-                                             alg = DistributionValueatRisk(;
-                                                                           dist = Laplace())),
+                                             formulation = DistributionValueatRisk(;
+                                                                                   dist = Laplace())),
                              opt = opt))
     res10 = optimise(MeanRisk(;
                               r = ValueatRisk(;
-                                              alg = DistributionValueatRisk(;
-                                                                            dist = TDist(5))),
+                                              formulation = DistributionValueatRisk(;
+                                                                                    dist = TDist(5))),
                               opt = opt))
     @test isapprox(res9.w, res10.w; rtol = 5e-2)
 
     res11 = optimise(MeanRisk(;
                               r = ValueatRiskRange(;
-                                                   alg = DistributionValueatRisk(;
-                                                                                 dist = Laplace())),
+                                                   formulation = DistributionValueatRisk(;
+                                                                                         dist = Laplace())),
                               opt = opt))
     res12 = optimise(MeanRisk(;
                               r = ValueatRiskRange(;
-                                                   alg = DistributionValueatRisk(;
-                                                                                 dist = TDist(5))),
+                                                   formulation = DistributionValueatRisk(;
+                                                                                         dist = TDist(5))),
                               opt = opt))
     @test isapprox(res11.w, res12.w; rtol = 5e-4)
 
     opt = JuMPOptimiser(; pe = pr, slv = slv[7:end])
-    r = factory(NegativeSkewness(; alg = SquaredSOCRiskExpression()), pr)
+    r = factory(NegativeSkewness(; formulation = SquaredSOCRiskExpression()), pr)
     res_min = optimise(MeanRisk(; r = r, opt = opt))
     res_max = optimise(MeanRisk(; r = r, obj = MaximumReturn(), opt = opt))
-    rk_min = expected_risk(r, res_min.w, pr)
-    rk_max = expected_risk(r, res_max.w, pr)
-    rt_min = expected_return(ArithmeticReturn(), res_min.w, pr)
-    rt_max = expected_return(ArithmeticReturn(), res_max.w, pr)
+    min_risk_rk = expected_risk(r, res_min.w, pr)
+    max_return_rk = expected_risk(r, res_max.w, pr)
+    min_risk_rt = expected_return(ArithmeticReturn(), res_min.w, pr)
+    max_return_rt = expected_return(ArithmeticReturn(), res_max.w, pr)
     res1 = optimise(MeanRisk(;
-                             r = NegativeSkewness(; alg = SquaredSOCRiskExpression(),
+                             r = NegativeSkewness(;
+                                                  formulation = SquaredSOCRiskExpression(),
                                                   settings = RiskMeasureSettings(;
                                                                                  ub = Frontier(;
                                                                                                N = 5))),
                              obj = MaximumReturn(), opt = opt))
     res2 = optimise(MeanRisk(;
-                             r = NegativeSkewness(; alg = QuadraticRiskExpression(),
+                             r = NegativeSkewness(; formulation = QuadraticRiskExpression(),
                                                   settings = RiskMeasureSettings(;
                                                                                  ub = Frontier(;
                                                                                                N = 5))),
@@ -299,26 +304,27 @@ end
     @test res
     rks = expected_risk.(r, res1.w, pr)
     @test issorted(rks)
-    @test all(rk_min - sqrt(eps()) .<= rks .<= rk_max + sqrt(eps()))
+    @test all(min_risk_rk - sqrt(eps()) .<= rks .<= max_return_rk + sqrt(eps()))
     rts = expected_return.(ArithmeticReturn(), res1.w, pr)
     @test issorted(rts)
-    @test all(rt_min - sqrt(eps()) .<= rts .<= rt_max + sqrt(eps()))
+    @test all(min_risk_rt - sqrt(eps()) .<= rts .<= max_return_rt + sqrt(eps()))
 
     opt = JuMPOptimiser(; pe = pr, slv = slv)
     res3 = optimise(MeanRisk(;
-                             r = NegativeSkewness(; alg = SquaredSOCRiskExpression(),
+                             r = NegativeSkewness(;
+                                                  formulation = SquaredSOCRiskExpression(),
                                                   settings = RiskMeasureSettings(;
                                                                                  ub = range(;
-                                                                                            start = rk_min,
-                                                                                            stop = rk_max,
+                                                                                            start = min_risk_rk,
+                                                                                            stop = max_return_rk,
                                                                                             length = 5))),
                              obj = MaximumReturn(), opt = opt))
     res4 = optimise(MeanRisk(;
-                             r = NegativeSkewness(; alg = QuadraticRiskExpression(),
+                             r = NegativeSkewness(; formulation = QuadraticRiskExpression(),
                                                   settings = RiskMeasureSettings(;
                                                                                  ub = range(;
-                                                                                            start = rk_min,
-                                                                                            stop = rk_max,
+                                                                                            start = min_risk_rk,
+                                                                                            stop = max_return_rk,
                                                                                             length = 5))),
                              obj = MaximumReturn(), opt = opt))
     res = isapprox(hcat(res3.w...), hcat(res4.w...); rtol = 1e-6)
@@ -329,19 +335,23 @@ end
     @test res
     rks = expected_risk.(r, res3.w, pr)
     @test issorted(rks)
-    @test all(rk_min - sqrt(eps()) .<= rks .<= rk_max + sqrt(eps()))
+    @test all(min_risk_rk - sqrt(eps()) .<= rks .<= max_return_rk + sqrt(eps()))
     rts = expected_return.(ArithmeticReturn(), res3.w, pr)
     @test issorted(rts)
-    @test all(rt_min - sqrt(eps()) .<= rts .<= rt_max + sqrt(eps()))
+    @test all(min_risk_rt - sqrt(eps()) .<= rts .<= max_return_rt + sqrt(eps()))
 
     opt = JuMPOptimiser(; pe = pr, slv = slv[7:end],
                         ret = ArithmeticReturn(;
                                                settings = JuMPReturnsSettings(;
                                                                               lb = Frontier(;
                                                                                             N = 5))))
-    res5 = optimise(MeanRisk(; r = NegativeSkewness(; alg = SquaredSOCRiskExpression()),
+    res5 = optimise(MeanRisk(;
+                             r = NegativeSkewness(;
+                                                  formulation = SquaredSOCRiskExpression()),
                              opt = opt))
-    res6 = optimise(MeanRisk(; r = NegativeSkewness(; alg = QuadraticRiskExpression()),
+    res6 = optimise(MeanRisk(;
+                             r = NegativeSkewness(;
+                                                  formulation = QuadraticRiskExpression()),
                              opt = opt))
     res = isapprox(hcat(res5.w...), hcat(res6.w...); rtol = 5e-4)
     if !res
@@ -351,21 +361,25 @@ end
     @test res
     rks = expected_risk.(r, res5.w, pr)
     @test issorted(rks)
-    @test all(rk_min - sqrt(eps()) .<= rks .<= rk_max + sqrt(eps()))
+    @test all(min_risk_rk - sqrt(eps()) .<= rks .<= max_return_rk + sqrt(eps()))
     rts = expected_return.(ArithmeticReturn(), res5.w, pr)
     @test issorted(rts)
-    @test all(rt_min - sqrt(eps()) .<= rts .<= rt_max + sqrt(eps()))
+    @test all(min_risk_rt - sqrt(eps()) .<= rts .<= max_return_rt + sqrt(eps()))
 
     opt = JuMPOptimiser(; pe = pr, slv = slv[7:end],
                         ret = ArithmeticReturn(;
                                                settings = JuMPReturnsSettings(;
                                                                               lb = range(;
-                                                                                         start = rt_min,
-                                                                                         stop = rt_max,
+                                                                                         start = min_risk_rt,
+                                                                                         stop = max_return_rt,
                                                                                          length = 5))))
-    res7 = optimise(MeanRisk(; r = NegativeSkewness(; alg = SquaredSOCRiskExpression()),
+    res7 = optimise(MeanRisk(;
+                             r = NegativeSkewness(;
+                                                  formulation = SquaredSOCRiskExpression()),
                              opt = opt))
-    res8 = optimise(MeanRisk(; r = NegativeSkewness(; alg = QuadraticRiskExpression()),
+    res8 = optimise(MeanRisk(;
+                             r = NegativeSkewness(;
+                                                  formulation = QuadraticRiskExpression()),
                              opt = opt))
     res = isapprox(hcat(res7.w...), hcat(res8.w...); rtol = 5e-4)
     if !res
@@ -375,24 +389,25 @@ end
     @test res
     rks = expected_risk.(r, res7.w, pr)
     @test issorted(rks)
-    @test all(rk_min - sqrt(eps()) .<= rks .<= rk_max + sqrt(eps()))
+    @test all(min_risk_rk - sqrt(eps()) .<= rks .<= max_return_rk + sqrt(eps()))
     rts = expected_return.(ArithmeticReturn(), res7.w, pr)
     @test issorted(rts)
-    @test all(rt_min - sqrt(eps()) .<= rts .<= rt_max + sqrt(eps()))
+    @test all(min_risk_rt - sqrt(eps()) .<= rts .<= max_return_rt + sqrt(eps()))
 
     opt = JuMPOptimiser(; pe = pr2, slv = slv)
     mr = MeanRisk(;
                   r = BrownianDistanceVariance(;
-                                               alg2 = InequalityBrownianDistanceVariance()),
+                                               mean_distance = InequalityBrownianDistanceVariance()),
                   opt = opt)
     res9 = optimise(mr)
 
-    mr = MeanRisk(; r = BrownianDistanceVariance(; alg1 = RSOCRiskExpression()), opt = opt)
+    mr = MeanRisk(; r = BrownianDistanceVariance(; formulation = RSOCRiskExpression()),
+                  opt = opt)
     res10 = optimise(mr)
 
     mr = MeanRisk(;
-                  r = BrownianDistanceVariance(; alg1 = RSOCRiskExpression(),
-                                               alg2 = InequalityBrownianDistanceVariance()),
+                  r = BrownianDistanceVariance(; formulation = RSOCRiskExpression(),
+                                               mean_distance = InequalityBrownianDistanceVariance()),
                   opt = opt)
     res11 = optimise(mr)
     @test isapprox(res9.w,
@@ -406,10 +421,10 @@ end
     r = factory(LowOrderMoment(; mu = VectorScalar(; v = pr.mu, s = 4.2 / 252 / 100)), pr)
     res_min = optimise(MeanRisk(; r = r, opt = opt))
     res_max = optimise(MeanRisk(; r = r, obj = MaximumReturn(), opt = opt))
-    rk_min = expected_risk(r, res_min.w, pr)
-    rk_max = expected_risk(r, res_max.w, pr)
-    rt_min = expected_return(ArithmeticReturn(), res_min.w, pr)
-    rt_max = expected_return(ArithmeticReturn(), res_max.w, pr)
+    min_risk_rk = expected_risk(r, res_min.w, pr)
+    max_return_rk = expected_risk(r, res_max.w, pr)
+    min_risk_rt = expected_return(ArithmeticReturn(), res_min.w, pr)
+    max_return_rt = expected_return(ArithmeticReturn(), res_max.w, pr)
     res12 = optimise(MeanRisk(;
                               r = LowOrderMoment(;
                                                  mu = VectorScalar(; v = pr.mu,
@@ -433,10 +448,10 @@ end
     @test res
     rks = expected_risk.(r, res12.w, pr)
     @test issorted(rks)
-    @test all(rk_min - sqrt(eps()) .<= rks .<= rk_max + sqrt(eps()))
+    @test all(min_risk_rk - sqrt(eps()) .<= rks .<= max_return_rk + sqrt(eps()))
     rts = expected_return.(ArithmeticReturn(), res12.w, pr)
     @test issorted(rts)
-    @test all(rt_min - sqrt(eps()) .<= rts .<= rt_max + sqrt(eps()))
+    @test all(min_risk_rt - sqrt(eps()) .<= rts .<= max_return_rt + sqrt(eps()))
 end
 @testset "Generic X at Range" begin
     mr_block6()
@@ -453,7 +468,7 @@ end
     # allocates a new expression, so `add_penalty_to_objective!` must hand it back to the
     # caller — otherwise the penalty is built, registered, and silently dropped.
     opt_l2(alg) = JuMPOptimiser(; pe = pr, slv = slv,
-                                l2 = L2Regularisation(; val = 0.5, alg = alg))
+                                l2 = L2Regularisation(; val = 0.5, formulation = alg))
     w_of(alg) = optimise(MeanRisk(; obj = MaximumReturn(), opt = opt_l2(alg))).w
     w_none = optimise(MeanRisk(; obj = MaximumReturn(),
                                opt = JuMPOptimiser(; pe = pr, slv = slv))).w
@@ -525,7 +540,7 @@ end
         PortfolioOptimisers.set_model_scales!(model, sc, 1.0)
         PortfolioOptimisers.set_l2_regularisation!(model,
                                                    L2Regularisation(; val = 1.0,
-                                                                    alg = RSOCRiskExpression()))
+                                                                    formulation = RSOCRiskExpression()))
         pen = model[:op]
         @objective(model, Min, pen)
         optimize!(model)
@@ -553,7 +568,7 @@ end
     w_of(sc) = optimise(MeanRisk(; obj = MaximumReturn(),
                                  opt = JuMPOptimiser(; pe = pr, slv = slv, sc = sc,
                                                      l2 = L2Regularisation(; val = 0.5,
-                                                                           alg = RSOCRiskExpression())))).w
+                                                                           formulation = RSOCRiskExpression())))).w
     @test isapprox(w_of(1), w_of(4); rtol = 5e-4)
 end
 @testset "Under MaximumRatio LinearRatio maximises return per unit of variance" begin
@@ -574,9 +589,10 @@ end
     # Rows that never bind, and a phylogeny that links no pair: each only moves the variance
     # to the semidefinite formulation.
     rc = LinearConstraintEstimator(; val = ["$a <= 1000" for a in rd.nx])
-    plg = SemiDefinitePhylogeny(; A = zeros(length(pr.mu), length(pr.mu)), p = 0)
-    for (r, kw) in ((Variance(; rc = rc, ratio_alg = LinearRatio()), (; sets = sets)),
-                    (Variance(; ratio_alg = LinearRatio()), (; ple = plg)))
+    plg = SemiDefinitePhylogeny(; A = zeros(length(pr.mu), length(pr.mu)), pen = 0)
+    for (r, kw) in
+        ((Variance(; rc = rc, ratio_formulation = LinearRatio()), (; sets = sets)),
+         (Variance(; ratio_formulation = LinearRatio()), (; ple = plg)))
         res_of(ohf) = optimise(MeanRisk(; r = r, obj = MaximumRatio(; ohf = ohf),
                                         opt = JuMPOptimiser(; pe = pr, slv = slv, kw...));
                                save = true)
@@ -597,7 +613,7 @@ end
     end
     # The risk form reaches the same maximiser. A logarithmic return selects it.
     lr(w) = expected_return(LogarithmicReturn(), w, pr)
-    res = optimise(MeanRisk(; r = Variance(; rc = rc, ratio_alg = LinearRatio()),
+    res = optimise(MeanRisk(; r = Variance(; rc = rc, ratio_formulation = LinearRatio()),
                             obj = MaximumRatio(),
                             opt = JuMPOptimiser(; pe = pr, slv = slv, sets = sets,
                                                 ret = LogarithmicReturn())); save = true)
@@ -633,18 +649,19 @@ end
     N = length(pr.mu)
     cls = SigmaUncertaintySetClass()
     rc = LinearConstraintEstimator(; val = ["$a <= 1000" for a in rd.nx])
-    plg = SemiDefinitePhylogeny(; A = zeros(N, N), p = 0)
+    plg = SemiDefinitePhylogeny(; A = zeros(N, N), pen = 0)
     box = BoxUncertaintySet(; lb = pr.sigma, ub = pr.sigma)
     ell = EllipsoidalUncertaintySet(; sigma = Matrix(1.0I, N^2, N^2), k = 1e-12,
                                     class = cls)
     nb = NormBallUncertaintySet(; kappa = 0.0, L = zeros(N^2, 0), class = cls)
-    cases = [("rc", ralg -> Variance(; rc = rc, ratio_alg = ralg), (; sets = sets)),
-             ("phylogeny", ralg -> Variance(; ratio_alg = ralg), (; ple = plg)),
-             ("box", ralg -> UncertaintySetVariance(; ucs = box, ratio_alg = ralg), (;)),
-             ("ellipsoid", ralg -> UncertaintySetVariance(; ucs = ell, ratio_alg = ralg),
+    cases = [("rc", ralg -> Variance(; rc = rc, ratio_formulation = ralg), (; sets = sets)),
+             ("phylogeny", ralg -> Variance(; ratio_formulation = ralg), (; ple = plg)),
+             ("box", ralg -> UncertaintySetVariance(; ucs = box, ratio_formulation = ralg),
               (;)),
-             ("norm ball", ralg -> UncertaintySetVariance(; ucs = nb, ratio_alg = ralg),
-              (;))]
+             ("ellipsoid",
+              ralg -> UncertaintySetVariance(; ucs = ell, ratio_formulation = ralg), (;)),
+             ("norm ball",
+              ralg -> UncertaintySetVariance(; ucs = nb, ratio_formulation = ralg), (;))]
     for (name, mk, kw) in cases
         res = ratio(mk(SquareRootRatio()); kw...)
         @test isa(res.retcode, OptimisationSuccess)
@@ -665,7 +682,7 @@ end
                        ratio(mk(LinearRatio()); kw...).w; atol = 1e-6)
     end
     # The phylogeny reads the lift of the objective, so it needs no penalty.
-    res = ratio(Variance(); ple = SemiDefinitePhylogeny(; A = zeros(N, N), p = 1.0))
+    res = ratio(Variance(); ple = SemiDefinitePhylogeny(; A = zeros(N, N), pen = 1.0))
     @test !haskey(res.model, :sdp_plg_p_1)
     @test isapprox(res.w, wsoc; atol = tol)
     # A stated `ohf` far from the size of a return moves `k` far from one. The derived corner
@@ -737,7 +754,7 @@ end
         (SOCRiskExpression(), SquaredSOCRiskExpression(), QuadraticRiskExpression(),
          RSOCRiskExpression())
 
-        res = kurt(Kurtosis(; N = N, alg = alg2))
+        res = kurt(Kurtosis(; N = N, formulation = alg2))
         @test isa(res.retcode, OptimisationSuccess)
         @test isapprox(res.w, ref.w; atol = 1e-4)
         rk = isa(alg2, SOCRiskExpression) ? sqrt(m4(res.w)) : m4(res.w)
@@ -745,7 +762,7 @@ end
     end
     # The rotated cone registers its epigraph variable, and the risk expression is that
     # variable, not the cone row.
-    res = kurt(Kurtosis(; alg = RSOCRiskExpression()))
+    res = kurt(Kurtosis(; formulation = RSOCRiskExpression()))
     @test haskey(res.model, :tkurtosis_risk_1) && haskey(res.model, :ckurtosis_rsoc_1)
     @test isapprox(JuMP.value(res.model[:tkurtosis_risk_1]), m4(res.w); rtol = 1e-6)
     # The approximate formulation adds real rows only.
@@ -762,8 +779,8 @@ end
         (alg2, ub) in ((SOCRiskExpression(), 0.4), (SquaredSOCRiskExpression(), 0.16),
                        (QuadraticRiskExpression(), 0.16), (RSOCRiskExpression(), 0.16))
 
-        res = kurt(Kurtosis(; N = N, alg = alg2, settings = RiskMeasureSettings(; ub = ub));
-                   obj = obj)
+        res = kurt(Kurtosis(; N = N, formulation = alg2,
+                            settings = RiskMeasureSettings(; ub = ub)); obj = obj)
         @test isapprox(sqrt(m4(res.w)), 0.4; rtol = 1e-6)
     end
     # With fewer forms than the rank of the matrix, the bound holds the truncated sum, and the
@@ -798,11 +815,11 @@ end
                        SortingNetworkOrderedWeightsArray())]
     # The default is the quadratic form over the sorting network. The constructor refuses a
     # risk expression that reports the root, and an OWA formulation that approximates.
-    @test isa(bdvar.alg1, QuadraticRiskExpression)
-    @test isa(bdvar.alg2, SortingNetworkOrderedWeightsArray)
-    @test_throws TypeError BrownianDistanceVariance(; alg1 = SOCRiskExpression())
+    @test isa(bdvar.formulation, QuadraticRiskExpression)
+    @test isa(bdvar.mean_distance, SortingNetworkOrderedWeightsArray)
+    @test_throws TypeError BrownianDistanceVariance(; formulation = SOCRiskExpression())
     @test_throws TypeError BrownianDistanceVariance(;
-                                                    alg2 = ApproximateOrderedWeightsArray())
+                                                    mean_distance = ApproximateOrderedWeightsArray())
     # The functor is the bound of equation 9 of the paper. It equals twice the variance plus
     # the squared mean distance, and it exceeds the distance variance of Székely et al. by
     # 2 |D 1|^2 / T^3, which is zero for a constant series only.
@@ -824,7 +841,7 @@ end
     ref = bdv(bdvar)
     Tb = size(Xb, 1)
     for (a1, a2) in algs
-        res = bdv(BrownianDistanceVariance(; alg1 = a1, alg2 = a2))
+        res = bdv(BrownianDistanceVariance(; formulation = a1, mean_distance = a2))
         @test isa(res.retcode, OptimisationSuccess)
         @test isapprox(res.w, ref.w; atol = 2e-4)
         xw = Xb * res.w
@@ -848,7 +865,7 @@ end
     # cone left a rank-one square in the risk expression, and Clarabel refused the bound.
     ub = 1.5 * bdvar(Xb * ref.w)
     for (a1, a2) in algs
-        res = bdv(BrownianDistanceVariance(; alg1 = a1, alg2 = a2,
+        res = bdv(BrownianDistanceVariance(; formulation = a1, mean_distance = a2,
                                            settings = RiskMeasureSettings(; ub = ub));
                   obj = MaximumReturn())
         @test isa(res.retcode, OptimisationSuccess)
@@ -862,14 +879,14 @@ end
     ub = (bdvar(Xb * ref.w) + bdvar(Xb * tan.w)) / 2
     @test bdvar(Xb * tan.w) > ub * (1 + 1e-3)
     for (a1, a2) in algs
-        res = bdv(BrownianDistanceVariance(; alg1 = a1, alg2 = a2,
+        res = bdv(BrownianDistanceVariance(; formulation = a1, mean_distance = a2,
                                            settings = RiskMeasureSettings(; ub = ub));
                   obj = MaximumRatio())
         @test isa(res.retcode, OptimisationSuccess)
         @test isapprox(bdvar(Xb * res.w), ub; rtol = 1e-4)
         @test haskey(res.model, :bdvariance_dev_1)
     end
-    res = bdv(BrownianDistanceVariance(; alg1 = RSOCRiskExpression()))
+    res = bdv(BrownianDistanceVariance(; formulation = RSOCRiskExpression()))
     @test haskey(res.model, :t_bdvariance_md_1) && haskey(res.model, :rsoc_bdvariance_md_1)
     @test isapprox(JuMP.value(res.model[:t_bdvariance_md_1]),
                    JuMP.value(res.model[:bdvariance_md_1])^2; rtol = 1e-5)

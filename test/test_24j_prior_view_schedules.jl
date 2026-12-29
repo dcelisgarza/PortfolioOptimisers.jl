@@ -125,7 +125,7 @@ shifts every mean by one constant, which moves no weight.
     online_cv = OnlineIndexWalkForward(80, 40)
     batch_cv = IndexWalkForward(80, 40; expand_train = true)
     @test n_splits(online_cv, rd) == n_splits(batch_cv, rd) == 2
-    ctx(i) = TimeDependentContext(; i = i, n = 2, rd = rd, train_idx = [1:80, 1:120],
+    ctx(i) = TimeDependentContext(; i = i, n_folds = 2, rd = rd, train_idx = [1:80, 1:120],
                                   test_idx = [81:120, 121:160])
     folds(res) = [(q.res.w, q.res.pr.mu, q.res.pr.sigma) for q in res.pred]
     close(a, b; tol = 1e-8) = all(all(isapprox(x, y; rtol = tol) for (x, y) in zip(p, q))

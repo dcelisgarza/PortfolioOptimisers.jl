@@ -312,7 +312,7 @@ such as a step that preselects assets.
 =#
 
 ape_graph = PhylogenyPanel(; pl = NetworkEstimator(; sep = HopCount(; n = 2)),
-                           alg = Proximity(; decay = LinearDecay()))
+                           proximity = Proximity(; decay = LinearDecay()))
 pnl_graph = asset_panel(ape_graph, nothing, rd, rd.X)
 Z_graph = feature_matrix(pnl_graph)
 
@@ -348,7 +348,7 @@ pretty_table(routes; title = "The three routes to a feature matrix")
   - `sep` on the [`NetworkEstimator`](@ref) decides which pairs are related, which is how far
     apart two assets can be and still score above zero. [`HopCount`](@ref) counts edges with a
     budget of `n` of them. [`PathLength`](@ref) sums distances along the shortest path with a
-    budget `dmax` in those units.
+    budget `max_d` in those units.
   - `decay` on [`Proximity`](@ref) decides how strongly a related pair scores as the separation
     grows.
 
@@ -359,13 +359,13 @@ separate. The cell below crosses four decays against two separations.
 =#
 
 separations = ["HopCount(; n = 2)" => HopCount(; n = 2),
-               "PathLength(; dmax = 1.0)" => PathLength(; dmax = 1.0)]
+               "PathLength(; max_d = 1.0)" => PathLength(; max_d = 1.0)]
 decays = ["LinearDecay()" => LinearDecay(), "ExponentialDecay()" => ExponentialDecay(),
           "ReciprocalDecay()" => ReciprocalDecay(), "nothing" => nothing]
 
 function graph_panel(sep, decay)
     ape = PhylogenyPanel(; pl = NetworkEstimator(; sep = sep),
-                         alg = Proximity(; decay = decay))
+                         proximity = Proximity(; decay = decay))
     return asset_panel(ape, nothing, rd, rd.X)
 end
 
@@ -393,7 +393,7 @@ Compare the table column by column rather than row by row.
   - **`Related pairs` moves with the separation and never with the decay.** Which pairs are
     related is `sep`'s question alone.
   - **`Self score` is `1.0` for every decay except [`LinearDecay`](@ref).** Under that decay it is
-    the budget plus one, so `3` under `HopCount(; n = 2)` and `2` under `PathLength(; dmax = 1.0)`.
+    the budget plus one, so `3` under `HopCount(; n = 2)` and `2` under `PathLength(; max_d = 1.0)`.
     The other three pin `f(0) = 1` and take the fall-off from their own parameter, whatever the
     budget is. Under the default pairing the budget doubles as the scale, and under every other
     pairing it does not.
@@ -416,7 +416,7 @@ plot(1:size(sweep, 1), sweep[!, "ARI vs correlation"]; marker = :circle, legend 
 #=
 !!! warning "The same setting does something else on the constraint path"
 
-    `PathLength()` with no `dmax` means the whole connected component. Here that is a reasonable
+    `PathLength()` with no `max_d` means the whole connected component. Here that is a reasonable
     choice, because the budget only sets where the scores stop, and the decay still grades every
     pair inside it. On the constraint path the same setting selects pairs rather than grading
     them, and it relates every reachable pair. A [`SemiDefinitePhylogenyEstimator`](@ref) then
@@ -502,7 +502,7 @@ estimation mask marks the active cells a fit may use.
 time-varying one to `assets × features × observations`. The observations are the last axis, so
 the matrix of one observation, `Ztv[:, :, t]`, is one contiguous block.
 
-A time-varying matrix must give one distance matrix, and the `alg` field says how. The library
+A time-varying matrix must give one distance matrix, and the `collapse` field says how. The library
 ships four collapse rules, and you can write your own.
 
 The two features here move with the sample: annualised realised volatility over twenty-one days,
@@ -529,8 +529,9 @@ collapses = ["LastRow()" => LastRow(), "AggregateFeatures()" => AggregateFeature
 
 collapse_rows = DataFrame()
 for (cname, alg) in collapses
-    Dc = distance(FeatureDistance(; alg = alg), Ztv; dims = 1)
-    D1 = distance(FeatureDistance(; alg = alg), reshape(Ztv[:, :, end], N, 2, 1); dims = 1)
+    Dc = distance(FeatureDistance(; collapse = alg), Ztv; dims = 1)
+    D1 = distance(FeatureDistance(; collapse = alg), reshape(Ztv[:, :, end], N, 2, 1);
+                  dims = 1)
     append!(collapse_rows,
             DataFrame("Collapse" => cname, "Mean distance" => round(mean(Dc); digits = 4),
                       "Maximum distance" => round(maximum(Dc); digits = 4),
@@ -551,16 +552,16 @@ The four rules give four different answers.
     exposed of the four to scale, because a period with large magnitudes dominates the rest.
 
 The last column of the table is the degenerate case. At one observation the four rules return the
-same distances. A static panel ignores `alg`, and setting one there raises no error, because one
+same distances. A static panel ignores `collapse`, and setting one there raises no error, because one
 estimator serves both shapes.
 
 Both averaging rules take observation weights on a `w` field, so an exponential decay or an
 entropy-pooling posterior reaches the collapse.
 =#
 
-plot([distance(FeatureDistance(; alg = alg), Ztv; dims = 1)[1, :] for (_, alg) in collapses];
-     label = reshape([c for (c, _) in collapses], 1, :), marker = :circle,
-     xticks = (1:N, rd.nx), xrotation = 90, ylabel = "Distance from AAPL",
+plot([distance(FeatureDistance(; collapse = alg), Ztv; dims = 1)[1, :]
+      for (_, alg) in collapses]; label = reshape([c for (c, _) in collapses], 1, :),
+     marker = :circle, xticks = (1:N, rd.nx), xrotation = 90, ylabel = "Distance from AAPL",
      title = "Distance from AAPL under each collapse rule")
 
 #=
@@ -673,7 +674,7 @@ because no cell was missing.
 Zgap = copy(Zvol)
 Zgap[1:40, 1:3] .= NaN
 pnl_gap = asset_panel([NumericPanelInput(; name = "volatility", vals = Zgap,
-                                         alg = BackwardPanelFill())])
+                                         fill = BackwardPanelFill())])
 Zobs = feature_matrix(pnl_gap, ["volatility" => :observed])
 Zboth = feature_matrix(pnl_gap, ["volatility", "volatility" => :observed])
 
@@ -773,7 +774,7 @@ a synthetic asset counts as observed when any asset that funds it was observed.
 
 ### 8.3 A bare `PathLength()` ties the scale to the sample
 
-[`PathLength`](@ref) with no `dmax` resolves its budget to the observed diameter of the graph.
+[`PathLength`](@ref) with no `max_d` resolves its budget to the observed diameter of the graph.
 Under [`LinearDecay`](@ref) the top of the scale is the budget plus one, so a diameter that moves
 between folds moves the whole field with it. We roll a one-year window forward a quarter at a
 time over five years.
@@ -789,10 +790,11 @@ function window_row(lo, hi)
     Zbare = phylogeny_features(Proximity(; decay = LinearDecay()),
                                NetworkEstimator(; sep = PathLength()), Xw)
     Zfixed = phylogeny_features(Proximity(; decay = LinearDecay()),
-                                NetworkEstimator(; sep = PathLength(; dmax = 1.5)), Xw)
+                                NetworkEstimator(; sep = PathLength(; max_d = 1.5)), Xw)
     return (; Window = "$(lo) to $(hi)",
             var"Observed diameter" = maximum(filter(isfinite, seps)),
-            var"Self score, bare" = Zbare[1, 1], var"Self score, dmax = 1.5" = Zfixed[1, 1])
+            var"Self score, bare" = Zbare[1, 1],
+            var"Self score, max_d = 1.5" = Zfixed[1, 1])
 end
 
 diameters = DataFrame([window_row(lo, hi) for (lo, hi) in windows])
@@ -803,8 +805,8 @@ pretty_table(diameters;
 plot(1:length(windows), diameters[!, "Self score, bare"]; marker = :circle,
      label = "PathLength()", xlabel = "Rolling window", ylabel = "Top of the scale",
      title = "Self score under a bare and a stated budget")
-plot!(1:length(windows), diameters[!, "Self score, dmax = 1.5"]; marker = :square,
-      label = "PathLength(; dmax = 1.5)")
+plot!(1:length(windows), diameters[!, "Self score, max_d = 1.5"]; marker = :square,
+      label = "PathLength(; max_d = 1.5)")
 
 #=
 The diameter about doubles across these windows, and the scale follows it. Going from a bare
@@ -816,7 +818,7 @@ Xw1 = prior(EmpiricalPrior(), rdb.X[1:252, :]).X
 Z_bare = phylogeny_features(Proximity(; decay = LinearDecay()),
                             NetworkEstimator(; sep = PathLength()), Xw1)
 Z_fixed = phylogeny_features(Proximity(; decay = LinearDecay()),
-                             NetworkEstimator(; sep = PathLength(; dmax = 3.0)), Xw1)
+                             NetworkEstimator(; sep = PathLength(; max_d = 3.0)), Xw1)
 shared = (Z_bare .!= 0) .&& (Z_fixed .!= 0)
 
 D_bare = distance(FeatureDistance(), Z_bare; dims = 1)
@@ -837,7 +839,7 @@ pretty_table(DataFrame("Quantity" => ["Distinct differences on the shared suppor
                                          digits = 6)),
                             string(round(maximum(abs, D_scaled - D_bare); digits = 12)),
                             string(round(maximum(abs, D_shifted - D_bare); digits = 4))]);
-             title = "Bare budget against dmax = 3.0, then a rescale and a shift of the field")
+             title = "Bare budget against max_d = 3.0, then a rescale and a shift of the field")
 
 #=
 [`ChordDistance`](@ref) does not change when an asset's whole row is rescaled, which is why the
@@ -847,7 +849,7 @@ diameter, and the distance changes fold by fold.
 
 Two settings close the gap, and each is one keyword.
 
-  - State a numeric `dmax`, which fixes the budget and the scale across every fold.
+  - State a numeric `max_d`, which fixes the budget and the scale across every fold.
   - Use a decay that pins `f(0) = 1`, which is [`ExponentialDecay`](@ref),
     [`ReciprocalDecay`](@ref) or `nothing`. None of the three reads the budget as a scale.
 

@@ -1,14 +1,14 @@
-# TimeDependentCallable subtypes must be defined at top level. `TDCap` is a plain functor;
+# AbstractTimeDependentCallable subtypes must be defined at top level. `TDCap` is a plain functor;
 # `TDPrevWCap` declares its previous-weights requirement directly.
-struct TDCap <: PortfolioOptimisers.TimeDependentConstraintCallable
+struct TDCap <: PortfolioOptimisers.AbstractTimeDependentConstraintCallable
     hi::Float64
     lo::Float64
 end
 function (c::TDCap)(ctx::TimeDependentContext)
     return WeightBounds(; lb = 0.0,
-                        ub = c.hi - (c.hi - c.lo) * (ctx.i - 1) / max(ctx.n - 1, 1))
+                        ub = c.hi - (c.hi - c.lo) * (ctx.i - 1) / max(ctx.n_folds - 1, 1))
 end
-struct TDPrevWCap <: PortfolioOptimisers.TimeDependentConstraintCallable end
+struct TDPrevWCap <: PortfolioOptimisers.AbstractTimeDependentConstraintCallable end
 function (c::TDPrevWCap)(ctx::TimeDependentContext)
     return Threshold(; val = isnothing(ctx.w_prev) ? 0.01 : 0.05)
 end
@@ -17,15 +17,15 @@ function PortfolioOptimisers.needs_previous_weights(::TDPrevWCap)
 end
 # `TDOptCap` declares that its per-fold value is an optimiser, which is what makes a schedule
 # holding it statically admissible in an optimiser-valued field.
-struct TDOptCap <: PortfolioOptimisers.TimeDependentOptimiserCallable end
+struct TDOptCap <: PortfolioOptimisers.AbstractTimeDependentOptimiserCallable end
 function (c::TDOptCap)(ctx::TimeDependentContext)
     return isodd(ctx.i) ? EqualWeighted() : InverseVolatility()
 end
 # `TDLog` records the optimiser it picks per fold in a mutable field, keyed by the coordinates
 # recovery needs — `(path_id, i)`, so it works under multi-path schemes too. A callable
 # schedule selects nothing by index, so its per-fold decision is recoverable only if it logs
-# it; the `TimeDependentCallable` struct interface is where that logging lives (#148).
-struct TDLog{T, U} <: PortfolioOptimisers.TimeDependentOptimiserCallable
+# it; the `AbstractTimeDependentCallable` struct interface is where that logging lives (#148).
+struct TDLog{T, U} <: PortfolioOptimisers.AbstractTimeDependentOptimiserCallable
     odd::T
     even::U
     log::Vector{Tuple{Union{Int, Nothing}, Int, Symbol}}
@@ -107,7 +107,7 @@ end
                                                       default = EqualWeighted()),
                                  opto = TimeDependent([EqualWeighted(),
                                                        InverseVolatility()]),
-                                 cv = KFold(; n = 2))]
+                                 cv = KFold(; n_folds = 2))]
         for host in hosts, all_binds in (true, false)
             @test PortfolioOptimisers.time_dependent_fields(host, all_binds) ==
                   full_scan(host, all_binds)
@@ -176,15 +176,17 @@ end
     =#
     @testset "Callable family classification" begin
         PO = PortfolioOptimisers
-        @test PO.TimeDependentCallable <: PO.AbstractEstimator
-        @test PO.TimeDependentConstraintCallable <: PO.TimeDependentCallable
-        @test PO.TimeDependentOptimiserCallable <: PO.TimeDependentCallable
+        @test PO.AbstractTimeDependentCallable <: PO.AbstractEstimator
+        @test PO.AbstractTimeDependentConstraintCallable <: PO.AbstractTimeDependentCallable
+        @test PO.AbstractTimeDependentOptimiserCallable <: PO.AbstractTimeDependentCallable
         # The two kinds are siblings: neither is reachable from the other.
-        @test !(PO.TimeDependentConstraintCallable <: PO.TimeDependentOptimiserCallable)
-        @test !(PO.TimeDependentOptimiserCallable <: PO.TimeDependentConstraintCallable)
+        @test !(PO.AbstractTimeDependentConstraintCallable <:
+                PO.AbstractTimeDependentOptimiserCallable)
+        @test !(PO.AbstractTimeDependentOptimiserCallable <:
+                PO.AbstractTimeDependentConstraintCallable)
         # All three are unexported. `test_43` gates the whole exported abstract surface.
-        for n in (:TimeDependentCallable, :TimeDependentConstraintCallable,
-                  :TimeDependentOptimiserCallable)
+        for n in (:AbstractTimeDependentCallable, :AbstractTimeDependentConstraintCallable,
+                  :AbstractTimeDependentOptimiserCallable)
             @test !Base.isexported(PO, n)
         end
         # The trait defaults to `false` on the root and is declared per type.
@@ -217,7 +219,8 @@ end
         @test TimeDependent([ew, iv]) isa TDO
         @test !(TimeDependent([Fees(; l = 0.001)]) isa TDO)
         # A declared optimiser callable resolves per fold like any other callable.
-        ctx = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = [1:100, 1:150],
+        ctx = TimeDependentContext(; i = 2, n_folds = 2, rd = rd,
+                                   train_idx = [1:100, 1:150],
                                    test_idx = [101:150, 151:200])
         @test PortfolioOptimisers.time_dependent_value(TimeDependent(TDOptCap()), ctx) isa
               InverseVolatility
@@ -260,9 +263,11 @@ end
     @testset "Per-fold resolution and wrapper recursion" begin
         td = TimeDependent([Threshold(; val = 0.01), Threshold(; val = 0.02)])
         opt = JuMPOptimiser(; slv = slv, lt = td)
-        ctx1 = TimeDependentContext(; i = 1, n = 2, rd = rd, train_idx = [1:100, 1:150],
+        ctx1 = TimeDependentContext(; i = 1, n_folds = 2, rd = rd,
+                                    train_idx = [1:100, 1:150],
                                     test_idx = [101:150, 151:200])
-        ctx2 = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = [1:100, 1:150],
+        ctx2 = TimeDependentContext(; i = 2, n_folds = 2, rd = rd,
+                                    train_idx = [1:100, 1:150],
                                     test_idx = [101:150, 151:200])
         o1 = PortfolioOptimisers.update_time_dependent_estimator(opt, ctx1)
         o2 = PortfolioOptimisers.update_time_dependent_estimator(opt, ctx2)
@@ -300,7 +305,8 @@ end
                                                                      ub = 0.35 -
                                                                           0.15 *
                                                                           (ctx.i - 1) /
-                                                                          max(ctx.n - 1, 1))))
+                                                                          max(ctx.n_folds -
+                                                                              1, 1))))
         for ctx in (ctx1, ctx2)
             oc = PortfolioOptimisers.update_time_dependent_estimator(optcap, ctx)
             of = PortfolioOptimisers.update_time_dependent_estimator(optfn, ctx)
@@ -357,7 +363,8 @@ end
         @test mr.opt.wb === td
         @test mr.fb.opt.wb === td
         @test td.val == entries
-        ctx = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = [1:100, 1:150],
+        ctx = TimeDependentContext(; i = 2, n_folds = 2, rd = rd,
+                                   train_idx = [1:100, 1:150],
                                    test_idx = [101:150, 151:200])
         mr2 = PortfolioOptimisers.update_time_dependent_estimator(mr, ctx)
         @test mr2.opt.wb.ub == 0.8
@@ -443,7 +450,7 @@ end
         @test isapprox(seen[2], predsp.pred[1].res.w)
     end
     @testset "KFold and hierarchical end to end" begin
-        cv = KFold(; n = 4)
+        cv = KFold(; n_folds = 4)
         tdwb = TimeDependent([WeightBounds(; lb = 0.15, ub = 0.25), WeightBounds(),
                               WeightBounds(), WeightBounds()])
         mr = MeanRisk(; opt = JuMPOptimiser(; slv = slv, wb = tdwb))
@@ -465,7 +472,7 @@ end
         # `fold_loop` computes that conjunction once, and `run_folds` is the sequential
         # loop with no branch of its own. Each fold writes its own slot, so the parallel
         # cases race nothing.
-        kf = KFold(; n = 3)
+        kf = KFold(; n_folds = 3)
         cvw = IndexWalkForward(100, 50)
         nk = length(split(kf, rd).train_idx)
         nw = length(split(cvw, rd).train_idx)
@@ -514,7 +521,8 @@ end
         @test_throws DimensionMismatch PortfolioOptimisers.assert_time_dependent_fold_count(ewfb,
                                                                                             5)
         @test isnothing(PortfolioOptimisers.assert_time_dependent_fold_count(ewfb, 2))
-        ctx2 = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = [1:100, 1:150],
+        ctx2 = TimeDependentContext(; i = 2, n_folds = 2, rd = rd,
+                                    train_idx = [1:100, 1:150],
                                     test_idx = [101:150, 151:200])
         ew2 = PortfolioOptimisers.update_time_dependent_estimator(ew, ctx2)
         @test ew2.wb.ub == 0.8
@@ -564,7 +572,7 @@ end
                                  WeightBounds(; lb = 0.0, ub = 0.9)
                              end)
         mr_obs = MeanRisk(; opt = JuMPOptimiser(; slv = slv, wb = obs3))
-        st = Stacking(; opti = [mr_obs, mr0], opto = mr0, cv = KFold(; n = 3))
+        st = Stacking(; opti = [mr_obs, mr0], opto = mr0, cv = KFold(; n_folds = 3))
         stres = optimise(st, rd)
         @test isa(stres.retcode, OptimisationSuccess)
         @test seen3 == [1, 1, 1]
@@ -575,13 +583,13 @@ end
                               L2Regularisation(; val = 3e-4)])
         st3 = Stacking(;
                        opti = [MeanRisk(; opt = JuMPOptimiser(; slv = slv, l2 = l2_3)),
-                               mr0], opto = mr0, cv = KFold(; n = 3))
+                               mr0], opto = mr0, cv = KFold(; n_folds = 3))
         @test isa(optimise(st3, rd).retcode, OptimisationSuccess)
         l2_2 = TimeDependent([L2Regularisation(; val = 1e-4),
                               L2Regularisation(; val = 2e-4)])
         st2 = Stacking(;
                        opti = [MeanRisk(; opt = JuMPOptimiser(; slv = slv, l2 = l2_2)),
-                               mr0], opto = mr0, cv = KFold(; n = 3))
+                               mr0], opto = mr0, cv = KFold(; n_folds = 3))
         @test_throws DimensionMismatch optimise(st2, rd)
         # Under an outer fold loop the OUTERMOST CV wins: the same 2-entry schedule now
         # matches the outer walk-forward (2 folds), the callable sees only outer fold
@@ -594,14 +602,14 @@ end
                              end)
         st_outer = Stacking(;
                             opti = [MeanRisk(; opt = JuMPOptimiser(; slv = slv, wb = obs2)),
-                                    mr0], opto = mr0, cv = KFold(; n = 3))
+                                    mr0], opto = mr0, cv = KFold(; n_folds = 3))
         opreds = cross_val_predict(st_outer, rd, cvw)
         @test length(opreds.pred) == 2
         @test seen2 == [1, 1]
         @test isa(optimise(PortfolioOptimisers.update_time_dependent_estimator(st_outer,
                                                                                TimeDependentContext(;
                                                                                                     i = 1,
-                                                                                                    n = 2,
+                                                                                                    n_folds = 2,
                                                                                                     rd = rd,
                                                                                                     train_idx = [1:100],
                                                                                                     test_idx = [101:150])),
@@ -611,13 +619,13 @@ end
         st_outer3 = Stacking(;
                              opti = [MeanRisk(;
                                               opt = JuMPOptimiser(; slv = slv, l2 = l2_3)),
-                                     mr0], opto = mr0, cv = KFold(; n = 3))
+                                     mr0], opto = mr0, cv = KFold(; n_folds = 3))
         @test_throws DimensionMismatch cross_val_predict(st_outer3, rd, cvw)
         # NestedClustered under an outer walk-forward with a different inner CV.
         nco = NestedClustered(;
                               opti = MeanRisk(;
                                               opt = JuMPOptimiser(; slv = slv, l2 = l2_2)),
-                              opto = mr0, cv = KFold(; n = 3))
+                              opto = mr0, cv = KFold(; n_folds = 3))
         npreds = cross_val_predict(nco, rd, cvw)
         @test length(npreds.pred) == 2
         # The meta's own wb schedule is resolved against the outer folds and caps the
@@ -666,14 +674,14 @@ end
                           opti = [MeanRisk(;
                                            opt = JuMPOptimiser(; slv = slv,
                                                                l2 = TimeDependent(l2_3))),
-                                  mr0], opto = mr0, cv = KFold(; n = 3))
+                                  mr0], opto = mr0, cv = KFold(; n_folds = 3))
         @test_throws DimensionMismatch cross_val_predict(st_out, rd, cvw)
         st_near = Stacking(;
                            opti = [MeanRisk(;
                                             opt = JuMPOptimiser(; slv = slv,
                                                                 l2 = TimeDependent(l2_3,
                                                                                    :nearest))),
-                                   mr0], opto = mr0, cv = KFold(; n = 3))
+                                   mr0], opto = mr0, cv = KFold(; n_folds = 3))
         npreds = cross_val_predict(st_near, rd, cvw)
         @test length(npreds.pred) == 2
         @test isa(npreds.pred[1].res.retcode, OptimisationSuccess)
@@ -684,7 +692,7 @@ end
                                             opt = JuMPOptimiser(; slv = slv,
                                                                 l2 = TimeDependent(l2_3,
                                                                                    :nearest))),
-                                   mr0], opto = mr0, cv = KFold(; n = 3))
+                                   mr0], opto = mr0, cv = KFold(; n_folds = 3))
         @test isa(optimise(st_solo, rd).retcode, OptimisationSuccess)
         # Mixed binds coexist: the meta's own wb is :outermost (sized to the 2 outer
         # folds) while the inner estimator's l2 is :nearest (sized to the inner KFold(3)),
@@ -697,7 +705,7 @@ end
                                   mr0], opto = mr0,
                           wb = TimeDependent([WeightBounds(),
                                               WeightBounds(; lb = 0.0, ub = 0.9)]),
-                          cv = KFold(; n = 3))
+                          cv = KFold(; n_folds = 3))
         @test length(cross_val_predict(st_mix, rd, cvw).pred) == 2
     end
     @testset "Per-fold vectors of constraints" begin
@@ -717,9 +725,11 @@ end
         @test isa(pvv.pred[1].res.retcode, OptimisationSuccess)
         @test isa(pvv.pred[2].res.retcode, OptimisationSuccess)
         # The whole per-fold vector is returned by time_dependent_value.
-        ctx1 = TimeDependentContext(; i = 1, n = 2, rd = rd, train_idx = [1:100, 1:150],
+        ctx1 = TimeDependentContext(; i = 1, n_folds = 2, rd = rd,
+                                    train_idx = [1:100, 1:150],
                                     test_idx = [101:150, 151:200])
-        ctx2 = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = [1:100, 1:150],
+        ctx2 = TimeDependentContext(; i = 2, n_folds = 2, rd = rd,
+                                    train_idx = [1:100, 1:150],
                                     test_idx = [101:150, 151:200])
         td_vv = TimeDependent([[lce1], [lce1, lce2]])
         @test length(PortfolioOptimisers.time_dependent_value(td_vv, ctx1)) == 1
@@ -746,7 +756,7 @@ end
         @test all(p -> isa(p.res.retcode, OptimisationSuccess), pfn.pred)
         # The callable may also return vectors that differ in length per fold (the
         # vector-of-vectors shape, computed rather than listed).
-        struct TD_LC_Callable <: PortfolioOptimisers.TimeDependentConstraintCallable end
+        struct TD_LC_Callable <: PortfolioOptimisers.AbstractTimeDependentConstraintCallable end
         function (c::TD_LC_Callable)(ctx::TimeDependentContext)
             return if ctx.i == 1
                 [LinearConstraintEstimator(; val = "A <= $(0.5 - 0.05 * (ctx.i - 1))")]
@@ -793,7 +803,7 @@ end
         pe_semi = EmpiricalPrior(;
                                  ce = PortfolioOptimisersCovariance(;
                                                                     ce = Covariance(;
-                                                                                    alg = SemiMoment())))
+                                                                                    deviation = DownsideDeviation())))
         tdpe = TimeDependent([EmpiricalPrior(), pe_semi])
         tdret = TimeDependent([ArithmeticReturn(),
                                ArithmeticReturn(;
@@ -816,7 +826,7 @@ end
             @test isnothing(r0.sca)
             @test isnothing(r0.sets)
             # Per fold: the schedule's entry is swapped in.
-            ctx2 = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = 1:150,
+            ctx2 = TimeDependentContext(; i = 2, n_folds = 2, rd = rd, train_idx = 1:150,
                                         test_idx = 151:200)
             r2 = PortfolioOptimisers.update_time_dependent_estimator(opt, ctx2)
             @test r2.pe == pe_semi
@@ -839,7 +849,7 @@ end
             hopt = HierarchicalOptimiser(; slv = slv, pe = tdpe, sets = tdsets,
                                          wf = TimeDependent([IterativeWeightFinaliser(),
                                                              IterativeWeightFinaliser(;
-                                                                                      iter = 7)]))
+                                                                                      max_iters = 7)]))
             @test PortfolioOptimisers.time_dependent_fields(hopt) == (:pe, :sets, :wf)
             h0 = PortfolioOptimisers.reset_time_dependent_estimator(hopt)
             @test h0.pe == EmpiricalPrior()
@@ -847,7 +857,7 @@ end
             @test isnothing(h0.sets)
             h2 = PortfolioOptimisers.update_time_dependent_estimator(hopt, ctx2)
             @test h2.pe == pe_semi
-            @test h2.wf.iter == 7
+            @test h2.wf.max_iters == 7
             @test h2.sets === setsB
             # The seriation of HRP and the clustering of HERC take a schedule too (#2174).
             single = ClustersEstimator(;
@@ -963,28 +973,28 @@ end
         # `seed`, `strict`) stays static.
         cvw = IndexWalkForward(100, 50)
         jopt = JuMPOptimiser(; slv = slv)
-        ctx2 = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = 1:150,
+        ctx2 = TimeDependentContext(; i = 2, n_folds = 2, rd = rd, train_idx = 1:150,
                                     test_idx = 151:200)
         @testset "MeanRisk: widened fields, defaults and the scheduled fallback" begin
             tdr = TimeDependent([Variance(), ConditionalValueatRisk()])
             tdobj = TimeDependent([MinimumRisk(), MaximumUtility(; l = 4.0)])
             tdwi = TimeDependent([fill(0.2, 5), fill(0.2, 5)])
             tdfb = TimeDependent([EqualWeighted(), InverseVolatility()])
-            mr = MeanRisk(; opt = jopt, r = tdr, obj = tdobj, wi = tdwi, fb = tdfb)
+            mr = MeanRisk(; opt = jopt, r = tdr, obj = tdobj, w_ini = tdwi, fb = tdfb)
             @test PortfolioOptimisers.is_time_dependent(mr)
-            @test PortfolioOptimisers.time_dependent_fields(mr) == (:r, :obj, :wi, :fb)
-            # Fold-less: r/obj reset to their registered static defaults, wi/fb to nothing.
+            @test PortfolioOptimisers.time_dependent_fields(mr) == (:r, :obj, :w_ini, :fb)
+            # Fold-less: r/obj reset to their registered static defaults, w_ini/fb to nothing.
             mr0 = PortfolioOptimisers.reset_time_dependent_estimator(mr)
             @test mr0.r == Variance()
             @test mr0.obj == MinimumRisk()
-            @test isnothing(mr0.wi)
+            @test isnothing(mr0.w_ini)
             @test isnothing(mr0.fb)
             @test !PortfolioOptimisers.is_time_dependent(mr0)
             # Per fold: entry i is swapped into each field.
             mr2 = PortfolioOptimisers.update_time_dependent_estimator(mr, ctx2)
             @test isa(mr2.r, ConditionalValueatRisk)
             @test isa(mr2.obj, MaximumUtility)
-            @test mr2.wi == fill(0.2, 5)
+            @test mr2.w_ini == fill(0.2, 5)
             @test isa(mr2.fb, InverseVolatility)
             @test !PortfolioOptimisers.is_time_dependent(mr2)
             # A scheduled fallback with a `default` survives a fold-less reset as that
@@ -1004,17 +1014,17 @@ end
             @test_throws TypeError MeanRisk(; opt = jopt,
                                             obj = TimeDependent([MinimumRisk(), Variance()]))
             @test_throws PortfolioOptimisers.IsEmptyError MeanRisk(; opt = jopt,
-                                                                   wi = TimeDependent([Float64[],
-                                                                                       fill(0.2,
-                                                                                            5)]))
+                                                                   w_ini = TimeDependent([Float64[],
+                                                                                          fill(0.2,
+                                                                                               5)]))
             # The schedules participate in the fold-count assertion, entries included.
             @test_throws DimensionMismatch PortfolioOptimisers.assert_time_dependent_fold_count(mr,
                                                                                                 5)
             @test isnothing(PortfolioOptimisers.assert_time_dependent_fold_count(mr, 2))
             # An asset-subset view slices the warm-start schedule's entries.
-            mrv = PortfolioOptimisers.port_opt_view(MeanRisk(; opt = jopt, wi = tdwi), 1:3,
-                                                    X)
-            @test all(x -> length(x) == 3, mrv.wi.val)
+            mrv = PortfolioOptimisers.port_opt_view(MeanRisk(; opt = jopt, w_ini = tdwi),
+                                                    1:3, X)
+            @test all(x -> length(x) == 3, mrv.w_ini.val)
         end
         @testset "Per-fold risk measure under walk-forward" begin
             tdr = TimeDependent([Variance(), ConditionalValueatRisk()])
@@ -1076,21 +1086,22 @@ end
             @test PortfolioOptimisers.update_time_dependent_estimator(rrb, ctx2).rba ===
                   rba2
         end
-        @testset "NearOptimalCentering and FactorRiskContribution" begin
-            noc = NearOptimalCentering(; opt = jopt,
-                                       r = TimeDependent([StandardDeviation(),
-                                                          ConditionalValueatRisk()]),
-                                       obj = TimeDependent([MinimumRisk(),
-                                                            MaximumUtility(; l = 4.0)]),
-                                       w_min = TimeDependent([fill(0.0, 5), fill(0.01, 5)]))
-            @test PortfolioOptimisers.time_dependent_fields(noc) == (:r, :obj, :w_min)
+        @testset "NearOptimalCentring and FactorRiskContribution" begin
+            noc = NearOptimalCentring(; opt = jopt,
+                                      r = TimeDependent([StandardDeviation(),
+                                                         ConditionalValueatRisk()]),
+                                      obj = TimeDependent([MinimumRisk(),
+                                                           MaximumUtility(; l = 4.0)]),
+                                      min_risk_w = TimeDependent([fill(0.0, 5),
+                                                                  fill(0.01, 5)]))
+            @test PortfolioOptimisers.time_dependent_fields(noc) == (:r, :obj, :min_risk_w)
             noc0 = PortfolioOptimisers.reset_time_dependent_estimator(noc)
             @test noc0.r == StandardDeviation()
             @test noc0.obj == MinimumRisk()
-            @test isnothing(noc0.w_min)
+            @test isnothing(noc0.min_risk_w)
             noc2 = PortfolioOptimisers.update_time_dependent_estimator(noc, ctx2)
             @test isa(noc2.r, ConditionalValueatRisk)
-            @test noc2.w_min == fill(0.01, 5)
+            @test noc2.min_risk_w == fill(0.01, 5)
             frc = FactorRiskContribution(; opt = jopt,
                                          re = TimeDependent([StepwiseRegression(),
                                                              StepwiseRegression()]),
@@ -1168,12 +1179,13 @@ end
         end
         @testset "Naive optimisers: weight finaliser, sets and prior" begin
             tdwf = TimeDependent([IterativeWeightFinaliser(),
-                                  IterativeWeightFinaliser(; iter = 7)])
+                                  IterativeWeightFinaliser(; max_iters = 7)])
             ew = EqualWeighted(; wf = tdwf)
             @test PortfolioOptimisers.time_dependent_fields(ew) == (:wf,)
             @test PortfolioOptimisers.reset_time_dependent_estimator(ew).wf ==
                   IterativeWeightFinaliser()
-            @test PortfolioOptimisers.update_time_dependent_estimator(ew, ctx2).wf.iter == 7
+            @test PortfolioOptimisers.update_time_dependent_estimator(ew, ctx2).wf.max_iters ==
+                  7
             @test_throws TypeError EqualWeighted(; wf = nothing)
             # A fold-less solve runs with the finaliser at its static default.
             @test isapprox(optimise(ew, rd).w, optimise(EqualWeighted(), rd).w)
@@ -1182,12 +1194,12 @@ end
                                                        EmpiricalPrior(;
                                                                       ce = PortfolioOptimisersCovariance(;
                                                                                                          ce = Covariance(;
-                                                                                                                         alg = SemiMoment())))]))
+                                                                                                                         deviation = DownsideDeviation())))]))
             @test PortfolioOptimisers.time_dependent_fields(iv) == (:pe,)
             @test PortfolioOptimisers.reset_time_dependent_estimator(iv).pe ==
                   EmpiricalPrior()
-            @test isa(PortfolioOptimisers.update_time_dependent_estimator(iv, ctx2).pe.ce.ce.alg,
-                      SemiMoment)
+            @test isa(PortfolioOptimisers.update_time_dependent_estimator(iv, ctx2).pe.ce.ce.deviation,
+                      DownsideDeviation)
         end
     end
 end

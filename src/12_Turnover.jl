@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Turnover bounds before [`turnover_constraints`](@ref) aligns them to a universe. The bounds can name assets or groups.
 
-`val` can be a number, a vector, a pair, a dictionary, a vector of pairs, or a [`VectorAbstractEstimatorValueAlgorithm`](@ref). A pair, a dictionary and a vector of pairs use asset or group names as keys, and `dval` is the bound of every asset that the keys do not name. [`turnover_constraints`](@ref) resolves the names against a [`UniverseSets`](@ref) and returns a [`Turnover`](@ref) whose `val` holds one bound per asset.
+`val` can be a number, a vector, a pair, a dictionary, a vector of pairs, or an [`AbstractVectorEstimatorValueAlgorithm`](@ref). A pair, a dictionary and a vector of pairs use asset or group names as keys, and `dval` is the bound of every asset that the keys do not name. [`turnover_constraints`](@ref) resolves the names against a [`UniverseSets`](@ref) and returns a [`Turnover`](@ref) whose `val` holds one bound per asset.
 
 The `w` field holds the reference weights, not the candidate weights, as on [`Turnover`](@ref).
 
@@ -33,7 +33,7 @@ Keywords correspond to the struct's fields.
       + `Pair`: `isfinite(val[2])` and `val[2] >= 0`.
       + `AbstractVector` of numbers: `!isempty(val)`, `all(isfinite, val)` and `all(x -> x >= 0, val)`.
       + `Number`: `isfinite(val)` and `val >= 0`.
-      + [`VectorAbstractEstimatorValueAlgorithm`](@ref): no rule.
+      + [`AbstractVectorEstimatorValueAlgorithm`](@ref): no rule.
 
   - `dval`, through [`assert_nonneg`](@ref): if not `nothing`, `dval >= 0`. This rule admits `+Inf`, which the rules of `val` refuse. `dval` is the bound of every asset that `val` does not name, and `dval = +Inf` leaves these assets with no bound. `dval = nothing` gives them a bound of zero, which freezes their weights.
 

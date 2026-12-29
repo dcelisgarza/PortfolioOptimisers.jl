@@ -9,12 +9,12 @@ function PortfolioOptimisers.plot_correlation(pr::PortfolioOptimisers.AbstractPr
     nx = isnothing(rd.nx) ? (1:size(pr.sigma, 1)) : rd.nx
     return PortfolioOptimisers.plot_correlation(pr.sigma, nx; kwargs...)
 end
-function PortfolioOptimisers.plot_correlation(res::OptimisationResult, rd::ReturnsResult;
-                                              kwargs...)
+function PortfolioOptimisers.plot_correlation(res::AbstractOptimisationResult,
+                                              rd::ReturnsResult; kwargs...)
     pr, nx = result_prior_view(res, rd.nx)
     return PortfolioOptimisers.plot_correlation(pr, nx; kwargs...)
 end
-function PortfolioOptimisers.plot_correlation(res::OptimisationResult; kwargs...)
+function PortfolioOptimisers.plot_correlation(res::AbstractOptimisationResult; kwargs...)
     pr, nx = result_prior_view(res)
     return PortfolioOptimisers.plot_correlation(pr, nx; kwargs...)
 end
@@ -39,12 +39,12 @@ function PortfolioOptimisers.plot_mu(pr::PortfolioOptimisers.AbstractPriorResult
     nx = isnothing(rd.nx) ? (1:length(pr.mu)) : rd.nx
     return PortfolioOptimisers.plot_mu(pr.mu, nx; N = N, kwargs...)
 end
-function PortfolioOptimisers.plot_mu(res::OptimisationResult; N::Option{<:Number} = nothing,
-                                     kwargs...)
+function PortfolioOptimisers.plot_mu(res::AbstractOptimisationResult;
+                                     N::Option{<:Number} = nothing, kwargs...)
     pr, nx = result_prior_view(res)
     return PortfolioOptimisers.plot_mu(pr, nx; N = N, kwargs...)
 end
-function PortfolioOptimisers.plot_mu(res::OptimisationResult, rd::ReturnsResult;
+function PortfolioOptimisers.plot_mu(res::AbstractOptimisationResult, rd::ReturnsResult;
                                      N::Option{<:Number} = nothing, kwargs...)
     pr, nx = result_prior_view(res, rd.nx)
     return PortfolioOptimisers.plot_mu(pr, nx; N = N, kwargs...)
@@ -71,12 +71,12 @@ function PortfolioOptimisers.plot_sigma(pr::PortfolioOptimisers.AbstractPriorRes
     nx = isnothing(rd.nx) ? (1:size(pr.sigma, 1)) : rd.nx
     return PortfolioOptimisers.plot_sigma(pr.sigma, nx; N = N, kwargs...)
 end
-function PortfolioOptimisers.plot_sigma(res::OptimisationResult, rd::ReturnsResult;
+function PortfolioOptimisers.plot_sigma(res::AbstractOptimisationResult, rd::ReturnsResult;
                                         N::Option{<:Number} = nothing, kwargs...)
     pr, nx = result_prior_view(res, rd.nx)
     return PortfolioOptimisers.plot_sigma(pr, nx; N = N, kwargs...)
 end
-function PortfolioOptimisers.plot_sigma(res::OptimisationResult;
+function PortfolioOptimisers.plot_sigma(res::AbstractOptimisationResult;
                                         N::Option{<:Number} = nothing, kwargs...)
     pr, nx = result_prior_view(res)
     return PortfolioOptimisers.plot_sigma(pr, nx; N = N, kwargs...)
@@ -103,16 +103,17 @@ function PortfolioOptimisers.plot_eigenspectrum(pr::PortfolioOptimisers.Abstract
                                                 kwargs...)
     T = isnothing(rd.X) ? nothing : size(rd.X, 1)
     pr_i, = investable_plot_view(pr)
-    return PortfolioOptimisers.plot_eigenspectrum(pr_i.sigma; N_obs = T,
+    return PortfolioOptimisers.plot_eigenspectrum(pr_i.sigma; n_obs = T,
                                                   reference = reference, kwargs...)
 end
-function PortfolioOptimisers.plot_eigenspectrum(res::OptimisationResult;
+function PortfolioOptimisers.plot_eigenspectrum(res::AbstractOptimisationResult;
                                                 reference::Bool = true, kwargs...)
     pr, = result_prior_view(res)
     return PortfolioOptimisers.plot_eigenspectrum(pr; reference = reference, kwargs...)
 end
-function PortfolioOptimisers.plot_eigenspectrum(res::OptimisationResult, rd::ReturnsResult;
-                                                reference::Bool = true, kwargs...)
+function PortfolioOptimisers.plot_eigenspectrum(res::AbstractOptimisationResult,
+                                                rd::ReturnsResult; reference::Bool = true,
+                                                kwargs...)
     pr, = result_prior_view(res)
     return PortfolioOptimisers.plot_eigenspectrum(pr, rd; reference = reference, kwargs...)
 end
@@ -133,12 +134,12 @@ function PortfolioOptimisers.plot_prior(pr::PortfolioOptimisers.AbstractPriorRes
     nx = isnothing(rd.nx) ? (1:length(pr.mu)) : rd.nx
     return PortfolioOptimisers.plot_prior(pr, nx; N = N, kwargs...)
 end
-function PortfolioOptimisers.plot_prior(res::OptimisationResult;
+function PortfolioOptimisers.plot_prior(res::AbstractOptimisationResult;
                                         N::Option{<:Number} = nothing, kwargs...)
     pr, nx = result_prior_view(res)
     return PortfolioOptimisers.plot_prior(pr, nx; N = N, kwargs...)
 end
-function PortfolioOptimisers.plot_prior(res::OptimisationResult, rd::ReturnsResult;
+function PortfolioOptimisers.plot_prior(res::AbstractOptimisationResult, rd::ReturnsResult;
                                         N::Option{<:Number} = nothing, kwargs...)
     pr, nx = result_prior_view(res, rd.nx)
     return PortfolioOptimisers.plot_prior(pr, nx; N = N, kwargs...)
@@ -173,15 +174,15 @@ function PortfolioOptimisers.plot_coskewness(pr::HighOrderPrior, rd::ReturnsResu
     nx = isnothing(rd.nx) ? (1:size(pr.sk, 1)) : rd.nx
     return PortfolioOptimisers.plot_coskewness(pr.sk, nx; kwargs...)
 end
-function PortfolioOptimisers.plot_coskewness(res::OptimisationResult; kwargs...)
+function PortfolioOptimisers.plot_coskewness(res::AbstractOptimisationResult; kwargs...)
     pr, nx = result_prior_view(res)
     if !(isa(pr, HighOrderPrior))
         throw(ArgumentError("`$(nameof(typeof(res)))` prior is not a `HighOrderPrior`; no coskewness available"))
     end
     return PortfolioOptimisers.plot_coskewness(pr, nx; kwargs...)
 end
-function PortfolioOptimisers.plot_coskewness(res::OptimisationResult, rd::ReturnsResult;
-                                             kwargs...)
+function PortfolioOptimisers.plot_coskewness(res::AbstractOptimisationResult,
+                                             rd::ReturnsResult; kwargs...)
     pr, nx = result_prior_view(res, rd.nx)
     if !(isa(pr, HighOrderPrior))
         throw(ArgumentError("`$(nameof(typeof(res)))` prior is not a `HighOrderPrior`; no coskewness available"))
@@ -230,7 +231,7 @@ function PortfolioOptimisers.plot_cokurtosis(pr::HighOrderPrior, rd::ReturnsResu
     return PortfolioOptimisers.plot_cokurtosis(pr, nx; heatmap = heatmap,
                                                reference = reference, kwargs...)
 end
-function PortfolioOptimisers.plot_cokurtosis(res::OptimisationResult;
+function PortfolioOptimisers.plot_cokurtosis(res::AbstractOptimisationResult;
                                              reference::Bool = true, kwargs...)
     pr, nx = result_prior_view(res)
     if !(isa(pr, HighOrderPrior))
@@ -238,8 +239,9 @@ function PortfolioOptimisers.plot_cokurtosis(res::OptimisationResult;
     end
     return PortfolioOptimisers.plot_cokurtosis(pr, nx; reference = reference, kwargs...)
 end
-function PortfolioOptimisers.plot_cokurtosis(res::OptimisationResult, rd::ReturnsResult;
-                                             reference::Bool = true, kwargs...)
+function PortfolioOptimisers.plot_cokurtosis(res::AbstractOptimisationResult,
+                                             rd::ReturnsResult; reference::Bool = true,
+                                             kwargs...)
     pr, nx = result_prior_view(res, rd.nx)
     if !(isa(pr, HighOrderPrior))
         throw(ArgumentError("`$(nameof(typeof(res)))` prior is not a `HighOrderPrior`; no cokurtosis available"))
@@ -321,17 +323,17 @@ end
 ## ────────────────────────────────────────────────────────────────────────────
 
 function PortfolioOptimisers.plot_eigenspectrum(sigma::MatNum;
-                                                N_obs::Option{<:Integer} = nothing,
+                                                n_obs::Option{<:Integer} = nothing,
                                                 reference::Bool = true, kwargs...)
     ev = eigvals(Symmetric(sigma))
     sorted_ev = sort(real.(ev); rev = true)
     N = length(sorted_ev)
 
     f = bar(1:N, sorted_ev; title = "Eigenspectrum", xlabel = "Component",
-            ylabel = "Eigenvalue", legend = reference && !isnothing(N_obs), kwargs...)
+            ylabel = "Eigenvalue", legend = reference && !isnothing(n_obs), kwargs...)
 
-    if reference && !isnothing(N_obs)
-        q = N / N_obs
+    if reference && !isnothing(n_obs)
+        q = N / n_obs
         s2 = tr(sigma) / N
         λ_plus = s2 * (1 + sqrt(q))^2
         hline!(f, [λ_plus]; label = "MP upper bound (λ₊=$(round(λ_plus; digits=4)))",

@@ -1,19 +1,19 @@
 ```@meta
-Description = "Gerber IQ covariance (a), public API of PortfolioOptimisers.jl: BaseGerberIQCovariance, GerberIQCovarianceAlgorithm, clamp_gerber_iq_n, …"
+Description = "Gerber IQ covariance (a), public API of PortfolioOptimisers.jl: AbstractBaseGerberIQCovariance, AbstractGerberIQCovarianceAlgorithm, clamp_gerber_iq_n, …"
 ```
 
 # Gerber IQ covariance (a)
 
 ```@docs
-BaseGerberIQCovariance
-GerberIQCovarianceAlgorithm
+AbstractBaseGerberIQCovariance
+AbstractGerberIQCovarianceAlgorithm
 clamp_gerber_iq_n
-GerberIQEpsilonEstimator
+AbstractGerberIQEpsilonEstimator
 SampleShapeGerberIQDelay
-GerberIQGammaEstimator
+AbstractGerberIQGammaEstimator
 AssetHalfLifeGerberIQRate
-GerberIQScalerEstimator
-GerberIQDecayEstimator
+AbstractGerberIQScalerEstimator
+AbstractGerberIQDecayEstimator
 AssetVolatilityGerberIQScaler
 ExpGerberIQDecay
 regenerate_decay

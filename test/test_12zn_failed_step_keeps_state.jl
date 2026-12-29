@@ -27,7 +27,7 @@ end
 Base.@kwdef struct LateVariance{C} <: PortfolioOptimisers.AbstractVarianceEstimator
     ce::C = SimpleVariance()
 end
-Base.@kwdef struct LateCoskewness{C} <: PortfolioOptimisers.CoskewnessEstimator
+Base.@kwdef struct LateCoskewness{C} <: PortfolioOptimisers.AbstractCoskewnessEstimator
     ce::C = Coskewness()
 end
 const LateMember = Union{LateCovariance, LateVariance, LateCoskewness}
@@ -119,7 +119,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
     @testset "Optimiser" begin
         for pe in (EmpiricalPrior(), EmpiricalPrior(; horizon = 1),
                    EmpiricalPrior(; ce = Covariance()),
-                   EmpiricalPrior(; me = PriorExpectedReturns(; rule = FoldOnStep())))
+                   EmpiricalPrior(; me = PriorExpectedReturns(; step_rule = FoldOnStep())))
             holds(InverseVolatility(; pe = pe), weights, rows, permuted, ArgumentError)
         end
         # The mean and the covariance of the kept prior too, which the weights hide.
@@ -140,7 +140,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         M = Matrix{Union{Missing, String}}(repeat(["x" "x" "y"], T))
         M[48:T, 1] .= "y"
         pnl = asset_panel([CategoricalPanelInput(; name = "issuer", vals = M,
-                                                 alg = ForwardPanelFill(; val = "none"))];
+                                                 fill = ForwardPanelFill(; val = "none"))];
                           amsk = trues(T, N), emsk = trues(T, N))
         rdp = ReturnsResult(; nx = nx, X = X, ts = ts, pnl = pnl)
         prows(r) = PO.port_opt_view(rdp, r, :)
@@ -150,7 +150,8 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
                                 ReturnsResult(; nx = nx[[3, 1, 2]], X = rd1.X, ts = rd1.ts,
                                               pnl = rd1.pnl))
         end
-        ce = BlockDiagonalCovariance(; group = "issuer", links = nothing, weak = nothing)
+        ce = BlockDiagonalCovariance(; group = "issuer", links = nothing,
+                                     min_group_cor = nothing)
         (; kept) = holds(InverseVolatility(; pe = EmpiricalPrior(; ce = ce)),
                          o -> moments(o.pe), prows, pbad, ArgumentError)
         @test size(PO.sample_buffer(kept.pe.cache)) == (49, N)
@@ -221,8 +222,8 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
                     split = true),
                    (; holidays = [(20, 2), (48, 2)], active = delisted, split = true))
         ew = (; decay = 0.9, min_obs = 3)
-        ces = (Covariance(; cvg = CoveragePolicy(; alg = DecayCoverage())),
-               Covariance(; cvg = CoveragePolicy(; alg = ResetCoverage())),
+        ces = (Covariance(; cvg = CoveragePolicy(; delist = DecayCoverage())),
+               Covariance(; cvg = CoveragePolicy(; delist = ResetCoverage())),
                ExpWeightedCovariance(; ew...),
                ExpWeightedCovariance(; ew..., holiday = ScaleHolidayPairs()),
                RegimeAdjustedExpWeightedCovariance(; ew..., hac_lags = 3,
@@ -235,7 +236,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
             for (t, i) in holidays
                 G[t, i] = NaN
             end
-            step(pe, r) = partial_fit!(pe, G[r, :]; active_mask = active[r, :])
+            step(pe, r) = partial_fit!(pe, G[r, :]; amsk = active[r, :])
             pe = EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = CoveragePolicy()),
                                 ce = LateCovariance(; ce = ce))
             (; kept, again) = holds(pe, read, nothing, (e, t) -> late(p -> step(p, t:t))(e),
@@ -264,7 +265,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         # The first member keeps every row for a fallback with a schedule, and it steps before
         # the member that throws.
         fb = TimeDependent([InverseVolatility()]; default = EqualWeighted())
-        ms = [OnlinePortfolioSelection(; alg = NewtonStep(), fb = fb), ms[2]]
+        ms = [OnlinePortfolioSelection(; rule = NewtonStep(), fb = fb), ms[2]]
         (; kept) = holds(Blend(; members = ms),
                          b -> (weights(b), fallback_rows(b.members[1])), rows,
                          (b, t) -> late(o -> partial_fit!(o, rows(t:t)))(b),
@@ -297,15 +298,15 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         for alg in (ExponentiatedGradient(), NewtonStep(), TopK(; k = 2),
                     ForecastReversion(; me = fme), ExpectationMaximisation(),
                     ConfidenceWeightedMeanReversion(), AdaptiveSubgradient(),
-                    FollowTheLeadingHistory(; alg = NewtonStep()),
+                    FollowTheLeadingHistory(; rule = NewtonStep()),
                     ExpertMixture(; experts = [NewtonStep(), ForecastReversion(; me = fme)]))
-            opt = OnlinePortfolioSelection(; alg = alg, strict = true)
+            opt = OnlinePortfolioSelection(; rule = alg, strict = true)
             (; kept) = holds(opt, weights, rows, gap, ArgumentError; warm = 4)
             @test PO.held_timestamps(kept) == ts[1:kept.cache.n]
         end
         # The head keeps every row for a fallback with a schedule.
         fb = TimeDependent([InverseVolatility()]; default = EqualWeighted())
-        opt = OnlinePortfolioSelection(; alg = NewtonStep(), strict = true, fb = fb)
+        opt = OnlinePortfolioSelection(; rule = NewtonStep(), strict = true, fb = fb)
         (; kept) = holds(opt, o -> (weights(o), fallback_rows(o)), rows, gap, ArgumentError;
                          warm = 4)
         @test fallback_rows(kept) == (X[1:7, :], ts[1:7])
@@ -332,7 +333,8 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         for (ce, ve) in
             ((thr(late_ce), SimpleVariance()), (thr(late_ce), ExpWeightedVariance()),
              (late_ce, early), (thr(Covariance()), LateVariance()))
-            pe = CrossSectionalFactorPrior(; minra = 5, factors = fac, ce = ce, ve = ve)
+            pe = CrossSectionalFactorPrior(; min_assets = 5, factors = fac, ce = ce,
+                                           ve = ve)
             holds(pe, read, crows, bad, InterruptException)
         end
     end
@@ -381,7 +383,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
                  (Pipeline(; steps = [EmpiricalPrior(), InverseVolatility()]),
                   p -> fit(p).ctx.opt.w), (Blend(; members = ms), weights),
                  (HighOrderPriorEstimator(), four),
-                 (EmpiricalPrior(; me = PriorExpectedReturns(; rule = FoldOnStep())),
+                 (EmpiricalPrior(; me = PriorExpectedReturns(; step_rule = FoldOnStep())),
                   moments))
         for (est, read) in cases
             step(e, r) = partial_fit!(e, rows(r))
@@ -415,7 +417,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         online(est) = PO.update_online_estimator(est)
         capped = online(Online(EmpiricalPrior(); max_history = 30))
         fb = TimeDependent([InverseVolatility()]; default = EqualWeighted())
-        head = OnlinePortfolioSelection(; alg = NewtonStep(), fb = fb)
+        head = OnlinePortfolioSelection(; rule = NewtonStep(), fb = fb)
         host(o) = (weights(o), copy(PO.held_timestamps(o)))
         cases = ((refits, moments), (online(Online(EmpiricalPrior())), moments),
                  (capped, moments),
@@ -587,7 +589,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         partial_fit!(d, mat(47:47))
         @test isequal(moments(d), before)
         # A prior that holds a prior keeps no chain of the earlier ones.
-        inner = EmpiricalPrior(; me = PriorExpectedReturns(; rule = FoldOnStep()))
+        inner = EmpiricalPrior(; me = PriorExpectedReturns(; step_rule = FoldOnStep()))
         p = foldl((e, t) -> partial_fit!(e, rows(t:t)), 41:45;
                   init = partial_fit!(inner, rows(1:40)))
         @test isnothing(p.cache.spare[1]) && !isnothing(p.cache.spare[2])
@@ -626,7 +628,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         @test isequal(cov(ce1), cov(partial_fit!(Covariance(), mat(1:23))))
         @test_throws DimensionMismatch PO.fold_spare(ce, nothing, X[1, 1:2])
         @test_throws DimensionMismatch PO.fold_spare(ce, nothing, mat(1:2);
-                                                     active_mask = trues(1, N))
+                                                     amsk = trues(1, N))
     end
 
     @testset "A counted fold reads the old pairs and writes the spare ones" begin
@@ -647,11 +649,11 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         for alg in (ResetCoverage(), DecayCoverage(), ExpireCoverage(5)),
             rule in (SharedRowVariance(), OwnRowVariance())
 
-            ce = Covariance(; cvg = CoveragePolicy(; alg = alg, pair_variance = rule))
+            ce = Covariance(; cvg = CoveragePolicy(; delist = alg, pair_variance = rule))
             for amsk in (nothing, active), first_shared in (false, true)
                 # A stream that starts with full rows makes the shared squares later.
                 Z = first_shared ? Y : vcat(Y[20:25, :], Y[1:(R - 6), :])
-                kw(t) = isnothing(amsk) ? (;) : (; active_mask = view(amsk, t, :))
+                kw(t) = isnothing(amsk) ? (;) : (; amsk = view(amsk, t, :))
                 one = partial_fit!(ce, view(Z, 1, :); kw(1)...)
                 alone, now, old = one, PO.copy_states(one), nothing
                 same, kept = true, true
@@ -711,11 +713,11 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
                    RegimeAdjustedExpWeightedCovariance(; hac...),
                    RegimeAdjustedExpWeightedCovariance(; hac..., cor_decay = 0.95,
                                                        holiday = ScaleHolidayPairs()))
-            row(t) = (view(G, t, :), (; active_mask = view(active, t, :)))
+            row(t) = (view(G, t, :), (; amsk = view(active, t, :)))
             in_place(c, t) = ((x, kw) = row(t); partial_fit!(c, x; kw...))
             # The pair holds the estimator and the one before it, which gives its arrays.
             spare((c, old), t) = ((x, kw) = row(t); (PO.fold_spare(c, old, x; kw...), c))
-            warm = partial_fit!(ce, G[1:60, :]; active_mask = active[1:60, :])
+            warm = partial_fit!(ce, G[1:60, :]; amsk = active[1:60, :])
             both = foldl(spare, 61:65; init = (warm, nothing))
             alone = foldl(in_place, 61:65; init = PO.copy_states(warm))
             extra = least_bytes(spare, both, 66:85) - least_bytes(in_place, alone, 66:85)

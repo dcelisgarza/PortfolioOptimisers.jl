@@ -14,7 +14,7 @@ using CovarianceEstimation: AnalyticalNonlinearShrinkage, BiweightMidcovariance,
 const CFW = PortfolioOptimisers
 
 # A decay over the rows that the fit reads, so it has no value before the data.
-struct DecayFitWeights <: CFW.DynamicAbstractWeights
+struct DecayFitWeights <: CFW.AbstractDynamicWeights
     r::Float64
 end
 function CFW.get_observation_weights(w::DecayFitWeights, X::AbstractMatrix; dims::Int = 1,
@@ -194,7 +194,7 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
         end
         # The clipped returns of a semi-covariance have the weights too.
         D = min.(X .- mean(X, aw; dims = 1), 0)
-        @test near(cov(Covariance(; ce = ls, w = aw, alg = SemiMoment()), X),
+        @test near(cov(Covariance(; ce = ls, w = aw, deviation = DownsideDeviation()), X),
                    package_cov(ls, D, w; mean = 0.0))
         # A composite passes the weights to the estimator that it holds.
         poc = PortfolioOptimisersCovariance(; ce = Covariance(; ce = ls))
@@ -302,7 +302,7 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
             @test all(isfinite, cor(ce, Xk; mean = m))
         end
         # The clipped returns of a semi-covariance are read about zero.
-        semi = Covariance(; ce = wb, alg = SemiMoment())
+        semi = Covariance(; ce = wb, deviation = DownsideDeviation())
         @test_throws "needs at least 4 here" cov(semi, last_rows(3))
         @test isnothing(CFW.assert_covariance_rows(wb, last_rows(4), nothing, 0.0))
         # The observations are the columns.
@@ -388,9 +388,9 @@ near(A, B; rtol = 1e-8) = isapprox(Matrix(A), Matrix(B); rtol = rtol)
             @test !near(S, cov(slot(ls), X); rtol = 1e-3)
         end
         # The second estimator of each pair has weights in its centre alone.
-        for (slot, centre) in ((e -> ShrunkExpectedReturns(; ce = e, alg = BayesStein()),
+        for (slot, centre) in ((e -> ShrunkExpectedReturns(; ce = e, shr = BayesStein()),
                                 ShrunkExpectedReturns(; me = SimpleExpectedReturns(; w = aw), ce = ls,
-                                                      alg = BayesStein())),
+                                                      shr = BayesStein())),
                                (e -> EquilibriumExpectedReturns(; ce = e), EquilibriumExpectedReturns(; ce = ls)))
             m = mean(factory(slot(ls), aw), X)
             @test isapprox(m, mean(factory(slot(gl), aw), X); rtol = 1e-10)

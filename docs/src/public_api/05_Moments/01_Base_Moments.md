@@ -27,9 +27,9 @@ mean(me::AbstractExpectedReturnsEstimator, state::SampleBufferState)
 
 ## Full and semi moments
 
-A moment other than the expected return can use every deviation from the target, `FullMoment`, or only the deviations below the target, `SemiMoment`. An estimator that has both forms takes one of these two types in its `alg` field.
+A moment other than the expected return can use every deviation from the target, `FullDeviation`, or only the deviations below the target, `DownsideDeviation`. An estimator that has both forms takes one of these two types in its `deviation` field.
 
 ```@docs
-FullMoment
-SemiMoment
+FullDeviation
+DownsideDeviation
 ```

@@ -255,7 +255,7 @@ When the hierarchy has more than one root candidate, this method adds a syntheti
 
 # Related
 
-  - [`DBHTRootMethod`](@ref)
+  - [`AbstractDBHTRootMethod`](@ref)
   - [`UniqueRoot`](@ref)
   - [`CliqueRoot`](@ref)
   - [`CliqHierarchyTree2s`](@ref)
@@ -304,7 +304,7 @@ This method adds no root clique. It joins two root candidates when they share tw
 
 # Related
 
-  - [`DBHTRootMethod`](@ref)
+  - [`AbstractDBHTRootMethod`](@ref)
   - [`EqualRoot`](@ref)
   - [`CliqueRoot`](@ref)
   - [`CliqHierarchyTree2s`](@ref)
@@ -332,7 +332,7 @@ function CliqueRoot(::EqualRoot, Root::VecNum, Pred::VecNum, Nc::Integer, A::Mat
     end
 end
 """
-    CliqHierarchyTree2s(Apm::MatNum, root::DBHTRootMethod = UniqueRoot())
+    CliqHierarchyTree2s(Apm::MatNum, root::AbstractDBHTRootMethod = UniqueRoot())
 
 Build the clique hierarchy and the bubble tree of a Maximal Planar Graph (MPG), as the Direct Bubble Hierarchical Tree (DBHT) method needs them.
 
@@ -365,7 +365,7 @@ The function builds the hierarchy of the 3-cliques and the tree of the bubbles f
 
 # Related
 
-  - [`DBHTRootMethod`](@ref)
+  - [`AbstractDBHTRootMethod`](@ref)
   - [`UniqueRoot`](@ref)
   - [`EqualRoot`](@ref)
   - [`DBHT`](@ref)
@@ -375,7 +375,7 @@ The function builds the hierarchy of the 3-cliques and the tree of the bubbles f
 
   - $(ref_dict[:NHPG]) Definition 2.2 for the interior, Definition 3.2 and Corollary 3.6 for `H`, and Definitions 4.3 and 5.1 for the bubbles and `H2`.
 """
-function CliqHierarchyTree2s(Apm::MatNum, root::DBHTRootMethod = UniqueRoot())
+function CliqHierarchyTree2s(Apm::MatNum, root::AbstractDBHTRootMethod = UniqueRoot())
     N = size(Apm, 1)::Int
     A = Apm .!= 0
     K3, E, clique = clique3(A)

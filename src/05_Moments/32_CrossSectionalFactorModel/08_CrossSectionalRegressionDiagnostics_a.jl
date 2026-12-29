@@ -1,6 +1,6 @@
 """
-    cs_estimation_mask_weights(B::Arr3Num, w::Nothing)
-    cs_estimation_mask_weights(B::Arr3Num, w::MatNum)
+    cross_sectional_estimation_mask_weights(B::Arr3Num, w::Nothing)
+    cross_sectional_estimation_mask_weights(B::Arr3Num, w::MatNum)
 
 Return the eligibility mask of a cross-sectional regression history, and the weights that go with it.
 
@@ -23,11 +23,11 @@ An asset enters the fit of an observation when every one of its exposures is fin
 
 # Related
 
-  - [`cs_gram`](@ref)
+  - [`cross_sectional_gram`](@ref)
   - [`exposure_vif`](@ref)
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
 """
-function cs_estimation_mask_weights(B::Arr3Num, ::Nothing)
+function cross_sectional_estimation_mask_weights(B::Arr3Num, ::Nothing)
     @argcheck(!isempty(B), IsEmptyError("B cannot be empty"))
     N, K, T = size(B)
     Tf = real(eltype(B))
@@ -46,7 +46,7 @@ function cs_estimation_mask_weights(B::Arr3Num, ::Nothing)
     end
     return mask, u
 end
-function cs_estimation_mask_weights(B::Arr3Num, w::MatNum)
+function cross_sectional_estimation_mask_weights(B::Arr3Num, w::MatNum)
     @argcheck(!isempty(B), IsEmptyError("B cannot be empty"))
     N, K, T = size(B)
     @argcheck(size(w, 1) == T && size(w, 2) == N,
@@ -70,7 +70,7 @@ function cs_estimation_mask_weights(B::Arr3Num, w::MatNum)
     return mask, u
 end
 """
-    cs_gram(B::Arr3Num, w::Option{<:MatNum} = nothing) -> Array{<:Real, 3}
+    cross_sectional_gram(B::Arr3Num, w::Option{<:MatNum} = nothing) -> Array{<:Real, 3}
 
 Return the weighted Gram history of a cross-sectional regression, one slice per observation.
 
@@ -91,7 +91,7 @@ Where:
 
 # Algorithm
 
- 1. Take the mask and the weights with [`cs_estimation_mask_weights`](@ref).
+ 1. Take the mask and the weights with [`cross_sectional_estimation_mask_weights`](@ref).
  2. For each observation and each pair of factors ``(k, l)`` with ``k \\le l``, sum ``u_{t,i} \\, B_{t,i,k} \\, B_{t,i,l}`` over the assets inside the mask.
  3. Copy each sum to the entry ``(l, k)``, so the slice is exactly symmetric. The kernel takes no square root, so a `Rational` history gives an exact Gram history.
 
@@ -114,7 +114,7 @@ Where:
 ```jldoctest
 julia> B = reshape([1.0, 1.0, 0.0, 1.0], 2, 2, 1);
 
-julia> cs_gram(B)
+julia> cross_sectional_gram(B)
 2×2×1 Array{Float64, 3}:
 [:, :, 1] =
  2.0  1.0
@@ -123,21 +123,21 @@ julia> cs_gram(B)
 
 # Related
 
-  - [`cs_estimation_mask_weights`](@ref)
+  - [`cross_sectional_estimation_mask_weights`](@ref)
   - [`exposure_vif`](@ref)
   - [`exposure_condition_number`](@ref)
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
 """
-function cs_gram(B::Arr3Num, w::Option{<:MatNum} = nothing)
-    _, u = cs_estimation_mask_weights(B, w)
-    return cs_gram_from_weights(B, u)
+function cross_sectional_gram(B::Arr3Num, w::Option{<:MatNum} = nothing)
+    _, u = cross_sectional_estimation_mask_weights(B, w)
+    return cross_sectional_gram_from_weights(B, u)
 end
 """
-    cs_gram_from_weights(B::Arr3Num, u::MatNum)
+    cross_sectional_gram_from_weights(B::Arr3Num, u::MatNum)
 
 Return the weighted Gram history from a mask that a caller has already resolved.
 
-[`cs_gram`](@ref) resolves the mask itself and calls this method. A diagnostic that has already built its own weights, such as one that also excludes a pair whose residual is not finite, calls this method instead. It then resolves the mask once rather than twice.
+[`cross_sectional_gram`](@ref) resolves the mask itself and calls this method. A diagnostic that has already built its own weights, such as one that also excludes a pair whose residual is not finite, calls this method instead. It then resolves the mask once rather than twice.
 
 # Arguments
 
@@ -150,10 +150,10 @@ Return the weighted Gram history from a mask that a caller has already resolved.
 
 # Related
 
-  - [`cs_gram`](@ref)
-  - [`cs_estimation_mask_weights`](@ref)
+  - [`cross_sectional_gram`](@ref)
+  - [`cross_sectional_estimation_mask_weights`](@ref)
 """
-function cs_gram_from_weights(B::Arr3Num, u::MatNum)
+function cross_sectional_gram_from_weights(B::Arr3Num, u::MatNum)
     N, K, T = size(B)
     Tf = promote_type(real(eltype(B)), real(eltype(u)))
     G = zeros(Tf, K, K, T)
@@ -169,7 +169,7 @@ function cs_gram_from_weights(B::Arr3Num, u::MatNum)
     return G
 end
 """
-    cs_gram_inverse_diagonal(G::Arr3Num) -> Matrix{<:Real}
+    cross_sectional_gram_inverse_diagonal(G::Arr3Num) -> Matrix{<:Real}
 
 Return the diagonal of the inverse of every slice of a Gram history.
 
@@ -179,7 +179,7 @@ A design identifies coefficient ``k`` when the unit vector ``\\boldsymbol{e}_{k}
 
 The diagonal is the only part any diagnostic of this file reads. The variance inflation factor multiplies it by the diagonal of the slice itself, and the standard error of a factor return scales it by the residual variance.
 
-A Gram matrix formed in floating point squares the condition number of the weighted design, so its rank test drops a direction from a design condition number of about ``10^{8}``, where [`cross_sectional_rank`](@ref) keeps every column up to about ``10^{14} / K``. So a diagnostic that holds the design reads it through [`cs_inverse_diagonal!`](@ref) instead, at the rank of the fit. This verb is for a caller that holds only the Gram history.
+A Gram matrix formed in floating point squares the condition number of the weighted design, so its rank test drops a direction from a design condition number of about ``10^{8}``, where [`cross_sectional_rank`](@ref) keeps every column up to about ``10^{14} / K``. So a diagnostic that holds the design reads it through [`cross_sectional_inverse_diagonal!`](@ref) instead, at the rank of the fit. This verb is for a caller that holds only the Gram history.
 
 # Mathematical definition
 
@@ -208,13 +208,13 @@ Where:
 
 # Related
 
-  - [`cs_gram`](@ref)
-  - [`cs_gram_slice!`](@ref)
-  - [`cs_inverse_diagonal!`](@ref)
+  - [`cross_sectional_gram`](@ref)
+  - [`cross_sectional_gram_slice!`](@ref)
+  - [`cross_sectional_inverse_diagonal!`](@ref)
   - [`exposure_vif`](@ref)
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
 """
-function cs_gram_inverse_diagonal(G::Arr3Num)
+function cross_sectional_gram_inverse_diagonal(G::Arr3Num)
     T = size(G, 3)
     K = size(G, 1)
     # A decomposition leaves a `Rational` type, as a square root does.
@@ -222,17 +222,17 @@ function cs_gram_inverse_diagonal(G::Arr3Num)
     D = Matrix{Tf}(undef, T, K)
     Gt = Matrix{Tf}(undef, K, K)
     for t in 1:T
-        cs_gram_slice!(Gt, G, t)
-        cs_gram_inverse_diagonal!(D, Gt, t)
+        cross_sectional_gram_slice!(Gt, G, t)
+        cross_sectional_gram_inverse_diagonal!(D, Gt, t)
     end
     return D
 end
 """
-    cs_gram_slice!(Gt::AbstractMatrix, G::Arr3Num, t::Integer)
+    cross_sectional_gram_slice!(Gt::AbstractMatrix, G::Arr3Num, t::Integer)
 
 Copy one slice of a Gram history into a working matrix.
 
-The verbs that read a Gram history read a slice: [`cs_gram_inverse_diagonal`](@ref), [`cs_regression_t_stats`](@ref) when its caller supplies `G`, and [`exposure_condition_number`](@ref). Each needs it as a matrix of one concrete element type, and each reuses one buffer across the observations rather than allocating one per slice.
+The verbs that read a Gram history read a slice: [`cross_sectional_gram_inverse_diagonal`](@ref), [`cross_sectional_regression_t_stats`](@ref) when its caller supplies `G`, and [`exposure_condition_number`](@ref). Each needs it as a matrix of one concrete element type, and each reuses one buffer across the observations rather than allocating one per slice.
 
 # Arguments
 
@@ -246,11 +246,11 @@ The verbs that read a Gram history read a slice: [`cs_gram_inverse_diagonal`](@r
 
 # Related
 
-  - [`cs_gram`](@ref)
-  - [`cs_gram_inverse_diagonal`](@ref)
+  - [`cross_sectional_gram`](@ref)
+  - [`cross_sectional_gram_inverse_diagonal`](@ref)
   - [`exposure_condition_number`](@ref)
 """
-function cs_gram_slice!(Gt::AbstractMatrix, G::Arr3Num, t::Integer)::Nothing
+function cross_sectional_gram_slice!(Gt::AbstractMatrix, G::Arr3Num, t::Integer)::Nothing
     Tf = eltype(Gt)
     for l in axes(Gt, 2), k in axes(Gt, 1)
         Gt[k, l] = Tf(G[k, l, t])
@@ -258,12 +258,12 @@ function cs_gram_slice!(Gt::AbstractMatrix, G::Arr3Num, t::Integer)::Nothing
     return nothing
 end
 """
-    cs_inverse_diagonal!(D::AbstractMatrix, Dt::MatNum, t::Integer,
+    cross_sectional_inverse_diagonal!(D::AbstractMatrix, Dt::MatNum, t::Integer,
                          Pt::Option{<:AbstractMatrix} = nothing)
 
 Write the diagonal of the inverse Gram matrix of one weighted design into the answer, at the rank of the fit.
 
-The Gram matrix of the design ``\\mathbf{D}_{t} = \\mathbf{U} \\mathbf{\\Sigma} \\mathbf{V}^{\\intercal}`` is ``\\mathbf{V} \\mathbf{\\Sigma}^{2} \\mathbf{V}^{\\intercal}``, so its inverse is the sum over the singular directions of ``\\boldsymbol{v}_{i} \\boldsymbol{v}_{i}^{\\intercal} / \\sigma_{i}^{2}``. The verb keeps the first `r` directions, where `r` is the rank that [`cross_sectional_rank`](@ref) reads, the rank test of the fit. So the answer is the inverse of a full-rank design, and the pseudo-inverse of a collinear one on each coefficient the design identifies. A coefficient whose unit vector the dropped directions hold by more than the square root of the machine epsilon is not identified, and its entry is `Inf`. [`cs_gram_inverse_diagonal`](@ref) states the rule.
+The Gram matrix of the design ``\\mathbf{D}_{t} = \\mathbf{U} \\mathbf{\\Sigma} \\mathbf{V}^{\\intercal}`` is ``\\mathbf{V} \\mathbf{\\Sigma}^{2} \\mathbf{V}^{\\intercal}``, so its inverse is the sum over the singular directions of ``\\boldsymbol{v}_{i} \\boldsymbol{v}_{i}^{\\intercal} / \\sigma_{i}^{2}``. The verb keeps the first `r` directions, where `r` is the rank that [`cross_sectional_rank`](@ref) reads, the rank test of the fit. So the answer is the inverse of a full-rank design, and the pseudo-inverse of a collinear one on each coefficient the design identifies. A coefficient whose unit vector the dropped directions hold by more than the square root of the machine epsilon is not identified, and its entry is `Inf`. [`cross_sectional_gram_inverse_diagonal`](@ref) states the rule.
 
 The verb reads the design rather than its Gram matrix, because a Gram matrix formed in floating point squares the condition number. On a design whose condition number lies between about ``10^{8}`` and ``10^{14} / K``, the fit solves at full rank, and a test on the Gram matrix would drop a direction that the fit kept.
 
@@ -274,9 +274,9 @@ The count of the kept directions is the numeric rank of the design. The standard
 # Arguments
 
   - `D`: Answer `observations × factors`, written in place.
-  - `Dt`: Weighted design of the observation, `eligible assets × factors`, from [`cs_design_slice`](@ref).
+  - `Dt`: Weighted design of the observation, `eligible assets × factors`, from [`cross_sectional_design_slice`](@ref).
   - `t`: Observation to write.
-  - `Pt`: The change of the observation from [`cs_regression_data`](@ref), or `nothing` when it has none.
+  - `Pt`: The change of the observation from [`cross_sectional_regression_data`](@ref), or `nothing` when it has none.
 
 # Returns
 
@@ -284,14 +284,14 @@ The count of the kept directions is the numeric rank of the design. The standard
 
 # Related
 
-  - [`cs_gram_inverse_diagonal`](@ref)
-  - [`cs_gram_inverse_diagonal!`](@ref)
-  - [`cs_design_slice`](@ref)
+  - [`cross_sectional_gram_inverse_diagonal`](@ref)
+  - [`cross_sectional_gram_inverse_diagonal!`](@ref)
+  - [`cross_sectional_design_slice`](@ref)
   - [`cross_sectional_rank`](@ref)
   - [`unseen_member_design`](@ref)
 """
-function cs_inverse_diagonal!(D::AbstractMatrix, Dt::MatNum, t::Integer,
-                              Pt::Option{<:AbstractMatrix} = nothing)::Int
+function cross_sectional_inverse_diagonal!(D::AbstractMatrix, Dt::MatNum, t::Integer,
+                                           Pt::Option{<:AbstractMatrix} = nothing)::Int
     Tf = eltype(D)
     K = size(Dt, 2)
     r = cross_sectional_rank(Dt)
@@ -299,15 +299,15 @@ function cs_inverse_diagonal!(D::AbstractMatrix, Dt::MatNum, t::Integer,
     F = iszero(r) ? nothing : LinearAlgebra.svd(Dt; full = true)
     V = isnothing(F) ? Matrix{Tf}(LinearAlgebra.I, K, K) : F.V
     lam = isnothing(F) ? zeros(Tf, K) : inv.(Tf.(F.S) .^ 2)
-    return cs_write_inverse_diagonal!(D, t, isnothing(Pt) ? V : Pt * V, lam, r)
+    return cross_sectional_write_inverse_diagonal!(D, t, isnothing(Pt) ? V : Pt * V, lam, r)
 end
 """
-    cs_gram_inverse_diagonal!(D::AbstractMatrix, Gt::AbstractMatrix, t::Integer,
+    cross_sectional_gram_inverse_diagonal!(D::AbstractMatrix, Gt::AbstractMatrix, t::Integer,
                               Pt::Option{<:AbstractMatrix} = nothing)
 
 Write the diagonal of the inverse of one Gram slice into the answer.
 
-The verb is [`cs_inverse_diagonal!`](@ref) for a caller that holds the Gram slice alone. It drops a direction whose singular value falls under the tolerance ``\\tau`` of [`cs_gram_inverse_diagonal`](@ref), which is a test at the scale of the square of the condition number of the design.
+The verb is [`cross_sectional_inverse_diagonal!`](@ref) for a caller that holds the Gram slice alone. It drops a direction whose singular value falls under the tolerance ``\\tau`` of [`cross_sectional_gram_inverse_diagonal`](@ref), which is a test at the scale of the square of the condition number of the design.
 
 # Arguments
 
@@ -322,22 +322,23 @@ The verb is [`cs_inverse_diagonal!`](@ref) for a caller that holds the Gram slic
 
 # Related
 
-  - [`cs_gram_inverse_diagonal`](@ref)
-  - [`cs_inverse_diagonal!`](@ref)
-  - [`cs_gram_slice!`](@ref)
+  - [`cross_sectional_gram_inverse_diagonal`](@ref)
+  - [`cross_sectional_inverse_diagonal!`](@ref)
+  - [`cross_sectional_gram_slice!`](@ref)
 """
-function cs_gram_inverse_diagonal!(D::AbstractMatrix, Gt::AbstractMatrix, t::Integer,
-                                   Pt::Option{<:AbstractMatrix} = nothing)::Int
+function cross_sectional_gram_inverse_diagonal!(D::AbstractMatrix, Gt::AbstractMatrix,
+                                                t::Integer,
+                                                Pt::Option{<:AbstractMatrix} = nothing)::Int
     Tf = eltype(D)
     F = LinearAlgebra.svd(Gt)
     tol = minimum(size(Gt)) * eps(Tf) * maximum(F.S)
     # The singular values fall, so the directions over the tolerance lead.
     r = count(>(tol), F.S)
-    return cs_write_inverse_diagonal!(D, t, isnothing(Pt) ? F.V : Pt * F.V, inv.(Tf.(F.S)),
-                                      r)
+    return cross_sectional_write_inverse_diagonal!(D, t, isnothing(Pt) ? F.V : Pt * F.V,
+                                                   inv.(Tf.(F.S)), r)
 end
 """
-    cs_write_inverse_diagonal!(D::AbstractMatrix, t::Integer, V::AbstractMatrix,
+    cross_sectional_write_inverse_diagonal!(D::AbstractMatrix, t::Integer, V::AbstractMatrix,
                                lam::AbstractVector, r::Integer)
 
 Write the diagonal of an inverse, given its eigenvectors and the reciprocals of its eigenvalues, into the answer.
@@ -358,11 +359,12 @@ The first `r` directions are kept, and the others span the null space. A coeffic
 
 # Related
 
-  - [`cs_inverse_diagonal!`](@ref)
-  - [`cs_gram_inverse_diagonal!`](@ref)
+  - [`cross_sectional_inverse_diagonal!`](@ref)
+  - [`cross_sectional_gram_inverse_diagonal!`](@ref)
 """
-function cs_write_inverse_diagonal!(D::AbstractMatrix, t::Integer, V::AbstractMatrix,
-                                    lam::AbstractVector, r::Integer)::Int
+function cross_sectional_write_inverse_diagonal!(D::AbstractMatrix, t::Integer,
+                                                 V::AbstractMatrix, lam::AbstractVector,
+                                                 r::Integer)::Int
     Tf = eltype(D)
     # The share of a coordinate that the null directions hold is round-off when the design
     # identifies the coefficient, and of order one when it does not.
@@ -386,7 +388,7 @@ function cs_write_inverse_diagonal!(D::AbstractMatrix, t::Integer, V::AbstractMa
     return r
 end
 """
-    cs_design_slice(B::Arr3Num, u::MatNum, t::Integer, ::Type{T})
+    cross_sectional_design_slice(B::Arr3Num, u::MatNum, t::Integer, ::Type{T})
 
 Return the weighted design of one observation, over the pairs of positive weight.
 
@@ -405,12 +407,13 @@ The rows are the eligible assets of the observation, each scaled by the square r
 
 # Related
 
-  - [`cs_inverse_diagonal!`](@ref)
-  - [`cs_score_regressors`](@ref)
+  - [`cross_sectional_inverse_diagonal!`](@ref)
+  - [`cross_sectional_score_regressors`](@ref)
   - [`exposure_vif`](@ref)
   - [`exposure_condition_number`](@ref)
 """
-function cs_design_slice(B::Arr3Num, u::MatNum, t::Integer, ::Type{T}) where {T}
+function cross_sectional_design_slice(B::Arr3Num, u::MatNum, t::Integer,
+                                      ::Type{T}) where {T}
     idx = findall(i -> u[t, i] > zero(u[t, i]), axes(B, 1))
     Dt = Matrix{T}(undef, length(idx), size(B, 2))
     for k in axes(Dt, 2), j in eachindex(idx)
@@ -423,7 +426,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The lag-aligned history that a cross-sectional diagnostic reads off a factor model block.
 
-This type is an implementation detail and is not intended for direct use. [`cs_regression_data`](@ref) makes it. The block methods of the regression and exposure diagnostics read it.
+This type is an implementation detail and is not intended for direct use. [`cross_sectional_regression_data`](@ref) makes it. The block methods of the regression and exposure diagnostics read it.
 
 # Fields
 
@@ -431,7 +434,7 @@ $(DocStringExtensions.FIELDS)
 
 # Related
 
-  - [`cs_regression_data`](@ref)
+  - [`cross_sectional_regression_data`](@ref)
   - [`ChangedDesign`](@ref)
 """
 @concrete struct RegressionHistory
@@ -461,7 +464,7 @@ $(DocStringExtensions.FIELDS)
     dc
 end
 """
-    cs_regression_data(csfm::CrossSectionalFactorModel) -> RegressionHistory
+    cross_sectional_regression_data(csfm::CrossSectionalFactorModel) -> RegressionHistory
 
 Return the lag-aligned regression history a cross-sectional diagnostic reads off a factor model block.
 
@@ -471,7 +474,7 @@ Every block method of this file starts here. The verb trims the exposures at the
 
  1. Refuse a block that carries no exposure history, or no cross-sectional fit.
  2. Trim the exposure history at the tail by `csfm.lag`, and the factor returns, the residuals and the regression weights at the head by the same count.
- 3. Map the exposures onto the design of the regression with [`cs_regression_design`](@ref): onto the reduced axis when `csfm.fcb` is set, changed under the Unseen Member rule `csfm.unseen`, and without the observed factors that `csfm.fx` states. The factor returns `csr.f` are already on that axis.
+ 3. Map the exposures onto the design of the regression with [`cross_sectional_regression_design`](@ref): onto the reduced axis when `csfm.fcb` is set, changed under the Unseen Member rule `csfm.unseen`, and without the observed factors that `csfm.fx` states. The factor returns `csr.f` are already on that axis.
 
 # Arguments
 
@@ -484,7 +487,7 @@ Every block method of this file starts here. The verb trims the exposures at the
 
 # Returns
 
-  - `data::RegressionHistory`: The lag-aligned exposures, factor returns, residuals and regression weights, on the design of the regression, the `t => P_t` pairs of [`unseen_member_design`](@ref) on the rows of the answer, and the lag-aligned dropped-column mask of the fit. `w` is `nothing` when the block carries no regression weight history, and `dc` is `nothing` when the fit states no mask. [`cs_dropped_design`](@ref) composes the mask with the pairs.
+  - `data::RegressionHistory`: The lag-aligned exposures, factor returns, residuals and regression weights, on the design of the regression, the `t => P_t` pairs of [`unseen_member_design`](@ref) on the rows of the answer, and the lag-aligned dropped-column mask of the fit. `w` is `nothing` when the block carries no regression weight history, and `dc` is `nothing` when the fit states no mask. [`cross_sectional_dropped_design`](@ref) composes the mask with the pairs.
 
 # Validation
 
@@ -495,22 +498,22 @@ Every block method of this file starts here. The verb trims the exposures at the
   - [`RegressionHistory`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
   - [`reduce_exposures`](@ref)
-  - [`cs_regression_design`](@ref)
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_design`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
 """
-function cs_regression_data(csfm::CrossSectionalFactorModel)
-    return cs_regression_data(csfm, csfm.Ms, csfm.csr)
+function cross_sectional_regression_data(csfm::CrossSectionalFactorModel)
+    return cross_sectional_regression_data(csfm, csfm.Ms, csfm.csr)
 end
-function cs_regression_data(::CrossSectionalFactorModel, ::Nothing,
-                            ::Option{<:CrossSectionalRegression})
+function cross_sectional_regression_data(::CrossSectionalFactorModel, ::Nothing,
+                                         ::Option{<:CrossSectionalRegression})
     return throw(IsNothingError("Ms cannot be nothing: a cross-sectional regression diagnostic reads the exposure history of the block"))
 end
-function cs_regression_data(::CrossSectionalFactorModel, ::Arr3Num, ::Nothing)
+function cross_sectional_regression_data(::CrossSectionalFactorModel, ::Arr3Num, ::Nothing)
     return throw(IsNothingError("csr cannot be nothing: a cross-sectional regression diagnostic reads the factor returns and the residuals of the block"))
 end
-function cs_regression_data(csfm::CrossSectionalFactorModel, Ms::Arr3Num,
-                            csr::CrossSectionalRegression)
-    lag = cs_regression_lag(csfm.lag)
+function cross_sectional_regression_data(csfm::CrossSectionalFactorModel, Ms::Arr3Num,
+                                         csr::CrossSectionalRegression)
+    lag = cross_sectional_regression_lag(csfm.lag)
     T = size(Ms, 3)
     @argcheck(T > lag,
               DimensionMismatch("Ms ($T observations) must carry more observations than lag ($lag)"))
@@ -518,17 +521,17 @@ function cs_regression_data(csfm::CrossSectionalFactorModel, Ms::Arr3Num,
     rows = (lag + 1):size(csr.f, 1)
     f = csr.f[rows, :]
     eps = csr.eps[rows, :]
-    w = cs_lagged_rows(csfm.rw, rows)
-    rd = cs_regression_design(csfm.fcb, csfm.unseen, B, w,
-                              isnothing(csfm.fx) ? 0 : size(csfm.fx, 2))
+    w = cross_sectional_lagged_rows(csfm.rw, rows)
+    rd = cross_sectional_regression_design(csfm.fcb, csfm.unseen, B, w,
+                                           isnothing(csfm.fx) ? 0 : size(csfm.fx, 2))
     @argcheck(size(rd.B, 2) == size(f, 2),
               DimensionMismatch("the regression of the block ran on $(size(rd.B, 2)) factors, the reduced axis less the observed ones, and csr.f carries $(size(f, 2)). A block states csr.f on the axis the fit estimated, which is the reduced axis under a family re-basis"))
     return RegressionHistory(rd.B, f, eps, w, rd.P,
                              nothing_scalar_array_getindex_odd_order(csr.dc, rows, :))
 end
 """
-    cs_regression_lag(lag::Nothing)
-    cs_regression_lag(lag::Integer)
+    cross_sectional_regression_lag(lag::Nothing)
+    cross_sectional_regression_lag(lag::Integer)
 
 Return the exposure lag of a factor model block as a count.
 
@@ -545,17 +548,17 @@ A block whose `lag` is `nothing` has no lag, so the verb answers `0` for it and 
 # Related
 
   - [`CrossSectionalFactorModel`](@ref)
-  - [`cs_regression_data`](@ref)
+  - [`cross_sectional_regression_data`](@ref)
 """
-function cs_regression_lag(::Nothing)::Int
+function cross_sectional_regression_lag(::Nothing)::Int
     return 0
 end
-function cs_regression_lag(lag::Integer)::Int
+function cross_sectional_regression_lag(lag::Integer)::Int
     return Int(lag)
 end
 """
-    cs_lagged_rows(A::Nothing, rows)
-    cs_lagged_rows(A::MatNum, rows)
+    cross_sectional_lagged_rows(A::Nothing, rows)
+    cross_sectional_lagged_rows(A::MatNum, rows)
 
 Trim a per-asset history at the head, keeping the rows a lag alignment leaves.
 
@@ -570,23 +573,23 @@ Trim a per-asset history at the head, keeping the rows a lag alignment leaves.
 
 # Related
 
-  - [`cs_regression_data`](@ref)
+  - [`cross_sectional_regression_data`](@ref)
 """
-function cs_lagged_rows(::Nothing, args...)::Nothing
+function cross_sectional_lagged_rows(::Nothing, args...)::Nothing
     return nothing
 end
-function cs_lagged_rows(A::MatNum, rows)
+function cross_sectional_lagged_rows(A::MatNum, rows)
     return A[rows, :]
 end
 """
-    cs_regression_design(fcb::Nothing, rule::AbstractUnseenMemberRule, B::Arr3Num,
+    cross_sectional_regression_design(fcb::Nothing, rule::AbstractUnseenMemberRule, B::Arr3Num,
                          w::Option{<:MatNum}, no::Integer) -> ChangedDesign
-    cs_regression_design(fcb::FactorFamilyBasis, rule::AbstractUnseenMemberRule, B::Arr3Num,
+    cross_sectional_regression_design(fcb::FactorFamilyBasis, rule::AbstractUnseenMemberRule, B::Arr3Num,
                          w::Option{<:MatNum}, no::Integer) -> ChangedDesign
 
 Map a lag-aligned exposure history onto the design the cross-sectional regression ran on.
 
-A block that carries a family re-basis has a rank-deficient design on the raw axis, because every constrained family sums to zero, so the regression ran on the reduced axis, and the diagnostics answer there too. The basis has the rows of the exposure history, and [`cs_regression_data`](@ref) trimmed the exposures at the tail, so the verb slices the basis to the rows of `B` before the basis maps the exposures. A block that carries no re-basis is already on its own axis. The observed factors are the last `no` columns of either axis, and the regression did not estimate them, so the verb drops them.
+A block that carries a family re-basis has a rank-deficient design on the raw axis, because every constrained family sums to zero, so the regression ran on the reduced axis, and the diagnostics answer there too. The basis has the rows of the exposure history, and [`cross_sectional_regression_data`](@ref) trimmed the exposures at the tail, so the verb slices the basis to the rows of `B` before the basis maps the exposures. A block that carries no re-basis is already on its own axis. The observed factors are the last `no` columns of either axis, and the regression did not estimate them, so the verb drops them.
 
 At an observation with an Unseen Member, the fit regressed on the reduced exposures times a change ``\\mathbf{P}_{t}``, so the verb changes the design with [`unseen_member_design`](@ref) under the rule of the block. The sample of each observation is its pairs of positive regression weight, as in the fit. The observed factors are not in a family, so the verb keeps the block of ``\\mathbf{P}_{t}`` on the estimated factors.
 
@@ -608,27 +611,28 @@ At an observation with an Unseen Member, the fit regressed on the reduced exposu
   - [`FactorFamilyBasis`](@ref)
   - [`reduce_exposures`](@ref)
   - [`unseen_member_design`](@ref)
-  - [`cs_regression_data`](@ref)
+  - [`cross_sectional_regression_data`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function cs_regression_design(::Nothing, ::AbstractUnseenMemberRule, B::Arr3Num,
-                              ::Option{<:MatNum}, no::Integer)
+function cross_sectional_regression_design(::Nothing, ::AbstractUnseenMemberRule,
+                                           B::Arr3Num, ::Option{<:MatNum}, no::Integer)
     return ChangedDesign(B[:, 1:(size(B, 2) - no), :], ())
 end
-function cs_regression_design(fcb::FactorFamilyBasis, rule::AbstractUnseenMemberRule,
-                              B::Arr3Num, w::Option{<:MatNum}, no::Integer)
+function cross_sectional_regression_design(fcb::FactorFamilyBasis,
+                                           rule::AbstractUnseenMemberRule, B::Arr3Num,
+                                           w::Option{<:MatNum}, no::Integer)
     fb = factor_basis_slice(fcb, axes(B, 3))
-    u = cs_estimation_weights_only(w, size(B, 3), size(B, 1), real(eltype(B)))
+    u = cross_sectional_estimation_weights_only(w, size(B, 3), size(B, 1), real(eltype(B)))
     ud = unseen_member_design(rule, fb, B, reduce_exposures(fb, B), u)
     ke = 1:(size(ud.Z, 2) - no)
     return ChangedDesign(ud.Z[:, ke, :], map(p -> first(p) => last(p)[ke, ke], ud.P))
 end
 """
-    cs_diagnostic_mask_weights(B::Arr3Num, eps::MatNum, w::Option{<:MatNum})
+    cross_sectional_diagnostic_mask_weights(B::Arr3Num, eps::MatNum, w::Option{<:MatNum})
 
 Return the eligibility mask of a cross-sectional regression diagnostic, and the weights that go with it.
 
-A diagnostic of the fit reads the residual of every pair it counts, so a pair whose residual is not finite leaves the mask on top of the rule [`cs_estimation_mask_weights`](@ref) states. Every block method of this file resolves this mask before it calls the method that reads the arrays. So an answer from a block reproduces the fit rather than the exposure history alone.
+A diagnostic of the fit reads the residual of every pair it counts, so a pair whose residual is not finite leaves the mask on top of the rule [`cross_sectional_estimation_mask_weights`](@ref) states. Every block method of this file resolves this mask before it calls the method that reads the arrays. So an answer from a block reproduces the fit rather than the exposure history alone.
 
 # Arguments
 
@@ -647,13 +651,14 @@ A diagnostic of the fit reads the residual of every pair it counts, so a pair wh
 
 # Related
 
-  - [`cs_estimation_mask_weights`](@ref)
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_estimation_mask_weights`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
 """
-function cs_diagnostic_mask_weights(B::Arr3Num, eps::MatNum, w::Option{<:MatNum})
+function cross_sectional_diagnostic_mask_weights(B::Arr3Num, eps::MatNum,
+                                                 w::Option{<:MatNum})
     @argcheck(size(eps, 1) == size(B, 3) && size(eps, 2) == size(B, 1),
               DimensionMismatch("eps ($(size(eps, 1))×$(size(eps, 2))) must match B ($(size(B, 1)) assets, $(size(B, 3)) observations)"))
-    mask, u = cs_estimation_mask_weights(B, w)
+    mask, u = cross_sectional_estimation_mask_weights(B, w)
     for i in axes(mask, 2), t in axes(mask, 1)
         if mask[t, i] && !isfinite(eps[t, i])
             mask[t, i] = false
@@ -663,7 +668,7 @@ function cs_diagnostic_mask_weights(B::Arr3Num, eps::MatNum, w::Option{<:MatNum}
     return mask, u
 end
 """
-    cs_regression_t_stats(
+    cross_sectional_regression_t_stats(
         B::Arr3Num,
         f::MatNum,
         eps::MatNum,
@@ -671,7 +676,7 @@ end
         G::Option{<:Arr3Num} = nothing,
         P = ()
     ) -> Matrix{<:Real}
-    cs_regression_t_stats(csfm::CrossSectionalFactorModel) -> FactorDiagnosticResult
+    cross_sectional_regression_t_stats(csfm::CrossSectionalFactorModel) -> FactorDiagnosticResult
 
 Return the t-statistic of every factor return, one row per observation.
 
@@ -691,8 +696,8 @@ t_{t,k} &= \\frac{f_{t,k}}{\\mathrm{SE}_{t,k}}\\,,\\\\
 Where:
 
   - ``f_{t,k}``: Factor return of factor ``k`` at observation ``t``, which is the coefficient of the cross-sectional fit.
-  - ``\\mathbf{G}_{t}``: Gram matrix of observation ``t``, which [`cs_gram`](@ref) defines.
-  - ``(\\mathbf{G}_{t}^{-1})_{kk}``: Diagonal of the inverse of ``\\mathbf{G}_{t}``, which [`cs_gram_inverse_diagonal`](@ref) defines. On a collinear slice it is the diagonal of the pseudo-inverse for a coefficient the design identifies, and `Inf` for another. At an observation with an Unseen Member it is the diagonal of ``\\mathbf{P}_{t} \\mathbf{G}_{t}^{+} \\mathbf{P}_{t}^{\\intercal}``, which [`cs_inverse_diagonal!`](@ref) states, because the factor returns are ``\\mathbf{P}_{t}`` times the coefficients of the changed design.
+  - ``\\mathbf{G}_{t}``: Gram matrix of observation ``t``, which [`cross_sectional_gram`](@ref) defines.
+  - ``(\\mathbf{G}_{t}^{-1})_{kk}``: Diagonal of the inverse of ``\\mathbf{G}_{t}``, which [`cross_sectional_gram_inverse_diagonal`](@ref) defines. On a collinear slice it is the diagonal of the pseudo-inverse for a coefficient the design identifies, and `Inf` for another. At an observation with an Unseen Member it is the diagonal of ``\\mathbf{P}_{t} \\mathbf{G}_{t}^{+} \\mathbf{P}_{t}^{\\intercal}``, which [`cross_sectional_inverse_diagonal!`](@ref) states, because the factor returns are ``\\mathbf{P}_{t}`` times the coefficients of the changed design.
   - ``r_{t}``: Numeric rank of the weighted design of observation ``t``, which [`cross_sectional_rank`](@ref) reads as the fit reads it. It is ``K`` on a full-rank design. The residuals of a collinear fit span ``n_{t} - r_{t}`` dimensions, so the unbiased variance divides by that count.
   - ``u_{t,i}``: Resolved regression weight of asset ``i`` at observation ``t``, zero outside the mask.
   - ``\\varepsilon_{t,i}``: Residual of asset ``i`` at observation ``t``.
@@ -701,8 +706,8 @@ Where:
 
 # Algorithm
 
- 1. Resolve the mask and the weights with [`cs_diagnostic_mask_weights`](@ref), which also excludes a pair whose residual is not finite.
- 2. Take the diagonal of the inverse Gram matrix and the rank of every observation with [`cs_slice_inverse_diagonal!`](@ref), mapped by the change of the observation in `P` when it has one. Without `G` it reads the weighted design of the observation, so the rank and the inverse are those of the fit. With `G` it reads the slice of `G`.
+ 1. Resolve the mask and the weights with [`cross_sectional_diagnostic_mask_weights`](@ref), which also excludes a pair whose residual is not finite.
+ 2. Take the diagonal of the inverse Gram matrix and the rank of every observation with [`cross_sectional_slice_inverse_diagonal!`](@ref), mapped by the change of the observation in `P` when it has one. Without `G` it reads the weighted design of the observation, so the rank and the inverse are those of the fit. With `G` it reads the slice of `G`.
  3. Take the residual sum of squares of every observation, and divide it by the degrees of freedom.
  4. Scale the diagonal by that variance, and take the square root, which is the standard error.
  5. Divide the factor returns by the standard errors. Answer `NaN` where the degrees of freedom are not positive, where a factor return of that observation is not finite, and where the standard error is zero or `Inf`. A coefficient that a collinear design does not identify has no t-statistic, because the fit states no value of it. An Unseen Member has a standard error of zero, so it has no t-statistic either, because the rule states its return and the data do not estimate it.
@@ -714,8 +719,8 @@ Where:
   - `eps`: Residual matrix `observations × assets`, already lagged.
   - `w`: Regression weight history `observations × assets`, or `nothing` for equal weights.
   - `G`: Gram history `factors × factors × observations` the caller already holds, or `nothing` to read the design. A caller that supplies one states that it built the history from the same mask. The verb does not check this. A Gram history formed in floating point squares the condition number of the design, so on a design whose condition number exceeds about ``10^{8}`` it drops a direction that the fit kept, and the t-statistics of the near-dependent factors are `NaN`. Leave `G` unset to read the design.
-  - `P`: The `t => P_t` pairs of [`unseen_member_design`](@ref) on the rows of `B`, where `B` is the changed design and `f` holds the factor returns. The block method passes the pairs of [`cs_regression_data`](@ref). It is `()` for a design that no rule changed.
-  - `csfm`: A cross-sectional factor model block. The answer is on the reduced factor axis when the block carries a family re-basis. When the fit states a dropped-column mask, the block method reads the design after [`cs_dropped_design`](@ref), so a factor that [`DependentColumnDrop`](@ref) dropped has no t-statistic, and the kept factors of its dependent group have the t-statistics of the kept columns.
+  - `P`: The `t => P_t` pairs of [`unseen_member_design`](@ref) on the rows of `B`, where `B` is the changed design and `f` holds the factor returns. The block method passes the pairs of [`cross_sectional_regression_data`](@ref). It is `()` for a design that no rule changed.
+  - `csfm`: A cross-sectional factor model block. The answer is on the reduced factor axis when the block carries a family re-basis. When the fit states a dropped-column mask, the block method reads the design after [`cross_sectional_dropped_design`](@ref), so a factor that [`DependentColumnDrop`](@ref) dropped has no t-statistic, and the kept factors of its dependent group have the t-statistics of the kept columns.
 
 # Validation
 
@@ -732,52 +737,57 @@ Where:
 ```jldoctest
 julia> B = reshape([1.0, 1.0, 1.0, -1.0, 1.0, 0.0], 3, 2, 1);
 
-julia> round.(cs_regression_t_stats(B, [2.0 1.0], [0.1 -0.1 0.05]); digits = 4)
+julia> round.(cross_sectional_regression_t_stats(B, [2.0 1.0], [0.1 -0.1 0.05]); digits = 4)
 1×2 Matrix{Float64}:
  23.094  9.4281
 ```
 
 # Related
 
-  - [`cs_gram`](@ref)
-  - [`cs_gram_inverse_diagonal`](@ref)
-  - [`cs_regression_t_stat_exceedance_rate`](@ref)
+  - [`cross_sectional_gram`](@ref)
+  - [`cross_sectional_gram_inverse_diagonal`](@ref)
+  - [`cross_sectional_regression_t_stat_exceedance_rate`](@ref)
   - [`exposure_vif`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function cs_regression_t_stats(B::Arr3Num, f::MatNum, eps::MatNum,
-                               w::Option{<:MatNum} = nothing;
-                               G::Option{<:Arr3Num} = nothing, P = ())
+function cross_sectional_regression_t_stats(B::Arr3Num, f::MatNum, eps::MatNum,
+                                            w::Option{<:MatNum} = nothing;
+                                            G::Option{<:Arr3Num} = nothing, P = ())
     K = size(B, 2)
     @argcheck(size(f, 1) == size(B, 3) && size(f, 2) == K,
               DimensionMismatch("f ($(size(f, 1))×$(size(f, 2))) must match B ($(size(B, 3)) observations, $K factors)"))
-    mask, u = cs_diagnostic_mask_weights(B, eps, w)
-    cs_assert_gram(G, B)
+    mask, u = cross_sectional_diagnostic_mask_weights(B, eps, w)
+    cross_sectional_assert_gram(G, B)
     T = size(B, 3)
     # A decomposition leaves a `Rational` type, as a square root does.
-    Td = typeof(sqrt(one(promote_type(real(eltype(B)), real(eltype(u)), cs_gram_eltype(G)))))
+    Td = typeof(sqrt(one(promote_type(real(eltype(B)), real(eltype(u)),
+                                      cross_sectional_gram_eltype(G)))))
     D = Matrix{Td}(undef, T, K)
     Tf = promote_type(Td, real(eltype(f)), real(eltype(eps)))
     # The answer starts absent, so an observation the loop skips needs no branch of its own.
     t = fill(convert(Tf, NaN), T, K)
     for tt in 1:T
         dof = count(view(mask, tt, :)) -
-              cs_slice_inverse_diagonal!(D, G, B, u, tt, unseen_member_change_at(P, tt))
-        if dof > zero(dof) && cs_row_is_finite(f, tt)
-            s2 = cs_weighted_rss(eps, u, mask, tt, Tf) / Tf(dof)
-            cs_t_stat_row!(t, f, D, s2, tt)
+              cross_sectional_slice_inverse_diagonal!(D, G, B, u, tt,
+                                                      unseen_member_change_at(P, tt))
+        if dof > zero(dof) && cross_sectional_row_is_finite(f, tt)
+            s2 = cross_sectional_weighted_rss(eps, u, mask, tt, Tf) / Tf(dof)
+            cross_sectional_t_stat_row!(t, f, D, s2, tt)
         end
     end
     return t
 end
-function cs_regression_t_stats(csfm::CrossSectionalFactorModel)
-    data = cs_regression_data(csfm)
-    dd = cs_dropped_design(data.B, data.P, data.dc)
-    return cs_design_result(csfm,
-                            cs_regression_t_stats(dd.B, data.f, data.eps, data.w; P = dd.P))
+function cross_sectional_regression_t_stats(csfm::CrossSectionalFactorModel)
+    data = cross_sectional_regression_data(csfm)
+    dd = cross_sectional_dropped_design(data.B, data.P, data.dc)
+    return cross_sectional_design_result(csfm,
+                                         cross_sectional_regression_t_stats(dd.B, data.f,
+                                                                            data.eps,
+                                                                            data.w;
+                                                                            P = dd.P))
 end
 """
-    cs_row_is_finite(A::MatNum, t::Integer)
+    cross_sectional_row_is_finite(A::MatNum, t::Integer)
 
 Return whether every entry of one row of a history is finite.
 
@@ -794,9 +804,9 @@ A cross-sectional fit whose factor returns are not all finite has no t-statistic
 
 # Related
 
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
 """
-function cs_row_is_finite(A::MatNum, t::Integer)::Bool
+function cross_sectional_row_is_finite(A::MatNum, t::Integer)::Bool
     for k in axes(A, 2)
         if !isfinite(A[t, k])
             return false
@@ -805,11 +815,11 @@ function cs_row_is_finite(A::MatNum, t::Integer)::Bool
     return true
 end
 """
-    cs_weighted_rss(eps::MatNum, u::MatNum, mask::AbstractMatrix{Bool}, t::Integer, ::Type{T})
+    cross_sectional_weighted_rss(eps::MatNum, u::MatNum, mask::AbstractMatrix{Bool}, t::Integer, ::Type{T})
 
 Return the weighted residual sum of squares of one observation.
 
-The sum reads the resolved weights, not the normalised ones. The standard error of a factor return divides this sum by its degrees of freedom. [`cs_regression_score_parts`](@ref) normalises instead, because a score compares observations of different sizes.
+The sum reads the resolved weights, not the normalised ones. The standard error of a factor return divides this sum by its degrees of freedom. [`cross_sectional_regression_score_parts`](@ref) normalises instead, because a score compares observations of different sizes.
 
 # Arguments
 
@@ -825,11 +835,11 @@ The sum reads the resolved weights, not the normalised ones. The standard error 
 
 # Related
 
-  - [`cs_regression_t_stats`](@ref)
-  - [`cs_regression_score_parts`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_score_parts`](@ref)
 """
-function cs_weighted_rss(eps::MatNum, u::MatNum, mask::AbstractMatrix{Bool}, t::Integer,
-                         ::Type{T}) where {T}
+function cross_sectional_weighted_rss(eps::MatNum, u::MatNum, mask::AbstractMatrix{Bool},
+                                      t::Integer, ::Type{T}) where {T}
     rss = zero(T)
     for i in axes(mask, 2)
         if mask[t, i]
@@ -839,7 +849,7 @@ function cs_weighted_rss(eps::MatNum, u::MatNum, mask::AbstractMatrix{Bool}, t::
     return rss
 end
 """
-    cs_t_stat_row!(t::MatNum, f::MatNum, D::MatNum, s2, tt::Integer)
+    cross_sectional_t_stat_row!(t::MatNum, f::MatNum, D::MatNum, s2, tt::Integer)
 
 Write the t-statistics of one observation into the answer.
 
@@ -859,10 +869,11 @@ A factor whose standard error is zero, or `Inf` because the design does not iden
 
 # Related
 
-  - [`cs_regression_t_stats`](@ref)
-  - [`cs_gram_inverse_diagonal`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
+  - [`cross_sectional_gram_inverse_diagonal`](@ref)
 """
-function cs_t_stat_row!(t::MatNum, f::MatNum, D::MatNum, s2, tt::Integer)::Nothing
+function cross_sectional_t_stat_row!(t::MatNum, f::MatNum, D::MatNum, s2,
+                                     tt::Integer)::Nothing
     Tf = eltype(t)
     for k in axes(t, 2)
         se = sqrt(max(s2 * Tf(D[tt, k]), zero(Tf)))
@@ -875,8 +886,8 @@ function cs_t_stat_row!(t::MatNum, f::MatNum, D::MatNum, s2, tt::Integer)::Nothi
     return nothing
 end
 """
-    cs_assert_gram(G::Nothing, B::Arr3Num)
-    cs_assert_gram(G::Arr3Num, B::Arr3Num)
+    cross_sectional_assert_gram(G::Nothing, B::Arr3Num)
+    cross_sectional_assert_gram(G::Arr3Num, B::Arr3Num)
 
 Check that a Gram history a caller supplied matches the design.
 
@@ -895,13 +906,13 @@ Check that a Gram history a caller supplied matches the design.
 
 # Related
 
-  - [`cs_regression_t_stats`](@ref)
-  - [`cs_slice_inverse_diagonal!`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
+  - [`cross_sectional_slice_inverse_diagonal!`](@ref)
 """
-function cs_assert_gram(::Nothing, ::Arr3Num)::Nothing
+function cross_sectional_assert_gram(::Nothing, ::Arr3Num)::Nothing
     return nothing
 end
-function cs_assert_gram(G::Arr3Num, B::Arr3Num)::Nothing
+function cross_sectional_assert_gram(G::Arr3Num, B::Arr3Num)::Nothing
     @argcheck(size(G, 1) == size(B, 2) &&
               size(G, 2) == size(B, 2) &&
               size(G, 3) == size(B, 3),
@@ -909,8 +920,8 @@ function cs_assert_gram(G::Arr3Num, B::Arr3Num)::Nothing
     return nothing
 end
 """
-    cs_gram_eltype(G::Nothing)
-    cs_gram_eltype(G::Arr3Num)
+    cross_sectional_gram_eltype(G::Nothing)
+    cross_sectional_gram_eltype(G::Arr3Num)
 
 Return the element type that a Gram history a caller supplied adds to the arithmetic of a diagnostic.
 
@@ -926,23 +937,23 @@ Return the element type that a Gram history a caller supplied adds to the arithm
 
 # Related
 
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
 """
-function cs_gram_eltype(::Nothing)
+function cross_sectional_gram_eltype(::Nothing)
     return Bool
 end
-function cs_gram_eltype(G::Arr3Num)
+function cross_sectional_gram_eltype(G::Arr3Num)
     return real(eltype(G))
 end
 """
-    cs_slice_inverse_diagonal!(D::AbstractMatrix, G::Nothing, B::Arr3Num, u::MatNum,
+    cross_sectional_slice_inverse_diagonal!(D::AbstractMatrix, G::Nothing, B::Arr3Num, u::MatNum,
                                t::Integer, Pt::Option{<:AbstractMatrix})
-    cs_slice_inverse_diagonal!(D::AbstractMatrix, G::Arr3Num, B::Arr3Num, u::MatNum,
+    cross_sectional_slice_inverse_diagonal!(D::AbstractMatrix, G::Arr3Num, B::Arr3Num, u::MatNum,
                                t::Integer, Pt::Option{<:AbstractMatrix})
 
 Write the diagonal of the inverse Gram matrix of one observation into the answer, from the design or from the Gram history the caller supplied.
 
-Without a Gram history the verb reads the weighted design through [`cs_inverse_diagonal!`](@ref), at the rank of the fit. With one, it reads the slice through [`cs_gram_inverse_diagonal!`](@ref), whose rank test reads the square of the condition number of the design.
+Without a Gram history the verb reads the weighted design through [`cross_sectional_inverse_diagonal!`](@ref), at the rank of the fit. With one, it reads the slice through [`cross_sectional_gram_inverse_diagonal!`](@ref), whose rank test reads the square of the condition number of the design.
 
 # Arguments
 
@@ -959,27 +970,31 @@ Without a Gram history the verb reads the weighted design through [`cs_inverse_d
 
 # Related
 
-  - [`cs_regression_t_stats`](@ref)
-  - [`cs_inverse_diagonal!`](@ref)
-  - [`cs_gram_inverse_diagonal!`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
+  - [`cross_sectional_inverse_diagonal!`](@ref)
+  - [`cross_sectional_gram_inverse_diagonal!`](@ref)
 """
-function cs_slice_inverse_diagonal!(D::AbstractMatrix, ::Nothing, B::Arr3Num, u::MatNum,
-                                    t::Integer, Pt::Option{<:AbstractMatrix})::Int
-    return cs_inverse_diagonal!(D, cs_design_slice(B, u, t, eltype(D)), t, Pt)
+function cross_sectional_slice_inverse_diagonal!(D::AbstractMatrix, ::Nothing, B::Arr3Num,
+                                                 u::MatNum, t::Integer,
+                                                 Pt::Option{<:AbstractMatrix})::Int
+    return cross_sectional_inverse_diagonal!(D,
+                                             cross_sectional_design_slice(B, u, t,
+                                                                          eltype(D)), t, Pt)
 end
-function cs_slice_inverse_diagonal!(D::AbstractMatrix, G::Arr3Num, ::Arr3Num, ::MatNum,
-                                    t::Integer, Pt::Option{<:AbstractMatrix})::Int
+function cross_sectional_slice_inverse_diagonal!(D::AbstractMatrix, G::Arr3Num, ::Arr3Num,
+                                                 ::MatNum, t::Integer,
+                                                 Pt::Option{<:AbstractMatrix})::Int
     Gt = Matrix{eltype(D)}(undef, size(G, 1), size(G, 2))
-    cs_gram_slice!(Gt, G, t)
-    return cs_gram_inverse_diagonal!(D, Gt, t, Pt)
+    cross_sectional_gram_slice!(Gt, G, t)
+    return cross_sectional_gram_inverse_diagonal!(D, Gt, t, Pt)
 end
 """
-    cs_regression_t_stat_exceedance_rate(t::MatNum; threshold::Number = 2) -> Vector{<:Real}
-    cs_regression_t_stat_exceedance_rate(
+    cross_sectional_regression_t_stat_exceedance_rate(t::MatNum; threshold::Number = 2) -> Vector{<:Real}
+    cross_sectional_regression_t_stat_exceedance_rate(
         t::FactorDiagnosticResult;
         threshold::Number = 2
     ) -> FactorDiagnosticResult
-    cs_regression_t_stat_exceedance_rate(
+    cross_sectional_regression_t_stat_exceedance_rate(
         csfm::CrossSectionalFactorModel;
         threshold::Number = 2
     ) -> FactorDiagnosticResult
@@ -996,12 +1011,12 @@ A factor whose true cross-sectional coefficient is zero, and whose t-statistics 
 
 Where:
 
-  - ``t_{t,k}``: T-statistic of factor ``k`` at observation ``t``, which [`cs_regression_t_stats`](@ref) returns.
+  - ``t_{t,k}``: T-statistic of factor ``k`` at observation ``t``, which [`cross_sectional_regression_t_stats`](@ref) returns.
   - ``\\tau``: Absolute threshold.
 
 # Arguments
 
-  - `t`: T-statistic matrix `observations × factors`, or the [`FactorDiagnosticResult`](@ref) of [`cs_regression_t_stats`](@ref), whose labels the answer keeps.
+  - `t`: T-statistic matrix `observations × factors`, or the [`FactorDiagnosticResult`](@ref) of [`cross_sectional_regression_t_stats`](@ref), whose labels the answer keeps.
   - `csfm`: A cross-sectional factor model block. The answer is on the reduced factor axis when the block carries a family re-basis.
   - `threshold`: Absolute t-statistic above which an observation counts as significant.
 
@@ -1017,7 +1032,7 @@ Where:
 # Examples
 
 ```jldoctest
-julia> cs_regression_t_stat_exceedance_rate([3.0 1.0; 1.0 1.0; NaN 1.0])
+julia> cross_sectional_regression_t_stat_exceedance_rate([3.0 1.0; 1.0 1.0; NaN 1.0])
 2-element Vector{Float64}:
  0.5
  0.0
@@ -1025,10 +1040,10 @@ julia> cs_regression_t_stat_exceedance_rate([3.0 1.0; 1.0 1.0; NaN 1.0])
 
 # Related
 
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function cs_regression_t_stat_exceedance_rate(t::MatNum; threshold::Number = 2)
+function cross_sectional_regression_t_stat_exceedance_rate(t::MatNum; threshold::Number = 2)
     @argcheck(!isempty(t), IsEmptyError("t cannot be empty"))
     K = size(t, 2)
     Tf = real(eltype(t))
@@ -1048,21 +1063,21 @@ function cs_regression_t_stat_exceedance_rate(t::MatNum; threshold::Number = 2)
     end
     return rate
 end
-function cs_regression_t_stat_exceedance_rate(t::FactorDiagnosticResult;
-                                              threshold::Number = 2)
+function cross_sectional_regression_t_stat_exceedance_rate(t::FactorDiagnosticResult;
+                                                           threshold::Number = 2)
     return rebuild_struct(t,
                           (;
-                           X = cs_regression_t_stat_exceedance_rate(t.X;
-                                                                    threshold = threshold),
+                           X = cross_sectional_regression_t_stat_exceedance_rate(t.X;
+                                                                                 threshold = threshold),
                            dims = (1,)))
 end
-function cs_regression_t_stat_exceedance_rate(csfm::CrossSectionalFactorModel;
-                                              threshold::Number = 2)
-    return cs_regression_t_stat_exceedance_rate(cs_regression_t_stats(csfm);
-                                                threshold = threshold)
+function cross_sectional_regression_t_stat_exceedance_rate(csfm::CrossSectionalFactorModel;
+                                                           threshold::Number = 2)
+    return cross_sectional_regression_t_stat_exceedance_rate(cross_sectional_regression_t_stats(csfm);
+                                                             threshold = threshold)
 end
 """
-    cs_regression_score_parts(B::Arr3Num, f::MatNum, eps::MatNum, w::Option{<:MatNum})
+    cross_sectional_regression_score_parts(B::Arr3Num, f::MatNum, eps::MatNum, w::Option{<:MatNum})
 
 Return the pieces every cross-sectional regression score is built from.
 
@@ -1094,17 +1109,18 @@ The mask of a score is the finiteness of the asset return, which the exposures, 
   - `n::Vector{Int}`: Eligible asset count of every observation.
   - `rss::Vector{<:Real}`: Weight-normalised residual sum of squares of every observation.
   - `r2::Vector{<:Real}`: Coefficient of determination of every observation.
-  - `Q::Matrix{<:Real}`: `observations × assets`. The normalised weights, zero outside the mask, which [`cs_score_regressors`](@ref) reads for the rank of each design.
+  - `Q::Matrix{<:Real}`: `observations × assets`. The normalised weights, zero outside the mask, which [`cross_sectional_score_regressors`](@ref) reads for the rank of each design.
 
 # Related
 
-  - [`cs_score_regressors`](@ref)
-  - [`cs_regression_r2`](@ref)
-  - [`cs_regression_adjusted_r2`](@ref)
-  - [`cs_regression_aic`](@ref)
-  - [`cs_regression_bic`](@ref)
+  - [`cross_sectional_score_regressors`](@ref)
+  - [`cross_sectional_regression_r2`](@ref)
+  - [`cross_sectional_regression_adjusted_r2`](@ref)
+  - [`cross_sectional_regression_aic`](@ref)
+  - [`cross_sectional_regression_bic`](@ref)
 """
-function cs_regression_score_parts(B::Arr3Num, f::MatNum, eps::MatNum, w::Option{<:MatNum})
+function cross_sectional_regression_score_parts(B::Arr3Num, f::MatNum, eps::MatNum,
+                                                w::Option{<:MatNum})
     N, K, T = size(B)
     @argcheck(!isempty(B), IsEmptyError("B cannot be empty"))
     @argcheck(size(f, 1) == T && size(f, 2) == K,
@@ -1112,7 +1128,7 @@ function cs_regression_score_parts(B::Arr3Num, f::MatNum, eps::MatNum, w::Option
     @argcheck(size(eps, 1) == T && size(eps, 2) == N,
               DimensionMismatch("eps ($(size(eps, 1))×$(size(eps, 2))) must match B ($N assets, $T observations)"))
     Tf = promote_type(real(eltype(B)), real(eltype(f)), real(eltype(eps)))
-    u0 = cs_estimation_weights_only(w, T, N, Tf)
+    u0 = cross_sectional_estimation_weights_only(w, T, N, Tf)
     n = zeros(Int, T)
     rss = Vector{Tf}(undef, T)
     r2 = Vector{Tf}(undef, T)
@@ -1120,15 +1136,15 @@ function cs_regression_score_parts(B::Arr3Num, f::MatNum, eps::MatNum, w::Option
     Q = Matrix{Tf}(undef, T, N)
     for t in 1:T
         q = view(Q, t, :)
-        n[t] = cs_score_observation!(r, q, B, f, eps, u0, t)
-        rss[t], tss = cs_weighted_score_sums(r, q, eps, t)
+        n[t] = cross_sectional_score_observation!(r, q, B, f, eps, u0, t)
+        rss[t], tss = cross_sectional_weighted_score_sums(r, q, eps, t)
         r2[t] = iszero(tss) ? Tf(NaN) : one(Tf) - rss[t] / tss
     end
     return n, rss, r2, Q
 end
 """
-    cs_score_regressors(k::Integer, B::Arr3Num, Q::MatNum)
-    cs_score_regressors(k::Nothing, B::Arr3Num, Q::MatNum)
+    cross_sectional_score_regressors(k::Integer, B::Arr3Num, Q::MatNum)
+    cross_sectional_score_regressors(k::Nothing, B::Arr3Num, Q::MatNum)
 
 Return the effective number of regressors of every cross-sectional fit, which a score charges for.
 
@@ -1146,21 +1162,22 @@ A fit spends one degree of freedom on each direction of its design, which is the
 
 # Related
 
-  - [`cs_regression_score_parts`](@ref)
-  - [`cs_regression_adjusted_r2`](@ref)
-  - [`cs_regression_aic`](@ref)
-  - [`cs_regression_bic`](@ref)
+  - [`cross_sectional_regression_score_parts`](@ref)
+  - [`cross_sectional_regression_adjusted_r2`](@ref)
+  - [`cross_sectional_regression_aic`](@ref)
+  - [`cross_sectional_regression_bic`](@ref)
 """
-function cs_score_regressors(k::Integer, B::Arr3Num, ::MatNum)
+function cross_sectional_score_regressors(k::Integer, B::Arr3Num, ::MatNum)
     return fill(k, size(B, 3))
 end
-function cs_score_regressors(::Nothing, B::Arr3Num, Q::MatNum)
+function cross_sectional_score_regressors(::Nothing, B::Arr3Num, Q::MatNum)
     # A decomposition leaves a `Rational` type, as a square root does.
     Tf = typeof(sqrt(one(promote_type(real(eltype(B)), real(eltype(Q))))))
-    return [cross_sectional_rank(cs_design_slice(B, Q, t, Tf)) for t in axes(B, 3)]
+    return [cross_sectional_rank(cross_sectional_design_slice(B, Q, t, Tf))
+            for t in axes(B, 3)]
 end
 """
-    cs_score_observation!(
+    cross_sectional_score_observation!(
         r::AbstractVector,
         q::AbstractVector,
         B::Arr3Num,
@@ -1190,16 +1207,17 @@ The mask of a cross-sectional regression score is the finiteness of the reconstr
 
 # Related
 
-  - [`cs_regression_score_parts`](@ref)
-  - [`cs_weighted_score_sums`](@ref)
+  - [`cross_sectional_regression_score_parts`](@ref)
+  - [`cross_sectional_weighted_score_sums`](@ref)
 """
-function cs_score_observation!(r::AbstractVector, q::AbstractVector, B::Arr3Num, f::MatNum,
-                               eps::MatNum, u0::MatNum, t::Integer)::Int
+function cross_sectional_score_observation!(r::AbstractVector, q::AbstractVector,
+                                            B::Arr3Num, f::MatNum, eps::MatNum, u0::MatNum,
+                                            t::Integer)::Int
     Tf = eltype(r)
     n = 0
     wsum = zero(Tf)
     for i in eachindex(r)
-        ri = cs_systematic_return(B, f, t, i, Tf) + Tf(eps[t, i])
+        ri = cross_sectional_systematic_return(B, f, t, i, Tf) + Tf(eps[t, i])
         if isfinite(ri) && u0[t, i] > zero(Tf)
             r[i] = ri
             q[i] = Tf(u0[t, i])
@@ -1217,7 +1235,7 @@ function cs_score_observation!(r::AbstractVector, q::AbstractVector, B::Arr3Num,
     return n
 end
 """
-    cs_systematic_return(B::Arr3Num, f::MatNum, t::Integer, i::Integer, ::Type{T})
+    cross_sectional_systematic_return(B::Arr3Num, f::MatNum, t::Integer, i::Integer, ::Type{T})
 
 Return the part of one asset's return the factors of one observation span.
 
@@ -1235,11 +1253,11 @@ Return the part of one asset's return the factors of one observation span.
 
 # Related
 
-  - [`cs_score_observation!`](@ref)
-  - [`cs_regression_score_parts`](@ref)
+  - [`cross_sectional_score_observation!`](@ref)
+  - [`cross_sectional_regression_score_parts`](@ref)
 """
-function cs_systematic_return(B::Arr3Num, f::MatNum, t::Integer, i::Integer,
-                              ::Type{T}) where {T}
+function cross_sectional_systematic_return(B::Arr3Num, f::MatNum, t::Integer, i::Integer,
+                                           ::Type{T}) where {T}
     sys = zero(T)
     for k in axes(B, 2)
         sys += T(B[i, k, t]) * T(f[t, k])
@@ -1247,11 +1265,11 @@ function cs_systematic_return(B::Arr3Num, f::MatNum, t::Integer, i::Integer,
     return sys
 end
 """
-    cs_weighted_score_sums(r::AbstractVector, q::AbstractVector, eps::MatNum, t::Integer)
+    cross_sectional_weighted_score_sums(r::AbstractVector, q::AbstractVector, eps::MatNum, t::Integer)
 
 Return the weighted residual and total sums of squares of one observation.
 
-The two sums are the numerator and the denominator of the coefficient of determination, and both read the weights [`cs_score_observation!`](@ref) normalised.
+The two sums are the numerator and the denominator of the coefficient of determination, and both read the weights [`cross_sectional_score_observation!`](@ref) normalised.
 
 # Arguments
 
@@ -1267,11 +1285,11 @@ The two sums are the numerator and the denominator of the coefficient of determi
 
 # Related
 
-  - [`cs_regression_score_parts`](@ref)
-  - [`cs_score_observation!`](@ref)
+  - [`cross_sectional_regression_score_parts`](@ref)
+  - [`cross_sectional_score_observation!`](@ref)
 """
-function cs_weighted_score_sums(r::AbstractVector, q::AbstractVector, eps::MatNum,
-                                t::Integer)
+function cross_sectional_weighted_score_sums(r::AbstractVector, q::AbstractVector,
+                                             eps::MatNum, t::Integer)
     Tf = eltype(r)
     rss = zero(Tf)
     mean = zero(Tf)
@@ -1297,12 +1315,12 @@ function cs_weighted_score_sums(r::AbstractVector, q::AbstractVector, eps::MatNu
     return rss, tss
 end
 """
-    cs_estimation_weights_only(w::Nothing, T::Integer, N::Integer, ::Type{Tf})
-    cs_estimation_weights_only(w::MatNum, T::Integer, N::Integer, ::Type{Tf})
+    cross_sectional_estimation_weights_only(w::Nothing, T::Integer, N::Integer, ::Type{Tf})
+    cross_sectional_estimation_weights_only(w::MatNum, T::Integer, N::Integer, ::Type{Tf})
 
 Return the regression weights of a score, without reading the exposures.
 
-A cross-sectional regression score masks on the reconstructed asset return rather than on the exposures, so it resolves its weights here rather than through [`cs_estimation_mask_weights`](@ref). An absent weight matrix gives every pair a unit weight.
+A cross-sectional regression score masks on the reconstructed asset return rather than on the exposures, so it resolves its weights here rather than through [`cross_sectional_estimation_mask_weights`](@ref). An absent weight matrix gives every pair a unit weight.
 
 # Arguments
 
@@ -1321,15 +1339,15 @@ A cross-sectional regression score masks on the reconstructed asset return rathe
 
 # Related
 
-  - [`cs_regression_score_parts`](@ref)
-  - [`cs_estimation_mask_weights`](@ref)
+  - [`cross_sectional_regression_score_parts`](@ref)
+  - [`cross_sectional_estimation_mask_weights`](@ref)
 """
-function cs_estimation_weights_only(::Nothing, T::Integer, N::Integer,
-                                    ::Type{Tf}) where {Tf}
+function cross_sectional_estimation_weights_only(::Nothing, T::Integer, N::Integer,
+                                                 ::Type{Tf}) where {Tf}
     return ones(Tf, T, N)
 end
-function cs_estimation_weights_only(w::MatNum, T::Integer, N::Integer,
-                                    ::Type{Tf}) where {Tf}
+function cross_sectional_estimation_weights_only(w::MatNum, T::Integer, N::Integer,
+                                                 ::Type{Tf}) where {Tf}
     @argcheck(size(w, 1) == T && size(w, 2) == N,
               DimensionMismatch("w ($(size(w, 1))×$(size(w, 2))) must match the history ($T×$N)"))
     u = zeros(Tf, T, N)
@@ -1339,13 +1357,13 @@ function cs_estimation_weights_only(w::MatNum, T::Integer, N::Integer,
     return u
 end
 """
-    cs_regression_r2(
+    cross_sectional_regression_r2(
         B::Arr3Num,
         f::MatNum,
         eps::MatNum,
         w::Option{<:MatNum} = nothing
     ) -> Vector{<:Real}
-    cs_regression_r2(csfm::CrossSectionalFactorModel) -> Vector{<:Real}
+    cross_sectional_regression_r2(csfm::CrossSectionalFactorModel) -> Vector{<:Real}
 
 Return the weighted cross-sectional coefficient of determination, one entry per observation.
 
@@ -1387,42 +1405,43 @@ Where:
 ```jldoctest
 julia> B = reshape([1.0, 1.0, -1.0, 1.0], 2, 2, 1);
 
-julia> cs_regression_r2(B, [1.0 1.0], [0.0 0.0])
+julia> cross_sectional_regression_r2(B, [1.0 1.0], [0.0 0.0])
 1-element Vector{Float64}:
  1.0
 ```
 
 # Related
 
-  - [`cs_regression_adjusted_r2`](@ref)
-  - [`cs_regression_aic`](@ref)
-  - [`cs_regression_bic`](@ref)
+  - [`cross_sectional_regression_adjusted_r2`](@ref)
+  - [`cross_sectional_regression_aic`](@ref)
+  - [`cross_sectional_regression_bic`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function cs_regression_r2(B::Arr3Num, f::MatNum, eps::MatNum, w::Option{<:MatNum} = nothing)
-    _, _, r2, _ = cs_regression_score_parts(B, f, eps, w)
+function cross_sectional_regression_r2(B::Arr3Num, f::MatNum, eps::MatNum,
+                                       w::Option{<:MatNum} = nothing)
+    _, _, r2, _ = cross_sectional_regression_score_parts(B, f, eps, w)
     return r2
 end
-function cs_regression_r2(csfm::CrossSectionalFactorModel)
-    data = cs_regression_data(csfm)
-    return cs_regression_r2(data.B, data.f, data.eps, data.w)
+function cross_sectional_regression_r2(csfm::CrossSectionalFactorModel)
+    data = cross_sectional_regression_data(csfm)
+    return cross_sectional_regression_r2(data.B, data.f, data.eps, data.w)
 end
 """
-    cs_regression_adjusted_r2(
+    cross_sectional_regression_adjusted_r2(
         B::Arr3Num,
         f::MatNum,
         eps::MatNum,
         w::Option{<:MatNum} = nothing;
         k::Option{<:Integer} = nothing
     ) -> Vector{<:Real}
-    cs_regression_adjusted_r2(
+    cross_sectional_regression_adjusted_r2(
         csfm::CrossSectionalFactorModel;
         k::Option{<:Integer} = nothing
     ) -> Vector{<:Real}
 
 Return the cross-sectional coefficient of determination adjusted for the regressor count, one entry per observation.
 
-The adjustment charges the score for every regressor, so a factor that explains nothing lowers it rather than leaving it flat. The adjusted score therefore never exceeds [`cs_regression_r2`](@ref), and it is the score to read when two designs of different sizes are compared.
+The adjustment charges the score for every regressor, so a factor that explains nothing lowers it rather than leaving it flat. The adjusted score therefore never exceeds [`cross_sectional_regression_r2`](@ref), and it is the score to read when two designs of different sizes are compared.
 
 # Mathematical definition
 
@@ -1432,7 +1451,7 @@ The adjustment charges the score for every regressor, so a factor that explains 
 
 Where:
 
-  - ``R^{2}_{t}``: Coefficient of determination of observation ``t``, which [`cs_regression_r2`](@ref) defines.
+  - ``R^{2}_{t}``: Coefficient of determination of observation ``t``, which [`cross_sectional_regression_r2`](@ref) defines.
   - ``n_{t}``: Number of eligible assets at observation ``t``.
   - ``k_{t}``: Effective number of regressors of observation ``t``.
 
@@ -1442,7 +1461,7 @@ Where:
   - `f`: Factor return matrix `observations × factors`, already lagged.
   - `eps`: Residual matrix `observations × assets`, already lagged.
   - `w`: Regression weight history `observations × assets`, or `nothing` for equal weights.
-  - `k`: Effective number of regressors, or `nothing` for the rank of the design of each observation, which [`cs_score_regressors`](@ref) takes. The rank is what the fit spent: the factor count of the reduced axis on a full-rank observation, and less on a collinear one.
+  - `k`: Effective number of regressors, or `nothing` for the rank of the design of each observation, which [`cross_sectional_score_regressors`](@ref) takes. The rank is what the fit spent: the factor count of the reduced axis on a full-rank observation, and less on a collinear one.
   - `csfm`: A cross-sectional factor model block.
 
 # Validation
@@ -1459,23 +1478,23 @@ Where:
 ```jldoctest
 julia> B = reshape([1.0, 1.0, 1.0, -1.0, 1.0, 0.0], 3, 2, 1);
 
-julia> cs_regression_adjusted_r2(B, [1.0 0.0], [0.0 0.0 0.0])
+julia> cross_sectional_regression_adjusted_r2(B, [1.0 0.0], [0.0 0.0 0.0])
 1-element Vector{Float64}:
  NaN
 ```
 
 # Related
 
-  - [`cs_regression_r2`](@ref)
-  - [`cs_regression_aic`](@ref)
-  - [`cs_regression_bic`](@ref)
+  - [`cross_sectional_regression_r2`](@ref)
+  - [`cross_sectional_regression_aic`](@ref)
+  - [`cross_sectional_regression_bic`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function cs_regression_adjusted_r2(B::Arr3Num, f::MatNum, eps::MatNum,
-                                   w::Option{<:MatNum} = nothing;
-                                   k::Option{<:Integer} = nothing)
-    n, _, r2, Q = cs_regression_score_parts(B, f, eps, w)
-    kt = cs_score_regressors(k, B, Q)
+function cross_sectional_regression_adjusted_r2(B::Arr3Num, f::MatNum, eps::MatNum,
+                                                w::Option{<:MatNum} = nothing;
+                                                k::Option{<:Integer} = nothing)
+    n, _, r2, Q = cross_sectional_regression_score_parts(B, f, eps, w)
+    kt = cross_sectional_score_regressors(k, B, Q)
     Tf = eltype(r2)
     adj = Vector{Tf}(undef, length(r2))
     for t in eachindex(adj)
@@ -1487,27 +1506,27 @@ function cs_regression_adjusted_r2(B::Arr3Num, f::MatNum, eps::MatNum,
     end
     return adj
 end
-function cs_regression_adjusted_r2(csfm::CrossSectionalFactorModel;
-                                   k::Option{<:Integer} = nothing)
-    data = cs_regression_data(csfm)
-    return cs_regression_adjusted_r2(data.B, data.f, data.eps, data.w; k = k)
+function cross_sectional_regression_adjusted_r2(csfm::CrossSectionalFactorModel;
+                                                k::Option{<:Integer} = nothing)
+    data = cross_sectional_regression_data(csfm)
+    return cross_sectional_regression_adjusted_r2(data.B, data.f, data.eps, data.w; k = k)
 end
 """
-    cs_regression_aic(
+    cross_sectional_regression_aic(
         B::Arr3Num,
         f::MatNum,
         eps::MatNum,
         w::Option{<:MatNum} = nothing;
         k::Option{<:Integer} = nothing
     ) -> Vector{<:Real}
-    cs_regression_aic(
+    cross_sectional_regression_aic(
         csfm::CrossSectionalFactorModel;
         k::Option{<:Integer} = nothing
     ) -> Vector{<:Real}
 
 Return the Akaike information criterion of every cross-sectional fit, one entry per observation.
 
-The criterion trades the fit of an observation against the size of its design, and a lower value is the better trade. It shares its residual term with [`cs_regression_bic`](@ref) and differs only in the penalty, which is flat in the asset count here and grows with it there.
+The criterion trades the fit of an observation against the size of its design, and a lower value is the better trade. It shares its residual term with [`cross_sectional_regression_bic`](@ref) and differs only in the penalty, which is flat in the asset count here and grows with it there.
 
 # Mathematical definition
 
@@ -1527,7 +1546,7 @@ Where:
   - `f`: Factor return matrix `observations × factors`, already lagged.
   - `eps`: Residual matrix `observations × assets`, already lagged.
   - `w`: Regression weight history `observations × assets`, or `nothing` for equal weights.
-  - `k`: Effective number of regressors, or `nothing` for the rank of the design of each observation, which [`cs_score_regressors`](@ref) takes. The rank is what the fit spent: the factor count of the reduced axis on a full-rank observation, and less on a collinear one.
+  - `k`: Effective number of regressors, or `nothing` for the rank of the design of each observation, which [`cross_sectional_score_regressors`](@ref) takes. The rank is what the fit spent: the factor count of the reduced axis on a full-rank observation, and less on a collinear one.
   - `csfm`: A cross-sectional factor model block.
 
 # Validation
@@ -1544,22 +1563,23 @@ Where:
 ```jldoctest
 julia> B = reshape([1.0, 1.0, 1.0, -1.0, 1.0, 0.0], 3, 2, 1);
 
-julia> cs_regression_aic(B, [1.0 0.0], [0.1 0.1 0.1]; k = 1)
+julia> cross_sectional_regression_aic(B, [1.0 0.0], [0.1 0.1 0.1]; k = 1)
 1-element Vector{Float64}:
  -11.815510557964274
 ```
 
 # Related
 
-  - [`cs_regression_bic`](@ref)
-  - [`cs_regression_r2`](@ref)
-  - [`cs_regression_adjusted_r2`](@ref)
+  - [`cross_sectional_regression_bic`](@ref)
+  - [`cross_sectional_regression_r2`](@ref)
+  - [`cross_sectional_regression_adjusted_r2`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function cs_regression_aic(B::Arr3Num, f::MatNum, eps::MatNum,
-                           w::Option{<:MatNum} = nothing; k::Option{<:Integer} = nothing)
-    n, rss, _, Q = cs_regression_score_parts(B, f, eps, w)
-    kt = cs_score_regressors(k, B, Q)
+function cross_sectional_regression_aic(B::Arr3Num, f::MatNum, eps::MatNum,
+                                        w::Option{<:MatNum} = nothing;
+                                        k::Option{<:Integer} = nothing)
+    n, rss, _, Q = cross_sectional_regression_score_parts(B, f, eps, w)
+    kt = cross_sectional_score_regressors(k, B, Q)
     # A logarithm leaves a `Rational` type.
     Tf = typeof(log(one(eltype(rss))))
     aic = Vector{Tf}(undef, length(rss))
@@ -1568,26 +1588,27 @@ function cs_regression_aic(B::Arr3Num, f::MatNum, eps::MatNum,
     end
     return aic
 end
-function cs_regression_aic(csfm::CrossSectionalFactorModel; k::Option{<:Integer} = nothing)
-    data = cs_regression_data(csfm)
-    return cs_regression_aic(data.B, data.f, data.eps, data.w; k = k)
+function cross_sectional_regression_aic(csfm::CrossSectionalFactorModel;
+                                        k::Option{<:Integer} = nothing)
+    data = cross_sectional_regression_data(csfm)
+    return cross_sectional_regression_aic(data.B, data.f, data.eps, data.w; k = k)
 end
 """
-    cs_regression_bic(
+    cross_sectional_regression_bic(
         B::Arr3Num,
         f::MatNum,
         eps::MatNum,
         w::Option{<:MatNum} = nothing;
         k::Option{<:Integer} = nothing
     ) -> Vector{<:Real}
-    cs_regression_bic(
+    cross_sectional_regression_bic(
         csfm::CrossSectionalFactorModel;
         k::Option{<:Integer} = nothing
     ) -> Vector{<:Real}
 
 Return the Bayesian information criterion of every cross-sectional fit, one entry per observation.
 
-The criterion trades the fit of an observation against the size of its design, and a lower value is the better trade. Its penalty grows with the logarithm of the eligible asset count, so it charges a large cross-section more for a regressor than [`cs_regression_aic`](@ref) does.
+The criterion trades the fit of an observation against the size of its design, and a lower value is the better trade. Its penalty grows with the logarithm of the eligible asset count, so it charges a large cross-section more for a regressor than [`cross_sectional_regression_aic`](@ref) does.
 
 # Mathematical definition
 
@@ -1607,7 +1628,7 @@ Where:
   - `f`: Factor return matrix `observations × factors`, already lagged.
   - `eps`: Residual matrix `observations × assets`, already lagged.
   - `w`: Regression weight history `observations × assets`, or `nothing` for equal weights.
-  - `k`: Effective number of regressors, or `nothing` for the rank of the design of each observation, which [`cs_score_regressors`](@ref) takes. The rank is what the fit spent: the factor count of the reduced axis on a full-rank observation, and less on a collinear one.
+  - `k`: Effective number of regressors, or `nothing` for the rank of the design of each observation, which [`cross_sectional_score_regressors`](@ref) takes. The rank is what the fit spent: the factor count of the reduced axis on a full-rank observation, and less on a collinear one.
   - `csfm`: A cross-sectional factor model block.
 
 # Validation
@@ -1624,22 +1645,23 @@ Where:
 ```jldoctest
 julia> B = reshape([1.0, 1.0, 1.0, -1.0, 1.0, 0.0], 3, 2, 1);
 
-julia> cs_regression_bic(B, [1.0 0.0], [0.1 0.1 0.1]; k = 1)
+julia> cross_sectional_regression_bic(B, [1.0 0.0], [0.1 0.1 0.1]; k = 1)
 1-element Vector{Float64}:
  -12.716898269296165
 ```
 
 # Related
 
-  - [`cs_regression_aic`](@ref)
-  - [`cs_regression_r2`](@ref)
-  - [`cs_regression_adjusted_r2`](@ref)
+  - [`cross_sectional_regression_aic`](@ref)
+  - [`cross_sectional_regression_r2`](@ref)
+  - [`cross_sectional_regression_adjusted_r2`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function cs_regression_bic(B::Arr3Num, f::MatNum, eps::MatNum,
-                           w::Option{<:MatNum} = nothing; k::Option{<:Integer} = nothing)
-    n, rss, _, Q = cs_regression_score_parts(B, f, eps, w)
-    kt = cs_score_regressors(k, B, Q)
+function cross_sectional_regression_bic(B::Arr3Num, f::MatNum, eps::MatNum,
+                                        w::Option{<:MatNum} = nothing;
+                                        k::Option{<:Integer} = nothing)
+    n, rss, _, Q = cross_sectional_regression_score_parts(B, f, eps, w)
+    kt = cross_sectional_score_regressors(k, B, Q)
     Tf = typeof(log(one(eltype(rss))))
     bic = Vector{Tf}(undef, length(rss))
     for t in eachindex(bic)
@@ -1647,10 +1669,13 @@ function cs_regression_bic(B::Arr3Num, f::MatNum, eps::MatNum,
     end
     return bic
 end
-function cs_regression_bic(csfm::CrossSectionalFactorModel; k::Option{<:Integer} = nothing)
-    data = cs_regression_data(csfm)
-    return cs_regression_bic(data.B, data.f, data.eps, data.w; k = k)
+function cross_sectional_regression_bic(csfm::CrossSectionalFactorModel;
+                                        k::Option{<:Integer} = nothing)
+    data = cross_sectional_regression_data(csfm)
+    return cross_sectional_regression_bic(data.B, data.f, data.eps, data.w; k = k)
 end
 
-export cs_gram, cs_regression_t_stats, cs_regression_t_stat_exceedance_rate,
-       cs_regression_r2, cs_regression_adjusted_r2, cs_regression_aic, cs_regression_bic
+export cross_sectional_gram, cross_sectional_regression_t_stats,
+       cross_sectional_regression_t_stat_exceedance_rate, cross_sectional_regression_r2,
+       cross_sectional_regression_adjusted_r2, cross_sectional_regression_aic,
+       cross_sectional_regression_bic

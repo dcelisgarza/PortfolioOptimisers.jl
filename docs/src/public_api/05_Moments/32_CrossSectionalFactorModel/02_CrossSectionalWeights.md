@@ -24,8 +24,8 @@ capitalisation_weight_mask
 ## Functions
 
 ```@docs
-cs_weights_initial
-cs_weights_refine
+cross_sectional_weights_initial
+cross_sectional_weights_refine
 needs_second_pass
 ```
 

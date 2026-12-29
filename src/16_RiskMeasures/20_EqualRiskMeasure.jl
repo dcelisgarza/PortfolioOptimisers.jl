@@ -62,14 +62,14 @@ julia> EqualRisk()(Float32[0.6, 0.4])
 
 # Related
 
-  - [`HierarchicalRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
   - [`HierarchicalRiskParity`](@ref)
   - [`HierarchicalEqualRiskContribution`](@ref)
   - [`number_effective_assets`](@ref): It equals ``N`` at the equal weights ``1/N``.
   - [`ScaleFreeRiskMeasures`](@ref)
 """
-@concrete struct EqualRisk <: HierarchicalRiskMeasure
+@concrete struct EqualRisk <: AbstractHierarchicalRiskMeasure
     """
     $(field_dict[:settings_rm])
     """

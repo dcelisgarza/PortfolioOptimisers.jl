@@ -73,7 +73,7 @@ julia> MaximumDrawdown()(x)
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`AverageDrawdown`](@ref)
   - [`DrawdownatRisk`](@ref)
@@ -85,7 +85,7 @@ julia> MaximumDrawdown()(x)
 
   - $(ref_dict[:cdar]) Section 3.1, Definition 3.2, Equation 3.3.
 """
-@concrete struct MaximumDrawdown <: RiskMeasure
+@concrete struct MaximumDrawdown <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -107,7 +107,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the Relative Maximum Drawdown, the deepest fall of the compounded wealth below its running peak, as a fraction of that peak.
 
-The drawdown series is the one of [`relative_drawdown_vec`](@ref): the wealth compounds the returns, and its running peak starts at ``C_0 = 1``. [`MaximumDrawdown`](@ref) takes the deepest point of the uncompounded series. The compounded wealth is a product of linear functions of the weights, so the library states no JuMP formulation of the measure, and it is a [`HierarchicalRiskMeasure`](@ref).
+The drawdown series is the one of [`relative_drawdown_vec`](@ref): the wealth compounds the returns, and its running peak starts at ``C_0 = 1``. [`MaximumDrawdown`](@ref) takes the deepest point of the uncompounded series. The compounded wealth is a product of linear functions of the weights, so the library states no JuMP formulation of the measure, and it is an [`AbstractHierarchicalRiskMeasure`](@ref).
 
 # Mathematical definition
 
@@ -175,7 +175,7 @@ julia> RelativeMaximumDrawdown()(x)
 
 # Related
 
-  - [`HierarchicalRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
   - [`MaximumDrawdown`](@ref)
   - [`RelativeAverageDrawdown`](@ref)
@@ -185,7 +185,7 @@ julia> RelativeMaximumDrawdown()(x)
 
   - $(ref_dict[:cdar]) Section 3, Equation 3.2.
 """
-@concrete struct RelativeMaximumDrawdown <: HierarchicalRiskMeasure
+@concrete struct RelativeMaximumDrawdown <: AbstractHierarchicalRiskMeasure
     """
     $(field_dict[:settings_rm])
     """

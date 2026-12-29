@@ -44,25 +44,25 @@ build the [`MatrixProcessing`](@ref) directly.
 julia> DetoneCovariance()
 PortfolioOptimisersCovariance
   ce ┼ Covariance
-     │    me ┼ SimpleExpectedReturns
-     │       │   w ┴ nothing
-     │    ce ┼ GeneralCovariance
-     │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-     │       │    w ┴ nothing
-     │   alg ┼ FullMoment()
-     │     w ┴ nothing
+     │          me ┼ SimpleExpectedReturns
+     │             │   w ┴ nothing
+     │          ce ┼ GeneralCovariance
+     │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+     │             │    w ┴ nothing
+     │   deviation ┼ FullDeviation()
+     │           w ┴ nothing
   mp ┼ MatrixProcessing
-     │     pdm ┼ PositiveDefinite
-     │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-     │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-     │      dn ┼ nothing
-     │      dt ┼ Detone
-     │         │   pdm ┼ PositiveDefinite
-     │         │       │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-     │         │       │   kwargs ┴ @NamedTuple{}: NamedTuple()
-     │         │     n ┴ Int64: 1
-     │     alg ┼ nothing
-     │   order ┴ Tuple{Symbol, Symbol}: (:pdm, :dt)
+     │      pdm ┼ PositiveDefinite
+     │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+     │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+     │       dn ┼ nothing
+     │       dt ┼ Detone
+     │          │   pdm ┼ PositiveDefinite
+     │          │       │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+     │          │       │   kwargs ┴ @NamedTuple{}: NamedTuple()
+     │          │     n ┴ Int64: 1
+     │   custom ┼ nothing
+     │    order ┴ Tuple{Symbol, Symbol}: (:pdm, :dt)
 ```
 
 # Related

@@ -20,7 +20,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Splits weight down the dendrogram between clusters by their outer risk `ro`, then splits each cluster's share between its assets by their inner risk `ri`.
 
-This is the Hierarchical Equal Risk Contribution algorithm of Section 1 of [raffinot2018](@cite). It differs from [`HierarchicalRiskParity`](@ref) in two ways. It stops at the optimal number of clusters, not at the individual assets, and it splits at the branches of the dendrogram, not at the halves of a leaf order. The dendrogram split follows the hierarchical clustering based allocation of [raffinot2017](@cite), which [raffinot2018](@cite) reviews in the same section. The name is the source's. The portfolio is not a risk parity portfolio, and the clusters do not contribute equally to risk. It solves no optimisation problem, so it accepts a risk measure that is not convex. The weight finaliser of `opt` acts on the result, and [`_optimise`](@ref) states the steps.
+This is the Hierarchical Equal Risk Contribution algorithm of Section 1 of [raffinot2018](@cite). It differs from [`HierarchicalRiskParity`](@ref) in two ways. It stops at the optimal number of clusters, not at the individual assets, and it splits at the branches of the dendrogram, not at the halves of a leaf order. The dendrogram split follows the hierarchical clustering based allocation of [raffinot2017](@cite), which [raffinot2018](@cite) reviews in the same section. The name is the source's. The portfolio is not a risk parity portfolio, and the clusters do not contribute equally to risk. It solves no optimisation problem, so it accepts a risk measure that is not convex. The weight finaliser of `opt` acts on the result, and [`optimise_once`](@ref) states the steps.
 
 # Mathematical definition
 
@@ -72,8 +72,8 @@ $(DocStringExtensions.FIELDS)
         cle::TD{<:HClE_HCl} = ClustersEstimator(),
         ri::TD{<:OptRM_VecOptRM} = Variance(),
         ro::TD{<:OptRM_VecOptRM} = ri,
-        scai::TD_Option{<:Scalariser} = nothing,
-        scao::TD_Option{<:Scalariser} = scai,
+        scai::TD_Option{<:AbstractScalariser} = nothing,
+        scao::TD_Option{<:AbstractScalariser} = scai,
         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
         fb::TDO_Option{<:OptE_Opt} = nothing
     ) -> HierarchicalEqualRiskContribution
@@ -124,21 +124,21 @@ HierarchicalEqualRiskContribution
        │       pe ┼ EmpiricalPrior
        │          │           ce ┼ PortfolioOptimisersCovariance
        │          │              │   ce ┼ Covariance
-       │          │              │      │    me ┼ SimpleExpectedReturns
-       │          │              │      │       │   w ┴ nothing
-       │          │              │      │    ce ┼ GeneralCovariance
-       │          │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-       │          │              │      │       │    w ┴ nothing
-       │          │              │      │   alg ┼ FullMoment()
-       │          │              │      │     w ┴ nothing
+       │          │              │      │          me ┼ SimpleExpectedReturns
+       │          │              │      │             │   w ┴ nothing
+       │          │              │      │          ce ┼ GeneralCovariance
+       │          │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+       │          │              │      │             │    w ┴ nothing
+       │          │              │      │   deviation ┼ FullDeviation()
+       │          │              │      │           w ┴ nothing
        │          │              │   mp ┼ MatrixProcessing
-       │          │              │      │     pdm ┼ PositiveDefinite
-       │          │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-       │          │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-       │          │              │      │      dn ┼ nothing
-       │          │              │      │      dt ┼ nothing
-       │          │              │      │     alg ┼ nothing
-       │          │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+       │          │              │      │      pdm ┼ PositiveDefinite
+       │          │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+       │          │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+       │          │              │      │       dn ┼ nothing
+       │          │              │      │       dt ┼ nothing
+       │          │              │      │   custom ┼ nothing
+       │          │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
        │          │           me ┼ SimpleExpectedReturns
        │          │              │   w ┴ nothing
        │          │      horizon ┼ nothing
@@ -151,68 +151,68 @@ HierarchicalEqualRiskContribution
        │     fees ┼ nothing
        │     sets ┼ nothing
        │       wf ┼ IterativeWeightFinaliser
-       │          │   iter ┴ Int64: 100
+       │          │   max_iters ┴ Int64: 100
        │   strict ┴ Bool: false
    cle ┼ ClustersEstimator
        │      ce ┼ PortfolioOptimisersCovariance
        │         │   ce ┼ Covariance
-       │         │      │    me ┼ SimpleExpectedReturns
-       │         │      │       │   w ┴ nothing
-       │         │      │    ce ┼ GeneralCovariance
-       │         │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-       │         │      │       │    w ┴ nothing
-       │         │      │   alg ┼ FullMoment()
-       │         │      │     w ┴ nothing
+       │         │      │          me ┼ SimpleExpectedReturns
+       │         │      │             │   w ┴ nothing
+       │         │      │          ce ┼ GeneralCovariance
+       │         │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+       │         │      │             │    w ┴ nothing
+       │         │      │   deviation ┼ FullDeviation()
+       │         │      │           w ┴ nothing
        │         │   mp ┼ MatrixProcessing
-       │         │      │     pdm ┼ PositiveDefinite
-       │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-       │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-       │         │      │      dn ┼ nothing
-       │         │      │      dt ┼ nothing
-       │         │      │     alg ┼ nothing
-       │         │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+       │         │      │      pdm ┼ PositiveDefinite
+       │         │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+       │         │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+       │         │      │       dn ┼ nothing
+       │         │      │       dt ┼ nothing
+       │         │      │   custom ┼ nothing
+       │         │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
        │      de ┼ Distance
-       │         │   power ┼ nothing
-       │         │     alg ┴ CanonicalDistance()
+       │         │       power ┼ nothing
+       │         │   transform ┴ CanonicalDistance()
        │     alg ┼ HierarchicalClusteringAlgorithm
        │         │       linkage ┼ WardLinkage
        │         │               │   presquared ┴ Bool: false
        │         │   branchorder ┴ OptimalLeafOrder()
        │     onc ┼ OptimalNumberClusters
        │         │   max_k ┼ nothing
-       │         │     alg ┼ SecondOrderDifference
-       │         │         │      alg ┼ StandardisedValue
-       │         │         │          │   mv ┼ MeanValue
-       │         │         │          │      │   w ┴ nothing
-       │         │         │          │   sv ┼ StandardDeviationValue
-       │         │         │          │      │           w ┼ nothing
-       │         │         │          │      │   corrected ┴ Bool: true
-       │         │         │   centre ┴ Bool: false
+       │         │       k ┼ SecondOrderDifference
+       │         │         │   measure ┼ StandardisedValue
+       │         │         │           │   mv ┼ MeanValue
+       │         │         │           │      │   w ┴ nothing
+       │         │         │           │   sv ┼ StandardDeviationValue
+       │         │         │           │      │           w ┼ nothing
+       │         │         │           │      │   corrected ┴ Bool: true
+       │         │         │   central ┴ Bool: false
        │   x_src ┴ nothing
     ri ┼ Variance
-       │    settings ┼ RiskMeasureSettings
-       │             │   scale ┼ Float64: 1.0
-       │             │      ub ┼ nothing
-       │             │     rke ┴ Bool: true
-       │       sigma ┼ nothing
-       │        chol ┼ nothing
-       │          rc ┼ nothing
-       │         alg ┼ SquaredSOCRiskExpression()
-       │    mtx_sqrt ┼ EigenFallbackSquareRoot()
-       │   ratio_alg ┼ SquareRootRatio()
-       │      corner ┴ nothing
+       │            settings ┼ RiskMeasureSettings
+       │                     │   scale ┼ Float64: 1.0
+       │                     │      ub ┼ nothing
+       │                     │     rke ┴ Bool: true
+       │               sigma ┼ nothing
+       │                chol ┼ nothing
+       │                  rc ┼ nothing
+       │         formulation ┼ SquaredSOCRiskExpression()
+       │            mtx_sqrt ┼ EigenFallbackSquareRoot()
+       │   ratio_formulation ┼ SquareRootRatio()
+       │              corner ┴ nothing
     ro ┼ Variance
-       │    settings ┼ RiskMeasureSettings
-       │             │   scale ┼ Float64: 1.0
-       │             │      ub ┼ nothing
-       │             │     rke ┴ Bool: true
-       │       sigma ┼ nothing
-       │        chol ┼ nothing
-       │          rc ┼ nothing
-       │         alg ┼ SquaredSOCRiskExpression()
-       │    mtx_sqrt ┼ EigenFallbackSquareRoot()
-       │   ratio_alg ┼ SquareRootRatio()
-       │      corner ┴ nothing
+       │            settings ┼ RiskMeasureSettings
+       │                     │   scale ┼ Float64: 1.0
+       │                     │      ub ┼ nothing
+       │                     │     rke ┴ Bool: true
+       │               sigma ┼ nothing
+       │                chol ┼ nothing
+       │                  rc ┼ nothing
+       │         formulation ┼ SquaredSOCRiskExpression()
+       │            mtx_sqrt ┼ EigenFallbackSquareRoot()
+       │   ratio_formulation ┼ SquareRootRatio()
+       │              corner ┴ nothing
   scai ┼ nothing
   scao ┼ nothing
     ex ┼ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
@@ -223,7 +223,7 @@ HierarchicalEqualRiskContribution
 
   - [`optimise`](@ref)
   - [`HierarchicalEqualRiskContributionResult`](@ref)
-  - [`ClusteringOptimisationEstimator`](@ref)
+  - [`AbstractClusteringOptimisationEstimator`](@ref)
   - [`HierarchicalRiskParity`](@ref)
   - [`SchurComplementHierarchicalRiskParity`](@ref)
   - [`HierarchicalOptimiser`](@ref)
@@ -239,7 +239,7 @@ HierarchicalEqualRiskContribution
   - $(ref_dict[:cajas2025]) Section 12.2.2, Steps 2.1 to 3.
 """
 @propagatable @concrete struct HierarchicalEqualRiskContribution <:
-                               ClusteringOptimisationEstimator
+                               AbstractClusteringOptimisationEstimator
     """
     $(field_dict[:opt_hier])
     """
@@ -276,8 +276,8 @@ HierarchicalEqualRiskContribution
                                                cle::TD{<:HClE_HCl},
                                                ri::TD{<:OptRM_VecOptRM},
                                                ro::TD{<:OptRM_VecOptRM},
-                                               scai::TD_Option{<:Scalariser},
-                                               scao::TD_Option{<:Scalariser},
+                                               scai::TD_Option{<:AbstractScalariser},
+                                               scao::TD_Option{<:AbstractScalariser},
                                                ex::FLoops.Transducers.Executor,
                                                fb::TDO_Option{<:OptE_Opt})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb,
@@ -309,8 +309,8 @@ function HierarchicalEqualRiskContribution(;
                                            cle::TD{<:HClE_HCl} = ClustersEstimator(),
                                            ri::TD{<:OptRM_VecOptRM} = Variance(),
                                            ro::TD{<:OptRM_VecOptRM} = ri,
-                                           scai::TD_Option{<:Scalariser} = nothing,
-                                           scao::TD_Option{<:Scalariser} = scai,
+                                           scai::TD_Option{<:AbstractScalariser} = nothing,
+                                           scao::TD_Option{<:AbstractScalariser} = scai,
                                            ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                                            fb::TDO_Option{<:OptE_Opt} = nothing)::HierarchicalEqualRiskContribution
     return HierarchicalEqualRiskContribution(opt, cle, ri, ro, scai, scao, ex, fb)
@@ -400,9 +400,9 @@ function non_investable_universe(hec::HierarchicalEqualRiskContribution, ni::Vec
     return rebuild_struct(hec, (; opt = non_investable_universe(hec.opt, ni)))
 end
 """
-    herc_intra_cluster_weights(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure, rku::VecNum,
+    herc_intra_cluster_weights(sca::Option{<:AbstractScalariser}, r::AbstractOptimisationRiskMeasure, rku::VecNum,
                                cl::VecInt) -> VecNum
-    herc_intra_cluster_weights(sca::Option{<:Scalariser}, rs::VecOptRM, rkus::VecVecNum,
+    herc_intra_cluster_weights(sca::Option{<:AbstractScalariser}, rs::VecOptRM, rkus::VecVecNum,
                                cl::VecInt) -> VecNum
 
 Return the shares that divide the weight of cluster `cl` between its assets.
@@ -455,8 +455,9 @@ The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`Minim
   - [`unitary_expected_risks`](@ref)
   - [`scalarise`](@ref)
 """
-function herc_intra_cluster_weights(::Option{<:Scalariser}, ::OptimisationRiskMeasure,
-                                    rku::VecNum, cl::VecInt)
+function herc_intra_cluster_weights(::Option{<:AbstractScalariser},
+                                    ::AbstractOptimisationRiskMeasure, rku::VecNum,
+                                    cl::VecInt)
     rk = view(rku, cl)
     return normalise_inverse_risks!(inv.(rk), rk)
 end
@@ -503,9 +504,9 @@ function herc_selected_measure(sca::Union{MaximumScalariser, MinimumScalariser},
     end[2]
 end
 """
-    herc_share_levels(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure, rku::VecNum,
+    herc_share_levels(sca::Option{<:AbstractScalariser}, r::AbstractOptimisationRiskMeasure, rku::VecNum,
                       cl::VecInt) -> WeightLevels
-    herc_share_levels(sca::Option{<:Scalariser}, rs::VecOptRM, rkus::VecVecNum, cl::VecInt)
+    herc_share_levels(sca::Option{<:AbstractScalariser}, rs::VecOptRM, rkus::VecVecNum, cl::VecInt)
         -> WeightLevels
 
 Gives the coefficient and the level of the share of each asset of cluster `cl`.
@@ -536,8 +537,8 @@ A share that is not zero has the level zero, and it is its own coefficient. [`he
   - [`herc_levels`](@ref)
   - [`herc_intra_cluster_weights`](@ref)
 """
-function herc_share_levels(::Option{<:Scalariser}, ::OptimisationRiskMeasure, rku::VecNum,
-                           cl::VecInt)
+function herc_share_levels(::Option{<:AbstractScalariser},
+                           ::AbstractOptimisationRiskMeasure, rku::VecNum, cl::VecInt)
     return inverse_risk_levels(view(rku, cl))
 end
 function herc_share_levels(sca::Union{MaximumScalariser, MinimumScalariser}, rs::VecOptRM,
@@ -702,7 +703,7 @@ function herc_split!(s::Union{VecNum, WeightLevels}, clr::AbstractClusteringResu
     return nothing
 end
 """
-    herc_levels(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
+    herc_levels(sca::Option{<:AbstractScalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
                 clr::AbstractClusteringResult, cls::VecVecInt, rkcl::VecNum, u::Number)
         -> WeightLevels
 
@@ -733,8 +734,9 @@ Each risk that is exactly zero counts as the same small number, at each ratio th
   - [`herc_split!`](@ref)
   - [`zero_weight_levels`](@ref)
 """
-function herc_levels(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
-                     clr::AbstractClusteringResult, cls::VecVecInt, rkcl::VecNum, u::Number)
+function herc_levels(sca::Option{<:AbstractScalariser}, r::OptRM_VecOptRM,
+                     rku::AbstractVector, clr::AbstractClusteringResult, cls::VecVecInt,
+                     rkcl::VecNum, u::Number)
     N = sum(length, cls)
     wl = WeightLevels(Vector{eltype(rkcl)}(undef, N), Vector{Int}(undef, N))
     for cl in cls
@@ -746,8 +748,8 @@ function herc_levels(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::Abstract
     return wl
 end
 """
-    zero_cluster_risk_unit(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure) -> Integer
-    zero_cluster_risk_unit(sca::Option{<:Scalariser}, rs::VecOptRM) -> Number
+    zero_cluster_risk_unit(sca::Option{<:AbstractScalariser}, r::AbstractOptimisationRiskMeasure) -> Integer
+    zero_cluster_risk_unit(sca::Option{<:AbstractScalariser}, rs::VecOptRM) -> Number
 
 Gives the number of small risks that a cluster risk of exactly zero stands for.
 
@@ -767,17 +769,18 @@ Gives the number of small risks that a cluster risk of exactly zero stands for.
   - [`herc_levels`](@ref)
   - [`scalarise`](@ref)
 """
-function zero_cluster_risk_unit(::Option{<:Scalariser}, ::OptimisationRiskMeasure)
+function zero_cluster_risk_unit(::Option{<:AbstractScalariser},
+                                ::AbstractOptimisationRiskMeasure)
     return 1
 end
-function zero_cluster_risk_unit(sca::Option{<:Scalariser}, rs::VecOptRM)
+function zero_cluster_risk_unit(sca::Option{<:AbstractScalariser}, rs::VecOptRM)
     u = scalarise(r -> r.settings.scale, sca, rs)
     return iszero(u) ? one(u) : u
 end
 """
-    herc_cluster_risk(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure, rku::VecNum,
+    herc_cluster_risk(sca::Option{<:AbstractScalariser}, r::AbstractOptimisationRiskMeasure, rku::VecNum,
                       cl::VecInt, X::MatNum, fees::Option{<:Fees}) -> Number
-    herc_cluster_risk(sca::Option{<:Scalariser}, rs::VecOptRM, rkus::VecVecNum, cl::VecInt,
+    herc_cluster_risk(sca::Option{<:AbstractScalariser}, rs::VecOptRM, rkus::VecVecNum, cl::VecInt,
                       X::MatNum, fees::Option{<:Fees}) -> Number
 
 Return the risk of the naive risk parity sub-portfolio of cluster `cl`, the risk from which HERC forms its split factors.
@@ -834,13 +837,14 @@ The risk of one measure carries no scale. Every cluster would carry the same sca
   - [`unitary_expected_risks`](@ref)
   - [`scalarise`](@ref)
 """
-function herc_cluster_risk(sca::Option{<:Scalariser}, r::OptimisationRiskMeasure,
-                           rku::VecNum, cl::VecInt, X::MatNum, fees::Option{<:Fees})
+function herc_cluster_risk(sca::Option{<:AbstractScalariser},
+                           r::AbstractOptimisationRiskMeasure, rku::VecNum, cl::VecInt,
+                           X::MatNum, fees::Option{<:Fees})
     w = zeros(eltype(X), size(X, 2))
     w[cl] = herc_intra_cluster_weights(sca, r, rku, cl)
     return expected_risk(r, w, X, fees)
 end
-function herc_cluster_risk(sca::Option{<:Scalariser}, rs::VecOptRM, rkus::VecVecNum,
+function herc_cluster_risk(sca::Option{<:AbstractScalariser}, rs::VecOptRM, rkus::VecVecNum,
                            cl::VecInt, X::MatNum, fees::Option{<:Fees})
     return scalarise(sca, pairs(rs)) do (k, r)
         return r.settings.scale * herc_cluster_risk(sca, r, rkus[k], cl, X, fees)
@@ -931,9 +935,9 @@ Run the Hierarchical Equal Risk Contribution optimisation.
   - [`herc_risk`](@ref)
   - [`optimise`](@ref)
 """
-function _optimise(hec::HierarchicalEqualRiskContribution,
-                   rd::Option{<:ReturnsResult} = nothing; rmsk::Option{BitVector} = nothing,
-                   kwargs...)
+function optimise_once(hec::HierarchicalEqualRiskContribution,
+                       rd::Option{<:ReturnsResult} = nothing;
+                       rmsk::Option{BitVector} = nothing, kwargs...)
     hec = reset_time_dependent_estimator(hec)
     pr = prior(hec.opt.pe, rd)
     # Resolve the fee on the caller's universe before `investable_reduction` narrows `sets`.
@@ -977,11 +981,13 @@ function _optimise(hec::HierarchicalEqualRiskContribution,
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rd, hec.opt.strict)
     if clr isa DistanceReaderRefusalError || rwf isa DistanceReaderRefusalError
         err = clr isa DistanceReaderRefusalError ? clr : rwf
-        return _optimise(rebuild_struct(hec0,
-                                        (; opt = rebuild_struct(hec0.opt, (; pe = pr0)))),
-                         rd0;
-                         rmsk = distance_reader_refusal_mask(err, imsk, rd0,
-                                                             hec0.opt.strict), kwargs...)
+        return optimise_once(rebuild_struct(hec0,
+                                            (;
+                                             opt = rebuild_struct(hec0.opt, (; pe = pr0)))),
+                             rd0;
+                             rmsk = distance_reader_refusal_mask(err, imsk, rd0,
+                                                                 hec0.opt.strict),
+                             kwargs...)
     end
     assert_clustering_universe(clr, N)
     idx = assignments(clr)

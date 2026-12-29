@@ -205,7 +205,7 @@ end
     apply_gap_return(alg::Nothing, R::DataFrames.DataFrame, P::DataFrames.DataFrame, ret_method::Symbol) -> DataFrames.DataFrame
     apply_gap_return(alg::AbstractGapReturnAlgorithm, R::DataFrames.DataFrame, P::DataFrames.DataFrame, ret_method::Symbol) -> DataFrames.DataFrame
 
-Apply the `gap_return_alg` of [`prices_to_returns`](@ref) to the converted table.
+Apply the `gap_return` of [`prices_to_returns`](@ref) to the converted table.
 
 The method for `nothing` is the default rule. It returns the table unchanged, so the returns are bit for bit the ones that step 3 of [`prices_to_returns`](@ref) computed. The method for an algorithm writes only the cells that [`gap_return_writable`](@ref) admits.
 
@@ -261,7 +261,7 @@ function apply_gap_return(alg::AbstractGapReturnAlgorithm, R::DataFrames.DataFra
         r[w] .= out[w]
     end
     if !wrote
-        @info("`gap_return_alg` is a $(typeof(alg)) and no cell is writable, so the returns are the ones the default rule computed. A Gap Return writes only a return that reads a gapped price, inside an asset's Listing Span, after the first observed price of its column. The table that reaches the conversion holds no such return.",
+        @info("`gap_return` is a $(typeof(alg)) and no cell is writable, so the returns are the ones the default rule computed. A Gap Return writes only a return that reads a gapped price, inside an asset's Listing Span, after the first observed price of its column. The table that reaches the conversion holds no such return.",
               maxlog = log_limit(:info), _id = @log_id(typeof(alg)))
     end
     return R
@@ -322,7 +322,7 @@ end
         pr::PricesResult;
         ret_method::Symbol = :simple,
         padding::Bool = false,
-        gap_return_alg::Option{<:AbstractGapReturnAlgorithm} = nothing
+        gap_return::Option{<:AbstractGapReturnAlgorithm} = nothing
     ) -> ReturnsResult
     prices_to_returns(
         X::TimeSeries.TimeArray;
@@ -365,7 +365,7 @@ The conversion applies the same rule to a benchmark ``B``, and carries the bench
  2. Write the three price blocks and the Exogenous Series side by side on the clock of the `PricesResult` with [`append_price_block!`](@ref), which writes every absent price as `NaN` with [`unify_gaps`](@ref). The `PricesResult` states one clock. So the function reads a factor or benchmark series at the asset timestamps, and does not join it onto them. It refuses a series on a different clock and names the series, because a join adds or drops observations and [`price_ingestion`](@ref) owns every change of the clock. A benchmark is one shared column, or one column per asset.
  3. Check that every present price is non-negative. Then convert the prices to returns under `ret_method` and `padding`. This step applies the formula above. The simple return is ``(p_{t,\\,i} - p_{t-1,\\,i}) / p_{t-1,\\,i}``. The difference is exact when the two prices are within a factor of two of each other, so the division is then the one rounding. The log return is `log1p` of the simple return, which adds about one ulp to that rounding. The difference of logarithms ``\\ln p_{t,\\,i} - \\ln p_{t-1,\\,i}`` cancels when the two prices are close: each logarithm carries an absolute error of about ``\\varepsilon \\lvert \\ln p \\rvert``, so its error grows with the price level and not with the return. When `padding` is `true`, the step keeps the first observation with a `NaN` return, so the returns keep the length of the price clock.
  4. **A gap carried here does not spread.** The formula reads two prices, so a run of `k` gapped prices makes non-finite only the returns that read one of them. That is `k + 1` returns for a run inside the series, and `k` for a run at either end, because no return reads a price before the first row or after the last. Every later return of that column reads two observed prices. A gap also stays in its own column, because the return of an asset reads no price of another asset.
- 5. Resolve the returns that a gap left non-finite with [`apply_gap_return`](@ref), under `gap_return_alg`. The method for `nothing` is the default rule. It returns the table unchanged, so the returns of step 3 stay bit for bit the same. An algorithm writes only a return that reads a gapped price, inside the Listing Span of its column, after the first observed price. So every return computed from two observed prices keeps its value. The function logs an `@info` when it finds no writable return.
+ 5. Resolve the returns that a gap left non-finite with [`apply_gap_return`](@ref), under `gap_return`. The method for `nothing` is the default rule. It returns the table unchanged, so the returns of step 3 stay bit for bit the same. An algorithm writes only a return that reads a gapped price, inside the Listing Span of its column, after the first observed price. So every return computed from two observed prices keeps its value. The function logs an `@info` when it finds no writable return.
  6. Name the four blocks. Step 1 refused a name that two tables share and the name `timestamp`. So the asset names `nx`, the factor names `nf`, the benchmark names `nb` and the Exogenous Series names `ne` are the column names of the four tables, and `ts` is the `timestamp` column of the converted table.
  7. Write each absent implied volatility as `NaN` with [`unify_gaps`](@ref), and index `pr.iv` by `ts`. Then check the implied volatilities and `pr.ivpa` against the asset count. The returns clock is the price clock, less the first observation when `padding` is `false`. So the implied volatilities of a `PricesResult` that the ingestion layer built cover it. The conversion carries an absent implied volatility as `NaN`, and the estimator that reads it excludes it.
  8. View the [`AssetPanel`](@ref) on the returns clock. Find the panel rows of the returns timestamps with [`feature_row_indices`](@ref), and view the panel with [`port_opt_view`](@ref). Give it the asset names, so that it also cuts a square tensor Panel Field on its label axis. The conversion removes no column, so the view keeps every asset. A time-varying panel loses only the observations that the returns clock does not hold.
@@ -383,7 +383,7 @@ The conversion applies the same rule to a benchmark ``B``, and carries the bench
   - `X`: Asset price data (observations × assets), converted through a default [`PriceIngestion`](@ref).
   - `ret_method`: The return formula, `:simple` or `:log`.
   - `padding`: When `true`, keep the first observation with a `NaN` return, so the returns keep the length of the price clock. When `false`, drop it.
-  - `gap_return_alg`: The rule for the returns that a price gap leaves non-finite. `nothing` is the default rule, under which no return records the move across the gap. A run of `k` gapped prices inside the series then leaves `k + 1` non-finite returns, and a run at either end leaves `k`. [`CatchUpGapReturn`](@ref) books the move on the observation where the asset trades again, so the Held Gap holds `k` non-finite returns. An algorithm writes only a return that reads a gapped price, inside the Listing Span of its column, after the first observed price. So a return computed from two observed prices keeps its value under every algorithm. When no return is writable, the function logs an `@info`.
+  - `gap_return`: The rule for the returns that a price gap leaves non-finite. `nothing` is the default rule, under which no return records the move across the gap. A run of `k` gapped prices inside the series then leaves `k + 1` non-finite returns, and a run at either end leaves `k`. [`CatchUpGapReturn`](@ref) books the move on the observation where the asset trades again, so the Held Gap holds `k` non-finite returns. An algorithm writes only a return that reads a gapped price, inside the Listing Span of its column, after the first observed price. So a return computed from two observed prices keeps its value under every algorithm. When no return is writable, the function logs an `@info`.
 
 # Validation
 
@@ -455,7 +455,7 @@ ReturnsResult
 """
 function prices_to_returns(pr::PricesResult; ret_method::Symbol = :simple,
                            padding::Bool = false,
-                           gap_return_alg::Option{<:AbstractGapReturnAlgorithm} = nothing)::ReturnsResult
+                           gap_return::Option{<:AbstractGapReturnAlgorithm} = nothing)::ReturnsResult
     assert_distinct_series_names(pr.X, pr.F, pr.B, pr.E)
     asset_names = string.(TimeSeries.colnames(pr.X))
     asset_ts = TimeSeries.timestamp(pr.X)
@@ -491,7 +491,7 @@ function prices_to_returns(pr::PricesResult; ret_method::Symbol = :simple,
     V = ret_method === :log ? log1p.(values(R)) : values(R)
     X = TimeSeries.TimeArray(TimeSeries.timestamp(R), V, TimeSeries.colnames(TA))
     X = DataFrames.DataFrame(X)
-    X = apply_gap_return(gap_return_alg, X, P, ret_method)
+    X = apply_gap_return(gap_return, X, P, ret_method)
     #! The three name lists are pairwise disjoint, and none of them is `timestamp`, because
     #! `assert_distinct_series_names` refused every collision on entry. So each block is
     #! named outright rather than recovered by intersection, and the clock is read as the
@@ -750,7 +750,7 @@ The estimator has no fitted state, so both verbs are short.
  1. [`fit_preprocessing`](@ref) returns the estimator itself. There is no state to fit.
  2. [`apply_preprocessing`](@ref) calls [`prices_to_returns`](@ref) with the whole [`PricesResult`](@ref) and the three fields as keywords, and returns the [`ReturnsResult`](@ref).
 
-Every row and every column of the window reaches the conversion, because the conversion cannot drop one. `gap_return_alg` is a field because it sets the returns that a gap leaves non-finite. That is the arithmetic of a return, and not a policy about the universe.
+Every row and every column of the window reaches the conversion, because the conversion cannot drop one. `gap_return` is a field because it sets the returns that a gap leaves non-finite. That is the arithmetic of a return, and not a policy about the universe.
 
 # Fields
 
@@ -761,7 +761,7 @@ $(DocStringExtensions.FIELDS)
     PricesToReturns(;
         ret_method::Symbol = :simple,
         padding::Bool = false,
-        gap_return_alg::Option{<:AbstractGapReturnAlgorithm} = nothing,
+        gap_return::Option{<:AbstractGapReturnAlgorithm} = nothing,
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> PricesToReturns
 
@@ -816,28 +816,30 @@ julia> rr.nx
     """
     The rule for the returns that a price gap leaves non-finite. `nothing` is the default rule, and [`CatchUpGapReturn`](@ref) books the move across the gap on the observation that ends it. See [`AbstractGapReturnAlgorithm`](@ref).
     """
-    gap_return_alg
+    gap_return
     """
     $(field_dict[:pfcache])
     """
     cache
     function PricesToReturns(ret_method::Symbol, padding::Bool,
-                             gap_return_alg::Option{<:AbstractGapReturnAlgorithm},
+                             gap_return::Option{<:AbstractGapReturnAlgorithm},
                              cache::Option{<:AbstractPartialFitState})
         @argcheck(ret_method in (:simple, :log),
                   ArgumentError("ret_method must be :simple or :log, got :$ret_method"))
-        return new{typeof(ret_method), typeof(padding), typeof(gap_return_alg),
-                   typeof(cache)}(ret_method, padding, gap_return_alg, cache)
+        return new{typeof(ret_method), typeof(padding), typeof(gap_return), typeof(cache)}(ret_method,
+                                                                                           padding,
+                                                                                           gap_return,
+                                                                                           cache)
     end
 end
 function PricesToReturns(; ret_method::Symbol = :simple, padding::Bool = false,
-                         gap_return_alg::Option{<:AbstractGapReturnAlgorithm} = nothing,
+                         gap_return::Option{<:AbstractGapReturnAlgorithm} = nothing,
                          cache::Option{<:AbstractPartialFitState} = nothing)::PricesToReturns
-    return PricesToReturns(ret_method, padding, gap_return_alg, cache)
+    return PricesToReturns(ret_method, padding, gap_return, cache)
 end
 function prices_to_returns(ptr::PricesToReturns, pr::PricesResult)::ReturnsResult
     return prices_to_returns(pr; ret_method = ptr.ret_method, padding = ptr.padding,
-                             gap_return_alg = ptr.gap_return_alg)
+                             gap_return = ptr.gap_return)
 end
 function fit_preprocessing(ptr::PricesToReturns, ::PricesResult)
     return ptr

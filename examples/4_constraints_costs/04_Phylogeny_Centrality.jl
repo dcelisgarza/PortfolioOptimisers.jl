@@ -85,14 +85,14 @@ measure the same graph in different units.
   - [`HopCount`](@ref) counts edges and ignores their lengths. Its budget `n` is a number of
     edges. `HopCount(; n = 1)` is the default, and it relates only the assets that share an edge.
   - [`PathLength`](@ref) adds up the distances along the shortest path between two assets. Its
-    budget `dmax` is in those distance units.
+    budget `max_d` is in those distance units.
 
 Every constraint accepts either separation. The budgets are in different units, so a value of `n`
-and a value of `dmax` do not compare. Pick the unit that you find easier to reason about. Then look
+and a value of `max_d` do not compare. Pick the unit that you find easier to reason about. Then look
 at the number of pairs that the budget relates, because the value of the budget alone does not
 tell you how tight the constraint is.
 
-We count the related pairs for eight hop budgets and ten `dmax` budgets, and sort the rows by that
+We count the related pairs for eight hop budgets and ten `max_d` budgets, and sort the rows by that
 count. The last column divides the count by the number of ordered pairs of assets.
 =#
 
@@ -103,7 +103,7 @@ related_pairs(sep) = count(!iszero, phylogeny_matrix(NetworkEstimator(; sep = se
 hop_budgets = 1:8
 dmax_budgets = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 3.5]
 hop_pairs = [related_pairs(HopCount(; n = n)) for n in hop_budgets]
-dmax_pairs = [related_pairs(PathLength(; dmax = d)) for d in dmax_budgets]
+dmax_pairs = [related_pairs(PathLength(; max_d = d)) for d in dmax_budgets]
 
 ladder = DataFrame("Separation" => [["HopCount" for _ in hop_budgets];
                                     ["PathLength" for _ in dmax_budgets]],
@@ -119,21 +119,21 @@ pretty_table(ladder; formatters = [(v, i, j) -> j == 4 ? "$(round(v*100, digits=
 
 The hop budgets give eight values of the count and nothing between them, because one more hop
 relates every pair at that distance at once. We call the pairs that one more hop adds a hop shell.
-The `PathLength` rows fall in the gaps between the hop shells, and the smallest `dmax` relates
+The `PathLength` rows fall in the gaps between the hop shells, and the smallest `max_d` relates
 fewer pairs than `HopCount(; n = 1)`.
 
-A `dmax` is a radius. It relates each asset to every asset within that distance of it along the
+A `max_d` is a radius. It relates each asset to every asset within that distance of it along the
 graph. The radius changes in steps as small as you like, and a hop count changes only a whole hop
 shell at a time. Use `PathLength` when one hop shell relates more pairs than you want the
 constraint to cover.
 
-We plot the count of related pairs against `dmax`, with a dashed line at the count of each hop
+We plot the count of related pairs against `max_d`, with a dashed line at the count of each hop
 budget.
 =#
 
 plot(dmax_budgets, dmax_pairs; label = "PathLength", marker = :circle,
-     xlabel = "Budget: dmax, in distance units", ylabel = "Related pairs",
-     title = "Related pairs by dmax, with the eight hop budgets dashed",
+     xlabel = "Budget: max_d, in distance units", ylabel = "Related pairs",
+     title = "Related pairs by max_d, with the eight hop budgets dashed",
      legend = :bottomright)
 hline!(hop_pairs; label = "HopCount, n = 1 to 8", linestyle = :dash, color = :grey,
        linealpha = 0.7)
@@ -151,61 +151,61 @@ finite_seps = filter(isfinite, sep_matrix)
 pretty_table(DataFrame("Quantity" => ["Observed diameter (distance units)",
                                       "Closest linked pair (distance units)", "Diameter in hops",
                                       "Budget resolved from PathLength()",
-                                      "Budget resolved from PathLength(; dmax = 100)"],
+                                      "Budget resolved from PathLength(; max_d = 100)"],
                        "Value" => [string(round(maximum(finite_seps); digits = 4)),
                                    string(round(minimum(filter(>(0), finite_seps)); digits = 4)),
                                    string(maximum(separation_matrix(HopCount(), NetworkEstimator(),
                                                                     pr.X))),
                                    string(round(separation_budget(PathLength(), NetworkEstimator(),
                                                                   sep_matrix); digits = 4)),
-                                   string(round(separation_budget(PathLength(; dmax = 100),
+                                   string(round(separation_budget(PathLength(; max_d = 100),
                                                                   NetworkEstimator(), sep_matrix);
                                                 digits = 4))]);
              title = "Diameter, shortest edge and two resolved budgets")
 
 #=
-The library cuts a `dmax` above the diameter down to the diameter. A large budget therefore
+The library cuts a `max_d` above the diameter down to the diameter. A large budget therefore
 relates no more than the whole connected component.
 
-!!! warning "`PathLength()` with no `dmax` relates everything"
+!!! warning "`PathLength()` with no `max_d` relates everything"
 
-    `dmax = nothing` is the default of [`PathLength`](@ref), and it means the whole connected
+    `max_d = nothing` is the default of [`PathLength`](@ref), and it means the whole connected
     component. The library uses the observed diameter above for it. A constraint then treats every
     reachable pair as related. The phylogeny matrix marks each related pair with a nonzero entry.
     For `NetworkEstimator(; sep = PathLength())` it is ones off the diagonal, and it relates 100 %
     of pairs, as the last rows of the table in section 2.1 do. It is the opposite extreme
     from the default `n = 1` of `HopCount()`, and you reach it when you change the type of the
     separation and nothing else. The library does not guard against it. The optimisation succeeds
-    and returns a portfolio of one asset, as section 3.1 shows. Give a numeric `dmax` to relate
+    and returns a portfolio of one asset, as section 3.1 shows. Give a numeric `max_d` to relate
     fewer pairs.
 
 A [`PhylogenyPanel`](@ref) also uses a `sep`, through the `NetworkEstimator` in its `pl` field. The
 panel does not build a constraint. It builds a proximity matrix, which scores how close each asset
 is to each other asset. The `decay` field of [`Proximity`](@ref) sets how that score falls with
 distance. A [`LinearDecay`](@ref) falls by one for each unit of separation and reaches 1 at the
-budget of `sep`, and a pair past the budget scores zero. `PathLength()` with no `dmax` suits a
+budget of `sep`, and a pair past the budget scores zero. `PathLength()` with no `max_d` suits a
 panel, but in a constraint it relates every pair. `sep` and `decay` are fields of different types,
 and neither sets the other.
 
 ### 2.3 When you cannot state the budget in advance
 
 A cross-validation fold fits the graph again on different rows. A meta optimiser such as [`NestedClustered`](@ref) or
-[`SubsetResampling`](@ref) fits it again on a different set of assets. A `dmax` that you tuned on
+[`SubsetResampling`](@ref) fits it again on a different set of assets. A `max_d` that you tuned on
 one graph then applies to graphs that you did not tune it on.
 
 So each budget field also accepts a [`FractionOf`](@ref) of the reachable pairs to relate.
 [`resolve_separation`](@ref) turns the fraction into a budget when a constraint needs it. It puts
 the budget at that quantile of the separations over the graph that the constraint already built,
 so a fraction never needs a second graph. `HopCount(; n = FractionOf(0.25))` and
-`PathLength(; dmax = FractionOf(0.25))` each ask for the budget that relates a quarter of the pairs.
+`PathLength(; max_d = FractionOf(0.25))` each ask for the budget that relates a quarter of the pairs.
 
-A fraction changes which quantity stays fixed. A fixed `dmax` keeps the radius fixed, and the number
+A fraction changes which quantity stays fixed. A fixed `max_d` keeps the radius fixed, and the number
 of related pairs changes with the graph. A fraction keeps the number of related pairs fixed, and the
 radius changes. The number of related pairs sets the strength of a constraint, and the fraction
 keeps that strength from fold to fold.
 
 We split the year into four folds and fit the graph on each. For each fold we count the related
-pairs under a fixed `dmax` and under `dmax = FractionOf(0.25)`, and we print the `dmax` that the
+pairs under a fixed `max_d` and under `max_d = FractionOf(0.25)`, and we print the `max_d` that the
 fraction resolves to.
 =#
 
@@ -215,20 +215,20 @@ function fold_sep(sep, f)
 end
 q_rule = FractionOf(0.25)
 function resolved_dmax(f)
-    return resolve_separation(PathLength(; dmax = q_rule), NetworkEstimator(), pr.X[f, :]).dmax
+    return resolve_separation(PathLength(; max_d = q_rule), NetworkEstimator(), pr.X[f, :]).max_d
 end
 
 pretty_table(DataFrame("Fold" => ["$(first(f)) to $(last(f))" for f in folds],
-                       "Fixed dmax = 1.0107" =>
-                           [fold_sep(PathLength(; dmax = 1.0107), f) for f in folds],
-                       "Fraction: resolved dmax" =>
+                       "Fixed max_d = 1.0107" =>
+                           [fold_sep(PathLength(; max_d = 1.0107), f) for f in folds],
+                       "Fraction: resolved max_d" =>
                            [round(resolved_dmax(f); digits = 4) for f in folds],
                        "Fraction: related pairs" =>
-                           [fold_sep(PathLength(; dmax = q_rule), f) for f in folds]);
-             title = "Fixed dmax and the 0.25 fraction in each fold")
+                           [fold_sep(PathLength(; max_d = q_rule), f) for f in folds]);
+             title = "Fixed max_d and the 0.25 fraction in each fold")
 
 #=
-The fixed `dmax = 1.0107` is the 0.25 quantile of the separations over the whole year. The second
+The fixed `max_d = 1.0107` is the 0.25 quantile of the separations over the whole year. The second
 column shows that one radius relates a different number of pairs in each fold. The constraint
 then has a different strength in each fold. The fourth column shows that
 the fraction relates the same number of pairs in every fold. The third column shows the radius that
@@ -249,7 +249,7 @@ pretty_table(DataFrame("q" => q_grid,
                            [related_pairs(HopCount(; n = FractionOf(q))) / n_pairs
                             for q in q_grid],
                        "PathLength: share" =>
-                           [related_pairs(PathLength(; dmax = FractionOf(q))) / n_pairs
+                           [related_pairs(PathLength(; max_d = FractionOf(q))) / n_pairs
                             for q in q_grid]);
              formatters = [(v, i, j) -> j in (3, 4) ? "$(round(v*100, digits=1)) %" : v],
              title = "Resolved n and share of related pairs, by fraction")
@@ -257,20 +257,20 @@ pretty_table(DataFrame("q" => q_grid,
 #=
 A fraction of the path length relates a share of the pairs that differs from `q` by at most one
 pair. A fraction of the hop budget can miss `q` by a whole hop shell. Three values of `q` resolve
-to `n = 2`, because the second hop shell is large. Use `PathLength(; dmax = FractionOf(q))` when you
+to `n = 2`, because the second hop shell is large. Use `PathLength(; max_d = FractionOf(q))` when you
 want a set share of the pairs.
 
 !!! tip "A budget of another kind is a rule, which the library checks when it runs"
-    A fraction covers the usual case. For a budget of another kind, `n` accepts a
-    [`HopCountAlgorithm`](@ref), `dmax` accepts a [`PathLengthAlgorithm`](@ref), and either accepts
-    a plain function with the same arguments. A [`HopCountAlgorithm`](@ref) must return an
-    `Integer`, because the library uses the hop count as a range of matrix powers. A [`PathLengthAlgorithm`](@ref) must return a `Number`. The return
+    A fraction covers the usual case. For a budget of another kind, `n` accepts an
+    [`AbstractHopCountAlgorithm`](@ref), `max_d` accepts an [`AbstractPathLengthAlgorithm`](@ref), and either accepts
+    a plain function with the same arguments. An [`AbstractHopCountAlgorithm`](@ref) must return an
+    `Integer`, because the library uses the hop count as a range of matrix powers. An [`AbstractPathLengthAlgorithm`](@ref) must return a `Number`. The return
     type of a callable is not part of its signature, so [`resolve_separation`](@ref) checks the
     value each time it calls the rule. Your own rule needs a type and one method. The third
     argument is the graph that the constraint built. Use it, and do not build another:
 
     ```julia
-    struct AssetScaledHops <: PortfolioOptimisers.HopCountAlgorithm
+    struct AssetScaledHops <: PortfolioOptimisers.AbstractHopCountAlgorithm
         frac::Float64
     end
     function (r::AssetScaledHops)(nte, X, g; dims::Int = 1, kwargs...)
@@ -313,9 +313,9 @@ held, and the turnover from the baseline.
 
 sep_sweep = ["HopCount(; n = 1)" => HopCount(; n = 1),
              "HopCount(; n = 3)" => HopCount(; n = 3),
-             "PathLength(; dmax = 0.5)" => PathLength(; dmax = 0.5),
-             "PathLength(; dmax = 1.5)" => PathLength(; dmax = 1.5),
-             "PathLength(; dmax = FractionOf(0.25))" => PathLength(; dmax = q_rule),
+             "PathLength(; max_d = 0.5)" => PathLength(; max_d = 0.5),
+             "PathLength(; max_d = 1.5)" => PathLength(; max_d = 1.5),
+             "PathLength(; max_d = FractionOf(0.25))" => PathLength(; max_d = q_rule),
              "PathLength()" => PathLength()]
 res_sweep = [optimise(MeanRisk(; obj = MinimumRisk(),
                                opt = JuMPOptimiser(; pe = pr, slv = slv,
@@ -475,7 +475,7 @@ unweighted graph and have no declaration to remove, so `DegreeCentrality(; ov = 
 throws a `MethodError`. The effect of the override depends on the source. We compare the scores
 with and without the override on two sources. One is the default tree. The other is the
 triangulated maximally filtered graph that
-`NetworkEstimator(; alg = MaximumDistanceSimilarity())` builds, with the similarity that
+`NetworkEstimator(; graph = MaximumDistanceSimilarity())` builds, with the similarity that
 [`MaximumDistanceSimilarity`](@ref) gives.
 =#
 
@@ -493,7 +493,7 @@ function ov_moves(nte, name, ct)
     return maximum(abs, topology .- declared) > 1e-8 ? "yes" : "no"
 end
 tree_src = NetworkEstimator()
-graph_src = NetworkEstimator(; alg = MaximumDistanceSimilarity())
+graph_src = NetworkEstimator(; graph = MaximumDistanceSimilarity())
 
 pretty_table(DataFrame("Algorithm" => first.(cts),
                        "Tree source" => [ov_moves(tree_src, n, ct) for (n, ct) in cts],
@@ -548,15 +548,15 @@ constraint relates every pair.
 #src - §2.1/2.2/3.1/4.1 added 2026-08-06 for the separation dial (issue #246, map #195). Measured
 #src   on this slice (20 assets, last 253 rows), session b0a0d44c:
 #src   - phylogeny_matrix related-pair counts out of 380 off-diagonal entries. HopCount n=1..8:
-#src     38, 96, 168, 230, 288, 340, 370, 380. PathLength dmax=0.25..3.5: 4, 34, 50, 94, 132,
+#src     38, 96, 168, 230, 288, 340, 370, 380. PathLength max_d=0.25..3.5: 4, 34, 50, 94, 132,
 #src     178, 248, 314, 362, 380. The radius genuinely interleaves (50 between 38 and 96; 132
 #src     and 178 straddle 168) and reaches BELOW the tightest hop shell (4 < 38) — that is the
 #src     concrete answer to "what does the radius ball buy".
 #src   - Observed diameter 3.4743 distance units / 8 hops; closest linked pair 0.2253.
-#src     separation_budget(PathLength(; dmax = 100), ...) clamps to 3.4743.
+#src     separation_budget(PathLength(; max_d = 100), ...) clamps to 3.4743.
 #src   - THE TRAP, PRICED: ple with sep=PathLength() bare → maxw 100 %, ONE name held, Δw=1.2604,
 #src     and retcode is OptimisationSuccess. Compare HopCount(n=1) 53 %/10 names,
-#src     HopCount(n=3) 74 %/5, PathLength(dmax=1.5) 75 %/6.
+#src     HopCount(n=3) 74 %/5, PathLength(max_d=1.5) 75 %/6.
 #src   - COUNTER-INTUITIVE and now documented: tightening `ple` CONCENTRATES the book (maxw
 #src     37 %→53 %→74 %→100 %). Structural diversification ≠ weight diversification.
 #src   - sep-inertness table: 4 distance-polarity algs (Betweenness, Closeness, Radiality,
@@ -581,7 +581,7 @@ constraint relates every pair.
 #src   The ADR 0048 Consequences bullet carried the same wrong four and its enumeration also
 #src   missed EigenvectorCentrality on the similarity branch — corrected in an appended amendment,
 #src   not rewritten.
-#src - SCOPE: the two knobs (sep vs Proximity.decay) and the data-dependent dmax hazard on the
+#src - SCOPE: the two knobs (sep vs Proximity.decay) and the data-dependent max_d hazard on the
 #src   proximity field are named here in one paragraph but NOT worked — they are worked in
 #src   `3_optimisers/16_Feature_Distance_Clustering.jl` §4, the producers' own page (map #802).
 #src - FINDING (→ group issue): SemiDefinitePhylogenyEstimator `p` is INERT for MinimumRisk here —

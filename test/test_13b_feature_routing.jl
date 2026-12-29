@@ -1,11 +1,11 @@
 using PortfolioOptimisers, Test, Clustering, CSV, DataFrames, TimeSeries, StableRNGs,
       StatsBase, LinearAlgebra, Clarabel
 
-# A `DynamicAbstractWeights` resolves against whatever window it is handed, so its length
+# An `AbstractDynamicWeights` resolves against whatever window it is handed, so its length
 # always matches the collapse's observation axis by construction — which is why it, and not
 # a static `AbstractWeights`, is what cross-fold weighting requires. Declared here because
 # the library ships no concrete subtype.
-struct WindowLengthWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+struct WindowLengthWeights <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::WindowLengthWeights,
                                                      X::PortfolioOptimisers.VecNum;
                                                      kwargs...)
@@ -50,7 +50,7 @@ const PO = PortfolioOptimisers
                                             emsk = trues(size(rd0.X))))
     fde = FeatureDistance()
     pde = FeatureDistance(; ape = ape)
-    cde = Distance(; alg = CanonicalDistance())
+    cde = Distance(; transform = CanonicalDistance())
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                  check_sol = (; allow_local = true, allow_almost = true),
                  settings = Dict("verbose" => false))
@@ -88,14 +88,14 @@ const PO = PortfolioOptimisers
             @test clr.k >= 1
         end
         # `distance`: the tree branch of `calc_adjacency`.
-        nte_t = NetworkEstimator(; de = fde, alg = KruskalTree())
+        nte_t = NetworkEstimator(; de = fde, graph = KruskalTree())
         A_f = phylogeny_matrix(nte_t, rd)
-        A_c = phylogeny_matrix(NetworkEstimator(; de = cde, alg = KruskalTree()), rd)
+        A_c = phylogeny_matrix(NetworkEstimator(; de = cde, graph = KruskalTree()), rd)
         @test A_f.X != A_c.X
         # `cor_and_dist`: the similarity-matrix branch of `calc_adjacency`.
-        nte_s = NetworkEstimator(; de = fde, alg = MaximumDistanceSimilarity())
+        nte_s = NetworkEstimator(; de = fde, graph = MaximumDistanceSimilarity())
         @test phylogeny_matrix(nte_s, rd).X != phylogeny_matrix(NetworkEstimator(; de = cde,
-                                            alg = MaximumDistanceSimilarity()), rd).X
+                                            graph = MaximumDistanceSimilarity()), rd).X
         # `NetworkClustersEstimator`, both branches.
         for nte in (nte_t, nte_s)
             clr = clusterise(NetworkClustersEstimator(; nte = nte), rd)
@@ -145,7 +145,7 @@ const PO = PortfolioOptimisers
         cte = CentralityEstimator(; pl = nte_t)
         @test centrality_vector(cte, rd).X != centrality_vector(CentralityEstimator(;
                                                 pl = NetworkEstimator(; de = cde,
-                                                                      alg = KruskalTree())),
+                                                                      graph = KruskalTree())),
                             rd).X
         @test asset_phylogeny(nte_t, fill(inv(na), na), rd) isa Number
         @test average_centrality(cte, fill(inv(na), na), rd) isa Number
@@ -306,7 +306,7 @@ const PO = PortfolioOptimisers
     end
 
     @testset "A constraint-generating JuMPOptimiser routes the panel too" begin
-        nte = NetworkEstimator(; de = fde, alg = KruskalTree())
+        nte = NetworkEstimator(; de = fde, graph = KruskalTree())
         mr_f = MeanRisk(;
                         opt = JuMPOptimiser(; slv = slv,
                                             ple = SemiDefinitePhylogenyEstimator(;
@@ -316,7 +316,7 @@ const PO = PortfolioOptimisers
                                             ple = SemiDefinitePhylogenyEstimator(;
                                                                                  pl = NetworkEstimator(;
                                                                                                        de = cde,
-                                                                                                       alg = KruskalTree()))))
+                                                                                                       graph = KruskalTree()))))
         wf = optimise(mr_f, rd)
         wc = optimise(mr_c, rd)
         @test isapprox(sum(wf.w), 1)
@@ -334,15 +334,16 @@ const PO = PortfolioOptimisers
         for alg in (AggregateDistances, AggregateFeatures)
             for w in (wlong, wshort)
                 @test_throws DimensionMismatch distance(FeatureDistance(;
-                                                                        alg = alg(; w = w)),
+                                                                        collapse = alg(;
+                                                                                       w = w)),
                                                         Z3)
             end
-            @test distance(FeatureDistance(; alg = alg(; w = wexact)), Z3) isa Matrix
+            @test distance(FeatureDistance(; collapse = alg(; w = wexact)), Z3) isa Matrix
         end
-        # A `DynamicAbstractWeights` resolves against the window it is handed, so it is
+        # An `AbstractDynamicWeights` resolves against the window it is handed, so it is
         # fold-local and correct without a length check firing.
         for alg in (AggregateDistances, AggregateFeatures)
-            dw = FeatureDistance(; alg = alg(; w = WindowLengthWeights()))
+            dw = FeatureDistance(; collapse = alg(; w = WindowLengthWeights()))
             D6 = distance(dw, Z3)
             D3 = distance(dw, Z3[:, :, 4:6])
             @test size(D6) == size(D3) == (5, 5)
@@ -504,7 +505,7 @@ const PO = PortfolioOptimisers
             @test PortfolioOptimisers.stacked_axes((Tt, Nt), Colon()) == (Tt, Nt)
             @test PortfolioOptimisers.stacked_axes((Nt,), Colon()) == (Nt,)
             @test PortfolioOptimisers.stacked_axes((Tt, Nt), 2:3) == (2, Nt)
-            # Only the LastObservation family names its rows, and only on a time-varying panel.
+            # Only the AbstractLastObservation family names its rows, and only on a time-varying panel.
             @test PortfolioOptimisers.collapse_rows(LastRow(), tpnl) == Tt:Tt
             @test PortfolioOptimisers.collapse_rows(LastRow(), gpnl) === Colon()
             for alg in (AggregateFeatures(), AggregateDistances(), StackObservations())
@@ -529,7 +530,7 @@ const PO = PortfolioOptimisers
             for alg in
                 (LastRow(), LastActiveRow(), AggregateFeatures(), AggregateDistances(),
                  StackObservations())
-                de_r = FeatureDistance(; sel = sel, alg = alg)
+                de_r = FeatureDistance(; sel = sel, collapse = alg)
                 Zr = feature_matrix(de_r, nothing, trd, trd.X)
                 rr = PortfolioOptimisers.readable_window_rows(alg, tpnl, R)
                 @test size(Zr, 3) == length((1:Tt)[rr])
@@ -767,7 +768,7 @@ end
         rng = StableRNG(1066)
         Z3 = permutedims(randn(rng, 5, 4, 3), (2, 3, 1))
         w = aweights(rand(rng, 5))
-        de = FeatureDistance(; alg = AggregateDistances(; w = w))
+        de = FeatureDistance(; collapse = AggregateDistances(; w = w))
         Dref = sum(w[t] * PortfolioOptimisers.feature_distance(de.metric, Z3[:, :, t], 1)
                    for t in 1:5) / sum(w)
         @test isapprox(distance(de, Z3), Dref; rtol = 1e-14)

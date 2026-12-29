@@ -28,8 +28,8 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
 
     @testset "asset_scores refuses a measure that cannot score a return series" begin
         bad = (Variance(), StandardDeviation(), Skewness(), Kurtosis(),
-               LowOrderMoment(; mu = fill(0.0, 6)), MeanReturnRiskRatio(; rk = Variance()),
-               RiskRatio(; r1 = ConditionalValueatRisk(), r2 = Variance()))
+               LowOrderMoment(; mu = fill(0.0, 6)), MeanReturnRiskRatio(; r = Variance()),
+               RiskRatio(; num = ConditionalValueatRisk(), den = Variance()))
         for r in bad
             @test_throws ArgumentError PO.asset_scores(r, rd.X)
             @test_throws ArgumentError PO.asset_scores(r, rd)
@@ -41,12 +41,12 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
         cvar = PO.asset_scores(ConditionalValueatRisk(), rd)
         mdd = PO.asset_scores(MaximumDrawdown(), rd)
         mr = PO.asset_scores(MeanReturn(), rd)
-        @test PO.asset_scores(RiskRatio(; r1 = ConditionalValueatRisk(),
-                                        r2 = MaximumDrawdown()), rd) ≈ cvar ./ mdd
-        @test PO.asset_scores(NonOptimisationRiskRatio(; r1 = MeanReturn(),
-                                                       r2 = ConditionalValueatRisk()), rd) ≈
-              mr ./ cvar
-        @test PO.asset_scores(MeanReturnRiskRatio(; rk = ConditionalValueatRisk(),
+        @test PO.asset_scores(RiskRatio(; num = ConditionalValueatRisk(),
+                                        den = MaximumDrawdown()), rd) ≈ cvar ./ mdd
+        @test PO.asset_scores(NonOptimisationRiskRatio(; num = MeanReturn(),
+                                                       den = ConditionalValueatRisk()),
+                              rd) ≈ mr ./ cvar
+        @test PO.asset_scores(MeanReturnRiskRatio(; r = ConditionalValueatRisk(),
                                                   rf = 1e-4), rd) ≈ (mr .- 1e-4) ./ cvar
     end
     @testset "the seam: a risk measure is the in-sample score" begin
@@ -74,8 +74,8 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
         @test !PO.statistic_bigger_is_better(Value(), false)
         @test !PO.statistic_bigger_is_better(Rank(), true)
         @test !PO.statistic_bigger_is_better(Rank(), false)
-        @test MeanFoldScore().alg === Value()
-        @test MedianFoldScore(; alg = Rank()).alg === Rank()
+        @test MeanFoldScore().stat === Value()
+        @test MedianFoldScore(; stat = Rank()).stat === Rank()
         @test PO.fold_aggregate(MeanFoldScore(), [1.0, 2.0, 6.0], false) == 3.0
         @test PO.fold_aggregate(MedianFoldScore(), [1.0, 2.0, 6.0], false) == 2.0
         @test PO.fold_aggregate(WorstFoldScore(), [1.0, 2.0, 6.0], false) == 6.0
@@ -83,7 +83,7 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
     end
 
     @testset "FoldRiskScorer equals a hand loop over the test windows" begin
-        cv = KFold(; n = 3)
+        cv = KFold(; n_folds = 3)
         for r in (SCM(), MeanReturn(), ConditionalValueatRisk())
             bib = PO.bigger_is_better(r)
             V = window_values(r, cv, rd)
@@ -92,9 +92,9 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
             cases = ((MeanFoldScore(), vec(mean(V; dims = 2)), bib),
                      (MedianFoldScore(), vec(median(V; dims = 2)), bib),
                      (WorstFoldScore(), worst(V, bib), bib),
-                     (MeanFoldScore(; alg = Rank()), vec(mean(R; dims = 2)), false),
-                     (MedianFoldScore(; alg = Rank()), vec(median(R; dims = 2)), false),
-                     (WorstFoldScore(; alg = Rank()), vec(maximum(R; dims = 2)), false))
+                     (MeanFoldScore(; stat = Rank()), vec(mean(R; dims = 2)), false),
+                     (MedianFoldScore(; stat = Rank()), vec(median(R; dims = 2)), false),
+                     (WorstFoldScore(; stat = Rank()), vec(maximum(R; dims = 2)), false))
             for (agg, expected, ebib) in cases
                 s = FoldRiskScorer(; r = r, cv = cv, agg = agg)
                 @test PO.asset_scores(s, rd) ≈ expected
@@ -124,7 +124,7 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
         X2 = copy(X)
         X2[1:5, 2] .= NaN
         rd2 = ReturnsResult(; nx = nx, X = X2)
-        cv = KFold(; n = 3)
+        cv = KFold(; n_folds = 3)
         wins = PO.distinct_test_windows(split(cv, rd2).test_idx)
         # Asset B has a gap in the first window alone, so it keeps the other two.
         V = [PO.asset_scores(SCM(), rd2.X[T, setdiff(1:6, k == 1 ? [2] : Int[])])
@@ -134,7 +134,7 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
         @test sc[2] ≈ mean([V[2][2], V[3][2]])
         @test sc[1] ≈ mean([V[1][1], V[2][1], V[3][1]])
         # Under Rank, the first window ranks only the five assets that it covers.
-        sr = FoldRiskScorer(; r = SCM(), cv = cv, agg = MeanFoldScore(; alg = Rank()))
+        sr = FoldRiskScorer(; r = SCM(), cv = cv, agg = MeanFoldScore(; stat = Rank()))
         R1 = hand_rank(V[1], false)
         R2 = hand_rank(V[2], false)
         R3 = hand_rank(V[3], false)
@@ -186,7 +186,7 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
     end
 
     @testset "FoldRiskScorer scores a vector of risk measures (#1999)" begin
-        cv = KFold(; n = 3)
+        cv = KFold(; n_folds = 3)
         wins = PO.distinct_test_windows(split(cv, rd).test_idx)
         # The oriented value of each member on each window, one matrix for each member.
         oriented(r) = (PO.bigger_is_better(r) ? 1 : -1) * r.settings.scale .*
@@ -201,7 +201,7 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
             @test PO.bigger_is_better(s)
             @test PO.asset_scores(s, rd) ≈ vec(mean(V; dims = 2))
             sr = FoldRiskScorer(; r = rs, sca = sca, cv = cv,
-                                agg = MeanFoldScore(; alg = Rank()))
+                                agg = MeanFoldScore(; stat = Rank()))
             R = reduce(hcat, [hand_rank(c, true) for c in eachcol(V)])
             @test !PO.bigger_is_better(sr)
             @test PO.asset_scores(sr, rd) ≈ vec(mean(R; dims = 2))
@@ -240,7 +240,7 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
 
     @testset "WeightMassScorer equals the mean weight over the folds" begin
         iv = InverseVolatility()
-        cv = KFold(; n = 3)
+        cv = KFold(; n_folds = 3)
         pred = cross_val_predict(iv, rd, cv)
         W = reduce(hcat, [p.res.w for p in pred.pred])
         s = WeightMassScorer(; opt = iv, cv = cv)
@@ -257,7 +257,7 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
         for p in (Any[], Pair{String, Vector}[], Vector{Pair{String, Vector}}[],
                   Dict{String, Vector}())
             err = try
-                WeightMassScorer(; opt = iv, p = p)
+                WeightMassScorer(; opt = iv, grid = p)
                 nothing
             catch e
                 e
@@ -281,10 +281,10 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
     @testset "a grid of two configurations pools both" begin
         sel(k) = ScoreSelector(; score = SCM(), rule = RankRule(; best = k))
         pipe = Pipeline(; steps = ("select" => sel(3), "opt" => InverseVolatility()))
-        cv = KFold(; n = 3)
+        cv = KFold(; n_folds = 3)
         p = ["select.rule" => [RankRule(; best = 3), RankRule(; best = 5)]]
-        s = WeightMassScorer(; opt = pipe, p = p, cv = cv)
-        @test length(PO.weight_mass_candidates(s.opt, s.p)) == 2
+        s = WeightMassScorer(; opt = pipe, grid = p, cv = cv)
+        @test length(PO.weight_mass_candidates(s.opt, s.grid)) == 2
         # A selector drops assets, and a dropped asset counts with weight zero.
         function full_weights(k)
             pk = Pipeline(; steps = ("select" => sel(k), "opt" => InverseVolatility()))
@@ -301,7 +301,7 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
         # The same grid syntax on an estimator, with its field paths.
         mr(r) = MeanRisk(; r = r, opt = JuMPOptimiser(; slv = slv))
         se = WeightMassScorer(; opt = mr(Variance()), cv = cv,
-                              p = ["r" => [Variance(), ConditionalValueatRisk()]])
+                              grid = ["r" => [Variance(), ConditionalValueatRisk()]])
         We = reduce(hcat,
                     [p.res.w for r in (Variance(), ConditionalValueatRisk())
                      for p in cross_val_predict(mr(r), rd, cv).pred])
@@ -359,7 +359,7 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
         X2[1:5, 2] .= NaN
         rd2 = ReturnsResult(; nx = nx, X = X2)
         iv = InverseVolatility()
-        cv = KFold(; n = 3)
+        cv = KFold(; n_folds = 3)
         cvr = split(cv, rd2)
         # Asset B is in the training window of the first split alone.
         w1 = optimise(iv, ReturnsResult(; nx = nx, X = X2[cvr.train_idx[1], :])).w
@@ -377,7 +377,7 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
         # `N` assets at a floor of one half cannot sum to one: the fold is infeasible.
         bad = WeightBounds(; lb = fill(0.5, N), ub = ones(N))
         sets = UniverseSets(; dict = Dict("nx" => nx))
-        cv = KFold(; n = 3)
+        cv = KFold(; n_folds = 3)
         opt = MeanRisk(;
                        opt = JuMPOptimiser(; slv = slv, wb = TimeDependent([ok, bad, ok]),
                                            sets = sets))
@@ -393,37 +393,38 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
     end
 
     @testset "a prediction that the split does not hold is refused" begin
-        pred = cross_val_predict(InverseVolatility(), rd, KFold(; n = 3))
+        pred = cross_val_predict(InverseVolatility(), rd, KFold(; n_folds = 3))
         @test_throws ArgumentError PO.prediction_at(pred, 9999)
     end
 
     @testset "the selectors take a scorer in a Pipeline" begin
-        wm = WeightMassScorer(; opt = InverseVolatility(), cv = KFold(; n = 2))
+        wm = WeightMassScorer(; opt = InverseVolatility(), cv = KFold(; n_folds = 2))
         rule = RankRule(; best = FractionOf(0.5))
         sel = ScoreSelector(; score = wm, rule = rule)
         # The acceptance identity: the public verbs give the score and its orientation.
         @test PO.select_assets(sel, rd) ==
               PO.rule_keep(rule, PO.asset_scores(wm, rd), PO.bigger_is_better(wm))
-        fr = FoldRiskScorer(; r = SCM(), cv = KFold(; n = 2))
-        red = RedundancySelector(; alg = PairwiseCorrelation(; t = 0.0), score = fr)
+        fr = FoldRiskScorer(; r = SCM(), cv = KFold(; n_folds = 2))
+        red = RedundancySelector(; rule = PairwiseCorrelation(; t = 0.0), score = fr)
         @test count(PO.select_assets(red, rd)) >= 1
         pipe = Pipeline(;
                         steps = ("select" => ScoreSelector(; score = fr,
                                                            rule = RankRule(; best = 3)),
                                  "opt" => InverseVolatility()))
-        pr = cross_val_predict(pipe, rd, KFold(; n = 3))
+        pr = cross_val_predict(pipe, rd, KFold(; n_folds = 3))
         @test all(p -> length(p.rd.nx) == 3, pr.pred)
         pipe_w = Pipeline(; steps = ("select" => sel, "opt" => EqualWeighted()))
-        pw = cross_val_predict(pipe_w, rd, KFold(; n = 3))
+        pw = cross_val_predict(pipe_w, rd, KFold(; n_folds = 3))
         @test all(p -> length(p.rd.nx) == 3, pw.pred)
         pipe_r = Pipeline(; steps = ("select" => red, "opt" => EqualWeighted()))
-        @test cross_val_predict(pipe_r, rd, KFold(; n = 3)) isa MultiPeriodPredictionResult
+        @test cross_val_predict(pipe_r, rd, KFold(; n_folds = 3)) isa
+              MultiPeriodPredictionResult
         gscv = GridSearchCrossValidation(["select.score.agg" => [MeanFoldScore(),
-                                                                 WorstFoldScore(; alg = Rank())]];
-                                         cv = KFold(; n = 3), r = SCM())
+                                                                 WorstFoldScore(; stat = Rank())]];
+                                         cv = KFold(; n_folds = 3), r = SCM())
         tuned = search_cross_validation(pipe, gscv, rd)
         @test tuned.opt.steps[1].score.agg in
-              (MeanFoldScore(), WorstFoldScore(; alg = Rank()))
+              (MeanFoldScore(), WorstFoldScore(; stat = Rank()))
     end
 
     @testset "PanelFieldScorer is a statistic of a Panel Field term or a Descriptor" begin
@@ -437,9 +438,9 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
         amsk = trues(T, N)
         amsk[1:10, 4] .= false # a late listing
         pnl = asset_panel([NumericPanelInput(; name = "close", vals = P,
-                                             alg = ForwardPanelFill()),
+                                             fill = ForwardPanelFill()),
                            NumericPanelInput(; name = "volume", vals = Q,
-                                             alg = ForwardPanelFill())]; amsk = amsk,
+                                             fill = ForwardPanelFill())]; amsk = amsk,
                           emsk = amsk)
         Xp = 0.01 .* randn(prng, T, N)
         Xp[.!amsk] .= NaN
@@ -499,12 +500,12 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
 
         # A floor reads the training window alone, and drops the asset with no score.
         lo = median(filter(isfinite, sc))
-        sel = ScoreSelector(; score = s, rule = ThresholdRule(; lo = lo))
+        sel = ScoreSelector(; score = s, rule = ThresholdRule(; lb = lo))
         @test PO.select_assets(sel, rdp) == (isfinite.(sc) .& (sc .>= lo))
         k = 20
         @test same(PO.asset_scores(s, PO.port_opt_view(rdp, 1:k, :)), hand(median, 1:k))
         pipe = Pipeline(; steps = ("select" => sel, "opt" => EqualWeighted()))
-        cv = KFold(; n = 2)
+        cv = KFold(; n_folds = 2)
         pr = cross_val_predict(pipe, rdp, cv)
         cvr = split(cv, rdp)
         for (j, p) in enumerate(pr.pred)

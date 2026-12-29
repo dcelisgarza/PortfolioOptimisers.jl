@@ -53,7 +53,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
                       e -> e.me.pe.pe), "expected returns" => (in_mean, e -> e.me.pe),
                  "a fold with no effect" => (p -> EmpiricalPrior(;
                                                                  me = PriorExpectedReturns(; pe = p,
-                                                                                           rule = FoldOnStep())),
+                                                                                           step_rule = FoldOnStep())),
                                              e -> e.me.pe))
         for (name, (host, inner)) in hosts
             @testset "$name" begin
@@ -84,7 +84,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
             # Under the fold, the state of the inner prior keeps the choice.
             f = stream(EmpiricalPrior(;
                                       me = PriorExpectedReturns(; pe = pin,
-                                                                rule = FoldOnStep()),
+                                                                step_rule = FoldOnStep()),
                                       horizon = horizon))
             @test f.me.pe.families == ["style" => nothing] && !PO.pending_choice(f)
             @test agrees(prior(f), prior(e))
@@ -147,10 +147,10 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         # Each prior of a pool pins its own choice, with no factor returns. An opinion answers
         # on every row, and the lag of the factor prior drops one, so an `EmpiricalPrior`
         # holds it.
-        op(p) = OpinionPoolingPrior(; pe2 = in_mean(p),
+        op(p) = OpinionPoolingPrior(; pe = in_mean(p),
                                     pes = [ep(in_mean(p)), ep(EmpiricalPrior())])
         e = stream(Online(op(pin)), rv)
-        @test e.pes[1].pe.me.pe.families == e.pe2.me.pe.families == ["style" => "style1"]
+        @test e.pes[1].pe.me.pe.families == e.pe.me.pe.families == ["style" => "style1"]
         @test agrees(prior(e), prior(op(stated("style1")), rv); rtol = 1e-5)
     end
     @testset "The asset prior of an augmented Black-Litterman prior" begin
@@ -187,21 +187,21 @@ end
     seeded = EmpiricalPrior(; me = mean_seed())
     @test refused(EmpiricalPrior(; me = PriorExpectedReturns(; pe = seeded)),
                   "me.pe.me.rule")
-    semi = Covariance(; alg = SemiMoment(), me = mean_seed())
+    semi = Covariance(; deviation = DownsideDeviation(), me = mean_seed())
     @test !PO.supports_partial_fit(semi)
     @test refused(EmpiricalPrior(; ce = semi), "ce.me.rule")
-    kte = Cokurtosis(; me = mean_seed(), alg = SemiMoment())
-    ske = Coskewness(; me = mean_seed(), alg = SemiMoment())
+    kte = Cokurtosis(; me = mean_seed(), deviation = DownsideDeviation())
+    ske = Coskewness(; me = mean_seed(), deviation = DownsideDeviation())
     @test refused(HighOrderPriorEstimator(; kte = kte), "kte.me.rule")
     @test refused(HighOrderPriorEstimator(; ske = ske), "ske.me.rule")
     # An algorithm of a member holds an estimator that a refit fits again.
     iv = ImpliedVolatility(; ppy = 252,
-                           alg = ImpliedVolatilityRegression(;
-                                                             ve = WindowedVariance(;
-                                                                                   window = 10,
-                                                                                   rule = SeedWindow())))
-    @test refused(EmpiricalPrior(; ce = iv), "ce.alg.ve.rule")
-    @test occursin("ce.alg.ve.rule", message(() -> Online(EmpiricalPrior(; ce = iv))))
+                           predictor = ImpliedVolatilityRegression(;
+                                                                   ve = WindowedVariance(;
+                                                                                         window = 10,
+                                                                                         rule = SeedWindow())))
+    @test refused(EmpiricalPrior(; ce = iv), "ce.predictor.ve.rule")
+    @test occursin("ce.predictor.ve.rule", message(() -> Online(EmpiricalPrior(; ce = iv))))
     # `Online` seeds the buffer before the first step, and that step makes the check too. A
     # buffer with a cap folds no co-moment, so it refuses the window of one that folds.
     online(n) = PO.update_online_estimator(Online(EmpiricalPrior(); max_history = n))
@@ -220,7 +220,7 @@ end
     rd = synthetic_asset_panel(; n_assets = 12, n_observations = 40, n_industries = 3,
                                rng = StableRNG(3_072), late_listing_proba = 0.0,
                                delisting_proba = 0.0, missing_ratio = 0.0).rd
-    csfp(; kw...) = CrossSectionalFactorPrior(; minra = 5,
+    csfp(; kw...) = CrossSectionalFactorPrior(; min_assets = 5,
                                               factors = ["market" => ConstantExposure()],
                                               kw...)
     ce = semi
@@ -246,11 +246,11 @@ end
                                               kw...)
     @test refused(csfp(;
                        rfe = forecast(Passthrough(; field = "a");
-                                      tgt = ElasticNet(; ve = seed_ve))), "rfe.tgt.ve.rule",
-                  rd)
+                                      target = ElasticNet(; ve = seed_ve))),
+                  "rfe.target.ve.rule", rd)
     # The window of a Descriptor belongs to each observation, so the step takes it.
     for tgt in (LinearModel(), ElasticNet())
-        pe = csfp(; rfe = forecast(vol; tgt = tgt))
+        pe = csfp(; rfe = forecast(vol; target = tgt))
         @test PO.seed_window_path(pe) == "rfe.scores.descriptors[1].ce.rule"
         @test isnothing(PO.assert_carry_members(pe, nothing))
     end
@@ -265,7 +265,9 @@ end
     @test all(isfinite, prior(roll, X).mu)
     @test isapprox(prior(e).mu, prior(roll, X).mu; rtol = 1e-10)
     # The fold on each step keeps the window of the first fit.
-    fold = EmpiricalPrior(; me = PriorExpectedReturns(; pe = seeded, rule = FoldOnStep()))
+    fold = EmpiricalPrior(;
+                          me = PriorExpectedReturns(; pe = seeded,
+                                                    step_rule = FoldOnStep()))
     f = partial_fit!(partial_fit!(fold, X[1:30, :]), X[31:60, :])
     g = partial_fit!(partial_fit!(seeded, X[1:30, :]), X[31:60, :])
     @test isapprox(prior(f).mu, prior(g).mu; rtol = 1e-10)

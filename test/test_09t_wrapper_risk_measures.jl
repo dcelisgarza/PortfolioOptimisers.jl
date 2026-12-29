@@ -80,7 +80,7 @@ end
                                               obj = MinimumRisk(), opt = o)))
         for (T, f) in ((:RiskBudgeting, () -> RiskBudgeting(; r = NoRisk(), opt = o)),
                        (:FactorRiskContribution, () -> FactorRiskContribution(; r = NoRisk(), opt = o)),
-                       (:NearOptimalCentering, () -> NearOptimalCentering(; r = NoRisk(), opt = o)),
+                       (:NearOptimalCentring, () -> NearOptimalCentring(; r = NoRisk(), opt = o)),
                        (:HierarchicalRiskParity, () -> HierarchicalRiskParity(; r = NoRisk())),
                        (:HierarchicalEqualRiskContribution,
                         () -> HierarchicalEqualRiskContribution(; ri = NoRisk())),
@@ -130,16 +130,16 @@ end
 
     @testset "A ratio is the quotient of its two sides" begin
         sd, cv = StandardDeviation(), ConditionalValueatRisk()
-        @test expected_risk(RiskRatio(; r1 = sd, r2 = cv), _w607, _pr607) ==
+        @test expected_risk(RiskRatio(; num = sd, den = cv), _w607, _pr607) ==
               expected_risk(sd, _w607, _pr607) / expected_risk(cv, _w607, _pr607)
-        r = NonOptimisationRiskRatio(; r1 = [sd, cv], sca1 = MaximumScalariser(),
-                                     r2 = [Variance(), WorstRealisation()],
-                                     sca2 = SumScalariser())
+        r = NonOptimisationRiskRatio(; num = [sd, cv], num_sca = MaximumScalariser(),
+                                     den = [Variance(), WorstRealisation()],
+                                     den_sca = SumScalariser())
         @test expected_risk(r, _w607, _pr607) ≈
               max(expected_risk(sd, _w607, _pr607), expected_risk(cv, _w607, _pr607)) /
               (expected_risk(Variance(), _w607, _pr607) +
                expected_risk(WorstRealisation(), _w607, _pr607))
-        @test RiskRatio(; r1 = Range(), r2 = WorstRealisation())(_x607) == 2.5
+        @test RiskRatio(; num = Range(), den = WorstRealisation())(_x607) == 2.5
         # A zero denominator follows IEEE division: a constant asset held alone. The constant
         # is a power of two, so every partial sum is exact, and the variance is zero on every
         # host. A constant of 0.001 gave a variance of 4.3e-37 on the CI host.
@@ -147,26 +147,26 @@ end
         prz = prior(EmpiricalPrior(), Xz)
         wz = [1.0, 0.0, 0.0]
         @test iszero(expected_risk(Variance(), wz, prz))
-        @test expected_risk(RiskRatio(; r1 = cv, r2 = Variance()), wz, prz) == -Inf
-        @test isnan(expected_risk(RiskRatio(; r1 = Variance(), r2 = sd), wz, prz))
+        @test expected_risk(RiskRatio(; num = cv, den = Variance()), wz, prz) == -Inf
+        @test isnan(expected_risk(RiskRatio(; num = Variance(), den = sd), wz, prz))
     end
 
     @testset "A ratio carries its scale into a vector of measures" begin
         v, cv = Variance(), ConditionalValueatRisk()
-        rr = RiskRatio(; settings = HierarchicalRiskMeasureSettings(; scale = 2.5), r1 = v,
-                       r2 = cv)
-        @test fieldnames(RiskRatio) == (:settings, :r1, :r2)
-        @test RiskRatio(; r1 = v, r2 = cv).settings.scale == 1
+        rr = RiskRatio(; settings = HierarchicalRiskMeasureSettings(; scale = 2.5), num = v,
+                       den = cv)
+        @test fieldnames(RiskRatio) == (:settings, :num, :den)
+        @test RiskRatio(; num = v, den = cv).settings.scale == 1
         # Each verb that rebuilds the measure keeps the settings.
         @test factory(rr, _pr607).settings === rr.settings
         @test PO.port_opt_view(rr, 1:3).settings === rr.settings
         rk, vk = expected_risk(rr, _w607, _pr607), expected_risk(v, _w607, _pr607)
         # The scale does not act on a single measure, and the scales of the sides never act.
         @test rk == vk / expected_risk(cv, _w607, _pr607)
-        sides = RiskRatio(; r1 = Variance(; settings = RiskMeasureSettings(; scale = 3.0)),
-                          r2 = ConditionalValueatRisk(;
-                                                      settings = RiskMeasureSettings(;
-                                                                                     scale = 7.0)))
+        sides = RiskRatio(; num = Variance(; settings = RiskMeasureSettings(; scale = 3.0)),
+                          den = ConditionalValueatRisk(;
+                                                       settings = RiskMeasureSettings(;
+                                                                                      scale = 7.0)))
         @test expected_risk(sides, _w607, _pr607) == rk
         for (sca, agg) in
             ((nothing, vk + 2.5 * rk), (MaximumScalariser(), max(vk, 2.5 * rk)),
@@ -192,9 +192,9 @@ end
             # The scale moves the combination. A large scale leaves the ratio alone, and a
             # scale of zero leaves the other measure alone.
             big = RiskRatio(; settings = HierarchicalRiskMeasureSettings(; scale = 1e12),
-                            r1 = v, r2 = cv)
+                            num = v, den = cv)
             zro = RiskRatio(; settings = HierarchicalRiskMeasureSettings(; scale = 0.0),
-                            r1 = v, r2 = cv)
+                            num = v, den = cv)
             @test isapprox(f([v, big]), f(rr); rtol = 1e-8)
             @test f([v, zro]) ≈ f(v)
             @test f([v, big], MaximumScalariser()) ≈ f(rr)
@@ -202,23 +202,23 @@ end
         end
         # The other readers of `settings.scale`: the returns path, and the score of a member.
         rp = RiskRatio(; settings = HierarchicalRiskMeasureSettings(; scale = 2.5),
-                       r1 = Range(), r2 = WorstRealisation())
+                       num = Range(), den = WorstRealisation())
         @test PO.expected_risk_from_returns([Range(), rp], _x607) == 0.625 + 2.5 * 2.5
         @test PO.oriented_member_score(rp, _x607) == -6.25
     end
 
     @testset "The numerator decides the polarity of a ratio" begin
         bib = PO.bigger_is_better
-        @test bib(NonOptimisationRiskRatio(; r1 = MeanReturn(), r2 = Variance()))
-        @test !bib(NonOptimisationRiskRatio(; r1 = Variance(), r2 = MeanReturn()))
+        @test bib(NonOptimisationRiskRatio(; num = MeanReturn(), den = Variance()))
+        @test !bib(NonOptimisationRiskRatio(; num = Variance(), den = MeanReturn()))
         @test !bib(NonOptimisationRiskRatio())
         @test !bib(RiskRatio())
-        @test bib(NonOptimisationRiskRatio(; r1 = [MeanReturn(), MeanReturn()],
-                                           r2 = Variance()))
+        @test bib(NonOptimisationRiskRatio(; num = [MeanReturn(), MeanReturn()],
+                                           den = Variance()))
         @test bib(MeanReturnRiskRatio())
         @test_throws ArgumentError bib(NonOptimisationRiskRatio(;
-                                                                r1 = [MeanReturn(),
-                                                                      Variance()]))
+                                                                num = [MeanReturn(),
+                                                                       Variance()]))
         # The export of `RiskRatio` lives in the file that defines it, and nowhere else.
         srcdir = joinpath(dirname(pathof(PortfolioOptimisers)), "16_RiskMeasures")
         owners = filter(readdir(srcdir; join = true)) do f
@@ -239,18 +239,18 @@ end
         rdv = ReturnsResult(; nx = nx, X = X, nb = ["BM"], B = bv)
         rdm = ReturnsResult(; nx = nx, X = X, nb = nx, B = Bm)
         td = TrackingRiskMeasure(; tr = DataBenchmarkTracking())
-        ts = TrackingRiskMeasure(; tr = ReturnsTracking(; w = bv))
+        ts = TrackingRiskMeasure(; tr = ReturnsTracking(; B = bv))
         sd = StandardDeviation()
-        ratios(t) = (RiskRatio(; r1 = t, r2 = Variance()),
-                     RiskRatio(; r1 = Variance(), r2 = t),
-                     RiskRatio(; r1 = RiskRatio(; r1 = t, r2 = sd), r2 = Variance()),
-                     NonOptimisationRiskRatio(; r1 = [ConditionalValueatRisk(), t],
-                                              sca1 = MaximumScalariser(), r2 = t),
-                     MeanReturnRiskRatio(; rk = t),
-                     MeanReturnRiskRatio(; rk = [ConditionalValueatRisk(), t]),
-                     ExpectedReturnRiskRatio(; rk = t),
+        ratios(t) = (RiskRatio(; num = t, den = Variance()),
+                     RiskRatio(; num = Variance(), den = t),
+                     RiskRatio(; num = RiskRatio(; num = t, den = sd), den = Variance()),
+                     NonOptimisationRiskRatio(; num = [ConditionalValueatRisk(), t],
+                                              num_sca = MaximumScalariser(), den = t),
+                     MeanReturnRiskRatio(; r = t),
+                     MeanReturnRiskRatio(; r = [ConditionalValueatRisk(), t]),
+                     ExpectedReturnRiskRatio(; r = t),
                      RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = wb, fixed = true),
-                                             r = RiskRatio(; r1 = t, r2 = sd)))
+                                             r = RiskRatio(; num = t, den = sd)))
         @testset "The data benchmark" begin
             for (r, rs) in zip(ratios(td), ratios(ts))
                 @test PO.holds_data_benchmark(r)
@@ -266,16 +266,16 @@ end
             end
             # The value level binds the rows. A vector benchmark is the series, and a matrix
             # gives the series of the benchmarks of the assets.
-            for (r, rs) in zip((MeanReturnRiskRatio(; rk = td),
-                                NonOptimisationRiskRatio(; r1 = MeanReturn(), r2 = [td, td])),
-                               (MeanReturnRiskRatio(; rk = ts),
-                                NonOptimisationRiskRatio(; r1 = MeanReturn(), r2 = [ts, ts])))
+            for (r, rs) in zip((MeanReturnRiskRatio(; r = td),
+                                NonOptimisationRiskRatio(; num = MeanReturn(), den = [td, td])),
+                               (MeanReturnRiskRatio(; r = ts),
+                                NonOptimisationRiskRatio(; num = MeanReturn(), den = [ts, ts])))
                 @test expected_risk(r, _w607, rdv) == expected_risk(rs, _w607, rdv)
                 @test expected_risk(r, _w607, rdm) ==
                       expected_risk(PO.bind_data_benchmark(r, rdm), _w607, X)
                 @test expected_risk(r, _w607, rdm) != expected_risk(r, _w607, rdv)
             end
-            @test_throws ArgumentError expected_risk(MeanReturnRiskRatio(; rk = td), _w607,
+            @test_throws ArgumentError expected_risk(MeanReturnRiskRatio(; r = td), _w607,
                                                      ReturnsResult(; nx = nx, X = X))
             # The hierarchical heads read the bound ratio.
             for mk in (r -> HierarchicalRiskParity(; r = r),
@@ -322,27 +322,28 @@ end
             @test iszero(bytes(vm, rdv))
             # A ratio whose side is a mixed vector infers the type of its bind, so it comes back
             # with no allocation, and a data benchmark on that side keeps the type of the ratio.
-            nm = NonOptimisationRiskRatio(; r1 = vm, r2 = Variance())
+            nm = NonOptimisationRiskRatio(; num = vm, den = Variance())
             @test (@inferred PO.bind_data_benchmark(nm, rdv)) === nm
             bytes(nm, rdv)
             @test iszero(bytes(nm, rdv))
-            nd = NonOptimisationRiskRatio(; r1 = [Variance(), td, Range()], r2 = Variance())
+            nd = NonOptimisationRiskRatio(; num = [Variance(), td, Range()],
+                                          den = Variance())
             bd = @inferred PO.bind_data_benchmark(nd, rdv)
             @test typeof(bd) == typeof(nd)
-            @test bd.r1[2].tr.B == rdv.B
+            @test bd.num[2].tr.B == rdv.B
             # A side of one struct whose elements differ in a type parameter has a `UnionAll`
             # element type, and a ratio keeps it with no copy, because each rebuild would pay
             # the copy again (#2407). A caller who narrows the side with `concrete_typed_array`
             # gets a bind that infers, and a side with no data benchmark costs nothing (#2386).
             tw = TrackingRiskMeasure(; tr = WeightsTracking(; w = wb))
-            sides(r) = isa(r, NonOptimisationRiskRatio) ? (r.r1, r.r2) : (r.rk,)
-            ratios_of(side) = (NonOptimisationRiskRatio(; r1 = side, r2 = side),
-                               MeanReturnRiskRatio(; rk = side),
-                               ExpectedReturnRiskRatio(; rk = side))
+            sides(r) = isa(r, NonOptimisationRiskRatio) ? (r.num, r.den) : (r.r,)
+            ratios_of(side) = (NonOptimisationRiskRatio(; num = side, den = side),
+                               MeanReturnRiskRatio(; r = side),
+                               ExpectedReturnRiskRatio(; r = side))
             for (side, held) in
                 (([Variance(), Variance(; sigma = cov(X))], false), ([tw, ts], false),
-                 ([NonOptimisationRiskRatio(; r1 = Variance(), r2 = Range()),
-                   NonOptimisationRiskRatio(; r1 = sd, r2 = Range())], false),
+                 ([NonOptimisationRiskRatio(; num = Variance(), den = Range()),
+                   NonOptimisationRiskRatio(; num = sd, den = Range())], false),
                  (Union{Variance, Range}[Variance(), Variance(; sigma = cov(X)), Range()],
                   false), ([tw, td], true))
                 narrow = concrete_typed_array(side)
@@ -366,11 +367,11 @@ end
             end
             # A side whose element type is abstract, concrete or a `Union` of concrete types
             # keeps its vector too.
-            @test NonOptimisationRiskRatio(; r1 = vm).r1 === vm
+            @test NonOptimisationRiskRatio(; num = vm).num === vm
             vc = [Variance(), Variance()]
-            @test MeanReturnRiskRatio(; rk = vc).rk === vc
+            @test MeanReturnRiskRatio(; r = vc).r === vc
             vu = Union{typeof(Variance()), typeof(Range())}[Variance(), Range()]
-            @test ExpectedReturnRiskRatio(; rk = vu).rk === vu
+            @test ExpectedReturnRiskRatio(; r = vu).r === vu
             # A side whose elements differ only in a part that the bind does not read, such as
             # the `w` of `ConditionalValueatRisk`, has a `UnionAll` element type too, but the
             # types answer the predicate, so its bind costs nothing with no narrowing.
@@ -386,38 +387,39 @@ end
             # type, so its bind pays again, as the warnings of the three ratios state. A
             # change that keeps the narrow type fails here, and removes those sentences.
             vn = concrete_typed_array([Variance(), Variance(; sigma = cov(X))])
-            rnv = PO.port_opt_view(NonOptimisationRiskRatio(; r1 = vn, r2 = Range()),
+            rnv = PO.port_opt_view(NonOptimisationRiskRatio(; num = vn, den = Range()),
                                    1:(N - 1), X)
-            @test isa(eltype(rnv.r1), UnionAll)
+            @test isa(eltype(rnv.num), UnionAll)
         end
         @testset "The previous weights" begin
             tn = TurnoverRiskMeasure(; w = wb)
             tf = TurnoverRiskMeasure(; w = wb, fixed = true)
-            for f in ((a, b) -> RiskRatio(; r1 = a, r2 = b),
-                      (a, b) -> NonOptimisationRiskRatio(; r1 = a, r2 = b),
-                      (a, b) -> NonOptimisationRiskRatio(; r1 = [a, Variance()], r2 = [b]))
+            for f in ((a, b) -> RiskRatio(; num = a, den = b),
+                      (a, b) -> NonOptimisationRiskRatio(; num = a, den = b),
+                      (a, b) -> NonOptimisationRiskRatio(; num = [a, Variance()], den = [b]))
                 @test PO.needs_previous_weights(f(tn, tf))
                 @test PO.needs_previous_weights(f(tf, tn))
                 @test !PO.needs_previous_weights(f(tf, tf))
             end
             @test PO.needs_previous_weights(HierarchicalRiskParity(;
-                                                                   r = RiskRatio(; r1 = tn,
-                                                                                 r2 = sd)))
+                                                                   r = RiskRatio(; num = tn,
+                                                                                 den = sd)))
         end
         @testset "The view of the assets" begin
             i = [1, 3]
             tw = TrackingRiskMeasure(; tr = WeightsTracking(; w = wb))
             vw(r) = PO.port_opt_view(r, i, X)
-            @test vw(RiskRatio(; r1 = tw, r2 = sd)).r1.tr.w == wb[i]
-            @test vw(RiskRatio(; r1 = sd, r2 = tw)).r2.tr.w == wb[i]
-            @test vw(NonOptimisationRiskRatio(; r1 = [sd, tw], r2 = tw)).r1[2].tr.w == wb[i]
-            @test vw(MeanReturnRiskRatio(; rk = tw)).rk.tr.w == wb[i]
+            @test vw(RiskRatio(; num = tw, den = sd)).num.tr.w == wb[i]
+            @test vw(RiskRatio(; num = sd, den = tw)).den.tr.w == wb[i]
+            @test vw(NonOptimisationRiskRatio(; num = [sd, tw], den = tw)).num[2].tr.w ==
+                  wb[i]
+            @test vw(MeanReturnRiskRatio(; r = tw)).r.tr.w == wb[i]
             mu = collect(1.0:N)
             rt = ArithmeticReturn(; mu = mu)
-            ve = vw(ExpectedReturnRiskRatio(; rt = rt, rk = [tw]))
-            @test ve.rt.mu == mu[i]
-            @test ve.rk[1].tr.w == wb[i]
-            @test vw(ExpectedReturn(; rt = rt)).rt.mu == mu[i]
+            ve = vw(ExpectedReturnRiskRatio(; ret = rt, r = [tw]))
+            @test ve.ret.mu == mu[i]
+            @test ve.r[1].tr.w == wb[i]
+            @test vw(ExpectedReturn(; ret = rt)).ret.mu == mu[i]
             @test vw(RiskRatio()) === RiskRatio()
             # A head cuts the sides of the ratio to the assets that are investable.
             am = trues(T, N)
@@ -429,12 +431,12 @@ end
                                 pnl = AssetPanel(; amsk = am, emsk = copy(am)))
             rdk = ReturnsResult(; nx = nx[k], X = X[:, k])
             S = cov(X)
-            for (r, rk) in (((RiskRatio(; r1 = Variance(; sigma = S), r2 = sd)),
-                             (RiskRatio(; r1 = Variance(; sigma = S[k, k]), r2 = sd))),
-                            ((RiskRatio(; r1 = tw, r2 = Variance())),
+            for (r, rk) in (((RiskRatio(; num = Variance(; sigma = S), den = sd)),
+                             (RiskRatio(; num = Variance(; sigma = S[k, k]), den = sd))),
+                            ((RiskRatio(; num = tw, den = Variance())),
                              (RiskRatio(;
-                                        r1 = TrackingRiskMeasure(; tr = WeightsTracking(; w = wb[k])),
-                                        r2 = Variance()))))
+                                        num = TrackingRiskMeasure(; tr = WeightsTracking(; w = wb[k])),
+                                        den = Variance()))))
                 wn = optimise(HierarchicalRiskParity(; r = r), rdn).w
                 @test iszero(wn[N])
                 @test wn[k] ≈ optimise(HierarchicalRiskParity(; r = rk), rdk).w
@@ -446,13 +448,13 @@ end
             usv, usx = UncertaintySetVariance(; ucs = un),
                        UncertaintySetVariance(; ucs = ux)
             fr(r) = PO.reader_frames(r, "r", false)
-            @test fr(RiskRatio(; r1 = usv, r2 = Variance())).raw == ["r.r1.ucs.pe"]
-            @test fr(RiskRatio(; r1 = Variance(), r2 = usv)).raw == ["r.r2.ucs.pe"]
-            @test fr(NonOptimisationRiskRatio(; r1 = [sd, usv], r2 = usv)).raw ==
-                  ["r.r1[2].ucs.pe", "r.r2.ucs.pe"]
-            @test fr(RiskRatio(; r1 = usx, r2 = Variance())).excess
-            for r in (RiskRatio(), NonOptimisationRiskRatio(; r1 = [sd, Variance()]),
-                      RiskRatio(; r1 = td, r2 = sd))
+            @test fr(RiskRatio(; num = usv, den = Variance())).raw == ["r.num.ucs.pe"]
+            @test fr(RiskRatio(; num = Variance(), den = usv)).raw == ["r.den.ucs.pe"]
+            @test fr(NonOptimisationRiskRatio(; num = [sd, usv], den = usv)).raw ==
+                  ["r.num[2].ucs.pe", "r.den.ucs.pe"]
+            @test fr(RiskRatio(; num = usx, den = Variance())).excess
+            for r in (RiskRatio(), NonOptimisationRiskRatio(; num = [sd, Variance()]),
+                      RiskRatio(; num = td, den = sd))
                 @test !fr(r).excess && isempty(fr(r).raw)
             end
             @test PO.holds_reader([sd, usv], false)
@@ -475,8 +477,8 @@ end
             pex = EmpiricalPrior(; x_src = ExcessSource())
             @test_logs (:warn, r"r\.r1\.ucs\.pe") HierarchicalRiskParity(;
                                                                          r = RiskRatio(;
-                                                                                       r1 = usv,
-                                                                                       r2 = sd),
+                                                                                       num = usv,
+                                                                                       den = sd),
                                                                          opt = HierarchicalOptimiser(;
                                                                                                      pe = pex))
         end
@@ -509,31 +511,33 @@ end
         @test hd(StandardDeviation()) == 1
         @test hd(NoRisk()) == 1
         @test hd(Variance()) == 2
-        @test hd(Kurtosis(; alg = SOCRiskExpression())) == 2
-        @test hd(LowOrderMoment(; alg = EvenMoment(; p = 3))) == 2
+        @test hd(Kurtosis(; formulation = SOCRiskExpression())) == 2
+        @test hd(LowOrderMoment(; moment = EvenMoment(; p = 3))) == 2
         @test hd(ThirdCentralMoment()) == 3
         @test hd(Skewness()) == 3
-        @test hd(HighOrderMoment(; alg = ThirdLowerMoment())) == 3
-        @test hd(HighOrderMoment(; alg = FourthMoment())) == 4
-        @test hd(Kurtosis(; alg = QuadraticRiskExpression())) == 4
+        @test hd(HighOrderMoment(; moment = ThirdLowerMoment())) == 3
+        @test hd(HighOrderMoment(; moment = FourthMoment())) == 4
+        @test hd(Kurtosis(; formulation = QuadraticRiskExpression())) == 4
         @test hd(EqualRisk()) == 0
         @test hd(ThirdCentralMoment(; ve = SimpleVariance())) == 0
         # A variance estimator in `ve` moves the measure out of the cubed and the fourth power
-        # unions, whose `alg` it shares, and into the scale-free union.
+        # unions, whose `moment` it shares, and into the scale-free union.
         sv = SimpleVariance(; me = nothing)
-        @test hd(HighOrderMoment(; alg = FourthMoment(), ve = sv)) == 0
-        @test hd(HighOrderMoment(; alg = FourthMoment(; alg = SemiMoment()), ve = sv)) == 0
-        @test hd(HighOrderMoment(; alg = ThirdLowerMoment(), ve = sv)) == 0
+        @test hd(HighOrderMoment(; moment = FourthMoment(), ve = sv)) == 0
+        @test hd(HighOrderMoment(; moment = FourthMoment(; deviation = DownsideDeviation()),
+                                 ve = sv)) == 0
+        @test hd(HighOrderMoment(; moment = ThirdLowerMoment(), ve = sv)) == 0
         @test hd(RiskRatio()) == 1
-        @test hd(RiskRatio(; r1 = StandardDeviation())) == 0
-        @test hd(RiskRatio(; r1 = Kurtosis(; alg = QuadraticRiskExpression()))) == 3
-        @test hd(NonOptimisationRiskRatio(; r1 = ConditionalValueatRisk(), r2 = Variance())) ==
-              -1
-        @test hd(NonOptimisationRiskRatio(; r1 = [Variance(), Variance()])) == 1
+        @test hd(RiskRatio(; num = StandardDeviation())) == 0
+        @test hd(RiskRatio(; num = Kurtosis(; formulation = QuadraticRiskExpression()))) ==
+              3
+        @test hd(NonOptimisationRiskRatio(; num = ConditionalValueatRisk(),
+                                          den = Variance())) == -1
+        @test hd(NonOptimisationRiskRatio(; num = [Variance(), Variance()])) == 1
         @test isnothing(hd(NonOptimisationRiskRatio(;
-                                                    r1 = [Variance(), StandardDeviation()])))
-        @test isnothing(hd(NonOptimisationRiskRatio(; r1 = [Variance(), Variance()],
-                                                    sca1 = LogSumExpScalariser())))
+                                                    num = [Variance(), StandardDeviation()])))
+        @test isnothing(hd(NonOptimisationRiskRatio(; num = [Variance(), Variance()],
+                                                    num_sca = LogSumExpScalariser())))
         @test hd(MeanReturnRiskRatio()) == 0
         @test isnothing(hd(MeanReturnRiskRatio(; rf = 0.01)))
         @test isnothing(hd(VarianceSkewKurtosis()))
@@ -542,8 +546,8 @@ end
         @test PO.adjust_risk_contribution(EqualRisk(), 0.5) === 0.5
         @test PO.adjust_risk_contribution(VarianceSkewKurtosis(), 0.5) === 0.5
         @test PO.adjust_risk_contribution(NonOptimisationRiskRatio(;
-                                                                   r1 = ConditionalValueatRisk(),
-                                                                   r2 = Variance()),
+                                                                   num = ConditionalValueatRisk(),
+                                                                   den = Variance()),
                                           0.5) === -0.5
     end
 
@@ -553,13 +557,13 @@ end
         @test risk_contribution(Variance(), _w607, _pr607) ≈ _w607 .* (S * _w607)
         prh = prior(HighOrderPriorEstimator(), _X607)
         for r in (Variance(), StandardDeviation(), ConditionalValueatRisk(),
-                  ThirdCentralMoment(), Skewness(), HighOrderMoment(; alg = FourthMoment()),
-                  Kurtosis(; alg = SOCRiskExpression()),
-                  Kurtosis(; alg = QuadraticRiskExpression()),
-                  LowOrderMoment(; alg = EvenMoment(; p = 3)),
-                  NegativeSkewness(; alg = QuadraticRiskExpression()),
-                  RiskRatio(; r1 = Kurtosis(; alg = QuadraticRiskExpression())),
-                  NonOptimisationRiskRatio(; r1 = ConditionalValueatRisk(), r2 = Variance()),
+                  ThirdCentralMoment(), Skewness(), HighOrderMoment(; moment = FourthMoment()),
+                  Kurtosis(; formulation = SOCRiskExpression()),
+                  Kurtosis(; formulation = QuadraticRiskExpression()),
+                  LowOrderMoment(; moment = EvenMoment(; p = 3)),
+                  NegativeSkewness(; formulation = QuadraticRiskExpression()),
+                  RiskRatio(; num = Kurtosis(; formulation = QuadraticRiskExpression())),
+                  NonOptimisationRiskRatio(; num = ConditionalValueatRisk(), den = Variance()),
                   VarianceSkewKurtosis(), [Variance(), VarianceSkewKurtosis()])
             rr = factory(r, prh)
             @test sum(risk_contribution(rr, _w607, prh)) ≈ expected_risk(rr, _w607, prh) rtol = 1e-6
@@ -573,8 +577,8 @@ end
         # The contributions of a measure of degree 0 sum to zero, and not to its risk. Each
         # one is not zero, except for EqualRisk, whose risk does not read the weights.
         for r in (ThirdCentralMoment(; ve = SimpleVariance()),
-                  RiskRatio(; r1 = StandardDeviation()),
-                  HighOrderMoment(; alg = FourthMoment(), ve = SimpleVariance(; me = nothing)))
+                  RiskRatio(; num = StandardDeviation()),
+                  HighOrderMoment(; moment = FourthMoment(), ve = SimpleVariance(; me = nothing)))
             rr = factory(r, prh)
             rc = risk_contribution(rr, _w607, prh)
             @test !iszero(expected_risk(rr, _w607, prh))
@@ -598,12 +602,12 @@ end
                  LowOrderMoment(; mu = mu) => 1,
                  LowOrderMoment(; mu = VectorScalar(; v = mu, s = 0.01)) => nothing,
                  LowOrderMoment(; mu = VectorScalar(; v = mu, s = 0.0)) => 1,
-                 LowOrderMoment(; mu = 0.01, alg = SecondMoment()) => nothing,
-                 LowOrderMoment(; mu = 0.01, alg = EvenMoment(; p = 3)) => nothing,
+                 LowOrderMoment(; mu = 0.01, moment = SecondMoment()) => nothing,
+                 LowOrderMoment(; mu = 0.01, moment = EvenMoment(; p = 3)) => nothing,
                  HighOrderMoment(; mu = 0.01) => nothing,
-                 HighOrderMoment(; mu = 0.01, alg = FourthMoment()) => nothing,
+                 HighOrderMoment(; mu = 0.01, moment = FourthMoment()) => nothing,
                  HighOrderMoment(; mu = 0.01, ve = sv) => nothing,
-                 HighOrderMoment(; mu = mu, alg = FourthMoment()) => 4,
+                 HighOrderMoment(; mu = mu, moment = FourthMoment()) => 4,
                  ThirdCentralMoment(; mu = 0.01) => nothing,
                  ThirdCentralMoment(; mu = 0.01, ve = SimpleVariance()) => nothing,
                  ThirdCentralMoment(; mu = mu) => 3,
@@ -611,11 +615,11 @@ end
                  MedianAbsoluteDeviation(; mu = mu) => 1, MedianAbsoluteDeviation() => 1,
                  TrackingRiskMeasure(; tr = WeightsTracking(; w = w0)) => nothing,
                  TrackingRiskMeasure(; tr = WeightsTracking(; w = w0),
-                                     alg = SquaredL2Norm()) => nothing,
+                                     norm = SquaredL2Norm()) => nothing,
                  TrackingRiskMeasure(; tr = WeightsTracking(; w = zeros(5)),
-                                     alg = SquaredL2Norm()) => 2,
-                 TrackingRiskMeasure(; tr = ReturnsTracking(; w = _X607 * w0)) => nothing,
-                 TrackingRiskMeasure(; tr = ReturnsTracking(; w = zeros(200))) => 1,
+                                     norm = SquaredL2Norm()) => 2,
+                 TrackingRiskMeasure(; tr = ReturnsTracking(; B = _X607 * w0)) => nothing,
+                 TrackingRiskMeasure(; tr = ReturnsTracking(; B = zeros(200))) => 1,
                  TrackingRiskMeasure(; tr = DataBenchmarkTracking(; B = _X607 * w0)) =>
                      nothing,
                  # A matrix benchmark gives the series `B * w`, which scales with `w`.
@@ -625,7 +629,7 @@ end
                  RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = zeros(5))) => 2,
                  RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = zeros(5)),
                                          r = ConditionalValueatRisk(),
-                                         alg = DependentVariableTracking()) => 1,
+                                         tracking = DependentVariableTracking()) => 1,
                  TurnoverRiskMeasure(; w = w0) => nothing,
                  TurnoverRiskMeasure(; w = zeros(5)) => 1,
                  # A relative drawdown compounds the returns.
@@ -633,15 +637,16 @@ end
                  RelativeConditionalDrawdownatRisk() => nothing,
                  RelativeDrawdownatRisk() => nothing, RelativeUlcerIndex() => nothing,
                  MaximumDrawdown() => 1, ExpectedReturn() => 1,
-                 ExpectedReturn(; rt = LogarithmicReturn()) => nothing,
-                 ExpectedReturn(; rt = [ArithmeticReturn(), LogarithmicReturn()]) =>
+                 ExpectedReturn(; ret = LogarithmicReturn()) => nothing,
+                 ExpectedReturn(; ret = [ArithmeticReturn(), LogarithmicReturn()]) =>
                      nothing, ExpectedReturnRiskRatio() => -1,
-                 ExpectedReturnRiskRatio(; rk = StandardDeviation()) => 0,
+                 ExpectedReturnRiskRatio(; r = StandardDeviation()) => 0,
                  ExpectedReturnRiskRatio(; rf = 0.01) => nothing,
-                 ExpectedReturnRiskRatio(; rt = LogarithmicReturn()) => nothing,
+                 ExpectedReturnRiskRatio(; ret = LogarithmicReturn()) => nothing,
                  NonOptimisationRiskRatio(;
-                                          r1 = Kurtosis(; alg = QuadraticRiskExpression()),
-                                          r2 = TurnoverRiskMeasure(; w = w0)) => nothing]
+                                          num = Kurtosis(;
+                                                         formulation = QuadraticRiskExpression()),
+                                          den = TurnoverRiskMeasure(; w = w0)) => nothing]
         for (r, d) in cases
             rr = factory(r, prh)
             @test isequal(hd(r), d)
@@ -667,13 +672,13 @@ end
         # An unbound data benchmark has no known target, so it claims no degree.
         @test PO.has_fixed_target(DataBenchmarkTracking())
         @test !PO.has_fixed_target(DataBenchmarkTracking(; B = zeros(200)))
-        @test !PO.has_fixed_target(MeanCentering())
+        @test !PO.has_fixed_target(MeanCentring())
         # A ratio with no degree gives the plain marginal contributions. The old degree
         # `4 - 1 = 3` divided them by 3.
         r = factory(NonOptimisationRiskRatio(;
-                                             r1 = Kurtosis(;
-                                                           alg = QuadraticRiskExpression()),
-                                             r2 = TurnoverRiskMeasure(; w = w0)), prh)
+                                             num = Kurtosis(;
+                                                            formulation = QuadraticRiskExpression()),
+                                             den = TurnoverRiskMeasure(; w = w0)), prh)
         rc = risk_contribution(r, _w607, prh)
         @test rc ≈ _w607 .* risk_gradient(r, _w607, prh) rtol = 1e-6
         @test sum(rc) ≈ dot(_w607, risk_gradient(r, _w607, prh)) rtol = 1e-6
@@ -695,37 +700,39 @@ end
         fl = Fees(; fl = 0.0001)
         fla = Fees(; fl = 0.0001, fa = AmortisedFees())
         l = Fees(; l = fill(0.001, 5))
-        m2 = LowOrderMoment(; alg = SecondMoment())
-        m20 = LowOrderMoment(; alg = SecondMoment(), mu = 0.0)
+        m2 = LowOrderMoment(; moment = SecondMoment())
+        m20 = LowOrderMoment(; moment = SecondMoment(), mu = 0.0)
         cases = [(m2, tn, 2), (m2, fla, 2), (m2, fl, nothing), (m20, tn, nothing),
                  (m20, fla, nothing), (m20, l, 2), (m20, tn0, 2),
-                 (LowOrderMoment(; alg = SecondMoment(), mu = mu), tn, 2),
+                 (LowOrderMoment(; moment = SecondMoment(), mu = mu), tn, 2),
                  (ThirdCentralMoment(), tn, 3), (ThirdCentralMoment(), fl, nothing),
-                 (HighOrderMoment(; alg = FourthMoment()), tn, 4),
+                 (HighOrderMoment(; moment = FourthMoment()), tn, 4),
                  (BrownianDistanceVariance(), tn, 2),
                  (BrownianDistanceVariance(), fl, nothing), (Variance(), fl, 2),
                  (Variance(), tn, 2), (ConditionalValueatRisk(), tn, nothing),
                  (ConditionalValueatRisk(), tn0, 1), (MaximumDrawdown(), tn, nothing),
                  (TrackingRiskMeasure(; tr = WeightsTracking(; w = zeros(5)),
-                                      alg = SquaredL2Norm()), tn, nothing),
+                                      norm = SquaredL2Norm()), tn, nothing),
                  (RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = zeros(5)), r = m2),
                   tn, 2),
                  (RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = zeros(5)), r = m2),
                   fl, nothing),
-                 (RiskRatio(; r1 = ConditionalValueatRisk(), r2 = Variance()), tn, nothing),
-                 (RiskRatio(; r1 = ConditionalValueatRiskRange(), r2 = Variance()), tn, -1),
-                 (OrderedWeightsArray(; owa = owa_gmd(200)), tn, 1),
+                 (RiskRatio(; num = ConditionalValueatRisk(), den = Variance()), tn,
+                  nothing),
+                 (RiskRatio(; num = ConditionalValueatRiskRange(), den = Variance()), tn,
+                  -1), (OrderedWeightsArray(; owa = owa_gmd(200)), tn, 1),
                  (OrderedWeightsArray(; owa = owa_cvar(200, 0.05)), tn, nothing),
-                 (RiskRatio(; r1 = OrderedWeightsArray(), r2 = Variance()), tn, -1),
-                 (RiskRatio(; r1 = OrderedWeightsArrayRange(), r2 = Variance()), tn, -1),
+                 (RiskRatio(; num = OrderedWeightsArray(), den = Variance()), tn, -1),
+                 (RiskRatio(; num = OrderedWeightsArrayRange(), den = Variance()), tn, -1),
                  (RiskRatio(;
-                            r1 = OrderedWeightsArray(;
-                                                     owa = OrderedWeightsArrayConditionalValueatRisk()),
-                            r2 = Variance()), tn, nothing), (ExpectedReturn(), fl, nothing),
+                            num = OrderedWeightsArray(;
+                                                      owa = OrderedWeightsArrayConditionalValueatRisk()),
+                            den = Variance()), tn, nothing),
+                 (ExpectedReturn(), fl, nothing),
                  (ExpectedReturn(;
-                                 rt = ArithmeticReturn(;
-                                                       settings = JuMPReturnsSettings(;
-                                                                                      fee = false))),
+                                 ret = ArithmeticReturn(;
+                                                        settings = JuMPReturnsSettings(;
+                                                                                       fee = false))),
                   fl, 1)]
         T = size(_X607, 1)
         for (r, f, d) in cases
@@ -748,17 +755,17 @@ end
         # A measure with a degree under the fee decomposes its risk. A measure with none
         # gives the plain marginal contributions, which the old degree 2 divided by 2.
         for (r, f) in ((m2, tn), (m2, fla), (ThirdCentralMoment(), tn),
-                       (RiskRatio(; r1 = ConditionalValueatRiskRange(), r2 = Variance()), tn))
+                       (RiskRatio(; num = ConditionalValueatRiskRange(), den = Variance()), tn))
             rr = factory(r, prh)
             @test sum(risk_contribution(rr, _w607, prh, f)) ≈
                   expected_risk(rr, _w607, prh, f) rtol = 1e-6
         end
         # An OWA measure sorts the returns, so its finite difference misses by 1.2e-6 here.
         # With no degree, the sum is minus the risk.
-        rr = factory(RiskRatio(; r1 = OrderedWeightsArray(), r2 = Variance()), prh)
+        rr = factory(RiskRatio(; num = OrderedWeightsArray(), den = Variance()), prh)
         @test sum(risk_contribution(rr, _w607, prh, tn)) ≈ expected_risk(rr, _w607, prh, tn) rtol = 1e-5
         for (r, f) in ((m2, fl), (m20, tn),
-                       (RiskRatio(; r1 = ConditionalValueatRisk(), r2 = Variance()), tn))
+                       (RiskRatio(; num = ConditionalValueatRisk(), den = Variance()), tn))
             rr = factory(r, prh)
             g = risk_gradient(rr, _w607, prh, f)
             rc = risk_contribution(rr, _w607, prh, f)
@@ -772,7 +779,9 @@ end
         @test PO.has_fixed_fee(Fees(; flq = Turnover(; w = [0.25], val = 0.01)), true)
         @test !PO.has_fixed_fee(Fees(; tn = Turnover(; w = w0, val = 0.0)), false)
         @test !PO.has_fixed_fee(nothing, false)
-        for f in (owa_gmd, owa_rg, owa_cvarrg, owa_tgrg, owa_l_moment), t in (20, 57, 200)
+        for f in (owa_gmd, owa_rg, owa_cvar_rg, owa_tg_rg, owa_l_moment), t in
+                                                                          (20, 57, 200)
+
             @test PO.sums_to_zero(PO.resolve_owa_weights(f, t))
         end
         @test !PO.sums_to_zero(PO.resolve_owa_weights(owa_wr, T))
@@ -792,10 +801,10 @@ end
                                                                 owa_hi = owa_gmd), T)
         @test !PO.cancels_constant_fee(OrderedWeightsArrayRange())
         @test PO.cancels_constant_fee(GenericValueatRiskRange())
-        @test !PO.reads_fees(ValueatRisk(; alg = DistributionValueatRisk()))
+        @test !PO.reads_fees(ValueatRisk(; formulation = DistributionValueatRisk()))
         @test !PO.reads_fees(VarianceSkewKurtosis())
         # A range reads the fees when one of its tails does.
-        dvar = ValueatRisk(; alg = DistributionValueatRisk())
+        dvar = ValueatRisk(; formulation = DistributionValueatRisk())
         cvar = ConditionalValueatRisk()
         @test PO.reads_fees(GenericValueatRiskRange(; loss = cvar, gain = cvar))
         @test PO.reads_fees(GenericValueatRiskRange(; loss = dvar, gain = cvar))
@@ -815,15 +824,15 @@ end
         T = size(_X607, 1)
         prh = prior(HighOrderPriorEstimator(), _X607)
         tn = Fees(; tn = Turnover(; w = fill(0.2, 5), val = 0.001))
-        rr = factory(RiskRatio(; r1 = OrderedWeightsArray(; owa = t -> owa_gmd(t)),
-                               r2 = Variance()), prh)
+        rr = factory(RiskRatio(; num = OrderedWeightsArray(; owa = t -> owa_gmd(t)),
+                               den = Variance()), prh)
         @test isnothing(hd(rr, tn))
         @test hd(rr, tn, T) == -1
         @test sum(risk_contribution(rr, _w607, prh, tn)) ≈ expected_risk(rr, _w607, prh, tn) rtol = 1e-5
         @test PO.cancels_constant_fee(OrderedWeightsArray(; owa = LinearMoment()), T)
         lm3 = OrderedWeightsArray(; owa = LinearMoment(; k = 3))
         @test !PO.cancels_constant_fee(lm3, T)
-        rr = factory(RiskRatio(; r1 = lm3, r2 = Variance()), prh)
+        rr = factory(RiskRatio(; num = lm3, den = Variance()), prh)
         @test isnothing(hd(rr, tn, T))
         g = risk_gradient(rr, _w607, prh, tn)
         @test risk_contribution(rr, _w607, prh, tn) ≈ _w607 .* g rtol = 1e-6
@@ -852,18 +861,18 @@ end
         degree(r, fe) = something(PO.homogeneity_degree(factory(r, prh), fe, T), 1)
         tr = WeightsTracking(; w = fill(0.2, 5))
         cv = ConditionalValueatRisk()
-        rs = (ExpectedReturn(), ExpectedReturnRiskRatio(; rk = cv),
-              NonOptimisationRiskRatio(; r1 = ExpectedReturn(), r2 = cv),
-              NonOptimisationRiskRatio(; r1 = [ExpectedReturn(), MeanReturn()], r2 = cv),
-              MeanReturnRiskRatio(; rk = ExpectedReturn()),
+        rs = (ExpectedReturn(), ExpectedReturnRiskRatio(; r = cv),
+              NonOptimisationRiskRatio(; num = ExpectedReturn(), den = cv),
+              NonOptimisationRiskRatio(; num = [ExpectedReturn(), MeanReturn()], den = cv),
+              MeanReturnRiskRatio(; r = ExpectedReturn()),
               RiskTrackingRiskMeasure(; r = ExpectedReturn(), tr = tr),
-              ExpectedReturnRiskRatio(; rk = ExpectedReturn()),
-              ExpectedReturn(; rt = NoReturn()),
+              ExpectedReturnRiskRatio(; r = ExpectedReturn()),
+              ExpectedReturn(; ret = NoReturn()),
               ExpectedReturn(;
-                             rt = [ArithmeticReturn(),
-                                   ArithmeticReturn(;
-                                                    settings = JuMPReturnsSettings(;
-                                                                                   rte = false))]))
+                             ret = [ArithmeticReturn(),
+                                    ArithmeticReturn(;
+                                                     settings = JuMPReturnsSettings(;
+                                                                                    rte = false))]))
         for fe in (nothing, Fees(; l = 0.001)), r in rs
             d = degree(r, fe)
             d = iszero(d) ? 1 : d
@@ -878,18 +887,18 @@ end
         # The degree of `ExpectedReturn` is 1, so its contributions sum to its value.
         @test sum(risk_contribution(ExpectedReturn(), w, prh)) ≈ dot(w, prh.mu) rtol = 1e-8
         # The route on `X` and the route on the prior read one ladder, bit for bit.
-        for r in (ExpectedReturn(), ExpectedReturnRiskRatio(; rk = cv)),
+        for r in (ExpectedReturn(), ExpectedReturnRiskRatio(; r = cv)),
             fe in (nothing, Fees(; l = 0.001))
 
             @test expected_risk(factory(r, prh), w, prh.X, fe) ===
                   expected_risk(r, w, prh, fe)
         end
         @test expected_risk(ExpectedReturn(), w, prh) === dot(w, prh.mu)
-        @test expected_risk(ExpectedReturnRiskRatio(; rk = cv), w, prh) ===
+        @test expected_risk(ExpectedReturnRiskRatio(; r = cv), w, prh) ===
               expected_ratio(cv, ArithmeticReturn(), w, prh)
         # A population of weight vectors takes the generic route, one value for each.
         w2 = fill(0.2, 5)
-        for r in (ExpectedReturn(), ExpectedReturnRiskRatio(; rk = cv))
+        for r in (ExpectedReturn(), ExpectedReturnRiskRatio(; r = cv))
             @test expected_risk(r, [w, w2], prh) ==
                   [expected_risk(r, w, prh), expected_risk(r, w2, prh)]
         end
@@ -925,13 +934,13 @@ end
         cv = ConditionalValueatRisk()
         ev = EntropicValueatRisk()
         tr = WeightsTracking(; w = fill(0.2, 5))
-        rs = (MeanReturnRiskRatio(; rk = cv),
-              MeanReturnRiskRatio(; rk = [cv, ev], sca = MaximumScalariser(), rf = 1e-4),
-              NonOptimisationRiskRatio(; r1 = MeanReturn(), r2 = cv),
-              NonOptimisationRiskRatio(; r1 = [MeanReturn(), ExpectedReturn()],
-                                       sca1 = MaximumScalariser(), r2 = [ev, cv]),
-              ExpectedReturnRiskRatio(; rk = cv),
-              ExpectedReturnRiskRatio(; rk = ev, rf = 1e-4))
+        rs = (MeanReturnRiskRatio(; r = cv),
+              MeanReturnRiskRatio(; r = [cv, ev], sca = MaximumScalariser(), rf = 1e-4),
+              NonOptimisationRiskRatio(; num = MeanReturn(), den = cv),
+              NonOptimisationRiskRatio(; num = [MeanReturn(), ExpectedReturn()],
+                                       num_sca = MaximumScalariser(), den = [ev, cv]),
+              ExpectedReturnRiskRatio(; r = cv),
+              ExpectedReturnRiskRatio(; r = ev, rf = 1e-4))
         for fe in (nothing, Fees(; l = 0.001)), ri in rs
             r = RiskTrackingRiskMeasure(; r = ri, tr = tr)
             d = something(PO.homogeneity_degree(factory(r, prh), fe, T), 1)
@@ -944,8 +953,8 @@ end
         fe = Fees(; l = 0.001)
         x = _X607 * (w - tr.w) .- 0.001 * sum(w)
         r = RiskTrackingRiskMeasure(;
-                                    r = NonOptimisationRiskRatio(; r1 = MeanReturn(),
-                                                                 r2 = cv), tr = tr)
+                                    r = NonOptimisationRiskRatio(; num = MeanReturn(),
+                                                                 den = cv), tr = tr)
         @test isapprox(expected_risk(r, w, prh, fe), mean(x) / cv(x); rtol = 1e-12)
     end
 
@@ -961,10 +970,10 @@ end
         @test !allequal(pew.w)
         @test expected_return(LogarithmicReturn(), w, pew) ≈ mean(log1p.(_X607 * w), pew.w)
         @test factory(LogarithmicReturn(), pew).w === pew.w
-        r = ExpectedReturn(; rt = LogarithmicReturn())
+        r = ExpectedReturn(; ret = LogarithmicReturn())
         @test expected_risk(r, w, pew) === expected_risk(factory(r, pew), w, pew.X)
-        rr = ExpectedReturnRiskRatio(; rt = LogarithmicReturn(),
-                                     rk = ConditionalValueatRisk())
+        rr = ExpectedReturnRiskRatio(; ret = LogarithmicReturn(),
+                                     r = ConditionalValueatRisk())
         h = 1e-6
         g = [(expected_risk(rr, w .+ h .* ((1:5) .== i), pew) -
               expected_risk(rr, w .- h .* ((1:5) .== i), pew)) / (2 * h) for i in 1:5]

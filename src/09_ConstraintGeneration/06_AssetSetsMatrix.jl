@@ -14,7 +14,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     AssetSetsMatrixEstimator(;
-        val::AbstractString,
+        group::AbstractString,
         on::Option{<:Union{AbstractString, VecStr}} = nothing
     ) -> AssetSetsMatrixEstimator
 
@@ -22,7 +22,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `!isempty(val)`.
+  - `!isempty(group)`.
   - If `on` is a string, `!isempty(on)`. If `on` is a vector, it is not empty and each name in it is not empty.
 
 # Examples
@@ -32,17 +32,17 @@ julia> sets = UniverseSets(; xkey = "nx",
                            dict = Dict("nx" => ["A", "B", "C"],
                                        "nx_sector" => ["Tech", "Tech", "Finance"]));
 
-julia> est = AssetSetsMatrixEstimator(; val = "nx_sector")
+julia> est = AssetSetsMatrixEstimator(; group = "nx_sector")
 AssetSetsMatrixEstimator
-  val ┼ String: "nx_sector"
-   on ┴ nothing
+  group ┼ String: "nx_sector"
+     on ┴ nothing
 
 julia> asset_sets_matrix(est, sets)
 2×3 transpose(::BitMatrix) with eltype Bool:
  1  1  0
  0  0  1
 
-julia> asset_sets_matrix(AssetSetsMatrixEstimator(; val = "nx_sector", on = ["B", "C"]), sets)
+julia> asset_sets_matrix(AssetSetsMatrixEstimator(; group = "nx_sector", on = ["B", "C"]), sets)
 2×3 BitMatrix:
  0  1  0
  0  0  1
@@ -64,23 +64,23 @@ julia> asset_sets_matrix(AssetSetsMatrixEstimator(; val = "nx_sector", on = ["B"
     """
     $(field_dict[:asets_val])
     """
-    val
+    group
     """
     $(field_dict[:asets_on])
     """
     on
-    function AssetSetsMatrixEstimator(val::AbstractString,
+    function AssetSetsMatrixEstimator(group::AbstractString,
                                       on::Option{<:Union{AbstractString, VecStr}} = nothing)::AssetSetsMatrixEstimator
-        @argcheck(!isempty(val), IsEmptyError("val cannot be empty"))
+        @argcheck(!isempty(group), IsEmptyError("group cannot be empty"))
         # `vcat` gives a one-name vector for a string, so one check reads both forms.
         @argcheck(isnothing(on) || (!isempty(on) && !any(isempty, vcat(on))),
                   IsEmptyError("on cannot be empty, and cannot hold an empty name"))
-        return new{typeof(val), typeof(on)}(val, on)
+        return new{typeof(group), typeof(on)}(group, on)
     end
 end
-function AssetSetsMatrixEstimator(; val::AbstractString,
+function AssetSetsMatrixEstimator(; group::AbstractString,
                                   on::Option{<:Union{AbstractString, VecStr}} = nothing)::AssetSetsMatrixEstimator
-    return AssetSetsMatrixEstimator(val, on)
+    return AssetSetsMatrixEstimator(group, on)
 end
 """
     const MatNum_ASetMatE = Union{AssetSetsMatrixEstimator, MatNum}
@@ -361,13 +361,13 @@ end
 
 Build the membership matrix from the group name key that `smtx` holds, over the assets that `smtx.on` names.
 
-The method for `on = nothing` returns the matrix of every asset, `asset_sets_matrix(smtx.val, sets)`. The other method reads the names in `on`.
+The method for `on = nothing` returns the matrix of every asset, `asset_sets_matrix(smtx.group, sets)`. The other method reads the names in `on`.
 
 # Algorithm
 
 The method that reads the names in `on`:
 
- 1. Build the matrix of the key, `asset_sets_matrix(smtx.val, sets)`.
+ 1. Build the matrix of the key, `asset_sets_matrix(smtx.group, sets)`.
  2. Make the mask of the assets that `smtx.on` names, with [`asset_name_mask`](@ref).
  3. Clear each column of the matrix whose asset is not in the mask, which gives a `BitMatrix`.
  4. When `sets` holds the unique-entry group of the key, return every row. Row `i` is then entry `i` of the group. A threshold or a constraint with that group as its `key` thus acts on the group that each number names.
@@ -382,7 +382,7 @@ The method that reads the names in `on`:
 
 # Validation
 
-  - The group name key method of [`asset_sets_matrix`](@ref) checks `smtx.val`.
+  - The group name key method of [`asset_sets_matrix`](@ref) checks `smtx.group`.
   - The rules of [`asset_name_mask`](@ref) for `smtx.on`.
 
 # Returns
@@ -398,14 +398,14 @@ The method that reads the names in `on`:
 """
 function asset_sets_matrix(smtx::AssetSetsMatrixEstimator{<:Any, Nothing},
                            sets::UniverseSets; kwargs...)
-    return asset_sets_matrix(smtx.val, sets)
+    return asset_sets_matrix(smtx.group, sets)
 end
 function asset_sets_matrix(smtx::AssetSetsMatrixEstimator, sets::UniverseSets;
                            strict::Bool = false)
-    A = asset_sets_matrix(smtx.val, sets)
+    A = asset_sets_matrix(smtx.group, sets)
     B = A .& transpose(asset_name_mask(smtx.on, sets, strict))
     # A constraint over the unique-entry group counts each entry, so each one keeps its row.
-    return isnothing(unique_entry_key(sets, smtx.val)) ? drop_empty_rows(B) : B
+    return isnothing(unique_entry_key(sets, smtx.group)) ? drop_empty_rows(B) : B
 end
 """
     drop_empty_rows(A::MatNum) -> MatNum
@@ -556,9 +556,9 @@ function panel_input_name(sets::UniverseSets, key::AbstractString)
 end
 """
     panel_input(sets::UniverseSets, key::AbstractString; name = nothing, levels = nothing,
-                alg = nothing)
+                fill = nothing)
     panel_input(sets::UniverseSets, key::Pair; name = nothing, levels = nothing,
-                alg = nothing)
+                fill = nothing)
     panel_input(sets::UniverseSets, keys::AbstractVector)
 
 Convert a [`UniverseSets`](@ref) key into the raw Panel Field input that [`asset_panel`](@ref) reads.
@@ -588,10 +588,10 @@ The vector form takes one step:
 
   - `sets`: The [`UniverseSets`](@ref) that holds the key.
   - `key`: The key, or `key => InputType` to force the type.
-  - `keys`: A vector of either form. The vector form takes no `name`, `levels` or `alg`, because each of them describes one field. Give a key that needs one of them to the scalar form, and pass both results to the same [`asset_panel`](@ref) call.
+  - `keys`: A vector of either form. The vector form takes no `name`, `levels` or `fill`, because each of them describes one field. Give a key that needs one of them to the scalar form, and pass both results to the same [`asset_panel`](@ref) call.
   - `name`: The Panel Field name, or `nothing` to derive it from the key.
   - `levels`: The category levels, or `nothing` to let the builder sort them. Only the categorical form takes levels.
-  - `alg`: The fill policy for the raw values.
+  - `fill`: The fill policy for the raw values.
 
 # Validation
 
@@ -636,18 +636,18 @@ julia> panel_feature_matrix(pnl)[1]
 function panel_input(sets::UniverseSets, key::AbstractString;
                      name::Option{<:AbstractString} = nothing,
                      levels::Option{<:VecStr} = nothing,
-                     alg::Option{<:AbstractPanelFillAlgorithm} = nothing)
+                     fill::Option{<:AbstractPanelFillAlgorithm} = nothing)
     vals = taxonomy_column(sets, key, "a `panel_input` bridge")
     return panel_input_build(panel_input_kind(vals, key), sets, key, vals, name, levels,
-                             alg)
+                             fill)
 end
 function panel_input(sets::UniverseSets, key::Pair;
                      name::Option{<:AbstractString} = nothing,
                      levels::Option{<:VecStr} = nothing,
-                     alg::Option{<:AbstractPanelFillAlgorithm} = nothing)
+                     fill::Option{<:AbstractPanelFillAlgorithm} = nothing)
     k = first(key)
     vals = taxonomy_column(sets, k, "a `panel_input` bridge")
-    return panel_input_build(last(key), sets, k, vals, name, levels, alg)
+    return panel_input_build(last(key), sets, k, vals, name, levels, fill)
 end
 function panel_input(sets::UniverseSets, keys::AbstractVector)
     @argcheck(!isempty(keys),
@@ -737,7 +737,7 @@ function panel_input_build(::Type{CategoricalPanelInput}, sets::UniverseSets,
                                      panel_input_name(sets, key)
                                  else
                                      String(name)
-                                 end, vals = string.(vals), levels = levels, alg = alg)
+                                 end, vals = string.(vals), levels = levels, fill = alg)
 end
 function panel_input_build(::Type{NumericPanelInput}, sets::UniverseSets,
                            key::AbstractString, vals::AbstractVector,
@@ -749,7 +749,7 @@ function panel_input_build(::Type{NumericPanelInput}, sets::UniverseSets,
                                  panel_input_name(sets, key)
                              else
                                  String(name)
-                             end, vals = vals, alg = alg)
+                             end, vals = vals, fill = alg)
 end
 """
     port_opt_view(smtx::MatNum, i, args...; kwargs...)

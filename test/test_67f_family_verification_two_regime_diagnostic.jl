@@ -74,11 +74,11 @@ and is held to the family's promises:
               "PassiveAggressiveMeanReversion(quadratic)" =>
                   PassiveAggressiveMeanReversion(; slack = QuadraticSlack()),
               "UniversalPortfolio" => UniversalPortfolio(; N = N, n_experts = 6, seed = 3),
-              "ExpertMixture(EG over CRPs)" =>
-                  ExpertMixture(; experts = crps, alg = ExponentiatedGradient(; eta = 0.5)),
+              "ExpertMixture(EG over CRPs)" => ExpertMixture(; experts = crps,
+                                                             weighting = ExponentiatedGradient(; eta = 0.5)),
               "ExpertMixture(BlendPoint)" =>
                   ExpertMixture(; experts = [ExponentiatedGradient(), GradientProjection()],
-                                alg = ExponentiatedGradient(), grad = BlendPoint()),
+                                weighting = ExponentiatedGradient(), grad = BlendPoint()),
               "MovingAverageReversion" => MovingAverageReversion(),
               "ExponentialMovingAverageReversion" => ExponentialMovingAverageReversion(),
               "RobustMedianReversion" => RobustMedianReversion(),
@@ -123,7 +123,8 @@ and is held to the family's promises:
               "MirrorDescent(RiskLoss)" => MirrorDescent(; obj = RiskLoss(; window = 5)),
               "FollowTheLeader" => FollowTheLeader(),
               "FollowTheLeader(gamma)" => FollowTheLeader(; gamma = 0.3),
-              "FollowTheLeader(LastRows)" => FollowTheLeader(; sel = LastRows(; W = 5)),
+              "FollowTheLeader(LastRows)" =>
+                  FollowTheLeader(; sel = LastRows(; window = 5)),
               "FollowTheLeader(HistogramMatch)" =>
                   FollowTheLeader(; sel = HistogramMatch(; window = 2)),
               "FollowTheLeader(KernelMatch)" =>
@@ -134,9 +135,9 @@ and is held to the family's promises:
                   FollowTheLeader(; sel = CorrelationMatch(; window = 2)),
               "FollowTheLeader(ClusterMatch)" => FollowTheLeader(;
                                                                  sel = ClusterMatch(; window = 2,
-                                                                                    clusterer = ClustersEstimator(;
-                                                                                                                  alg = KMeansAlgorithm(;
-                                                                                                                                        seed = 1)))),
+                                                                                    cle = ClustersEstimator(;
+                                                                                                            alg = KMeansAlgorithm(;
+                                                                                                                                  seed = 1)))),
               "ShortTermLossControlPortfolio" => ShortTermLossControlPortfolio(; slv = slv),
               "LowDimensionEnsemblePortfolio" =>
                   LowDimensionEnsemblePortfolio(; N = N, slv = slv,
@@ -149,8 +150,8 @@ and is held to the family's promises:
                   GradientProjection(; eta = HintResidualRate(),
                                      predictor = ForecastGradient(; me = me_ew)),
               "SwitchingPortfolio" => SwitchingPortfolio(; N = N),
-              "Ader" => Ader(; eta_min = 0.05, K = 3, eps = 0.3),
-              "Sword" => Sword(; eta_min = 0.05, K = 3, eps = 0.3)]
+              "Ader" => Ader(; min_eta = 0.05, K = 3, eps = 0.3),
+              "Sword" => Sword(; min_eta = 0.05, K = 3, eps = 0.3)]
 
     function stepped(opt, r, blocks)
         o = opt
@@ -184,7 +185,7 @@ and is held to the family's promises:
         rd_rev = synthetic_market(:reverting)
         rd_trend = synthetic_market(:trending)
         cv = OnlineIndexWalkForward(20, 1)
-        wealth(alg, r) = prod(1 .+ cross_val_predict(OPS(; alg = alg), r, cv).mrd.X)
+        wealth(alg, r) = prod(1 .+ cross_val_predict(OPS(; rule = alg), r, cv).mrd.X)
         # The chapter's numbers: the reversion rules are a total bet on the market's
         # property, and the winner rules sit together on both markets.
         mar_rev = wealth(MovingAverageReversion(), rd_rev)
@@ -205,8 +206,8 @@ and is held to the family's promises:
         # reversion rules on the reverting market, inside Cover's bound for the mixture.
         rdt = cut(rd_rev, 21:500)
         bcrp = predict(optimise(BestConstantRebalancedPortfolio(), rdt), rdt)
-        mar = cross_val_predict(OPS(; alg = MovingAverageReversion()), rd_rev, cv)
-        up = cross_val_predict(OPS(; alg = UniversalPortfolio(; N = 5, seed = 1)), rd_rev,
+        mar = cross_val_predict(OPS(; rule = MovingAverageReversion()), rd_rev, cv)
+        up = cross_val_predict(OPS(; rule = UniversalPortfolio(; N = 5, seed = 1)), rd_rev,
                                cv)
         @test log_wealth_regret(mar, bcrp).regret < -1
         @test 0 < log_wealth_regret(up, bcrp).regret < (5 - 1) * log(481)
@@ -237,17 +238,19 @@ and is held to the family's promises:
         # twenty of it.
         btl = cross_val_predict(BestConstantRebalancedPortfolio(), rdt, HindsightSplit())
         best_stock = Pipeline(;
-                              steps = (ScoreSelector(; score = MeanReturn(; flag = true),
+                              steps = (ScoreSelector(;
+                                                     score = MeanReturn(;
+                                                                        log_returns = true),
                                                      rule = RankRule(; best = 1)),
                                        EqualWeighted()))
-        per_row = cross_val_predict(best_stock, rdt, HindsightSplit(; prefix = false))
+        per_row = cross_val_predict(best_stock, rdt, HindsightSplit(; expand_train = false))
         r_btl = log_wealth_regret(mar, btl)
         r_row = log_wealth_regret(mar, per_row)
         @test isapprox(r_btl.regret, -0.18; atol = 0.02)
         @test isapprox(r_btl.path_length, 73.0; rtol = 0.01)
         @test isapprox(r_row.regret, 19.9; rtol = 0.02)
         @test isapprox(r_row.path_length, 577.0; rtol = 0.01)
-        crp = cross_val_predict(OPS(; alg = ConstantRebalancedPortfolio()), rd_rev, cv)
+        crp = cross_val_predict(OPS(; rule = ConstantRebalancedPortfolio()), rd_rev, cv)
         @test isapprox(log_wealth_regret(crp, btl).regret, 2.54; rtol = 0.02)
     end
 end

@@ -82,7 +82,7 @@ rules = ["Buy and hold" => BuyAndHold(),
          "Robust median reversion" => RobustMedianReversion()]
 
 cv = OnlineIndexWalkForward(20, 1)
-online(alg, rd) = cross_val_predict(OnlinePortfolioSelection(; alg = alg), rd, cv)
+online(alg, rd) = cross_val_predict(OnlinePortfolioSelection(; rule = alg), rd, cv)
 wealth(pred) = prod(1 .+ pred.mrd.X)
 
 preds_rev = Dict(name => online(alg, rd_rev) for (name, alg) in rules)
@@ -126,7 +126,7 @@ cut(rd, i) = ReturnsResult(; nx = rd.nx, X = rd.X[i, :], ts = rd.ts[i])
 test_rows(rd) = cut(rd, 21:size(rd.X, 1))
 
 best_stock = Pipeline(;
-                      steps = (ScoreSelector(; score = MeanReturn(; flag = true),
+                      steps = (ScoreSelector(; score = MeanReturn(; log_returns = true),
                                              rule = RankRule(; best = 1)), EqualWeighted()))
 function comparators(rd, preds)
     rdt = test_rows(rd)
@@ -185,7 +185,7 @@ that drifted book to the fee of the next fold, in place of the target. The targe
 target of the pass. The wealth is not the wealth of the pass.
 =#
 
-opt = OnlinePortfolioSelection(; alg = PassiveAggressiveMeanReversion())
+opt = OnlinePortfolioSelection(; rule = PassiveAggressiveMeanReversion())
 cv5 = OnlineIndexWalkForward(20, 5)
 cv5d = OnlineIndexWalkForward(20, 5; wd = SelfFinancingDrift(), pws = DriftedWeights())
 
@@ -213,17 +213,17 @@ ran it, and `test_size` is that frequency.
 ## 4. Tuning a rate
 
 The rate of a rule is a field, and [`GridSearchCrossValidation`](@ref) addresses it by path. The
-score is [`MeanReturn`](@ref) with `flag = true`, the mean log return per period, which is the log
+score is [`MeanReturn`](@ref) with `log_returns = true`, the mean log return per period, which is the log
 terminal wealth per period. Ranking candidates on that score ranks them on regret against any one
 fixed comparator, because the wealth of the comparator is the same constant for every candidate.
 =#
 
-grid = GridSearchCrossValidation(["alg.eta" => [0.01, 0.05, 0.2, 0.5]]; cv = cv,
-                                 r = MeanReturn(; flag = true))
-tuned = search_cross_validation(OnlinePortfolioSelection(; alg = ExponentiatedGradient()),
+grid = GridSearchCrossValidation(["rule.eta" => [0.01, 0.05, 0.2, 0.5]]; cv = cv,
+                                 r = MeanReturn(; log_returns = true))
+tuned = search_cross_validation(OnlinePortfolioSelection(; rule = ExponentiatedGradient()),
                                 grid, rd_trend)
 
-(; eta = tuned.opt.alg.eta, wealth = wealth(cross_val_predict(tuned.opt, rd_trend, cv)))
+(; eta = tuned.opt.rule.eta, wealth = wealth(cross_val_predict(tuned.opt, rd_trend, cv)))
 
 #=
 The search returns an `OnlinePortfolioSelection`, so you run it through the walk-forward like any
@@ -329,14 +329,14 @@ Section 2 measured every rule against one portfolio chosen in hindsight. A seque
 is the stronger comparator. [`HindsightSplit`](@ref) is a walk-forward whose fold `t` trains on the
 rows through `t` and tests on row `t`, so an estimator run through it is a comparator refitted at
 every row. [`log_wealth_regret`](@ref) against its result is dynamic regret, and it reports the
-path length of the comparator beside it. Under `prefix = true` the best constant portfolio is
+path length of the comparator beside it. Under `expand_train = true` the best constant portfolio is
 refitted at each row on the rows up to and including that row, and is called be-the-leader. Under
-`prefix = false` the best stock becomes the best stock of each row.
+`expand_train = false` the best stock becomes the best stock of each row.
 =#
 
 rdt = test_rows(rd_rev)
 be_the_leader = cross_val_predict(BestConstantRebalancedPortfolio(), rdt, HindsightSplit())
-per_row_stock = cross_val_predict(best_stock, rdt, HindsightSplit(; prefix = false))
+per_row_stock = cross_val_predict(best_stock, rdt, HindsightSplit(; expand_train = false))
 
 dynamic = DataFrame("Rule" => first.(rules))
 for (name, comp) in
@@ -396,7 +396,7 @@ the fixed leader, the best stock of each row, and every budget between them.
 
 ## [The roster by group](@id user-guide-online-selection-roster)
 
-Every rule below goes in the `alg` keyword of `OnlinePortfolioSelection`, except
+Every rule below goes in the `rule` keyword of `OnlinePortfolioSelection`, except
 `BestConstantRebalancedPortfolio`, which is an optimiser of its own. A rate, a sample selector and
 an expert weighting go inside a rule. The groups are those of [lihoi2014](@cite), and the
 [capability catalogue](@ref catalogue-online-portfolio-selection) lists the same roster.
@@ -466,7 +466,7 @@ rd_pit = ReturnsResult(; nx = rd_rev.nx, X = X_pit, ts = rd_rev.ts,
 pit_runs = ["Resume" => BuyAndHold(), "Reset" => BuyAndHold(; relist = ResetRelisting()),
             "Zero" => BuyAndHold(; relist = ZeroRelisting())]
 pit_pred = Dict(name =>
-                    cross_val_predict(OnlinePortfolioSelection(; alg = alg), rd_pit, cv).pred
+                    cross_val_predict(OnlinePortfolioSelection(; rule = alg), rd_pit, cv).pred
                 for (name, alg) in pit_runs)
 asset1 = Dict(name => [p.res.w[1] for p in pit_pred[name]] for name in first.(pit_runs))
 last_in = findfirst(iszero, asset1["Resume"]) - 1
@@ -524,9 +524,9 @@ under `strict = true`.
 X_gap = copy(rd_rev.X)
 X_gap[50, 1] = NaN
 rd_gap = ReturnsResult(; nx = rd_rev.nx, X = X_gap, ts = rd_rev.ts)
-gap_warned = optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient()), rd_gap)
+gap_warned = optimise(OnlinePortfolioSelection(; rule = ExponentiatedGradient()), rd_gap)
 gap_err = try
-    optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient(), strict = true),
+    optimise(OnlinePortfolioSelection(; rule = ExponentiatedGradient(), strict = true),
              rd_gap)
 catch e
     e

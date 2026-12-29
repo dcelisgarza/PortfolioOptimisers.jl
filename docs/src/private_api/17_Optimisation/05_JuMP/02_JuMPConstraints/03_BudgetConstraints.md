@@ -1,14 +1,14 @@
 ```@meta
-Description = "Budget Constraints, private API of PortfolioOptimisers.jl: BudgetConstraintEstimator, Num_BgtCE, BudgetEstimator, BudgetCostEstimator, Num_BgtRg, …"
+Description = "Budget Constraints, private API of PortfolioOptimisers.jl: AbstractBudgetConstraintEstimator, Num_BgtCE, AbstractBudgetEstimator, …"
 ```
 
 # Budget Constraints: private API
 
 ```@docs
-BudgetConstraintEstimator
+AbstractBudgetConstraintEstimator
 Num_BgtCE
-BudgetEstimator
-BudgetCostEstimator
+AbstractBudgetEstimator
+AbstractBudgetCostEstimator
 Num_BgtRg
 set_budget_constraints!
 assert_cost_budget_prefix

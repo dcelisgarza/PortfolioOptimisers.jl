@@ -53,7 +53,7 @@ end
 @testset "The Hill estimate leaves out a constant series (#2976)" begin
     (; X, Xc, T, N) = cash_fixture()
     pr, prk = prior(EmpiricalPrior(), Xc), prior(EmpiricalPrior(), X)
-    rule = HillTailDecay(; kmin = 5)
+    rule = HillTailDecay(; min_k = 5)
     kappa(p, s, alpha = 0.1, key = :kappa) = rule(key, p, nothing, nothing,
                                                   CalibrationContext(; alpha = alpha,
                                                                      series = s))
@@ -90,8 +90,9 @@ end
 
 @testset "The radial estimate leaves out a constant return (#3136)" begin
     (; X, T, N) = cash_fixture()
-    kappa(p, s) = RadialTailDecay(; kmin = 5)(:kappa, p, nothing, nothing,
-                                              CalibrationContext(; alpha = 0.1, series = s))
+    kappa(p, s) = RadialTailDecay(; min_k = 5)(:kappa, p, nothing, nothing,
+                                               CalibrationContext(; alpha = 0.1,
+                                                                  series = s))
     @test isnothing(CAR.moving_return_mask(X))
     @test CAR.moving_return_mask([0.1 -0.2 0.3; 0.1 0.2 0.3]) == [false, true, false]
     # A gap is not a constant, so the reader of the column sees it.
@@ -137,15 +138,15 @@ end
                                                 1)
         @test params == [c, 0, 0, 0] && nu == T - 1
     end
-    enet = StepwiseRegression(; crit = :aic, tgt = ElasticNet())
+    enet = StepwiseRegression(; crit = :aic, target = ElasticNet())
     glm = GeneralisedLinearModel(; args = (Normal(), IdentityLink()))
-    res = (StepwiseRegression(), StepwiseRegression(; alg = BackwardElimination()),
+    res = (StepwiseRegression(), StepwiseRegression(; direction = BackwardElimination()),
            StepwiseRegression(; crit = :aic), StepwiseRegression(; crit = :r2),
-           StepwiseRegression(; crit = :bic, alg = BackwardElimination()), enet,
-           StepwiseRegression(; crit = :aic, tgt = glm), DimensionReductionRegression(),
-           DimensionReductionRegression(; retgt = ElasticNet()),
-           DimensionReductionRegression(; retgt = glm), TargetRegression(),
-           TargetRegression(; tgt = ElasticNet()))
+           StepwiseRegression(; crit = :bic, direction = BackwardElimination()), enet,
+           StepwiseRegression(; crit = :aic, target = glm), DimensionReductionRegression(),
+           DimensionReductionRegression(; target = ElasticNet()),
+           DimensionReductionRegression(; target = glm), TargetRegression(),
+           TargetRegression(; target = ElasticNet()))
     @testset "$(nameof(typeof(re))) $k, weights $(!isnothing(wt))" for (k, re) in
                                                                        pairs(res),
                                                                        wt in (nothing, w)
@@ -224,11 +225,11 @@ end
                                                                              fp -> OpinionPoolingPrior(;
                                                                                                        pes = [EntropyPoolingPrior(;
                                                                                                                                   pe = fp)],
-                                                                                                       pe1 = fp,
-                                                                                                       pe2 = fp)))
-        # `pe2` searches under the pooled weights, so its set can differ from that of `pe1`.
+                                                                                                       data_pe = fp,
+                                                                                                       pe = fp)))
+        # `pe` searches under the pooled weights, so its set can differ from that of `data_pe`.
         sets(pe::FactorPrior) = [pe.re.included[5]]
-        sets(pe::OpinionPoolingPrior) = [sets(pe.pe1); sets(pe.pe2)]
+        sets(pe::OpinionPoolingPrior) = [sets(pe.data_pe); sets(pe.pe)]
         loadings(pr) = pr.rr.M[5, :]
         Xm = copy(Xc)
         Xm[101:end, 5] .+= F[101:end, 1]
@@ -256,19 +257,19 @@ end
                             re = StepwiseRegression(; crit = :aic,
                                                     choice = PinnedChoice(; constant = r)))
         pool(r) = OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = fp(r))],
-                                      pe1 = fp(r))
+                                      data_pe = fp(r))
         on(r, Y) = partial_fit!(CAR.update_online_estimator(Online(pool(r))), Y, F)
         pin_bytes(e) = (CAR.pin_buffer_choice(e); @allocated CAR.pin_buffer_choice(e))
         empty, moving = on(EmptyConstantChoice(), Xc), on(PendingConstantChoice(), X)
         @test CAR.pin_buffer_choice(empty) === empty
         @test pin_bytes(empty) == pin_bytes(moving)
         # A step that waits for cash to move reads its returns, and fits no prior either. The
-        # fit of `pe1` alone takes more than 100 times the bytes of this bound.
+        # fit of `data_pe` alone takes more than 100 times the bytes of this bound.
         @test pin_bytes(on(PendingConstantChoice(), Xc)) < 20_000
     end
     @testset "A step of a pool fits a prior only when the fit can pin a choice (#3002)" begin
         function sw(r = PendingConstantChoice(); tgt = LinearModel(), crit = :aic)
-            return StepwiseRegression(; crit = crit, tgt = tgt,
+            return StepwiseRegression(; crit = crit, target = tgt,
                                       choice = PinnedChoice(; constant = r))
         end
         dr() = DimensionReductionRegression(; choice = PinnedChoice())
@@ -281,8 +282,8 @@ end
         end
         sets(pe::Union{EntropyPoolingPrior, FitCounter}) = sets(pe.pe)
         sets(::Union{Nothing, EmpiricalPrior, TargetRegression}) = nothing
-        sets(pe::OpinionPoolingPrior) = (sets(pe.pe1), map(sets, pe.pes), sets(pe.pe2))
-        # The pin with no question about the rows: it fits `pe1` and the opinions while a
+        sets(pe::OpinionPoolingPrior) = (sets(pe.data_pe), map(sets, pe.pes), sets(pe.pe))
+        # The pin with no question about the rows: it fits `data_pe` and the opinions while a
         # choice is pending.
         function pin_all(pe, X, F, w = nothing, pnl = nothing)
             pin(p, Y, v) = CAR.pin_prior_choice(p, Y, F, v, pnl)
@@ -291,17 +292,18 @@ end
                 q = pin(p.pe, Y, CAR.embedded_pin_weights(p, v))
                 return CAR.rebuild_struct(p, (; pe = q))
             end
-            pe1 = pin(pe.pe1, X, w)
+            pe1 = pin(pe.data_pe, X, w)
             q1 = isnothing(w) ? pe1 : CAR.factory(pe1, w)
             X1 = isnothing(q1) ? X : prior(q1, X, F, pnl).X
             pe = CAR.rebuild_struct(pe,
-                                    (; pe1 = pe1, pes = [pin(p, X1, w) for p in pe.pes]))
-            if !CAR.pending_choice(pe.pe2)
+                                    (; data_pe = pe1,
+                                     pes = [pin(p, X1, w) for p in pe.pes]))
+            if !CAR.pending_choice(pe.pe)
                 return pe
             end
             pw = isnothing(w) ? pe : CAR.factory(pe, w)
             wp = first(CAR.opinion_pooling_weights(pw, X1, F, pnl))
-            return CAR.rebuild_struct(pe, (; pe2 = pin(pe.pe2, X1, wp)))
+            return CAR.rebuild_struct(pe, (; pe = pin(pe.pe, X1, wp)))
         end
         # The two pins agree after each step of a stream of windows.
         function same_pins(pe, X, F, windows; w = _ -> nothing, pnl = _ -> nothing)
@@ -328,8 +330,8 @@ end
         pool(re; pe1 = fp(sw()), pe2 = EmpiricalPrior()) = OpinionPoolingPrior(;
                                                                                pes = [EntropyPoolingPrior(;
                                                                                                           pe = fp(re))],
-                                                                               pe1 = pe1,
-                                                                               pe2 = pe2)
+                                                                               data_pe = pe1,
+                                                                               pe = pe2)
         log_link = GeneralisedLinearModel(; args = (Gamma(), LogLink()))
         us = UniverseSets(;
                           dict = Dict("nx" => ["a", "b", "c"], "nf" => ["f1", "f2", "f3"]))
@@ -339,7 +341,7 @@ end
         abl(a, re) = AugmentedBlackLittermanPrior(; a_pe = a, re = re, a_views = av,
                                                   f_views = fv, sets = us)
         @testset "The pins stay those of a fit at each step" begin
-            # The asset moves, and `pe2` waits with it.
+            # The asset moves, and `pe` waits with it.
             for pe1 in (nothing, fp(sw()), fp(TargetRegression()), fp(dr()), fbl(sw()),
                         abl(EmpiricalPrior(), sw()), EmpiricalPrior(; max_scenarios = 100))
                 p = same_pins(pool(sw(); pe1 = pe1, pe2 = fp(sw())), Xm, Fs, grow)
@@ -350,11 +352,11 @@ end
             # The rule gives a set for a constant asset.
             p = same_pins(pool(sw(EmptyConstantChoice())), Xs, Fs, grow)
             @test p.pes[1].pe.re.included[2] == Int[]
-            # A target with a log link cannot give the constant back, in `pe1` or in `pes`. Its
+            # A target with a log link cannot give the constant back, in `data_pe` or in `pes`. Its
             # fit of a constant has no residual, so an information criterion is infinite.
             sl = sw(; tgt = log_link, crit = PValue())
             for (re, pe1) in
-                ((sw(), fp(TargetRegression(; tgt = log_link))), (sl, nothing),
+                ((sw(), fp(TargetRegression(; target = log_link))), (sl, nothing),
                  (sl, fp(sw())))
                 @test !CAR.pending_choice(same_pins(pool(re; pe1 = pe1), 1 .+ Xs, 1 .+ Fs,
                                                     grow[1:3]).pes[1])
@@ -366,7 +368,7 @@ end
                 p = same_pins(pool(sw(r); pe1 = pe1, pe2 = fp(sw(r))), Y, Fs, roll)
                 @test CAR.pending_choice(p) == (Y === Xg && r === PendingConstantChoice())
             end
-            # `pe1` fills the gap, so the fit covers the asset while the gap is in `X`.
+            # `data_pe` fills the gap, so the fit covers the asset while the gap is in `X`.
             cvg = CoveragePolicy()
             ep = EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = cvg),
                                 ce = Covariance(; cvg = cvg), fill_limit = 1)
@@ -401,9 +403,9 @@ end
             # A pool inside a pool, as an opinion and as the first prior.
             inner = pool(sw(); pe2 = fp(sw()))
             for q in (OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = inner)],
-                                          pe1 = fp(sw())),
+                                          data_pe = fp(sw())),
                       OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = fp(sw()))],
-                                          pe1 = inner))
+                                          data_pe = inner))
                 @test !CAR.pending_choice(same_pins(q, Xm, Fs, grow))
                 @test CAR.pending_choice(same_pins(q, Xs, Fs, grow[1:3]))
             end
@@ -428,22 +430,22 @@ end
                 cnt = FitCounter(fp(sw(r)); keeps = true)
                 @test fits(pool(sw(r); pe1 = cnt), cnt, Xl, grow) == 0
             end
-            # The step fits `pe1` once, when cash moves.
+            # The step fits `data_pe` once, when cash moves.
             cnt = FitCounter(fp(sw()); keeps = true)
             @test fits(pool(sw(); pe1 = cnt), cnt, Xm, grow) == 1
-            # A pending `pe2` runs no opinion.
+            # A pending `pe` runs no opinion.
             cnt = FitCounter(EmpiricalPrior())
             q = OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = cnt)],
-                                    pe2 = fp(sw()))
+                                    pe = fp(sw()))
             @test fits(q, cnt, Xs, grow) == 0
             # A regression of the caller states no answer about the rows, so the step pins it, as
-            # an opinion and in `pe2`.
+            # an opinion and in `pe`.
             caller = fp(CallerRegression(nothing))
             @test CAR.pending_choice(caller) && CAR.pending_choice(caller, Xs, ())
             q = CAR.pin_prior_choice(pool(caller.re), Xs[1:k, :], Fs[1:k, :])
             @test q.pes[1].pe.re.pin == k && !CAR.pending_choice(q.pes[1], Xs, ())
-            q = OpinionPoolingPrior(; pes = [EntropyPoolingPrior()], pe2 = caller)
-            @test CAR.pin_prior_choice(q, Xs[1:k, :], Fs[1:k, :]).pe2.re.pin == k
+            q = OpinionPoolingPrior(; pes = [EntropyPoolingPrior()], pe = caller)
+            @test CAR.pin_prior_choice(q, Xs[1:k, :], Fs[1:k, :]).pe.re.pin == k
             # The online step, one observation at a time.
             cnt = FitCounter(fp(sw()); keeps = true)
             on = CAR.update_online_estimator(Online(pool(sw(); pe1 = cnt)))
@@ -460,7 +462,7 @@ end
         @testset "What the returns of a prior keep" begin
             const_x, gap_x = Xs[:, 2], Xg[:, 2]
             keeps(pe) = (CAR.keeps_series(pe, const_x), CAR.keeps_series(pe, gap_x))
-            lin, lg = TargetRegression(), TargetRegression(; tgt = log_link)
+            lin, lg = TargetRegression(), TargetRegression(; target = log_link)
             bl(pe) = BlackLittermanPrior(; pe = pe, views = av, sets = us)
             bbl(pe) = BayesianBlackLittermanPrior(; pe = pe, views = fv, sets = us)
             for (pe, ans) in ((nothing, (true, true)), (EmpiricalPrior(), (true, false)),
@@ -489,7 +491,7 @@ end
                 end
             end
             # The intercept of an elastic net has a name in the fit.
-            @test CAR.is_constant_preserving(TargetRegression(; tgt = ElasticNet()))
+            @test CAR.is_constant_preserving(TargetRegression(; target = ElasticNet()))
             # The first fit of a regression reads the rows, and so does a set of the wrong
             # length, which the pin refuses.
             re = CAR.rebuild_struct(sw(), (; included = [[1], nothing]))
@@ -600,9 +602,9 @@ end
                num_constraints(plain.model; count_variable_in_set_constraints = true)
         zero_rule = (args...) -> 0.0
         for kw in ((; l1 = 0.0), (; linf = 0), (; l2 = L2Regularisation(; val = 0.0)),
-                   (; l2 = L2Regularisation(; val = 0.0, alg = SquaredSOCRiskExpression())),
-                   (; l2 = L2Regularisation(; val = 0, alg = QuadraticRiskExpression())),
-                   (; l2 = L2Regularisation(; val = 0.0, alg = RSOCRiskExpression())),
+                   (; l2 = L2Regularisation(; val = 0.0, formulation = SquaredSOCRiskExpression())),
+                   (; l2 = L2Regularisation(; val = 0, formulation = QuadraticRiskExpression())),
+                   (; l2 = L2Regularisation(; val = 0.0, formulation = RSOCRiskExpression())),
                    (; lp = LpRegularisation(; val = 0.0)), (; l1 = zero_rule),
                    (; linf = zero_rule), (; l2 = L2Regularisation(; val = zero_rule)))
             res = solve(Variance(); kw...)
@@ -643,8 +645,8 @@ end
     end
     @testset "An ellipsoid of radius zero is the nominal value" begin
         rdc = ReturnsResult(; nx = ["a", "b", "c"], X = repeat([0.01 0.02 0.03], 60))
-        alg = EllipsoidalUncertaintySetAlgorithm(; method = NormalKUncertaintyAlgorithm())
-        ue = NormalUncertaintySet(; pe = EmpiricalPrior(), alg = alg, n_sim = 50,
+        alg = EllipsoidalUncertaintySetAlgorithm(; radius = NormalKUncertaintyAlgorithm())
+        ue = NormalUncertaintySet(; pe = EmpiricalPrior(), shape = alg, n_sim = 50,
                                   rng = StableRNG(1), seed = 7)
         m, s = mu_ucs(ue, rdc), sigma_ucs(ue, rdc)
         @test iszero(m.k) && iszero(s.k)
@@ -761,28 +763,28 @@ end
         kw = (; views = views(P, Q), views_conf = conf, tau = tau)
         fb = prior(FactorBlackLittermanPrior(; pe = EmpiricalPrior(), kw...), X, Fc)
         m, S = view_limit(fp.mu, fp.sigma, P, Q, tau, conf)
-        @test isapprox(fb.fpr.mu, m; rtol = 1e-10)
-        @test isapprox(fb.fpr.sigma, fp.sigma + S; rtol = 1e-10)
-        @test isapprox(fb.mu, fb.rr.M * fb.fpr.mu + fb.rr.b; rtol = 1e-10)
+        @test isapprox(fb.f_pr.mu, m; rtol = 1e-10)
+        @test isapprox(fb.f_pr.sigma, fp.sigma + S; rtol = 1e-10)
+        @test isapprox(fb.mu, fb.rr.M * fb.f_pr.mu + fb.rr.b; rtol = 1e-10)
         # The precision sum of this member reads the prior covariance with no `tau`.
         bb = prior(BayesianBlackLittermanPrior(; pe = FactorPrior(; pe = EmpiricalPrior()),
                                                kw...), X, Fc)
         m, S = view_limit(fp.mu, fp.sigma, P, Q, tau, conf, 1)
-        @test isapprox(bb.fpr.mu, m; rtol = 1e-8)
-        @test isapprox(bb.fpr.sigma, S; rtol = 1e-8)
-        @test isapprox(bb.mu, bb.rr.M * bb.fpr.mu + bb.rr.b; rtol = 1e-8)
+        @test isapprox(bb.f_pr.mu, m; rtol = 1e-8)
+        @test isapprox(bb.f_pr.sigma, S; rtol = 1e-8)
+        @test isapprox(bb.mu, bb.rr.M * bb.f_pr.mu + bb.rr.b; rtol = 1e-8)
     end
     @testset "The Bayesian posterior is the one of the inverse of the asset covariance" begin
         pe = BayesianBlackLittermanPrior(; pe = FactorPrior(; pe = EmpiricalPrior()),
                                          mp = MatrixProcessing(; pdm = nothing), tau = tau,
                                          views = views([1.0 0 0; 0 1 -1], [q, q]))
         fr, pr = prior(pe.pe, X, F), prior(pe, X, F)
-        S, M, Sf = big.(fr.sigma), big.(fr.rr.M), big.(fr.fpr.sigma)
+        S, M, Sf = big.(fr.sigma), big.(fr.rr.M), big.(fr.f_pr.sigma)
         P, Om = pe.views.P, Diagonal(tau * diag(pe.views.P * Sf * pe.views.P'))
         H = inv(Sf) + P' * inv(Om) * P
         V = inv(H + M' * inv(S) * M)
         Sp = inv(inv(S) - inv(S) * M * V * M' * inv(S))
-        theta = H \ (Sf \ fr.fpr.mu + P' * (Om \ [q, q]))
+        theta = H \ (Sf \ fr.f_pr.mu + P' * (Om \ [q, q]))
         @test isapprox(pr.sigma, Sp; rtol = 1e-10)
         @test isapprox(pr.mu, Sp * (S \ M) * V * H * theta + fr.rr.b; rtol = 1e-10)
     end
@@ -790,7 +792,7 @@ end
         fb = prior(FactorBlackLittermanPrior(; pe = EmpiricalPrior(), l = 2, rf = 0.0002,
                                              tau = tau,
                                              views = views(row(3, 2 => 1.0), [q])), X, Fc)
-        @test isapprox(fb.fpr.mu[2], (0.0002 + q) / 2; rtol = 1e-10)
+        @test isapprox(fb.f_pr.mu[2], (0.0002 + q) / 2; rtol = 1e-10)
     end
     @testset "The joint system, view $k" for k in keys(cases(n, 5))
         (Pa, Qa), (Pf, Qf) = cases(n, 5)[k], cases(3, 2)[k]
@@ -810,7 +812,7 @@ end
                          for (v, Q) in ((ca, Qa), (cf, Qf)))...)
             m, S = view_limit([ap.mu; fp.mu], S0, P, [Qa; Qf], tau, conf)
             @test isapprox(pr.mu, m[1:n]; rtol = 1e-8)
-            @test isapprox(pr.fpr.mu, m[(n + 1):end]; rtol = 1e-8)
+            @test isapprox(pr.f_pr.mu, m[(n + 1):end]; rtol = 1e-8)
             @test isapprox(pr.sigma, (S0 + S)[1:n, 1:n]; rtol = 1e-8)
         end
     end
@@ -956,8 +958,8 @@ end
                         (BayesianBlackLittermanPrior(; pe = FactorPrior(; pe = EmpiricalPrior()), kw...), 1))
             pr = prior(pe, Xc, Fc)
             m, _ = view_limit(fp.mu, fp.sigma, Pf, [q], tau, nothing, h; r = r)
-            @test isapprox(pr.fpr.mu, m; rtol = 1e-8)
-            @test isapprox(pr.mu, pr.rr.M * pr.fpr.mu + pr.rr.b; rtol = 1e-8)
+            @test isapprox(pr.f_pr.mu, m; rtol = 1e-8)
+            @test isapprox(pr.mu, pr.rr.M * pr.f_pr.mu + pr.rr.b; rtol = 1e-8)
             # A constant asset loads on no factor, so its variance stays zero.
             @test iszero(pr.sigma[[3, 8], :]) && pr.mu[[3, 8]] == [c1, c2]
             # The ratios are those of the factors, so a view over the assets keeps them.
@@ -973,7 +975,7 @@ end
                                           f_constant = ratios("f1" => 4))
         pr = prior(pe, Xc, Fc)
         @test isapprox(pr.mu[[3, 8]], [0.00034, -0.00026]; rtol = 1e-10)
-        @test isapprox(pr.fpr.mu[[1, 4]], [0.0003 + 0.0004 * 0.8, 0.0001 - 0.0004 * 0.2];
+        @test isapprox(pr.f_pr.mu[[1, 4]], [0.0003 + 0.0004 * 0.8, 0.0001 - 0.0004 * 0.2];
                        rtol = 1e-10)
         pv = CAR.port_opt_view(pe, [1, 3, 8])
         @test pv.a_constant.val == [1, 1, 9] && pv.f_constant === pe.f_constant

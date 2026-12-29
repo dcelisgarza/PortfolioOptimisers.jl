@@ -7,11 +7,11 @@ A finite allocation estimator buys share counts with a stated cash budget at sta
 
 # Interfaces
 
-To implement a new finite allocation estimator, subtype `FiniteAllocationOptimisationEstimator`, give it an `fb` field, and implement the methods below. The `fb` field holds a [`FOptE_FOpt`](@ref) or `nothing`.
+To implement a new finite allocation estimator, subtype `AbstractFiniteAllocationOptimisationEstimator`, give it an `fb` field, and implement the methods below. The `fb` field holds a [`FOptE_FOpt`](@ref) or `nothing`.
 
-## `_optimise`
+## `optimise_once`
 
-  - `_optimise(fa::MyAllocation, fai::FiniteAllocationInput; kwargs...) -> FiniteAllocationOptimisationResult`: Buys share counts for the weights and the prices in `fai`, and returns a result type that subtypes [`FiniteAllocationOptimisationResult`](@ref).
+  - `optimise_once(fa::MyAllocation, fai::FiniteAllocationInput; kwargs...) -> AbstractFiniteAllocationOptimisationResult`: Buys share counts for the weights and the prices in `fai`, and returns a result type that subtypes [`AbstractFiniteAllocationOptimisationResult`](@ref).
 
 ### Arguments
 
@@ -21,11 +21,11 @@ To implement a new finite allocation estimator, subtype `FiniteAllocationOptimis
 
 ### Returns
 
-  - `res::FiniteAllocationOptimisationResult`: The realised allocation. Its last field is `fb`.
+  - `res::AbstractFiniteAllocationOptimisationResult`: The realised allocation. Its last field is `fb`.
 
 ## `port_opt_view`
 
-  - `port_opt_view(fa::MyAllocation, i, args...) -> FiniteAllocationOptimisationEstimator`: Restricts the allocator to the assets `i`, and a fallback estimator in `fb` with it. A precomputed result in `fb` stays as it is. The method is optional. Tag each field that holds a value for each asset with [`@vprop`](@ref), and [`@propagatable`](@ref) makes the method. The generic method returns the allocator unchanged. The other values for each asset are in the [`FiniteAllocationInput`](@ref), which has its own view.
+  - `port_opt_view(fa::MyAllocation, i, args...) -> AbstractFiniteAllocationOptimisationEstimator`: Restricts the allocator to the assets `i`, and a fallback estimator in `fb` with it. A precomputed result in `fb` stays as it is. The method is optional. Tag each field that holds a value for each asset with [`@vprop`](@ref), and [`@propagatable`](@ref) makes the method. The generic method returns the allocator unchanged. The other values for each asset are in the [`FiniteAllocationInput`](@ref), which has its own view.
 
 ### Arguments
 
@@ -35,22 +35,22 @@ To implement a new finite allocation estimator, subtype `FiniteAllocationOptimis
 
 ### Returns
 
-  - `fa::FiniteAllocationOptimisationEstimator`: The allocator restricted to the assets at `i`.
+  - `fa::AbstractFiniteAllocationOptimisationEstimator`: The allocator restricted to the assets at `i`.
 
 # Related
 
-  - [`OptimisationEstimator`](@ref)
+  - [`AbstractPortfolioOptimiser`](@ref)
   - [`DiscreteAllocation`](@ref)
   - [`GreedyAllocation`](@ref)
   - [`FiniteAllocationInput`](@ref)
-  - [`FiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractFiniteAllocationOptimisationResult`](@ref)
   - [`port_opt_view`](@ref)
 
 # References
 
   - $(ref_dict[:martin2021]) Methods, page 3. $(ref_dict[:no_original_source])
 """
-abstract type FiniteAllocationOptimisationEstimator <: OptimisationEstimator end
+abstract type AbstractFiniteAllocationOptimisationEstimator <: AbstractPortfolioOptimiser end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -60,16 +60,16 @@ Every subtype has the fields `shares`, `cost`, `w`, `cash` and `fees`, and its l
 
 # Related
 
-  - [`OptimisationResult`](@ref)
+  - [`AbstractOptimisationResult`](@ref)
   - [`DiscreteAllocationResult`](@ref)
   - [`GreedyAllocationResult`](@ref)
-  - [`FiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractFiniteAllocationOptimisationEstimator`](@ref)
   - [`factory`](@ref)
 """
-abstract type FiniteAllocationOptimisationResult <: OptimisationResult end
+abstract type AbstractFiniteAllocationOptimisationResult <: AbstractOptimisationResult end
 """
-    const FOptE_FOpt = Union{FiniteAllocationOptimisationEstimator,
-                             FiniteAllocationOptimisationResult}
+    const FOptE_FOpt = Union{AbstractFiniteAllocationOptimisationEstimator,
+                             AbstractFiniteAllocationOptimisationResult}
 
 Alias for a finite allocation estimator or a finite allocation result.
 
@@ -77,11 +77,11 @@ It is the type of the `fb` field of a finite allocation estimator. The fallback 
 
 # Related
 
-  - [`FiniteAllocationOptimisationEstimator`](@ref)
-  - [`FiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractFiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractFiniteAllocationOptimisationResult`](@ref)
 """
-const FOptE_FOpt = Union{FiniteAllocationOptimisationEstimator,
-                         FiniteAllocationOptimisationResult}
+const FOptE_FOpt = Union{AbstractFiniteAllocationOptimisationEstimator,
+                         AbstractFiniteAllocationOptimisationResult}
 """
     const FOptE_FOpt_FbChain = Union{FOptE_FOpt, FbChain}
 
@@ -93,7 +93,7 @@ Alias for the values that the `fb` field of a finite allocation result can hold.
 
   - [`FOptE_FOpt`](@ref)
   - [`FbChain`](@ref)
-  - [`FiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractFiniteAllocationOptimisationResult`](@ref)
 """
 const FOptE_FOpt_FbChain = Union{FOptE_FOpt, FbChain}
 """
@@ -1204,7 +1204,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the target weights, prices and cash that a finite allocation reads.
 
-[`optimise`](@ref) takes it as the second argument, with a [`DiscreteAllocation`](@ref) or a [`GreedyAllocation`](@ref). It also holds the cash before the trade, an optional horizon, fee and Investable Mask, and the collateral algorithm that gives each side of the book its cash. It subtypes [`AbstractEstimator`](@ref) and not [`OptimisationResult`](@ref), because it is the input of an allocation. The methods that dispatch on a result, such as the plots and the result [`factory`](@ref), cannot read its fields.
+[`optimise`](@ref) takes it as the second argument, with a [`DiscreteAllocation`](@ref) or a [`GreedyAllocation`](@ref). It also holds the cash before the trade, an optional horizon, fee and Investable Mask, and the collateral algorithm that gives each side of the book its cash. It subtypes [`AbstractEstimator`](@ref) and not [`AbstractOptimisationResult`](@ref), because it is the input of an allocation. The methods that dispatch on a result, such as the plots and the result [`factory`](@ref), cannot read its fields.
 
 An optimisation over a reduced universe solves on its Investable Mask, and expands the weights back to the full universe. Its result then has a full-length `w` and a fee on two reduced axes. `imsk` records the reduction. [`allocation_side_fees`](@ref) calls [`lift_fees`](@ref) to put the fee back on the axis of `w` and `prices`, so the allocation charges the forced exit of an asset that left the universe on the money that the exit sold. The fee goes through [`investable_fees_view`](@ref), as the fee of every continuous optimisation does. An unmarked fee states every term over the universe of `w`, the exits `lq` and `flq` included. With a stated `imsk`, the constructor reduces it. With no mask, no asset left, so the constructor drops the exits. A marked fee stays as it is, and gives its mask when `imsk` is `nothing`.
 
@@ -1231,7 +1231,7 @@ $(DocStringExtensions.FIELDS)
 Keywords correspond to the struct's fields.
 
     FiniteAllocationInput(
-        res::NonFiniteAllocationOptimisationResult;
+        res::AbstractNonFiniteAllocationOptimisationResult;
         prices::VecNum,
         cash::Number = 1e6,
         prev_cash::Number = cash,
@@ -1295,8 +1295,8 @@ FiniteAllocationInput
 
   - [`DiscreteAllocation`](@ref)
   - [`GreedyAllocation`](@ref)
-  - [`FiniteAllocationOptimisationEstimator`](@ref)
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractFiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
   - [`allocation_horizon`](@ref)
   - [`allocation_side_fees`](@ref)
   - [`extract_fees`](@ref)
@@ -1407,8 +1407,8 @@ function FiniteAllocationInput(; w::VecNum, prices::VecNum, cash::Number = 1e6,
                                wr::Option{<:RedistributionAlg_Func} = nothing)::FiniteAllocationInput
     return FiniteAllocationInput(w, prices, cash, prev_cash, horizon, fees, imsk, ca, wr)
 end
-function FiniteAllocationInput(res::NonFiniteAllocationOptimisationResult; prices::VecNum,
-                               cash::Number = 1e6, prev_cash::Number = cash,
+function FiniteAllocationInput(res::AbstractNonFiniteAllocationOptimisationResult;
+                               prices::VecNum, cash::Number = 1e6, prev_cash::Number = cash,
                                w::Option{<:VecNum} = nothing,
                                horizon::Option{<:Number} = nothing,
                                fees::Option{<:Fees} = nothing,
@@ -1486,12 +1486,12 @@ function port_opt_view(fai::FiniteAllocationInput, i, args...)::FiniteAllocation
                            imsk = isnothing(imsk) ? nothing : imsk[i], wr = nothing))
 end
 # The docstring of `returns_data_entry_message` states this method.
-function returns_data_entry_message(::FiniteAllocationOptimisationEstimator,
+function returns_data_entry_message(::AbstractFiniteAllocationOptimisationEstimator,
                                     what::AbstractString)
     return "`optimise(opt, x)` allocates the weights that `x` holds, a `FiniteAllocationInput`, and this `x` is $what. A finite allocation reads no returns data. Allocate the result `res` of an optimiser with `optimise(opt, FiniteAllocationInput(res; prices))`, or end a `Pipeline` with a `WeightsToShares` step, which allocates at the last price row."
 end
 export FiniteAllocationInput
-public FiniteAllocationOptimisationEstimator, AbstractCollateralAlgorithm,
+public AbstractFiniteAllocationOptimisationEstimator, AbstractCollateralAlgorithm,
        AbstractWeightRedistributionAlgorithm
 """
     allocation_target_weights(w::VecNum) -> VecNum
@@ -1525,7 +1525,7 @@ function allocation_target_weights(w::VecVecNum)
     return throw(ArgumentError("the optimisation result holds a frontier of $(length(w)) portfolios, and a finite allocation takes one weight vector. Pass one point as `FiniteAllocationInput(res; prices, w = res.w[i])`, or optimise with no Frontier. A WeightsToShares step cannot pick a point, so a Pipeline with one needs an optimiser with no Frontier."))
 end
 """
-    allocation_horizon(res::NonFiniteAllocationOptimisationResult,
+    allocation_horizon(res::AbstractNonFiniteAllocationOptimisationResult,
                        horizon::Option{<:Number} = nothing)
 
 Read the horizon of a finite allocation from an optimisation result.
@@ -1552,9 +1552,9 @@ The horizon is the number of observations of the result's prior, which is the nu
   - [`FiniteAllocationInput`](@ref)
   - [`extract_fees`](@ref)
   - [`calc_total_fees`](@ref)
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
 """
-function allocation_horizon(res::NonFiniteAllocationOptimisationResult,
+function allocation_horizon(res::AbstractNonFiniteAllocationOptimisationResult,
                             horizon::Option{<:Number} = nothing)
     if isnothing(horizon) && hasproperty(res, :pr)
         pr = res.pr
@@ -1565,7 +1565,7 @@ function allocation_horizon(res::NonFiniteAllocationOptimisationResult,
     return horizon
 end
 """
-    factory(res::FiniteAllocationOptimisationResult, fb::Option{<:FOptE_FOpt_FbChain})
+    factory(res::AbstractFiniteAllocationOptimisationResult, fb::Option{<:FOptE_FOpt_FbChain})
 
 Rebuild a finite allocation result with a new fallback record `fb`.
 
@@ -1579,9 +1579,10 @@ Every finite allocation result has `fb` as its last field, as the continuous res
 # Related
 
   - [`FOptE_FOpt_FbChain`](@ref)
-  - [`FiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractFiniteAllocationOptimisationResult`](@ref)
 """
-function factory(res::FiniteAllocationOptimisationResult, fb::Option{<:FOptE_FOpt_FbChain})
+function factory(res::AbstractFiniteAllocationOptimisationResult,
+                 fb::Option{<:FOptE_FOpt_FbChain})
     flds = ntuple(i -> getfield(res, i), Val(fieldcount(typeof(res))))
     return (typeof(res).name.wrapper)(Base.front(flds)..., fb)
 end

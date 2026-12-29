@@ -114,21 +114,21 @@ julia> EmpiricalPrior()
 EmpiricalPrior
           ce ┼ PortfolioOptimisersCovariance
              │   ce ┼ Covariance
-             │      │    me ┼ SimpleExpectedReturns
-             │      │       │   w ┴ nothing
-             │      │    ce ┼ GeneralCovariance
-             │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │      │       │    w ┴ nothing
-             │      │   alg ┼ FullMoment()
-             │      │     w ┴ nothing
+             │      │          me ┼ SimpleExpectedReturns
+             │      │             │   w ┴ nothing
+             │      │          ce ┼ GeneralCovariance
+             │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+             │      │             │    w ┴ nothing
+             │      │   deviation ┼ FullDeviation()
+             │      │           w ┴ nothing
              │   mp ┼ MatrixProcessing
-             │      │     pdm ┼ PositiveDefinite
-             │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │      │      dn ┼ nothing
-             │      │      dt ┼ nothing
-             │      │     alg ┼ nothing
-             │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+             │      │      pdm ┼ PositiveDefinite
+             │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+             │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+             │      │       dn ┼ nothing
+             │      │       dt ┼ nothing
+             │      │   custom ┼ nothing
+             │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
           me ┼ SimpleExpectedReturns
              │   w ┴ nothing
      horizon ┼ nothing
@@ -719,9 +719,8 @@ end
 # (#2604). `fit_rows_message` documents every method.
 function fit_rows_message(pe::EmpiricalPrior, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
-                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                          kwargs...)
-    return fields_rows_message(pe, X, pnl, active_mask)
+                          amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    return fields_rows_message(pe, X, pnl, amsk)
 end
 function factor_residual_config(::EmpiricalPrior)
     # An empirical prior estimates the asset covariance directly. There is no factor lift,

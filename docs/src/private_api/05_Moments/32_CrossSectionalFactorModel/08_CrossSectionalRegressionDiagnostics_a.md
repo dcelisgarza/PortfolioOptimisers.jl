@@ -1,5 +1,5 @@
 ```@meta
-Description = "Cross-Sectional Regression Diagnostics (a), private API of PortfolioOptimisers.jl: RegressionHistory, cs_estimation_mask_weights, cs_gram_from_weights, …"
+Description = "Cross-Sectional Regression Diagnostics (a), private API of PortfolioOptimisers.jl: RegressionHistory, cross_sectional_estimation_mask_weights, …"
 ```
 
 # Cross-Sectional Regression Diagnostics (a): private API
@@ -13,29 +13,29 @@ RegressionHistory
 ## Functions
 
 ```@docs
-cs_estimation_mask_weights
-cs_gram_from_weights
-cs_gram_inverse_diagonal
-cs_gram_slice!
-cs_inverse_diagonal!
-cs_gram_inverse_diagonal!
-cs_write_inverse_diagonal!
-cs_design_slice
-cs_regression_data
-cs_regression_lag
-cs_lagged_rows
-cs_regression_design
-cs_diagnostic_mask_weights
-cs_row_is_finite
-cs_weighted_rss
-cs_t_stat_row!
-cs_assert_gram
-cs_gram_eltype
-cs_slice_inverse_diagonal!
-cs_regression_score_parts
-cs_score_regressors
-cs_score_observation!
-cs_systematic_return
-cs_weighted_score_sums
-cs_estimation_weights_only
+cross_sectional_estimation_mask_weights
+cross_sectional_gram_from_weights
+cross_sectional_gram_inverse_diagonal
+cross_sectional_gram_slice!
+cross_sectional_inverse_diagonal!
+cross_sectional_gram_inverse_diagonal!
+cross_sectional_write_inverse_diagonal!
+cross_sectional_design_slice
+cross_sectional_regression_data
+cross_sectional_regression_lag
+cross_sectional_lagged_rows
+cross_sectional_regression_design
+cross_sectional_diagnostic_mask_weights
+cross_sectional_row_is_finite
+cross_sectional_weighted_rss
+cross_sectional_t_stat_row!
+cross_sectional_assert_gram
+cross_sectional_gram_eltype
+cross_sectional_slice_inverse_diagonal!
+cross_sectional_regression_score_parts
+cross_sectional_score_regressors
+cross_sectional_score_observation!
+cross_sectional_systematic_return
+cross_sectional_weighted_score_sums
+cross_sectional_estimation_weights_only
 ```

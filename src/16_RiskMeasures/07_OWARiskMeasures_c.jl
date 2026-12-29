@@ -453,7 +453,7 @@ function fractional_count_distortion(::PolynomialCount, owa::LinearMoment,
     if all(v -> isapprox(c * v, round(c * v)), w)
         return owa_interpolant(owa_weights(owa, round(Int, n), sym))
     end
-    return owa_moment_polynomial(owa_moment_coefficients(owa.method, n, owa.k), n)
+    return owa_moment_polynomial(owa_moment_coefficients(owa.weighting, n, owa.k), n)
 end
 """
     owa_distortion(owa::VecNum, w::StatsBase.AbstractWeights, T::Integer, sym::Symbol)
@@ -473,7 +473,7 @@ The weights of a function depend on the number of observations. A function that 
 | [`owa_cvar`](@ref), [`OrderedWeightsArrayConditionalValueatRisk`](@ref)                 | ``-\\min\\left(u / \\alpha,\\, 1\\right)``                                            |
 | [`owa_tg`](@ref), [`OrderedWeightsArrayTailGini`](@ref)                                 | The sum of the distortions of the CVaR at the levels of [`tail_gini_levels`](@ref)    |
 | [`owa_wr`](@ref)                                                                        | ``-1`` for ``u > 0``                                                                  |
-| [`owa_rg`](@ref), [`owa_cvarrg`](@ref), [`owa_tgrg`](@ref)                              | The distortion of the loss tail less that of the reversed gain tail                   |
+| [`owa_rg`](@ref), [`owa_cvar_rg`](@ref), [`owa_tg_rg`](@ref)                            | The distortion of the loss tail less that of the reversed gain tail                   |
 | `reverse ∘ f`                                                                           | The reversal of the distortion of `f`                                                 |
 | [`LinearMoment`](@ref) with `k > 2`                                                     | [`fractional_count_distortion`](@ref) at the count of [`owa_moment_count`](@ref)      |
 | Another function or builder                                                             | [`owa_count_distortion`](@ref) at the count of [`replicated_observation_count`](@ref) |
@@ -560,12 +560,12 @@ function owa_distortion(::typeof(owa_rg), w::StatsBase.AbstractWeights, T::Integ
     d = owa_distortion(owa_wr, w, T, sym)
     return d - reverse(d)
 end
-function owa_distortion(::typeof(owa_cvarrg), w::StatsBase.AbstractWeights, T::Integer,
+function owa_distortion(::typeof(owa_cvar_rg), w::StatsBase.AbstractWeights, T::Integer,
                         sym::Symbol)
     d = owa_distortion(owa_cvar, w, T, sym)
     return d - reverse(d)
 end
-function owa_distortion(::typeof(owa_tgrg), w::StatsBase.AbstractWeights, T::Integer,
+function owa_distortion(::typeof(owa_tg_rg), w::StatsBase.AbstractWeights, T::Integer,
                         sym::Symbol)
     d = owa_distortion(owa_tg, w, T, sym)
     return d - reverse(d)

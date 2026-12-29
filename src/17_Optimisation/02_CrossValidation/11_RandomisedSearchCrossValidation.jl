@@ -239,7 +239,7 @@ function search_grid_point(pss::AbstractVector, sizes::AbstractVector{<:Integer}
     return point
 end
 """
-    search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator,
+    search_cross_validation(opt::AbstractNonFiniteAllocationOptimisationEstimator,
                             rscv::RandomisedSearchCrossValidation, rd::ReturnsResult)
 
 Score `rscv.n_iter` random candidates of the search space of `rscv` on every fold of `rscv.cv`, and return the winner.
@@ -273,19 +273,19 @@ Where:
 # Algorithm
 
  1. Resolve the random number generator from `rscv.rng` and `rscv.seed` through [`resolve_rng`](@ref), giving `rng`.
- 2. Draw the trials from `rscv.p` through [`make_p_grid`](@ref), with `rscv.n_iter` and `rng`.
+ 2. Draw the trials from `rscv.grid` through [`make_p_grid`](@ref), with `rscv.n_iter` and `rng`.
  3. Build a [`GridSearchCrossValidation`](@ref) with the trials as its grid and the other fields of `rscv`.
  4. Run [`search_cross_validation`](@ref) of that grid search on `opt` and `rd`, and return its result.
 
 # Arguments
 
   - `opt`: The estimator to tune. The search reads it as configuration alone.
-  - `rscv`: The randomised search. It gives the space `p`, the trial count `n_iter`, the generator `rng` and `seed`, and the fields of a grid search: the scheme `cv`, the risk measures `r` and their reduction `r_sca`, the `scorer`, the executor `ex`, the `train_score` flag and the keyword arguments `kwargs` of [`oriented_score`](@ref).
+  - `rscv`: The randomised search. It gives the space `grid`, the trial count `n_iter`, the generator `rng` and `seed`, and the fields of a grid search: the scheme `cv`, the risk measures `r` and their reduction `r_sca`, the `scorer`, the executor `ex`, the `train_score` flag and the keyword arguments `r_kwargs` of [`oriented_score`](@ref).
   - $(arg_dict[:rd])
 
 # Validation
 
-  - The checks of [`make_p_grid`](@ref) on `rscv.p` and `rscv.n_iter`.
+  - The checks of [`make_p_grid`](@ref) on `rscv.grid` and `rscv.n_iter`.
   - The checks of the grid search on `opt` and on each candidate.
 
 # Returns
@@ -298,18 +298,18 @@ Where:
   - [`GridSearchCrossValidation`](@ref)
   - [`make_p_grid`](@ref)
   - [`resolve_rng`](@ref)
-  - [`NonFiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationEstimator`](@ref)
   - [`ReturnsResult`](@ref)
 
 # References
 
   - $(ref_dict[:bergstra2012]) Section 1, Equation 4.
 """
-function search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator,
+function search_cross_validation(opt::AbstractNonFiniteAllocationOptimisationEstimator,
                                  rscv::RandomisedSearchCrossValidation, rd::ReturnsResult)
     rng = resolve_rng(rscv.rng, rscv.seed)
     return search_cross_validation(opt,
-                                   GridSearchCrossValidation(make_p_grid(rscv.p,
+                                   GridSearchCrossValidation(make_p_grid(rscv.grid,
                                                                          rscv.n_iter, rng);
                                                              cv = rscv.cv, r = rscv.r,
                                                              r_sca = rscv.r_sca,
@@ -319,7 +319,7 @@ function search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator,
                                                              ex = rscv.ex,
                                                              train_score = rscv.train_score,
                                                              rank_prediction = rscv.rank_prediction,
-                                                             kwargs = rscv.kwargs), rd)
+                                                             r_kwargs = rscv.r_kwargs), rd)
 end
 
 export RandomisedSearchCrossValidation

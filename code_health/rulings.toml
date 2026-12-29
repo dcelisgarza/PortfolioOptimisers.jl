@@ -562,7 +562,7 @@ rationale = "keyword-constructor-arity"
 
 [[exemption]]
 path = "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_a.jl"
-definition = "NearOptimalCentering"
+definition = "NearOptimalCentring"
 metric = "arg"
 rationale = "keyword-constructor-arity"
 
@@ -754,13 +754,13 @@ rationale = "a-definition-a-file-split-moved-unchanged"
 
 [[exemption]]
 path = "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_a.jl"
-definition = "NearOptimalCentering"
+definition = "NearOptimalCentring"
 metric = "cyc"
 rationale = "a-definition-a-file-split-moved-unchanged"
 
 [[exemption]]
 path = "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_a.jl"
-definition = "near_optimal_centering_setup"
+definition = "near_optimal_centring_setup"
 metric = "cyc"
 rationale = "a-definition-a-file-split-moved-unchanged"
 

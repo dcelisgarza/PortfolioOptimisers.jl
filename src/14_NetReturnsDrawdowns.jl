@@ -9,7 +9,7 @@ The fee is two scalars on two clocks. [`calc_fees`](@ref) contracts the whole we
 
 The per asset returns sum to this series. `vec(sum(calc_net_asset_returns(w, X, fees); dims = 2))` reproduces `calc_net_returns(w, X, fees)`, because [`calc_asset_fees`](@ref) splits over the assets what [`calc_fees`](@ref) contracts into a scalar. The two sides add in a different order, so the identity holds to rounding and not to `==`.
 
-**This verb is the plain product, and a non-finite entry poisons its whole observation.** `0 * NaN` is `NaN`, so a zero weight does not save the row: one `NaN` in `X[t, i]` makes `val[t]` non-finite whatever `w[i]` holds. The verb takes no finiteness check, because the library calls it at many sites, and a scan here is paid at each of them on every evaluation. A gapped panel is scored through [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref), which reduces the window to the Investable Mask and filters the Held Gaps once with [`filter_held_gaps`](@ref) before it reaches this verb. [`performance_summary`](@ref), the plots of a figure from weights and returns, and the value-level verbs of a [`ReturnsResult`](@ref), such as [`expected_risk`](@ref), filter them too.
+**This verb is the plain product, and a non-finite entry poisons its whole observation.** `0 * NaN` is `NaN`, so a zero weight does not save the row: one `NaN` in `X[t, i]` makes `val[t]` non-finite whatever `w[i]` holds. The verb takes no finiteness check, because the library calls it at many sites, and a scan here is paid at each of them on every evaluation. A gapped panel is scored through [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref), which reduces the window to the Investable Mask and filters the Held Gaps once with [`filter_held_gaps`](@ref) before it reaches this verb. [`performance_summary`](@ref), the plots of a figure from weights and returns, and the value-level verbs of a [`ReturnsResult`](@ref), such as [`expected_risk`](@ref), filter them too.
 
 # Mathematical definition
 
@@ -522,7 +522,7 @@ A fold hands this verb the window **viewed at the Investable Mask**, so a column
   - [`forward_prior`](@ref)
   - [`calc_net_returns`](@ref)
   - [`strict_diagnostic`](@ref)
-  - [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
+  - [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
   - [`performance_summary`](@ref)
 """
 function filter_held_gaps(w::Union{VecNum, VecVecNum, MatNum}, X::MatNum, strict::Bool;
@@ -665,7 +665,7 @@ Each per asset fee is two vectors on two clocks, as it is for [`calc_net_returns
 
 These are the constant-weight methods: the one vector `w` weighs every observation. The `w::MatNum` methods below read a weight path instead, one row of weights per observation, which is what a fold scored under a Weight Drift held.
 
-**This verb is the plain product, and a non-finite entry poisons its own cell.** `0 * NaN` is `NaN`, so a zero weight does not save the entry, and the row it sits in no longer sums to a finite number. The verb takes no finiteness check, for the reason [`calc_net_returns`](@ref) takes none. A gapped panel is scored through [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref), which filters the Held Gaps once with [`filter_held_gaps`](@ref) before it reaches this verb.
+**This verb is the plain product, and a non-finite entry poisons its own cell.** `0 * NaN` is `NaN`, so a zero weight does not save the entry, and the row it sits in no longer sums to a finite number. The verb takes no finiteness check, for the reason [`calc_net_returns`](@ref) takes none. A gapped panel is scored through [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref), which filters the Held Gaps once with [`filter_held_gaps`](@ref) before it reaches this verb.
 
 # Mathematical definition
 
@@ -1576,7 +1576,7 @@ Compute simple or compounded cumulative returns along a specified dimension.
 
 `cumulative_returns` computes the cumulative returns for an array of asset or portfolio returns. By default, it computes simple cumulative returns using `cumsum`. If `compound` is `true`, it computes compounded cumulative returns using `cumprod(one(eltype(X)) .+ X)`.
 
-**The Precomputed-returns contract: the series the caller hands this verb must be finite.** It takes no finiteness check, because every internal caller would pay for a scan of a long series. The path of a prediction with a failed fold holds `NaN` returns, and its cumulative returns are `NaN` from the first of them on. One non-finite entry poisons every entry after it, because both accumulations carry it forward. A caller who holds a gapped series drops the gaps first with `x[isfinite.(x)]`, and a caller who holds a gapped panel scores it through [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref) instead.
+**The Precomputed-returns contract: the series the caller hands this verb must be finite.** It takes no finiteness check, because every internal caller would pay for a scan of a long series. The path of a prediction with a failed fold holds `NaN` returns, and its cumulative returns are `NaN` from the first of them on. One non-finite entry poisons every entry after it, because both accumulations carry it forward. A caller who holds a gapped series drops the gaps first with `x[isfinite.(x)]`, and a caller who holds a gapped panel scores it through [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref) instead.
 
 # Mathematical definition
 
@@ -1650,7 +1650,7 @@ function cumulative_returns(X::ArrNum, compound::Bool = false; dims::Int = 1)
     end
 end
 """
-    absolute_drawdown_arr(X::ArrNum; cX::Bool = false, dims::Int = 1) -> ArrNum
+    absolute_drawdown_arr(X::ArrNum; cumulative::Bool = false, dims::Int = 1) -> ArrNum
 
 Compute the absolute drawdown array for a matrix of cumulative (or raw) returns.
 
@@ -1660,15 +1660,15 @@ Each element represents the drawdown from the running peak along the specified d
 
 # Algorithm
 
- 1. Read `cX`, which says whether `X` is already cumulative.
- 2. When `cX` is `false`, reach [`absolute_cumulative_returns`](@ref) along `dims`, giving the cumulative series `cX`. When `cX` is `true`, take `X` as that series unchanged.
- 3. Take the running maximum of `cX` along `dims` with `init = zero(eltype(X))`, giving the running peak. The `init` starts the peak at the initial capital of zero.
- 4. Subtract the running peak from `cX`, giving the drawdown array.
+ 1. Read `cumulative`, which says whether `X` is already cumulative.
+ 2. When `cumulative` is `false`, reach [`absolute_cumulative_returns`](@ref) along `dims`, giving the cumulative series `cumulative`. When `cumulative` is `true`, take `X` as that series unchanged.
+ 3. Take the running maximum of `cumulative` along `dims` with `init = zero(eltype(X))`, giving the running peak. The `init` starts the peak at the initial capital of zero.
+ 4. Subtract the running peak from `cumulative`, giving the drawdown array.
 
 # Arguments
 
-  - `X::ArrNum`: Returns array (or cumulative-returns array if `cX = true`).
-  - `cX::Bool = false`: If `true`, treat `X` as already cumulative returns.
+  - `X::ArrNum`: Returns array (or cumulative-returns array if `cumulative = true`).
+  - `cumulative::Bool = false`: If `true`, treat `X` as already cumulative returns.
   - $(arg_dict[:dims])
 
 # Returns
@@ -1684,12 +1684,12 @@ Each element represents the drawdown from the running peak along the specified d
   - [`absolute_cumulative_returns`](@ref): The helper that step 2 reaches.
   - [`cumulative_returns`](@ref)
 """
-function absolute_drawdown_arr(X::ArrNum; cX::Bool = false, dims::Int = 1)
-    cX = !cX ? absolute_cumulative_returns(X; dims = dims) : X
-    return cX - accumulate(max, cX; dims = dims, init = zero(eltype(X)))
+function absolute_drawdown_arr(X::ArrNum; cumulative::Bool = false, dims::Int = 1)
+    cumulative = !cumulative ? absolute_cumulative_returns(X; dims = dims) : X
+    return cumulative - accumulate(max, cumulative; dims = dims, init = zero(eltype(X)))
 end
 """
-    relative_drawdown_arr(X::ArrNum; cX::Bool = false, dims::Int = 1) -> ArrNum
+    relative_drawdown_arr(X::ArrNum; cumulative::Bool = false, dims::Int = 1) -> ArrNum
 
 Compute the relative drawdown array for a matrix of cumulative (or raw) compounded returns.
 
@@ -1701,15 +1701,15 @@ The two conventions agree to first order on a small return. On `[-1e-6, 5e-7]` t
 
 # Algorithm
 
- 1. Read `cX`, which says whether `X` is already cumulative.
- 2. When `cX` is `false`, reach [`relative_cumulative_returns`](@ref) along `dims`, giving the cumulative series `cX`. When `cX` is `true`, take `X` as that series unchanged.
- 3. Take the running maximum of `cX` along `dims` with `init = one(eltype(X))`, giving the running peak. The `init` starts the peak at the initial capital of one.
- 4. Divide `cX` by the running peak and subtract one, giving the relative drawdown array.
+ 1. Read `cumulative`, which says whether `X` is already cumulative.
+ 2. When `cumulative` is `false`, reach [`relative_cumulative_returns`](@ref) along `dims`, giving the cumulative series `cumulative`. When `cumulative` is `true`, take `X` as that series unchanged.
+ 3. Take the running maximum of `cumulative` along `dims` with `init = one(eltype(X))`, giving the running peak. The `init` starts the peak at the initial capital of one.
+ 4. Divide `cumulative` by the running peak and subtract one, giving the relative drawdown array.
 
 # Arguments
 
-  - `X::ArrNum`: Returns array (or cumulative-returns array if `cX = true`).
-  - `cX::Bool = false`: If `true`, treat `X` as already cumulative compounded returns.
+  - `X::ArrNum`: Returns array (or cumulative-returns array if `cumulative = true`).
+  - `cumulative::Bool = false`: If `true`, treat `X` as already cumulative compounded returns.
   - $(arg_dict[:dims])
 
 # Returns
@@ -1725,12 +1725,13 @@ The two conventions agree to first order on a small return. On `[-1e-6, 5e-7]` t
   - [`relative_cumulative_returns`](@ref): The helper that step 2 reaches.
   - [`cumulative_returns`](@ref)
 """
-function relative_drawdown_arr(X::ArrNum; cX::Bool = false, dims::Int = 1)
-    cX = !cX ? relative_cumulative_returns(X; dims = dims) : X
-    return cX ./ accumulate(max, cX; dims = dims, init = one(eltype(X))) .- one(eltype(X))
+function relative_drawdown_arr(X::ArrNum; cumulative::Bool = false, dims::Int = 1)
+    cumulative = !cumulative ? relative_cumulative_returns(X; dims = dims) : X
+    return cumulative ./ accumulate(max, cumulative; dims = dims, init = one(eltype(X))) .-
+           one(eltype(X))
 end
 """
-    drawdowns(X::ArrNum, compound::Bool = false; cX::Bool = false, dims::Int = 1)
+    drawdowns(X::ArrNum, compound::Bool = false; cumulative::Bool = false, dims::Int = 1)
 
 Compute simple or compounded drawdowns along a specified dimension.
 
@@ -1738,7 +1739,7 @@ Compute simple or compounded drawdowns along a specified dimension.
 
 The two paths agree to first order on a small return. On `[-1e-6, 5e-7]` the additive and the compound answers differ by `5.0e-13`.
 
-**The Precomputed-returns contract: the series the caller hands this verb must be finite.** It takes no finiteness check, for the reason [`cumulative_returns`](@ref) takes none. One non-finite entry poisons the running peak and every drawdown after it. A caller who holds a gapped series drops the gaps first with `x[isfinite.(x)]`, and a caller who holds a gapped panel scores it through [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref) instead.
+**The Precomputed-returns contract: the series the caller hands this verb must be finite.** It takes no finiteness check, for the reason [`cumulative_returns`](@ref) takes none. One non-finite entry poisons the running peak and every drawdown after it. A caller who holds a gapped series drops the gaps first with `x[isfinite.(x)]`, and a caller who holds a gapped panel scores it through [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref) instead.
 
 # Mathematical definition
 
@@ -1768,16 +1769,16 @@ The same definitions apply as above, but for each individual asset in the return
 # Algorithm
 
  1. Read `compound`, which selects one of two builders.
- 2. When `compound` is `false`, reach [`absolute_drawdown_arr`](@ref), forwarding `cX` and `dims`.
- 3. When `compound` is `true`, reach [`relative_drawdown_arr`](@ref), forwarding `cX` and `dims`.
- 4. The builder that step 2 or step 3 reaches cumulates `X` along `dims` first, unless `cX` is `true`, in which case it takes `X` as the cumulative series it already is.
+ 2. When `compound` is `false`, reach [`absolute_drawdown_arr`](@ref), forwarding `cumulative` and `dims`.
+ 3. When `compound` is `true`, reach [`relative_drawdown_arr`](@ref), forwarding `cumulative` and `dims`.
+ 4. The builder that step 2 or step 3 reaches cumulates `X` along `dims` first, unless `cumulative` is `true`, in which case it takes `X` as the cumulative series it already is.
  5. That builder then subtracts the running peak, seeded at the initial capital.
 
 # Arguments
 
   - `X`: Array of asset or portfolio returns (vector or matrix).
   - `compound`: If `true`, computes compounded drawdowns; otherwise, computes simple drawdowns.
-  - `cX`: If `true`, treats `X` as cumulative returns; otherwise, computes cumulative returns first.
+  - `cumulative`: If `true`, treats `X` as cumulative returns; otherwise, computes cumulative returns first.
   - $(arg_dict[:dims])
 
 # Returns
@@ -1812,11 +1813,12 @@ julia> drawdowns([-0.1, 0.05])
   - [`absolute_drawdown_arr`](@ref): The builder that step 2 reaches, and one of the two homes of the running-peak convention.
   - [`relative_drawdown_arr`](@ref): The builder that step 3 reaches, and the other home of the running-peak convention.
 """
-function drawdowns(X::ArrNum, compound::Bool = false; cX::Bool = false, dims::Int = 1)
+function drawdowns(X::ArrNum, compound::Bool = false; cumulative::Bool = false,
+                   dims::Int = 1)
     return if !compound
-        absolute_drawdown_arr(X; cX = cX, dims = dims)
+        absolute_drawdown_arr(X; cumulative = cumulative, dims = dims)
     else
-        relative_drawdown_arr(X; cX = cX, dims = dims)
+        relative_drawdown_arr(X; cumulative = cumulative, dims = dims)
     end
 end
 
@@ -1841,7 +1843,7 @@ A member of a `Blend` has no fold behind it, so it has no drifted weights. A fol
 To implement a new weights source, subtype the branch of the consumer that reads it.
 
   - A source that the fold loop threads subtypes [`AbstractPreviousWeightsSource`](@ref). Its `# Interfaces` section lists its methods.
-  - A source that a `Blend` reads subtypes `AbstractWeightsSource`, because the `mws` field of a `Blend` is bound to this type. It implements two methods of `blend_member_output(mws::MySource, res) -> (retcode, w, nx)`: one for a `NonFiniteAllocationOptimisationResult` and one for a `FiniteAllocationOptimisationResult`. Each returns the return code of the member, its weights, and the names of its weights or `nothing`. It also implements `weights_source_result(mws::MySource, res::PipelineResult) -> OptimisationResult`, which gives the Result whose weights a `PipelineResult` member gives. A prediction member reads the method for its Result.
+  - A source that a `Blend` reads subtypes `AbstractWeightsSource`, because the `mws` field of a `Blend` is bound to this type. It implements two methods of `blend_member_output(mws::MySource, res) -> (retcode, w, nx)`: one for an `AbstractNonFiniteAllocationOptimisationResult` and one for an `AbstractFiniteAllocationOptimisationResult`. Each returns the return code of the member, its weights, and the names of its weights or `nothing`. It also implements `weights_source_result(mws::MySource, res::PipelineResult) -> AbstractOptimisationResult`, which gives the Result whose weights a `PipelineResult` member gives. A prediction member reads the method for its Result.
 
 # Related
 
@@ -1978,7 +1980,7 @@ RealisedWeights()
   - [`TargetWeights`](@ref)
   - [`TargetW_RealisedW`](@ref)
   - [`Blend`](@ref)
-  - [`FiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractFiniteAllocationOptimisationResult`](@ref)
 """
 struct RealisedWeights <: AbstractWeightsSource end
 """
@@ -2465,7 +2467,7 @@ end
 
 Expand a fold's Held Weights record back onto the full asset universe.
 
-A fold reduces its test window to the Investable Mask before it reads it, so the record it builds lives on the investable assets alone. The next fold's turnover reads `hw.w`, and it states the previous weights over the caller's own universe, so the record is expanded once here, on the way out of [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref). Every member of the record is expanded together, so a reader that rebuilds the weight path from `hw.X` gets the path the fold ran.
+A fold reduces its test window to the Investable Mask before it reads it, so the record it builds lives on the investable assets alone. The next fold's turnover reads `hw.w`, and it states the previous weights over the caller's own universe, so the record is expanded once here, on the way out of [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref). Every member of the record is expanded together, so a reader that rebuilds the weight path from `hw.X` gets the path the fold ran.
 
 # Algorithm
 

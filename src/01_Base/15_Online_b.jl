@@ -58,8 +58,8 @@ function merge_states(a::SampleBufferState, b::SampleBufferState)
               DimensionMismatch("two sample buffers over different numbers of assets cannot be merged, but `a` describes $(size(Xa, 2)) assets and `b` describes $(size(Xb, 2))."))
     b = buffer_universe_state(b, (a.A, a.M))
     a = buffer_universe_state(a, (b.A, b.M))
-    assert_buffer_presence_agreement(a.A, b.A, "active_mask")
-    assert_buffer_presence_agreement(a.M, b.M, "estimation_mask")
+    assert_buffer_presence_agreement(a.A, b.A, "amsk")
+    assert_buffer_presence_agreement(a.M, b.M, "emsk")
     assert_buffer_presence_agreement(a.F, b.F, "factor returns")
     assert_buffer_presence_agreement(a.E, b.E, "Exogenous Series")
     assert_buffer_presence_agreement(a.ts, b.ts, "timestamps")
@@ -334,7 +334,7 @@ An estimator that folds exactly and carries nothing needs no wrapper. Unwrapped,
 
 An entry of a [`TimeDependent`](@ref) schedule can be an `Online`, such as `pe = TimeDependent([Online(prior_1), Online(prior_2)])`, and so can its `default`. The online arm of the fold loop resolves the wrapper of an entry when the schedule selects the entry. It then seeds the buffer from the rows that the fold trains on, see [`swap_step_schedules`](@ref). A batch fit refuses such an entry, as it refuses every wrapper ([`assert_batch_entry`](@ref)). The other order, `Online(TimeDependent(…))`, is refused, because a schedule is not one estimator, and a buffer belongs to one estimator. An estimator that an `Online` wraps can hold schedules of its own, which the seed does not change and which resolve at each fold after it. One outer estimator can also hold a wrapper in one field and a schedule in another, and each resolves at its own time.
 
-On a scheme, the same word declares an Online Scheme. `Online{<:WalkForwardEstimator}` wraps a walk-forward whose folds the loop fits by the online step, not by a refit. The loop warms one estimator up on the first training window, folds the new observations of each fold into it, and reads it out where a refit would run. Only the function constructor of the scheme builds one, [`OnlineIndexWalkForward`](@ref), [`OnlineDateWalkForward`](@ref) or [`OnlineHindsightSplit`](@ref). Each takes the keywords of its scheme except the window knob, and it sets that knob `true`, because a fold cannot remove an observation. `Online(cv)` written by hand is refused with an error that names it. On a scheme the wrapper is not transient. Nothing resolves it, the loop reads it at each fold, and each function that takes the scheme decides on its type. It carries no `max_history`, because the estimator declares a window through the wrapper on the prior.
+On a scheme, the same word declares an Online Scheme. `Online{<:AbstractWalkForwardEstimator}` wraps a walk-forward whose folds the loop fits by the online step, not by a refit. The loop warms one estimator up on the first training window, folds the new observations of each fold into it, and reads it out where a refit would run. Only the function constructor of the scheme builds one, [`OnlineIndexWalkForward`](@ref), [`OnlineDateWalkForward`](@ref) or [`OnlineHindsightSplit`](@ref). Each takes the keywords of its scheme except the window knob, and it sets that knob `true`, because a fold cannot remove an observation. `Online(cv)` written by hand is refused with an error that names it. On a scheme the wrapper is not transient. Nothing resolves it, the loop reads it at each fold, and each function that takes the scheme decides on its type. It carries no `max_history`, because the estimator declares a window through the wrapper on the prior.
 
 `max_history` caps the buffer, and the cap is the window. An uncapped buffer gives the batch fit over every observation folded so far. A capped buffer gives the batch fit over the last `max_history` observations. This holds for the estimate and for each consumer that reads the observations, such as the scenario risk measures CVaR, EVaR and CDaR. The rule has no special case. A buffer always means the batch verb over its rows. An unwrapped estimator is not affected. It folds exactly, and it stays fitted over every observation.
 
@@ -361,16 +361,16 @@ $(DocStringExtensions.FIELDS)
 # Examples
 
 ```jldoctest
-julia> Online(Covariance(; alg = SemiMoment()); max_history = 250)
+julia> Online(Covariance(; deviation = DownsideDeviation()); max_history = 250)
 Online
           est ┼ Covariance
-              │    me ┼ SimpleExpectedReturns
-              │       │   w ┴ nothing
-              │    ce ┼ GeneralCovariance
-              │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-              │       │    w ┴ nothing
-              │   alg ┼ SemiMoment()
-              │     w ┴ nothing
+              │          me ┼ SimpleExpectedReturns
+              │             │   w ┴ nothing
+              │          ce ┼ GeneralCovariance
+              │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+              │             │    w ┴ nothing
+              │   deviation ┼ DownsideDeviation()
+              │           w ┴ nothing
   max_history ┴ Int64: 250
 ```
 
@@ -411,12 +411,12 @@ Online
     # with the window knob already set, so the wrapped scheme is expanding by construction
     # and no value is checked here.
     function Online{T1, T2}(cv::T1,
-                            max_history::T2) where {T1 <: CrossValidationEstimator,
+                            max_history::T2) where {T1 <: AbstractCrossValidationEstimator,
                                                     T2 <: Nothing}
         return new{T1, T2}(cv, max_history)
     end
 end
-function Online(cv::CrossValidationEstimator; kwargs...)
+function Online(cv::AbstractCrossValidationEstimator; kwargs...)
     return throw(ArgumentError("`Online` on a scheme is an Online Scheme, and one is built by its function constructor alone — `OnlineIndexWalkForward`, `OnlineDateWalkForward` or `OnlineHindsightSplit` — never by wrapping a `$(nameof(typeof(cv)))` by hand. Each constructor takes its scheme's keywords minus the window knob and sets that knob `true`, because a fold cannot un-fold an observation, so an online run is expanding by construction. A scheme with no constructor of its own has no online form."))
 end
 function Online(::Online, args...; kwargs...)
@@ -505,9 +505,9 @@ A buffer carries the per-observation masks beside the observations. So a [`Cover
   - `est`: Estimator whose buffer is folded forward.
   - `X`: Observations to fold. A matrix holds one observation per row when `dims == 1`, and one per column when `dims == 2`. A vector is a single observation across the assets, and `dims` is ignored.
   - $(arg_dict[:dims])
-  - `active_mask`: The active mask of the block, of the shape of `X`, or of one entry per asset when `X` is one observation, or `nothing`.
-  - `estimation_mask`: The estimation mask, on the same terms as `active_mask`.
-  - `iv`: The implied volatilities, on the same terms as `active_mask`.
+  - `amsk`: The active mask of the block, of the shape of `X`, or of one entry per asset when `X` is one observation, or `nothing`.
+  - `emsk`: The estimation mask, on the same terms as `amsk`.
+  - `iv`: The implied volatilities, on the same terms as `amsk`.
   - `ivpa`: The implied volatility risk premium adjustment, or `nothing`.
   - `panel_fields`: The Panel Fields of the block, in the layout of an [`AssetPanel`](@ref), or `nothing`. A buffer that records them records both masks. An estimator that [`reads_panel_fields`](@ref) needs them, and its call with no data fits the panel of the rows.
 
@@ -532,17 +532,15 @@ A buffer carries the per-observation masks beside the observations. So a [`Cover
   - [`partial_fit!`](@ref)
 """
 function partial_fit!(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator},
-                      X::VecNum_MatNum; dims::Int = 1, active_mask = nothing,
-                      estimation_mask = nothing, iv = nothing, ivpa = nothing,
-                      panel_fields = nothing)
+                      X::VecNum_MatNum; dims::Int = 1, amsk = nothing, emsk = nothing,
+                      iv = nothing, ivpa = nothing, panel_fields = nothing)
     state = assert_sample_buffer(est)
     state = if isa(X, MatNum)
-        partial_fit!(state, X; dims = dims, active_mask = active_mask,
-                     estimation_mask = estimation_mask, iv = iv, ivpa = ivpa,
+        partial_fit!(state, X; dims = dims, amsk = amsk, emsk = emsk, iv = iv, ivpa = ivpa,
                      panel_fields = panel_fields)
     else
-        partial_fit!(state, X; active_mask = active_mask, estimation_mask = estimation_mask,
-                     iv = iv, ivpa = ivpa, panel_fields = panel_fields)
+        partial_fit!(state, X; amsk = amsk, emsk = emsk, iv = iv, ivpa = ivpa,
+                     panel_fields = panel_fields)
     end
     return state === est.cache ? est : rebuild_struct(est, (; cache = state))
 end
@@ -575,20 +573,21 @@ This is the form of [`Online_Option`](@ref) for a required field, as [`TD`](@ref
 """
 const Onl{X} = Union{Online, X}
 """
-    const CVE_Onl = Union{CrossValidationEstimator, Online{<:CrossValidationEstimator}}
+    const CVE_Onl = Union{AbstractCrossValidationEstimator, Online{<:AbstractCrossValidationEstimator}}
 
 Alias for a cross-validation scheme, plain or an Online Scheme.
 
-An Online Scheme is an [`Online`](@ref) around a walk-forward, built by the function constructor of the scheme, [`OnlineIndexWalkForward`](@ref), [`OnlineDateWalkForward`](@ref) or [`OnlineHindsightSplit`](@ref). Its supertype is `AbstractEstimator` and not `CrossValidationEstimator`, because a struct has one supertype. Each function that takes a scheme dispatches on this alias, or on an alias built from it, so the wrapped form reaches the same functions as the plain form. The fold loop then reads [`folds_are_stepped`](@ref) from its type.
+An Online Scheme is an [`Online`](@ref) around a walk-forward, built by the function constructor of the scheme, [`OnlineIndexWalkForward`](@ref), [`OnlineDateWalkForward`](@ref) or [`OnlineHindsightSplit`](@ref). Its supertype is `AbstractEstimator` and not `AbstractCrossValidationEstimator`, because a struct has one supertype. Each function that takes a scheme dispatches on this alias, or on an alias built from it, so the wrapped form reaches the same functions as the plain form. The fold loop then reads [`folds_are_stepped`](@ref) from its type.
 
 # Related
 
-  - [`CrossValidationEstimator`](@ref)
+  - [`AbstractCrossValidationEstimator`](@ref)
   - [`Online`](@ref)
   - [`CVER`](@ref)
   - [`folds_are_stepped`](@ref)
 """
-const CVE_Onl = Union{CrossValidationEstimator, Online{<:CrossValidationEstimator}}
+const CVE_Onl = Union{AbstractCrossValidationEstimator,
+                      Online{<:AbstractCrossValidationEstimator}}
 """
     online_candidate_fields(x)
 
@@ -803,7 +802,7 @@ end
 """
     online_wrapper_path(est)
     online_wrapper_path(::Online)
-    online_wrapper_path(::Online{<:CrossValidationEstimator})
+    online_wrapper_path(::Online{<:AbstractCrossValidationEstimator})
     online_wrapper_path(::TimeDependent)
 
 Names the first field of an estimator tree that holds an [`Online`](@ref) declaration, or answers `nothing`.
@@ -848,7 +847,7 @@ end
 function online_wrapper_path(::Online)
     return ""
 end
-function online_wrapper_path(::Online{<:CrossValidationEstimator})
+function online_wrapper_path(::Online{<:AbstractCrossValidationEstimator})
     return nothing
 end
 function online_wrapper_path(::Any)
@@ -1020,7 +1019,7 @@ Pins no factor set for an asset while its returns are constant. This is the defa
 
 The first step after the asset moves searches for its factors and pins them. An asset that is flat at first, such as one with a stale price, thus gets the factors that explain it.
 
-Each step asks again while an asset is constant, which reads the returns of that asset in the buffer and costs little. In an [`OpinionPoolingPrior`](@ref), a step also fits `pe1` when `pe1` is not sure to give a constant back. One case is a `pe1` whose regression has a log link. The others are a [`CrossSectionalFactorPrior`](@ref) and a prior of the user. That fit can take a third of the time of a full fit. [`EmptyConstantChoice`](@ref) has no such cost.
+Each step asks again while an asset is constant, which reads the returns of that asset in the buffer and costs little. In an [`OpinionPoolingPrior`](@ref), a step also fits `data_pe` when `data_pe` is not sure to give a constant back. One case is a `data_pe` whose regression has a log link. The others are a [`CrossSectionalFactorPrior`](@ref) and a prior of the user. That fit can take a third of the time of a full fit. [`EmptyConstantChoice`](@ref) has no such cost.
 
 # Constructors
 
@@ -1253,7 +1252,7 @@ Answers whether [`partial_fit!`](@ref) folds this estimator.
 
 An outer estimator that carries the observations asks each of its members. This is the rule for an estimator with mixed members. The outer estimator folds each member that folds, and it runs the batch verb over its own rows for each member that does not. So a caller writes the same estimator as in batch, with no wrapper at the call site, and no member carries a second copy of the sample.
 
-The default is the buffering route. An estimator folds when it carries a [`SampleBufferState`](@ref), which [`Online`](@ref) seeds. A family with an exact fold of its own adds a method beside that fold, under the same type bound without the `cache` parameter. The method returns `true` when a wrapper seeded a buffer, or when the fold accepts the values of the fields. A value that the fold refuses, such as observation weights `w`, gives `false`, by the rule of the refusal of [`partial_fit!`](@ref). A windowed estimator under a [`SeedWindow`](@ref) answers `true` and refuses such a value by name, as its method states. A configuration that a family refuses by its type adds no method, and it takes the default. The `SemiMoment` arms are such a configuration, because their clip moves when the mean moves. For them, the default is `true` only when a wrapper gave the estimator a buffer.
+The default is the buffering route. An estimator folds when it carries a [`SampleBufferState`](@ref), which [`Online`](@ref) seeds. A family with an exact fold of its own adds a method beside that fold, under the same type bound without the `cache` parameter. The method returns `true` when a wrapper seeded a buffer, or when the fold accepts the values of the fields. A value that the fold refuses, such as observation weights `w`, gives `false`, by the rule of the refusal of [`partial_fit!`](@ref). A windowed estimator under a [`SeedWindow`](@ref) answers `true` and refuses such a value by name, as its method states. A configuration that a family refuses by its type adds no method, and it takes the default. The `DownsideDeviation` arms are such a configuration, because their clip moves when the mean moves. For them, the default is `true` only when a wrapper gave the estimator a buffer.
 
 The predicate reads a type and a field, never a method table. A read of the dispatch would count a refusal as a fold, because a refusal is a method too, and the members that refuse are the members that must buffer.
 
@@ -1312,7 +1311,7 @@ function update_online_estimator(o::Online)
     est = rebuild_struct(o.est, (; cache = online_state_seed(o.est, o.max_history)))
     return update_online_estimator(est)
 end
-function update_online_estimator(::Online{<:CrossValidationEstimator})
+function update_online_estimator(::Online{<:AbstractCrossValidationEstimator})
     return throw(ArgumentError("`Online` on a scheme is an Online Scheme, and it reached the warm-up in an estimator slot: a scheme seeds no sample buffer, because it is the `cv` argument of `cross_val_predict`, not a field of the estimator that runs through it."))
 end
 """

@@ -32,8 +32,8 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
                                                                                 vals = [1.0,
                                                                                         2.0])]))
 
-    # The field order is `metric, alg, sim, ape, sel, strict`, and the printed block says so.
-    @test fieldnames(FeatureDistance) == (:metric, :alg, :sim, :ape, :sel, :strict)
+    # The field order is `metric, collapse, sim, ape, sel, strict`, and the printed block says so.
+    @test fieldnames(FeatureDistance) == (:metric, :collapse, :sim, :ape, :sel, :strict)
 end
 
 @testset "RegressionPanel reads the loadings, and labels them off the carrier" begin
@@ -159,7 +159,7 @@ end
     @test size(f.vals) == (count(msk), length(prr.rr.nf))
     @test isnothing(f.omsk)
     @test f.labels == prr.rr.nf
-    @test f.labels == PO.cs_diagnostic_factor_names(prr.rr)
+    @test f.labels == PO.cross_sectional_diagnostic_factor_names(prr.rr)
     @test f.labels[1] == "market"
     @test any(startswith("industry="), f.labels)
     # The carrier is not read for the names: the block carries them.
@@ -176,7 +176,7 @@ end
     @test !isnothing(prf.rr.fcb)
     fb = PO.panel_field(PO.asset_panel(RegressionPanel(), prf, rdr, rdr.X), "loadings")
     @test size(fb.vals, 2) == size(prf.rr.L, 2) < size(prf.rr.M, 2)
-    @test fb.labels == PO.cs_diagnostic_factor_names(prf.rr)
+    @test fb.labels == PO.cross_sectional_diagnostic_factor_names(prf.rr)
     @test length(fb.labels) == size(prf.rr.L, 2)
     @test fb.labels ⊆ prf.rr.nf
 
@@ -206,7 +206,7 @@ end
     for alg in (Proximity(), Proximity(; decay = nothing)),
         pl in (NetworkEstimator(), ClustersEstimator())
 
-        ape = PhylogenyPanel(; pl = pl, alg = alg)
+        ape = PhylogenyPanel(; pl = pl, proximity = alg)
         pnl = PortfolioOptimisers.asset_panel(ape, nothing, rd, X)
         @test PortfolioOptimisers.panel_is_static(pnl)
         @test length(pnl.pf) == 1
@@ -403,12 +403,12 @@ end
     @test isa(panel_input(TAXS, "nx_sector" => CategoricalPanelInput),
               CategoricalPanelInput)
 
-    # The scalar form takes `levels` and `alg`; the numeric form declares no levels and says
+    # The scalar form takes `levels` and `fill`; the numeric form declares no levels and says
     # so rather than ignoring the keyword.
     lv = panel_input(TAXS, "nx_sector"; levels = ["Tech", "Fin", "Ind"])
     @test lv.levels == ["Tech", "Fin", "Ind"]
     @test_throws ArgumentError panel_input(TAXS, "nx_rating"; levels = ["a"])
-    @test isa(panel_input(TAXS, "nx_rating"; alg = ConstantPanelFill(; val = 0.0)).alg,
+    @test isa(panel_input(TAXS, "nx_rating"; fill = ConstantPanelFill(; val = 0.0)).fill,
               ConstantPanelFill)
 end
 

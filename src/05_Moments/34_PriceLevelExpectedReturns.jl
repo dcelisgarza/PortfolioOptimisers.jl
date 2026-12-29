@@ -214,9 +214,9 @@ It is the forecast of [huang2013](@citet), Equations (1) and (2), which [huang20
 
 The distances couple the assets, so the median changes when each asset is scaled by its own price. The library reads it on the reconstructed path, with every asset's last level at one. [huang2016](@citet) take the median of the raw prices. The code that accompanies [huang2016](@cite) takes it of prices rebased to one on the first day of the series. On the test fixture, the library's forecast differs from the rebased one by up to 0.003. It differs from the raw one by up to 0.08 when one asset trades at a hundred times the price of the others. The normalised median is scale-free, so no asset dominates the distances through its quotation.
 
-Algorithm 1 of [huang2016](@cite) stops its iteration when ``\\lVert \\boldsymbol{\\mu}_{i-1} - \\boldsymbol{\\mu}_{i} \\rVert_1 \\leq \\tau \\lVert \\boldsymbol{\\mu}_{i} \\rVert_1``, and it gives no value for its maximum number of iterations. The code that accompanies [huang2016](@cite) stops at ``\\tau = 10^{-9}`` or after 200 iterations. The library stops when the Euclidean change of the iterate is below `tol`, or after `iters` iterations. On the test fixture the defaults leave the forecast within ``3 \\times 10^{-8}`` of the minimiser, as close as that code.
+Algorithm 1 of [huang2016](@cite) stops its iteration when ``\\lVert \\boldsymbol{\\mu}_{i-1} - \\boldsymbol{\\mu}_{i} \\rVert_1 \\leq \\tau \\lVert \\boldsymbol{\\mu}_{i} \\rVert_1``, and it gives no value for its maximum number of iterations. The code that accompanies [huang2016](@cite) stops at ``\\tau = 10^{-9}`` or after 200 iterations. The library stops when the Euclidean change of the iterate is below `tol`, or after `max_iters` iterations. On the test fixture the defaults leave the forecast within ``3 \\times 10^{-8}`` of the minimiser, as close as that code.
 
-When the median lies very near a level but not on it, the Weiszfeld iteration converges slowly. The cap of `iters` can then stop it with the forecast about ``10^{-4}`` from the minimiser, while the sum of distances is within ``10^{-6}`` of its minimum. The steps are then small, so `tol` stops it early too. Raise `iters` and lower `tol` together where that difference matters.
+When the median lies very near a level but not on it, the Weiszfeld iteration converges slowly. The cap of `max_iters` can then stop it with the forecast about ``10^{-4}`` from the minimiser, while the sum of distances is within ``10^{-6}`` of its minimum. The steps are then small, so `tol` stops it early too. Raise `max_iters` and lower `tol` together where that difference matters.
 
 # Mathematical definition
 
@@ -240,14 +240,14 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    SpatialMedian(; window::Integer = 5, iters::Integer = 100, tol::Real = 1e-8) -> SpatialMedian
+    SpatialMedian(; window::Integer = 5, max_iters::Integer = 100, tol::Real = 1e-8) -> SpatialMedian
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
   - `window >= 2`. A `DomainError` is thrown otherwise.
-  - `iters >= 1`. A `DomainError` is thrown otherwise.
+  - `max_iters >= 1`. A `DomainError` is thrown otherwise.
   - `tol > 0`. A `DomainError` is thrown otherwise.
 
 # Examples
@@ -255,9 +255,9 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> SpatialMedian()
 SpatialMedian
-  window ┼ Int64: 5
-   iters ┼ Int64: 100
-     tol ┴ Float64: 1.0e-8
+     window ┼ Int64: 5
+  max_iters ┼ Int64: 100
+        tol ┴ Float64: 1.0e-8
 ```
 
 # Related
@@ -281,21 +281,21 @@ SpatialMedian
     """
     Maximum number of Weiszfeld iterations.
     """
-    iters
+    max_iters
     """
     Convergence tolerance on the Euclidean distance between two successive iterates.
     """
     tol
-    function SpatialMedian(window::Integer, iters::Integer, tol::Real)
+    function SpatialMedian(window::Integer, max_iters::Integer, tol::Real)
         assert_price_window(window)
-        @argcheck(iters >= 1, DomainError(iters, "iters must be at least 1"))
+        @argcheck(max_iters >= 1, DomainError(max_iters, "max_iters must be at least 1"))
         @argcheck(tol > zero(tol), DomainError(tol, "tol must be positive"))
-        return new{typeof(window), typeof(iters), typeof(tol)}(window, iters, tol)
+        return new{typeof(window), typeof(max_iters), typeof(tol)}(window, max_iters, tol)
     end
 end
-function SpatialMedian(; window::Integer = 5, iters::Integer = 100,
+function SpatialMedian(; window::Integer = 5, max_iters::Integer = 100,
                        tol::Real = 1e-8)::SpatialMedian
-    return SpatialMedian(window, iters, tol)
+    return SpatialMedian(window, max_iters, tol)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -603,7 +603,7 @@ Where:
   - $(math_dict[:p_t_level]) Here the levels are reconstructed from the returns, with the last level at one.
   - ``\\boldsymbol{r}_{t}``: Returns vector of period ``t``, one entry per asset.
   - $(math_dict[:w_levels])
-  - ``\\mathrm{stat}``: The statistic of `alg`, a vector over the assets.
+  - ``\\mathrm{stat}``: The statistic of `stat`, a vector over the assets.
   - ``\\hat{\\boldsymbol{\\mu}}``: The expected return, one entry per asset.
   - $(math_dict[:xhat_fc])
 
@@ -616,7 +616,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     PriceLevelExpectedReturns(;
-        alg::AbstractPriceLevelStatistic = MovingAverage(),
+        stat::AbstractPriceLevelStatistic = MovingAverage(),
         cache::Option{<:PriceLevelForecastState} = nothing
     ) -> PriceLevelExpectedReturns
 
@@ -626,7 +626,7 @@ Keywords correspond to the struct's fields.
 
 `PriceLevelExpectedReturns` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
 
-  - `alg` passes through unchanged, because a statistic holds no per-asset data.
+  - `stat` passes through unchanged, because a statistic holds no per-asset data.
   - `cache` recurses through [`port_opt_view`](@ref) of [`PriceLevelForecastState`](@ref), which slices the count, the statistic and the columns of the memory to the selected assets. The number of rows folded stays.
 
 # Examples
@@ -634,8 +634,8 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> PriceLevelExpectedReturns()
 PriceLevelExpectedReturns
-  alg ┼ MovingAverage
-      │   window ┴ Int64: 5
+  stat ┼ MovingAverage
+       │   window ┴ Int64: 5
 ```
 
 # Related
@@ -653,25 +653,25 @@ PriceLevelExpectedReturns
     """
     The price-level statistic the forecast reads.
     """
-    alg
+    stat
     """
     $(field_dict[:pfcache])
     """
     cache
-    function PriceLevelExpectedReturns(alg::AbstractPriceLevelStatistic,
+    function PriceLevelExpectedReturns(stat::AbstractPriceLevelStatistic,
                                        cache::Option{<:PriceLevelForecastState})
-        return new{typeof(alg), typeof(cache)}(alg, cache)
+        return new{typeof(stat), typeof(cache)}(stat, cache)
     end
 end
-function PriceLevelExpectedReturns(; alg::AbstractPriceLevelStatistic = MovingAverage(),
+function PriceLevelExpectedReturns(; stat::AbstractPriceLevelStatistic = MovingAverage(),
                                    cache::Option{<:PriceLevelForecastState} = nothing)::PriceLevelExpectedReturns
-    return PriceLevelExpectedReturns(alg, cache)
+    return PriceLevelExpectedReturns(stat, cache)
 end
 # The state a `cache` holds is the running detail of a fold, not the configuration a reader
 # looks the type up for (see [`show_fields`](@ref)).
-show_fields(::PriceLevelExpectedReturns) = (:alg,)
+show_fields(::PriceLevelExpectedReturns) = (:stat,)
 function port_opt_view(me::PriceLevelExpectedReturns, i, args...)
-    return PriceLevelExpectedReturns(; alg = me.alg,
+    return PriceLevelExpectedReturns(; stat = me.stat,
                                      cache = if isnothing(me.cache)
                                          nothing
                                      else
@@ -816,7 +816,7 @@ Every other expected-returns estimator returns `nothing`, which is unbounded. Th
   - [`OnlinePortfolioSelection`](@ref)
 """
 function rows_needed(me::PriceLevelExpectedReturns)
-    return rows_needed(me.alg)
+    return rows_needed(me.stat)
 end
 function rows_needed(me::AbstractExpectedReturnsEstimator)
     return supports_partial_fit(me) ? 1 : nothing
@@ -1181,11 +1181,11 @@ Where:
  1. For each row `k` of `P`, take the sums at the row with [`weiszfeld_sums`](@ref). When `R <= eta`, the row is the median, and the function returns it.
  2. Otherwise seed `y` at the coordinatewise median of the rows.
  3. Take the sums at `y`, and form the next iterate `ynew` with the map ``T``.
- 4. Return `ynew` when its Euclidean distance to `y` is below `alg.tol`. Otherwise set `y = ynew` and repeat step 3, at most `alg.iters` times, and then return `y`.
+ 4. Return `ynew` when its Euclidean distance to `y` is below `alg.tol`. Otherwise set `y = ynew` and repeat step 3, at most `alg.max_iters` times, and then return `y`.
 
 # Arguments
 
-  - `alg`: The statistic, whose `iters` is the maximum number of iterations and whose `tol` is the convergence tolerance on the Euclidean distance between two successive iterates.
+  - `alg`: The statistic, whose `max_iters` is the maximum number of iterations and whose `tol` is the convergence tolerance on the Euclidean distance between two successive iterates.
   - `P`: The points, one per row.
 
 # Returns
@@ -1204,7 +1204,7 @@ Where:
   - $(ref_dict[:huang2013]) Proposition 1. $(ref_dict[:no_original_source])
 """
 function price_level_statistic(alg::SpatialMedian, P::AbstractMatrix)
-    (; iters, tol) = alg
+    (; max_iters, tol) = alg
     for k in axes(P, 1)
         y = P[k, :]
         _, _, R, eta = weiszfeld_sums(P, y)
@@ -1213,7 +1213,7 @@ function price_level_statistic(alg::SpatialMedian, P::AbstractMatrix)
         end
     end
     y = vec(Statistics.median(P; dims = 1))
-    for _ in 1:iters
+    for _ in 1:max_iters
         num, den, R, eta = weiszfeld_sums(P, y)
         T = num ./ den
         ynew = if iszero(eta)
@@ -1230,7 +1230,7 @@ function price_level_statistic(alg::SpatialMedian, P::AbstractMatrix)
 end
 """
     Statistics.mean(me::PriceLevelExpectedReturns, X::MatNum; dims::Int = 1,
-                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
 
 Computes the expected return as the ratio of a price-level statistic to the last price level, minus one.
 
@@ -1238,7 +1238,7 @@ A windowed statistic reads no active mask. The Asset Panel method reduces it to 
 
 # Algorithm
 
- 1. Orient `X` and `active_mask` so that the observations are rows, and check them.
+ 1. Orient `X` and `amsk` so that the observations are rows, and check them.
  2. For a folding statistic, fold every row of `X` into a new estimator with [`partial_fit!`](@ref) under the mask, from no state, and read `mu` from its state.
  3. For a windowed statistic, refuse a mask. Take the last [`window_rows`](@ref) rows of `X`, or every row when `X` holds fewer, and reconstruct their levels `P` with [`price_levels`](@ref).
  4. Read the statistic of `P` with [`price_level_statistic`](@ref), and subtract one, which is the last level, giving `mu`.
@@ -1249,15 +1249,15 @@ A windowed statistic reads no active mask. The Asset Panel method reduces it to 
   - `me`: The estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: The active mask of the Asset Panel, `observations × assets`, or `nothing`. A windowed statistic refuses one.
+  - `amsk`: The active mask of the Asset Panel, `observations × assets`, or `nothing`. A windowed statistic refuses one.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
   - `X` holds at least one observation. An `IsEmptyError` is thrown otherwise.
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`. A `DimensionMismatch` is thrown otherwise.
-  - `me.alg` folds when `active_mask` is given. An `ArgumentError` is thrown otherwise.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`. A `DimensionMismatch` is thrown otherwise.
+  - `me.stat` folds when `amsk` is given. An `ArgumentError` is thrown otherwise.
 
 # Returns
 
@@ -1271,22 +1271,22 @@ A windowed statistic reads no active mask. The Asset Panel method reduces it to 
   - [`partial_fit!`](@ref)
 """
 function Statistics.mean(me::PriceLevelExpectedReturns, X::MatNum; dims::Int = 1,
-                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    X, active_mask = dims_oriented(dims, X, active_mask)
+                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    X, amsk = dims_oriented(dims, X, amsk)
     @argcheck(size(X, 1) >= 1,
               IsEmptyError("X must hold at least one observation to reconstruct a price level"))
-    @argcheck(isnothing(active_mask) || size(X) == size(active_mask),
-              DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
-    mu = if folds(me.alg)
-        vec(Statistics.mean(partial_fit!(PriceLevelExpectedReturns(; alg = me.alg), X;
-                                         dims = 1, active_mask = active_mask)))
+    @argcheck(isnothing(amsk) || size(X) == size(amsk),
+              DimensionMismatch("size(X) ($(size(X))) must match size(amsk) ($(size(amsk)))"))
+    mu = if folds(me.stat)
+        vec(Statistics.mean(partial_fit!(PriceLevelExpectedReturns(; stat = me.stat), X;
+                                         dims = 1, amsk = amsk)))
     else
-        @argcheck(isnothing(active_mask),
-                  ArgumentError("`$(typeof(me.alg).name.name)` is a windowed statistic with no recursion to reset, so it reads no active mask: `mean(me, X, pnl)` reduces it to the Coverage Universe of its window."))
-        need = window_rows(me.alg)
+        @argcheck(isnothing(amsk),
+                  ArgumentError("`$(typeof(me.stat).name.name)` is a windowed statistic with no recursion to reset, so it reads no active mask: `mean(me, X, pnl)` reduces it to the Coverage Universe of its window."))
+        need = window_rows(me.stat)
         k = isnothing(need) ? size(X, 1) : min(size(X, 1), need)
         P = price_levels(view(X, (size(X, 1) - k + 1):size(X, 1), :))
-        price_level_statistic(me.alg, P) .- one(eltype(P))
+        price_level_statistic(me.stat, P) .- one(eltype(P))
     end
     return dims == 1 ? reshape(mu, 1, :) : reshape(mu, :, 1)
 end
@@ -1299,8 +1299,8 @@ A folding statistic reads the active mask, so this method replaces the reduce-an
 
 # Algorithm
 
- 1. For a windowed statistic, reduce `X` to the Coverage Universe of the panel, compute the expected return there, and expand it with `NaN` to the whole universe. The reduction reads `active_mask` in the place of the active mask of the panel when the caller gives one.
- 2. For a folding statistic, take `active_mask` when the caller gives one. Otherwise read the active mask of the panel with [`panel_moment_masks`](@ref), and orient it as `X` is oriented.
+ 1. For a windowed statistic, reduce `X` to the Coverage Universe of the panel, compute the expected return there, and expand it with `NaN` to the whole universe. The reduction reads `amsk` in the place of the active mask of the panel when the caller gives one.
+ 2. For a folding statistic, take `amsk` when the caller gives one. Otherwise read the active mask of the panel with [`panel_moment_masks`](@ref), and orient it as `X` is oriented.
  3. Compute the expected return of `X` under that mask.
 
 # Arguments
@@ -1324,21 +1324,21 @@ A folding statistic reads the active mask, so this method replaces the reduce-an
 """
 function Statistics.mean(me::PriceLevelExpectedReturns, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1,
-                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    if !folds(me.alg)
-        cmsk, Xc = coverage_reduction(X, pnl; dims = dims, active_mask = active_mask)
+                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    if !folds(me.stat)
+        cmsk, Xc = coverage_reduction(X, pnl; dims = dims, amsk = amsk)
         return expand_moment(Statistics.mean(me, Xc; dims = dims, kwargs...), cmsk, dims)
     end
     # A panel's masks are `observations × assets` whatever `dims` says, and the mask-aware
     # verb reads a mask shaped as `X` is, so a transposed sample takes a transposed mask. A
     # mask the caller gives as a keyword is shaped as `X` already, and it takes the place of
     # the panel's (see [`coverage_mask_source`](@ref)).
-    active_mask = if isnothing(active_mask)
+    amsk = if isnothing(amsk)
         first(dims_oriented(dims, panel_moment_masks(pnl)...))
     else
-        active_mask
+        amsk
     end
-    return Statistics.mean(me, X; dims = dims, active_mask = active_mask, kwargs...)
+    return Statistics.mean(me, X; dims = dims, amsk = amsk, kwargs...)
 end
 """
     Statistics.mean(me::PriceLevelExpectedReturns; kwargs...)
@@ -1388,9 +1388,9 @@ function assert_folding_statistic(alg::AbstractPriceLevelStatistic)::Nothing
 end
 """
     partial_fit!(me::PriceLevelExpectedReturns, x::VecNum;
-                 active_mask::Option{<:AbstractVector{<:Bool}} = nothing, kwargs...)
+                 amsk::Option{<:AbstractVector{<:Bool}} = nothing, kwargs...)
     partial_fit!(me::PriceLevelExpectedReturns, X::MatNum; dims::Int = 1,
-                 active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                 amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
 
 Folds one row of returns, or a block of rows in order, into the state that a folding statistic carries.
 
@@ -1411,13 +1411,13 @@ The first row seeds the state, and the fold resets an asset that the active mask
   - `x`: One row of returns, one entry per asset.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: The active mask of the Asset Panel at this row, or over the block, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel at this row, or over the block, or `nothing`.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
-  - `me.alg` folds. An `ArgumentError` is thrown otherwise, through [`assert_folding_statistic`](@ref).
-  - If `active_mask` is not `nothing`, it holds one entry per asset. A `DimensionMismatch` is thrown otherwise.
+  - `me.stat` folds. An `ArgumentError` is thrown otherwise, through [`assert_folding_statistic`](@ref).
+  - If `amsk` is not `nothing`, it holds one entry per asset. A `DimensionMismatch` is thrown otherwise.
   - $(val_dict[:dims])
 
 # Returns
@@ -1435,24 +1435,24 @@ The first row seeds the state, and the fold resets an asset that the active mask
 """
 function partial_fit!(me::PriceLevelExpectedReturns{<:Any,
                                                     <:Option{<:PriceLevelForecastState}},
-                      x::VecNum; active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+                      x::VecNum; amsk::Option{<:AbstractVector{<:Bool}} = nothing,
                       kwargs...)
-    assert_folding_statistic(me.alg)
-    @argcheck(isnothing(active_mask) || length(active_mask) == length(x),
-              DimensionMismatch("the active mask must have one entry per asset, but the row has $(length(x)) entries and the mask has $(length(active_mask))."))
+    assert_folding_statistic(me.stat)
+    @argcheck(isnothing(amsk) || length(amsk) == length(x),
+              DimensionMismatch("the active mask must have one entry per asset, but the row has $(length(x)) entries and the mask has $(length(amsk))."))
     state = me.cache
     finite = isfinite.(x)
-    active = isnothing(active_mask) ? finite : collect(active_mask)
+    active = isnothing(amsk) ? finite : collect(amsk)
     valid = finite .& active
     xr = ifelse.(valid, one(eltype(x)) .+ x, one(eltype(x)))
-    hist = push_memory(me.alg, isnothing(state) ? nothing : state.hist, xr)
+    hist = push_memory(me.stat, isnothing(state) ? nothing : state.hist, xr)
     if !isnothing(hist) && !all(active)
         hist[:, .!active] .= one(eltype(hist))
     end
     nu = isnothing(state) ? zeros(Int, length(x)) : state.nu
-    cold = cold_statistic(me.alg, xr)
+    cold = cold_statistic(me.stat, xr)
     prev = isnothing(state) ? cold : ifelse.(active .& .!iszero.(nu), state.stat, cold)
-    stat = fold_active(me.alg, prev, hist, xr, active)
+    stat = fold_active(me.stat, prev, hist, xr, active)
     n = isnothing(state) ? 0 : state.n
     state = PriceLevelForecastState(n + 1, ifelse.(active, nu .+ valid, zero(eltype(nu))),
                                     stat, hist)
@@ -1461,13 +1461,13 @@ end
 function partial_fit!(me::PriceLevelExpectedReturns{<:Any,
                                                     <:Option{<:PriceLevelForecastState}},
                       X::MatNum; dims::Int = 1,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    X, active_mask = dims_oriented(dims, X, active_mask)
+                      amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    X, amsk = dims_oriented(dims, X, amsk)
     for i in axes(X, 1)
-        me = partial_fit!(me, view(X, i, :); active_mask = if isnothing(active_mask)
+        me = partial_fit!(me, view(X, i, :); amsk = if isnothing(amsk)
                               nothing
                           else
-                              view(active_mask, i, :)
+                              view(amsk, i, :)
                           end, kwargs...)
     end
     return me
@@ -1475,12 +1475,12 @@ end
 # A folding statistic is an exact recursion over price relatives, so the estimator folds
 # exactly when its statistic does (see [`supports_partial_fit`](@ref)).
 function supports_partial_fit(me::PriceLevelExpectedReturns)
-    return folds(me.alg)
+    return folds(me.stat)
 end
 # A folding statistic reads the active mask, and a windowed one reduces to the Coverage
 # Universe of its window (see [`reads_active_mask`](@ref)).
 function reads_active_mask(me::PriceLevelExpectedReturns)
-    return folds(me.alg)
+    return folds(me.stat)
 end
 export PriceLevelExpectedReturns, MovingAverage, ExponentialMovingAverage, SpatialMedian,
        WindowPeak, LaggedPrice, ReweightedPriceRelative

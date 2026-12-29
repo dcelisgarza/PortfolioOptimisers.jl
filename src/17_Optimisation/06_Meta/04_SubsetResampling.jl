@@ -7,7 +7,7 @@ A subtype draws random subsets of the assets, solves one base optimiser on each 
 
 # Related
 
-  - [`NonFiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationEstimator`](@ref)
   - [`SubsetResampling`](@ref)
   - [`SubsetResamplingResult`](@ref)
 
@@ -15,14 +15,14 @@ A subtype draws random subsets of the assets, solves one base optimiser on each 
 
   - $(ref_dict[:shen2017]) Abstract.
 """
-abstract type BaseSubsetResamplingOptimisationEstimator <:
-              NonFiniteAllocationOptimisationEstimator end
+abstract type AbstractBaseSubsetResamplingOptimisationEstimator <:
+              AbstractNonFiniteAllocationOptimisationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Result of a [`SubsetResampling`](@ref) optimisation.
 
-`ress[m]` is the result of the subset whose asset indices are `idx[:, m]`. `w` is the average of the subset weights over all the assets, after the weight finaliser. The average is the last step of Algorithm 1 of [shen2017](@cite).
+`res[m]` is the result of the subset whose asset indices are `idx[:, m]`. `w` is the average of the subset weights over all the assets, after the weight finaliser. The average is the last step of Algorithm 1 of [shen2017](@cite).
 
 `idx`, `pr`, `wb` and `fees` are on the universe that the subsets come from. When `imsk` is not `nothing`, this universe is the investable universe. `w` is on the full asset universe.
 
@@ -36,7 +36,7 @@ $(DocStringExtensions.FIELDS)
         pr::Option{<:AbstractPriorResult},
         wb::Option{<:WeightBounds},
         fees::Option{<:Fees},
-        ress::AbstractVector{<:NonFiniteAllocationOptimisationResult},
+        res::AbstractVector{<:AbstractNonFiniteAllocationOptimisationResult},
         idx::MatNum,
         retcode::OptRetCode_VecOptRetCode,
         w::VecNum_VecVecNum,
@@ -45,12 +45,12 @@ $(DocStringExtensions.FIELDS)
         fb::Option{<:OptE_Opt_FbChain}
     ) -> SubsetResamplingResult
 
-Keywords correspond to the struct's fields. The keyword constructor expands `w` onto the full asset universe with [`expand_investable_weights`](@ref), and [`_optimise`](@ref) calls it. The positional constructor does not expand `w`. [`set_retcode`](@ref) and [`factory`](@ref) call it, because their `w` is already on the full asset universe.
+Keywords correspond to the struct's fields. The keyword constructor expands `w` onto the full asset universe with [`expand_investable_weights`](@ref), and [`optimise_once`](@ref) calls it. The positional constructor does not expand `w`. [`set_retcode`](@ref) and [`factory`](@ref) call it, because their `w` is already on the full asset universe.
 
 # Related
 
   - [`SubsetResampling`](@ref)
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
   - [`subset_resampling_finaliser`](@ref)
   - [`expand_investable_weights`](@ref)
 
@@ -58,7 +58,7 @@ Keywords correspond to the struct's fields. The keyword constructor expands `w` 
 
   - $(ref_dict[:shen2017]) Algorithm 1.
 """
-@concrete struct SubsetResamplingResult <: NonJuMPOptimisationResult
+@concrete struct SubsetResamplingResult <: AbstractNonJuMPOptimisationResult
     """
     $(field_dict[:pr])
     """
@@ -74,7 +74,7 @@ Keywords correspond to the struct's fields. The keyword constructor expands `w` 
     """
     Optimisation result of each asset subset, one entry for each subset, in the column order of `idx`.
     """
-    ress
+    res
     """
     Asset indices of the subsets, one column for each subset and one row for each asset of a subset. When `imsk` is not `nothing`, the indices are into the investable universe.
     """
@@ -101,25 +101,25 @@ Keywords correspond to the struct's fields. The keyword constructor expands `w` 
     fb
     function SubsetResamplingResult(pr::Option{<:AbstractPriorResult},
                                     wb::Option{<:WeightBounds}, fees::Option{<:Fees},
-                                    ress::AbstractVector{<:NonFiniteAllocationOptimisationResult},
+                                    res::AbstractVector{<:AbstractNonFiniteAllocationOptimisationResult},
                                     idx::MatNum, retcode::OptRetCode_VecOptRetCode,
                                     w::VecNum_VecVecNum, wl::Option{<:WL_VecWL},
                                     imsk::Option{<:BitVector},
                                     fb::Option{<:OptE_Opt_FbChain})
-        return new{typeof(pr), typeof(wb), typeof(fees), typeof(ress), typeof(idx),
-                   typeof(retcode), typeof(w), typeof(imsk), typeof(fb)}(pr, wb, fees, ress,
+        return new{typeof(pr), typeof(wb), typeof(fees), typeof(res), typeof(idx),
+                   typeof(retcode), typeof(w), typeof(imsk), typeof(fb)}(pr, wb, fees, res,
                                                                          idx, retcode, w,
                                                                          wl, imsk, fb)
     end
 end
 function SubsetResamplingResult(; pr::Option{<:AbstractPriorResult},
                                 wb::Option{<:WeightBounds}, fees::Option{<:Fees},
-                                ress::AbstractVector{<:NonFiniteAllocationOptimisationResult},
+                                res::AbstractVector{<:AbstractNonFiniteAllocationOptimisationResult},
                                 idx::MatNum, retcode::OptRetCode_VecOptRetCode,
                                 w::VecNum_VecVecNum, wl::Option{<:WL_VecWL} = nothing,
                                 imsk::Option{<:BitVector} = nothing,
                                 fb::Option{<:OptE_Opt_FbChain})::SubsetResamplingResult
-    return SubsetResamplingResult(pr, wb, fees, ress, idx, retcode,
+    return SubsetResamplingResult(pr, wb, fees, res, idx, retcode,
                                   expand_investable_weights(imsk, w),
                                   expand_investable_weights(imsk, wl), imsk, fb)
 end
@@ -151,7 +151,7 @@ On an efficient frontier the result has one return code for each point, so a fai
   - [`SubsetResamplingResult`](@ref)
 """
 function set_retcode(res::SubsetResamplingResult, retcode::OptRetCode_VecOptRetCode)
-    return SubsetResamplingResult(res.pr, res.wb, res.fees, res.ress, res.idx, retcode,
+    return SubsetResamplingResult(res.pr, res.wb, res.fees, res.res, res.idx, retcode,
                                   res.w, res.wl, res.imsk, res.fb)
 end
 """
@@ -169,7 +169,7 @@ Rebuild a [`SubsetResamplingResult`](@ref) with the fallback chain `fb`.
 function factory(sr::SubsetResamplingResult, fb::Option{<:OptE_Opt_FbChain})
     # The positional constructor, because `sr.w` is already on the full asset universe: the
     # keyword one expands, and a second pass over an expanded vector is a length error.
-    return SubsetResamplingResult(sr.pr, sr.wb, sr.fees, sr.ress, sr.idx, sr.retcode, sr.w,
+    return SubsetResamplingResult(sr.pr, sr.wb, sr.fees, sr.res, sr.idx, sr.retcode, sr.w,
                                   sr.wl, sr.imsk, fb)
 end
 """
@@ -224,14 +224,14 @@ PowerSubsetSize
 # Related
 
   - [`SubsetResampling`](@ref)
-  - [`SubsetSizeEstimator`](@ref)
+  - [`AbstractSubsetSizeEstimator`](@ref)
   - [`get_subset_size`](@ref)
 
 # References
 
   - $(ref_dict[:shen2017]) Page 1520, Figure 1 on page 1521, and the note of Table 2 on page 1522.
 """
-@concrete struct PowerSubsetSize <: SubsetSizeEstimator
+@concrete struct PowerSubsetSize <: AbstractSubsetSizeEstimator
     """
     The exponent ``p`` of the number of assets.
     """
@@ -312,7 +312,7 @@ $(DocStringExtensions.FIELDS)
         fees::TD_Option{<:FeesE_Fees} = nothing,
         sets::TD_Option{<:UniverseSets} = nothing,
         opt::OptE_TD,
-        wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+        wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
         min_solved::TD{<:Real_CountFraction} = FractionOf(1),
         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
         subset_size::TD{<:SubsetSizeE} = PowerSubsetSize(),
@@ -380,7 +380,7 @@ $(val_dict[:count_fraction_grid])
 
   - [`optimise`](@ref)
   - [`SubsetResamplingResult`](@ref)
-  - [`BaseSubsetResamplingOptimisationEstimator`](@ref)
+  - [`AbstractBaseSubsetResamplingOptimisationEstimator`](@ref)
   - [`MeanRisk`](@ref)
   - [`factory`](@ref)
   - [`port_opt_view`](@ref)
@@ -392,7 +392,8 @@ $(val_dict[:count_fraction_grid])
 
   - $(ref_dict[:shen2017]) Algorithm 1.
 """
-@propagatable @concrete struct SubsetResampling <: BaseSubsetResamplingOptimisationEstimator
+@propagatable @concrete struct SubsetResampling <:
+                               AbstractBaseSubsetResamplingOptimisationEstimator
     """
     $(field_dict[:pe])
     """
@@ -460,7 +461,7 @@ $(val_dict[:count_fraction_grid])
     function SubsetResampling(pe::Onl{<:TD{<:PrE_Pr}}, wb::TD_Option{<:WbE_Wb},
                               fees::TD_Option{<:FeesE_Fees},
                               sets::TD_Option{<:UniverseSets}, opt::OptE_TD,
-                              wf::TD{<:WeightFinaliser},
+                              wf::TD{<:AbstractWeightFinaliser},
                               min_solved::TD{<:Real_CountFraction},
                               ex::FLoops.Transducers.Executor,
                               subset_size::TD{<:SubsetSizeE},
@@ -503,7 +504,7 @@ function SubsetResampling(; pe::Onl{<:TD{<:PrE_Pr}} = EmpiricalPrior(),
                           wb::TD_Option{<:WbE_Wb} = nothing,
                           fees::TD_Option{<:FeesE_Fees} = nothing,
                           sets::TD_Option{<:UniverseSets} = nothing, opt::OptE_TD,
-                          wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+                          wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
                           min_solved::TD{<:Real_CountFraction} = FractionOf(1),
                           ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                           subset_size::TD{<:SubsetSizeE} = PowerSubsetSize(),
@@ -663,7 +664,7 @@ function non_investable_universe(sr::SubsetResampling, ni::VecStr)::SubsetResamp
     return rebuild_struct(sr, (; sets = non_investable_sets(sr.sets, ni)))
 end
 """
-    subset_resampling_retcode(resi_retcodes::VecOptRetCode, retcode::OptimisationReturnCode,
+    subset_resampling_retcode(resi_retcodes::VecOptRetCode, retcode::AbstractOptimisationReturnCode,
                               partial::Bool)
 
 Combine the return codes of the subset optimisations with the return code of the weight finaliser.
@@ -682,7 +683,7 @@ Combine the return codes of the subset optimisations with the return code of the
 
 # Returns
 
-  - `retcode::OptimisationReturnCode`: `retcode`, or the code of step 3.
+  - `retcode::AbstractOptimisationReturnCode`: `retcode`, or the code of step 3.
 
 # Related
 
@@ -690,7 +691,7 @@ Combine the return codes of the subset optimisations with the return code of the
   - [`SubsetResampling`](@ref)
 """
 function subset_resampling_retcode(resi_retcodes::VecOptRetCode,
-                                   retcode::OptimisationReturnCode, partial::Bool)
+                                   retcode::AbstractOptimisationReturnCode, partial::Bool)
     resi_flag = !all(any_solved, resi_retcodes)
     wb_flag = !any_solved(retcode)
     if !(resi_flag || wb_flag)
@@ -712,12 +713,12 @@ function subset_resampling_retcode(resi_retcodes::VecOptRetCode,
 end
 """
     subset_resampling_finaliser(N::Integer, n_subsets::Integer, asset_idx::MatNum,
-                                wb::WeightBounds, wf::WeightFinaliser,
+                                wb::WeightBounds, wf::AbstractWeightFinaliser,
                                 min_solved::AbstractCountOrFraction, ress::VecOpt,
                                 j::Integer, ctx::FinaliserContext =
                                      (nothing, nothing, nothing, nothing, false))
     subset_resampling_finaliser(N::Integer, n_subsets::Integer, asset_idx::MatNum,
-                                wb::WeightBounds, wf::WeightFinaliser,
+                                wb::WeightBounds, wf::AbstractWeightFinaliser,
                                 min_solved::AbstractCountOrFraction, ress::VecOpt,
                                 ws::VecVecNum, ctx::FinaliserContext =
                                      (nothing, nothing, nothing, nothing, false))
@@ -747,7 +748,7 @@ The method for a vector of vectors runs the steps once for each point. Its point
   - `n_subsets::Integer`: Number of asset subsets.
   - `asset_idx::MatNum`: Asset indices, one column for each subset.
   - `wb::WeightBounds`: Weight bounds of the finaliser.
-  - `wf::WeightFinaliser`: Weight finaliser that repairs a bounds violation.
+  - `wf::AbstractWeightFinaliser`: Weight finaliser that repairs a bounds violation.
   - `min_solved::AbstractCountOrFraction`: Number of subsets that must solve.
   - `ress::VecOpt`: Subset optimisation results, in the column order of `asset_idx`.
   - `j::Integer`: The point of the efficient frontier, `1` when no subset holds one.
@@ -775,7 +776,7 @@ The method for a vector of vectors runs the steps once for each point. Its point
   - [`member_retcode`](@ref)
 """
 function subset_resampling_finaliser(N::Integer, n_subsets::Integer, asset_idx::MatNum,
-                                     wb::WeightBounds, wf::WeightFinaliser,
+                                     wb::WeightBounds, wf::AbstractWeightFinaliser,
                                      min_solved::AbstractCountOrFraction, ress::VecOpt,
                                      j::Integer,
                                      ctx::FinaliserContext = (nothing, nothing, nothing,
@@ -801,7 +802,7 @@ function subset_resampling_finaliser(N::Integer, n_subsets::Integer, asset_idx::
     return subset_resampling_retcode(resi_retcodes, retcode, any(dropped)), w, dropped, wl
 end
 function subset_resampling_finaliser(N::Integer, n_subsets::Integer, asset_idx::MatNum,
-                                     wb::WeightBounds, wf::WeightFinaliser,
+                                     wb::WeightBounds, wf::AbstractWeightFinaliser,
                                      min_solved::AbstractCountOrFraction, ress::VecOpt,
                                      ws::VecVecNum,
                                      ctx::FinaliserContext = (nothing, nothing, nothing,
@@ -830,7 +831,7 @@ Run the subset resampling optimisation, and return the averaged portfolio.
  4. Reduce `pr`, `sr` and `rd` to the investable universe with [`investable_reduction`](@ref), giving `rdr`. `N` is the number of investable assets.
  5. Resolve `subset_size` and `n_subsets` on `pr` with [`get_subset_size`](@ref) and [`get_n_subsets`](@ref).
  6. Draw the subsets with [`sample_unique_assets`](@ref), giving `asset_idx`. The subsets are distinct.
- 7. For each column of `asset_idx`, view `sr.opt` and `rdr` on the subset with [`port_opt_view`](@ref) and optimise the view, giving `ress`. The loop runs on the executor `sr.ex`.
+ 7. For each column of `asset_idx`, view `sr.opt` and `rdr` on the subset with [`port_opt_view`](@ref) and optimise the view, giving `res`. The loop runs on the executor `sr.ex`.
  8. Build the weight bounds `wb` over the ``N`` assets with [`weight_bounds_constraints`](@ref).
  9. Average and finalise the subset weights with [`subset_resampling_finaliser`](@ref), giving `retcode`, `w` and the levels `wl`. The first subset result that holds an efficient frontier selects its frontier method. Name the subsets that the average drops in one warning.
 10. Return a [`SubsetResamplingResult`](@ref). Its keyword constructor expands `w` onto the full asset universe.
@@ -858,9 +859,9 @@ Run the subset resampling optimisation, and return the averaged portfolio.
   - [`subset_resampling_finaliser`](@ref)
   - [`optimise`](@ref)
 """
-function _optimise(sr::SubsetResampling, rd::Option{<:ReturnsResult};
-                   str_names::Bool = false, save::Bool = true,
-                   rmsk::Option{BitVector} = nothing, kwargs...)
+function optimise_once(sr::SubsetResampling, rd::Option{<:ReturnsResult};
+                       str_names::Bool = false, save::Bool = true,
+                       rmsk::Option{BitVector} = nothing, kwargs...)
     sr = reset_time_dependent_estimator(sr)
     pr = prior(sr.pe, rd)
     # A weight and a fee take the element type of the returns.
@@ -891,10 +892,10 @@ function _optimise(sr::SubsetResampling, rd::Option{<:ReturnsResult};
     _, pr, sr, rdr = investable_reduction(pr, sr, rd, imsk)
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rdr, sr.strict)
     if rwf isa DistanceReaderRefusalError
-        return _optimise(rebuild_struct(sr0, (; pe = pr0)), rd; str_names = str_names,
-                         save = save,
-                         rmsk = distance_reader_refusal_mask(rwf, imsk, rd, sr0.strict),
-                         kwargs...)
+        return optimise_once(rebuild_struct(sr0, (; pe = pr0)), rd; str_names = str_names,
+                             save = save,
+                             rmsk = distance_reader_refusal_mask(rwf, imsk, rd, sr0.strict),
+                             kwargs...)
     end
     X = pr.X
     N = size(X, 2)
@@ -904,7 +905,7 @@ function _optimise(sr::SubsetResampling, rd::Option{<:ReturnsResult};
     asset_idx = sample_unique_assets(N, subset_size, n_subsets; max_comb = max_comb,
                                      rng = rng, seed = seed)
     opt = sr.opt
-    ress = Vector{NonFiniteAllocationOptimisationResult}(undef, n_subsets)
+    ress = Vector{AbstractNonFiniteAllocationOptimisationResult}(undef, n_subsets)
     FLoops.@floop sr.ex for i in 1:n_subsets
         idx = view(asset_idx, :, i)
         opti = port_opt_view(opt, idx, X)
@@ -922,13 +923,13 @@ function _optimise(sr::SubsetResampling, rd::Option{<:ReturnsResult};
                                                           (pr, rdr, sr.sets, fees,
                                                            sr.strict))
     warn_dropped_sub_portfolios(dropped)
-    return SubsetResamplingResult(; pr = pr, wb = wb, fees = fees, ress = ress,
+    return SubsetResamplingResult(; pr = pr, wb = wb, fees = fees, res = ress,
                                   idx = asset_idx, retcode = retcode, w = w, wl = wl,
                                   imsk = imsk, fb = nothing)
 end
 """
     group_frames(opt::NestedClustered) -> ReturnsFrames
-    group_frames(opt::Union{BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator}) -> ReturnsFrames
+    group_frames(opt::Union{AbstractBaseStackingOptimisationEstimator, AbstractBaseSubsetResamplingOptimisationEstimator}) -> ReturnsFrames
 
 Walk the readers of a meta-optimiser, for the warning of a forgotten raw reader and the gap rule of the head.
 
@@ -951,8 +952,8 @@ The group of a meta-optimiser is the head and every reader in its own slots: the
 function group_frames(opt::NestedClustered)
     return field_frames(opt, "", refits_regression(opt.pe))
 end
-function group_frames(opt::Union{BaseStackingOptimisationEstimator,
-                                 BaseSubsetResamplingOptimisationEstimator})
+function group_frames(opt::Union{AbstractBaseStackingOptimisationEstimator,
+                                 AbstractBaseSubsetResamplingOptimisationEstimator})
     return field_frames(opt, "", refits_regression(opt.pe))
 end
 

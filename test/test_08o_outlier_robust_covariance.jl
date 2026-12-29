@@ -30,9 +30,9 @@ struct HullUserMean <: POR.AbstractExpectedReturnsEstimator end
 function Statistics.mean(::HullUserMean, X::AbstractMatrix; dims::Int = 1, kwargs...)
     return Statistics.mean(X; dims = dims)
 end
-struct HullUserWeights <: POR.DynamicAbstractWeights end
+struct HullUserWeights <: POR.AbstractDynamicWeights end
 # Dynamic weights that resolve to equal weights, to compare with the static `Weights(ones(n))`.
-struct HullOnesWeights <: POR.DynamicAbstractWeights end
+struct HullOnesWeights <: POR.AbstractDynamicWeights end
 function POR.get_observation_weights(::HullOnesWeights, X::POR.MatNum; dims::Int = 1,
                                      kwargs...)
     return StatsBase.Weights(ones(size(X, dims)))
@@ -334,7 +334,7 @@ end
         end
         @test_throws cause cov(Covariance(; ce = mcd), permutedims(X[1:8, :]); dims = 2)
         # The limit of `me` comes first, as the fit reads the centre first.
-        bop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+        bop = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya())
         @test startswith(POR.fit_rows_message(Covariance(; me = bop, ce = mcd), X[1:8, :]),
                          "the Bodnar-Okhrin-Parolya coefficients")
         # A median centre off the hull reads the limit of a fixed centre off it, also
@@ -349,13 +349,14 @@ end
             @test all(isfinite, mpr.sigma)
         end
         # A `Covariance` inside a `Covariance` fits its inner estimator at the outer centre,
-        # which wins over its own `me`: under `FullMoment` the outer centre decides the limit,
-        # and under `SemiMoment` the centre zero of the clipped returns lies off their hull.
+        # which wins over its own `me`: under `FullDeviation` the outer centre decides the limit,
+        # and under `DownsideDeviation` the centre zero of the clipped returns lies off their hull.
         for (ce, refused) in ((Covariance(; ce = Covariance(; ce = mcd)), true),
                               (Covariance(; ce = Covariance(; me = med, ce = mcd)), true),
                               (Covariance(; ce = PortfolioOptimisersCovariance(; ce = Covariance(; ce = mcd))),
                                true), (Covariance(; me = med, ce = Covariance(; ce = mcd)), false),
-                              (Covariance(; ce = Covariance(; alg = SemiMoment(), ce = mcd)), false))
+                              (Covariance(; ce = Covariance(; deviation = DownsideDeviation(), ce = mcd)),
+                               false))
             @test isnothing(POR.fit_rows_message(ce, X[1:8, :])) == !refused
             if refused
                 @test_throws cause cov(ce, X[1:8, :])
@@ -380,14 +381,15 @@ end
             @test POR.prices_no_asset(wpr)
         end
         @test isnothing(POR.fit_rows_message(Covariance(; w = wz, ce = mcd), W))
-        # A `mean` of the caller and the clipped returns of `SemiMoment` are not decided by the
+        # A `mean` of the caller and the clipped returns of `DownsideDeviation` are not decided by the
         # types. Dynamic weights give a weighted mean, which lies in the hull.
         @test !POR.covariance_centre_off_hull(Covariance(), nothing)
         @test POR.covariance_centre_off_hull(Covariance(), zeros(8))
         @test !POR.covariance_centre_off_hull(Covariance(; w = HullUserWeights()), nothing)
-        @test POR.covariance_centre_off_hull(Covariance(; alg = SemiMoment()), nothing)
-        @test isnothing(POR.fit_rows_message(Covariance(; alg = SemiMoment(), ce = mcd),
-                                             X[1:8, :]))
+        @test POR.covariance_centre_off_hull(Covariance(; deviation = DownsideDeviation()),
+                                             nothing)
+        @test isnothing(POR.fit_rows_message(Covariance(; deviation = DownsideDeviation(),
+                                                        ce = mcd), X[1:8, :]))
         @test_throws SingularFitError cov(Covariance(; ce = mcd), X[1:8, :];
                                           mean = vec(mean(X[1:8, :]; dims = 1)))
         # The check reads a robust estimator alone, and a centre off the hull reads nothing.
@@ -444,7 +446,7 @@ end
             end
             # The bound of a Tyler intensity about such a centre is the one of the joint fit.
             tce = TylerCovariance(; me = rob,
-                                  shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                  shr = TylerShrinkage(; form = PenalisedShrinkage(),
                                                        intensity = 0.1))
             @test_throws "needs an intensity above 0.1666" cov(tce, X[1:6, :])
             tpr = @test_logs((:warn, r"prices no asset of the window.*intensity above"),
@@ -457,7 +459,7 @@ end
         fix = RobustExpectedReturns(;
                                     ce = TylerCovariance(;
                                                          shr = TylerShrinkage(;
-                                                                              alg = PenalisedShrinkage(),
+                                                                              form = PenalisedShrinkage(),
                                                                               intensity = ConditionNumberIntensity(;
                                                                                                                    joint_fit = FixPilotCentre()))))
         F = randn(StableRNG(11), 40, 6)[1:6, :]
@@ -476,13 +478,13 @@ end
         end
     end
     @testset "A number as the centre of a robust fit" begin
-        # The `SemiMoment` arm of a `Covariance` fits its inner estimator over the clipped
+        # The `DownsideDeviation` arm of a `Covariance` fits its inner estimator over the clipped
         # returns at the centre zero, a number, as `StatsBase` reads it (#2692).
         Z = randn(StableRNG(4), 60, 4)
         D = min.(Z .- mean(Z; dims = 1), 0)
         for ce in (MinimumCovarianceDeterminant(), TylerCovariance(), SCovariance(),
                    MMCovariance())
-            semi = cov(Covariance(; alg = SemiMoment(), ce = ce), Z)
+            semi = cov(Covariance(; deviation = DownsideDeviation(), ce = ce), Z)
             @test isposdef(semi)
             @test semi ≈ cov(ce, D; mean = zeros(4))
             @test cov(ce, Z; mean = 0) ≈ cov(ce, Z; mean = zeros(4))
@@ -536,7 +538,7 @@ end
                    MinimumCovarianceDeterminant(; rw = nothing), TylerCovariance())
             r = StatsAPI.fit(ce, X)
             @test relerr(r.sigma, S) < min(0.3, relerr(cov(X), S) / 3)
-            @test bad ⊆ findall(r.outlier)
+            @test bad ⊆ findall(r.outliers)
             @test cov(ce, X) == r.sigma
             @test cor(ce, X) ≈ cov2cor(r.sigma)
             @test vec(var(ce, X)) ≈ diag(r.sigma)
@@ -637,18 +639,18 @@ end
     end
     @testset "The count of the concentration steps (#2756)" begin
         X, = robust_test_sample(StableRNG(7), 250, 8; nbad = 25, shift = 5)
-        @test MinimumCovarianceDeterminant().iters == 200
+        @test MinimumCovarianceDeterminant().max_iters == 200
         # The cases that the count reaches: each search, and a shrinkage.
-        msg = r"concentration steps .* did not converge in 1 steps, the field `iters` of `MinimumCovarianceDeterminant`"
+        msg = r"concentration steps .* did not converge in 1 steps, the field `max_iters` of `MinimumCovarianceDeterminant`"
         for kw in ((;), (; alg = FastMCD(; seed = 1, n_starts = 20, n_csteps = 1)),
                    (; shr = MinimumCovarianceDeterminantShrinkage()))
             full = @test_logs StatsAPI.fit(MinimumCovarianceDeterminant(; kw...), X)
             few = @test_logs (:warn, msg) StatsAPI.fit(MinimumCovarianceDeterminant(;
-                                                                                    iters = 1,
+                                                                                    max_iters = 1,
                                                                                     kw...),
                                                        X)
             # A count above the steps that the search does changes nothing.
-            @test StatsAPI.fit(MinimumCovarianceDeterminant(; iters = 50, kw...), X).sigma ==
+            @test StatsAPI.fit(MinimumCovarianceDeterminant(; max_iters = 50, kw...), X).sigma ==
                   full.sigma
             @test few.sigma != full.sigma || haskey(kw, :shr)
         end
@@ -658,32 +660,33 @@ end
         starts = POR.mcd_starts(DetMCD(), Z, h, false, nothing)
         runs = [POR.mcd_csteps(Z, s, h, false, nothing, 1, nothing, PivotShareTest())
                 for s in starts]
-        raw = @test_logs (:warn, msg) StatsAPI.fit(MinimumCovarianceDeterminant(; iters = 1,
+        raw = @test_logs (:warn, msg) StatsAPI.fit(MinimumCovarianceDeterminant(;
+                                                                                max_iters = 1,
                                                                                 rw = nothing),
                                                    X)
         @test findall(isone, raw.w) == runs[argmin(map(r -> r[2], runs))][1]
         # A schedule that no fold resolves reads the default, so this fit does not warn.
         td = @test_logs StatsAPI.fit(MinimumCovarianceDeterminant(;
-                                                                  iters = TimeDependent([1])),
+                                                                  max_iters = TimeDependent([1])),
                                      X)
         @test td.sigma == StatsAPI.fit(MinimumCovarianceDeterminant(), X).sigma
         # One asset and a subset of every observation take no concentration step.
-        @test_logs StatsAPI.fit(MinimumCovarianceDeterminant(; iters = 1), X[:, 1:1])
-        @test_logs StatsAPI.fit(MinimumCovarianceDeterminant(; iters = 1, alpha = 1), X)
+        @test_logs StatsAPI.fit(MinimumCovarianceDeterminant(; max_iters = 1), X[:, 1:1])
+        @test_logs StatsAPI.fit(MinimumCovarianceDeterminant(; max_iters = 1, alpha = 1), X)
         # The M-step of the reweighting has its own count.
-        bq = MinimumCovarianceDeterminant(; iters = 1, rw = BisquareReweighting())
+        bq = MinimumCovarianceDeterminant(; max_iters = 1, rw = BisquareReweighting())
         @test_logs (:warn, msg) StatsAPI.fit(bq, X)
-        bq = MinimumCovarianceDeterminant(; rw = BisquareReweighting(; iters = 1))
-        @test_logs (:warn, r"in 1 steps, the field `iters` of `BisquareReweighting`") StatsAPI.fit(bq,
-                                                                                                   X)
+        bq = MinimumCovarianceDeterminant(; rw = BisquareReweighting(; max_iters = 1))
+        @test_logs (:warn, r"in 1 steps, the field `max_iters` of `BisquareReweighting`") StatsAPI.fit(bq,
+                                                                                                       X)
         # A rebuild keeps the count.
-        ce = MinimumCovarianceDeterminant(; iters = 7, me = MedianExpectedReturns())
+        ce = MinimumCovarianceDeterminant(; max_iters = 7, me = MedianExpectedReturns())
         w = eweights(1:250, 0.05)
-        @test POR.factory(ce, w).iters == 7
-        @test POR.port_opt_view(ce, 1:2).iters == 7
-        @test POR.update_online_estimator(Online(ce)).iters == 7
-        @test_throws DomainError MinimumCovarianceDeterminant(; iters = 0)
-        @test_throws TypeError MinimumCovarianceDeterminant(; iters = 1.5)
+        @test POR.factory(ce, w).max_iters == 7
+        @test POR.port_opt_view(ce, 1:2).max_iters == 7
+        @test POR.update_online_estimator(Online(ce)).max_iters == 7
+        @test_throws DomainError MinimumCovarianceDeterminant(; max_iters = 0)
+        @test_throws TypeError MinimumCovarianceDeterminant(; max_iters = 1.5)
     end
     @testset "Exact fit" begin
         drop = MinimumCovarianceDeterminant(; exact_fit = DropExactFit())
@@ -894,8 +897,8 @@ end
             @test isfinite.(r.d2) == zero4
             D = X[zero4, :] .- transpose(r.mu)
             @test r.d2[zero4] ≈ vec(sum((D * pinv(r.sigma)) .* D; dims = 2)) rtol = 1e-8
-            @test r.outlier[.!zero4] == trues(count(!, zero4))
-            @test r.outlier[zero4] ==
+            @test r.outliers[.!zero4] == trues(count(!, zero4))
+            @test r.outliers[zero4] ==
                   (r.d2[zero4] .> quantile(POR.Distributions.Chisq(p - 1), 0.975))
             # The consistency factor reads the rank `p - 1` of the fit, in the raw fit and in
             # the reweighting step (#2643). The raw fit reads the share of the days on the
@@ -947,8 +950,8 @@ end
             rz = @test_logs (:warn, r"exact fit") match_mode = :any StatsAPI.fit(ce, X)
             @test size(rz.hyperplane.normal) == (p, 1)
             @test isfinite.(rz.d2) == zero4
-            @test all(rz.outlier[.!zero4])
-            @test rz.outlier[zero4] ==
+            @test all(rz.outliers[.!zero4])
+            @test rz.outliers[zero4] ==
                   POR.robust_outliers(rz.intensity, rz.d2[zero4], p - 1, ce.q)
         end
         # Two assets of a zero return on the same days give two hyperplanes. The search first
@@ -985,7 +988,7 @@ end
         @test r1.sigma == zeros(1, 1)
         @test abs.(r1.hyperplane.normal) == ones(1, 1)
         @test r1.d2 == ifelse.(zero4, 0.0, Inf)
-        @test r1.outlier == .!zero4
+        @test r1.outliers == .!zero4
         @test count(r1.w .> 0) == hx
         # A hyperplane that is no axis, the subset of every observation: `alpha = 1`.
         rng = StableRNG(3)
@@ -1019,7 +1022,7 @@ end
         @test_throws DimensionMismatch RobustCovarianceResult(; mu = [0.0],
                                                               sigma = ones(1, 1),
                                                               d2 = [1.0], w = [1.0],
-                                                              outlier = falses(1),
+                                                              outliers = falses(1),
                                                               hyperplane = hp)
         @test isnothing(RobustCovarianceResult([0.0], ones(1, 1), [1.0], [1.0], falses(1),
                                                nothing).hyperplane)
@@ -1168,7 +1171,7 @@ end
         smp = POR.mcd_sample(nothing, X5, nothing)
         h = POR.mcd_subset_size(nothing, 0.5, 120, 4)
         c = POR.mcd_consistency(4, h / 120)
-        idx, = POR.mcd_search(ce5.alg, smp, h, c, ce5.iters, DropExactFit(),
+        idx, = POR.mcd_search(ce5.alg, smp, h, c, ce5.max_iters, DropExactFit(),
                               PivotShareTest())
         @test !isnothing(POR.scatter_cholesky(POR.mcd_subset_fit(smp.Z, idx, false)[2], h))
         @test first(POR.mcd_fit(ce5, smp, idx, c, h / 120, nothing)).w ==
@@ -1179,7 +1182,7 @@ end
         Xo[5, 1] = 1e6
         sub = collect(1:50)
         for (shr, rho) in ((nothing, nothing),
-                           (MinimumCovarianceDeterminantShrinkage(; tgt = ConstantCorrelationTarget(),
+                           (MinimumCovarianceDeterminantShrinkage(; target = ConstantCorrelationTarget(),
                                                                   intensity = 0.3), 0.3))
             so = POR.mcd_sample(shr, Xo, nothing)
             @test so.Y !== so.Z
@@ -1188,7 +1191,7 @@ end
             # The factor is the one of the scatter in the coordinates of the search.
             @test (Co.U * so.scl)' * (Co.U * so.scl) ≈ ro.sigma rtol = 1e-10
             @test ro.mu ≈ vec(mean(Xo[sub, :]; dims = 1)) rtol = 1e-12
-            ref = isnothing(rho) ? cov(Xo[sub, :]) : 0.7 * cov(Xo[sub, :]) + 0.3 * so.tgt
+            ref = isnothing(rho) ? cov(Xo[sub, :]) : 0.7 * cov(Xo[sub, :]) + 0.3 * so.target
             @test ro.sigma ≈ ref rtol = 1e-10
             @test issymmetric(ro.sigma)
         end
@@ -1201,7 +1204,7 @@ end
             shr = if isnothing(tgt)
                 nothing
             else
-                MinimumCovarianceDeterminantShrinkage(; tgt = tgt, intensity = 0.2f0)
+                MinimumCovarianceDeterminantShrinkage(; target = tgt, intensity = 0.2f0)
             end
             r32 = StatsAPI.fit(MinimumCovarianceDeterminant(; shr = shr), X32)
             @test eltype(r32.mu) == Float32
@@ -1218,7 +1221,7 @@ end
         @test issymmetric(r32.sigma)
         @test r32.sigma ≈ StatsAPI.fit(bq32, Float64.(X32)).sigma rtol = 1e-3
         # With a target of `Float32`, each test of an exact fit keeps the search in `Float32`.
-        shr32 = MinimumCovarianceDeterminantShrinkage(; tgt = Diagonal(ones(Float32, 4)),
+        shr32 = MinimumCovarianceDeterminantShrinkage(; target = Diagonal(ones(Float32, 4)),
                                                       intensity = 0.2f0)
         for test in (PivotShareTest(), DeviationRankTest())
             r32 = StatsAPI.fit(MinimumCovarianceDeterminant(; shr = shr32,
@@ -1366,7 +1369,7 @@ end
             Sg = cov(sub) .* (raw.sigma[1, 1] / var(sub[:, 1]))
             rg = POR.bisquare_mstep(BisquareReweighting(), Xg, vec(mean(sub; dims = 1)), Sg,
                                     cholesky(Sg), false, 0.975, nothing, PivotShareTest())
-            @test rc.outlier == rg.outlier
+            @test rc.outliers == rg.outliers
             @test rc.d2 ≈ rg.d2 rtol = 1e-5
             # A fixed centre stays at its value.
             @test StatsAPI.fit(ce, Xc; mean = [0.1 0.2 0.1]).mu == [0.1, 0.2, 0.1]
@@ -1409,7 +1412,7 @@ end
         T = Diagonal([2.0, 3.0])
         f, reg = POR.mcd_fit_scale(0.25, 1.5, T)
         @test f === 1.0
-        @test (reg.rho, reg.c, reg.tgt) === (0.25, 1.5, T)
+        @test (reg.rho, reg.c, reg.target) === (0.25, 1.5, T)
     end
     @testset "Outliers of any size" begin
         # A bad tick can be many orders of magnitude larger than a return.
@@ -1594,9 +1597,10 @@ end
         end
         # The weights of a factory call reach `me` of MCD and `w` of Tyler.
         @test POR.show_fields(MinimumCovarianceDeterminant()) ==
-              (:me, :alg, :exact_fit, :exact_fit_test, :iters, :alpha, :shr, :ssc, :rw, :q)
+              (:me, :alg, :exact_fit, :exact_fit_test, :max_iters, :alpha, :shr, :ssc, :rw,
+               :q)
         @test POR.show_fields(TylerCovariance()) ==
-              (:me, :ve, :shr, :share_test, :iters, :w, :q)
+              (:me, :ve, :shr, :share_test, :max_iters, :w, :q)
         w = eweights(1:200, 0.05)
         @test POR.factory(MinimumCovarianceDeterminant(; me = MedianExpectedReturns()),
                           w).me.w === w
@@ -1650,7 +1654,7 @@ end
         robust_grid_sample(n, p) = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1)
                                     for i in 1:n, j in 1:p]
         X = robust_grid_sample(3, 3)
-        pen = TylerShrinkage(; alg = PenalisedShrinkage(), intensity = 0.3)
+        pen = TylerShrinkage(; form = PenalisedShrinkage(), intensity = 0.3)
         ce = TylerCovariance(;
                              me = RobustExpectedReturns(;
                                                         ce = MinimumCovarianceDeterminant()),
@@ -1710,10 +1714,10 @@ end
         @test_throws DimensionMismatch RobustCovarianceResult(; mu = [0.0],
                                                               sigma = ones(2, 2),
                                                               d2 = [1.0], w = [1.0],
-                                                              outlier = BitVector([0]))
+                                                              outliers = BitVector([0]))
         @test_throws DimensionMismatch RobustCovarianceResult(; mu = [0.0],
                                                               sigma = ones(1, 1),
                                                               d2 = [1.0, 2.0], w = [1.0],
-                                                              outlier = BitVector([0]))
+                                                              outliers = BitVector([0]))
     end
 end

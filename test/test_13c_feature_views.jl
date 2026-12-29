@@ -160,7 +160,7 @@ end
         # and a time-varying one keeps every observation this arity never indexes. The
         # kernel stacks the rows its collapse reads (#1064), so a whole-window collapse
         # witnesses the whole window and the default witnesses the last row alone.
-        ri_3 = RecordingDistance(FeatureDistance(; alg = StackObservations()))
+        ri_3 = RecordingDistance(FeatureDistance(; collapse = StackObservations()))
         nco_3 = NestedClustered(; cle = ClustersEstimator(; de = FeatureDistance()),
                                 opti = hrp_of(ri_3), opto = plain_hrp(), ex = seq)
         res_3 = optimise(nco_3, rd_3d)
@@ -239,9 +239,9 @@ end
     @testset "Observation splits slice a time-varying feature matrix" begin
         # A 3-tensor's leading axis is the observations, so every fold owes it the same
         # slice it gives `X`. A static carrier has no observation axis and passes through.
-        for cv in (KFold(; n = 4), IndexWalkForward(80, 40),
+        for cv in (KFold(; n_folds = 4), IndexWalkForward(80, 40),
                    CombinatorialCrossValidation(; n_folds = 5, n_test_folds = 2))
-            ri = RecordingDistance(FeatureDistance(; alg = StackObservations()))
+            ri = RecordingDistance(FeatureDistance(; collapse = StackObservations()))
             pred = cross_val_predict(hrp_of(ri), rd_3d, cv; ex = seq)
             sp = split(cv, rd_3d)
             @test length(ri.seen) == length(sp.train_idx)
@@ -271,7 +271,7 @@ end
         cv = MultipleRandomised(IndexWalkForward(80, 40); rng = StableRNG(11), seed = 7,
                                 n_subsets = 2, subset_size = 5)
         # Time-varying: rows by fold, columns by draw, feature axis untouched.
-        ri = RecordingDistance(FeatureDistance(; alg = StackObservations()))
+        ri = RecordingDistance(FeatureDistance(; collapse = StackObservations()))
         cross_val_predict(hrp_of(ri), rd_3d, cv; ex = seq)
         s3 = split(cv, rd_3d)
         @test length(ri.seen) == length(s3.train_idx)
@@ -303,9 +303,9 @@ end
         # Price-level cross-validation: each fold converts its own window, losing the row
         # the percentage change consumes -- and `Z` must lose exactly that row too.
         prc = PricesResult(; X = TimeArray(tsp, Pv, nx), pnl = matrix_panel(nf, Z3p))
-        ri = RecordingDistance(FeatureDistance(; alg = StackObservations()))
+        ri = RecordingDistance(FeatureDistance(; collapse = StackObservations()))
         pipe = Pipeline(; steps = (PricesToReturns(), hrp_of(ri)))
-        cv = KFold(; n = 3)
+        cv = KFold(; n_folds = 3)
         cross_val_predict(pipe, prc, cv; ex = seq)
         sp = split(cv, prc)
         @test length(ri.seen) == length(sp.train_idx)
@@ -420,15 +420,15 @@ end
 
         # The network source refits per cluster as well, and its outer matrix is the whole
         # universe's.
-        apen = PhylogenyPanel(; pl = NetworkEstimator(; alg = KruskalTree()))
+        apen = PhylogenyPanel(; pl = NetworkEstimator(; graph = KruskalTree()))
         rin = RecordingDistance(FeatureDistance(; ape = apen))
         ron = RecordingDistance(FeatureDistance(; ape = apen))
         resn, clsn = run_nco(rin, ron, rd_plain)
         @test ron.seen[1] ==
-              phylogeny_features(Proximity(), NetworkEstimator(; alg = KruskalTree()), X)
+              phylogeny_features(Proximity(), NetworkEstimator(; graph = KruskalTree()), X)
         @test [size(z) for z in rin.seen] == [(length(cl), length(cl)) for cl in clsn]
         @test all(rin.seen[i] ==
-                  phylogeny_features(Proximity(), NetworkEstimator(; alg = KruskalTree()),
+                  phylogeny_features(Proximity(), NetworkEstimator(; graph = KruskalTree()),
                                      X[:, clsn[i]]) for i in eachindex(clsn))
         @test isapprox(sum(resn.w), 1)
 

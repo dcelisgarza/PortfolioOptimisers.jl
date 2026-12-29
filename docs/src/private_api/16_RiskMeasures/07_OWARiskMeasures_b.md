@@ -1,13 +1,13 @@
 ```@meta
-Description = "OWA risk measures (b), private API of PortfolioOptimisers.jl: OWA_Func_VecNum, OrderedWeightsArrayFormulation, assert_owa_formulation_weights, OWA_RevFunc, …"
+Description = "OWA risk measures (b), private API of PortfolioOptimisers.jl: OWA_Func_VecNum, AbstractOrderedWeightsArrayFormulation, assert_owa_formulation_weights, …"
 ```
 
 # OWA risk measures (b): private API
 
 ```@docs
 OWA_Func_VecNum
-OrderedWeightsArrayFormulation
-assert_owa_formulation_weights(::OrderedWeightsArrayFormulation, ::VecNum)
+AbstractOrderedWeightsArrayFormulation
+assert_owa_formulation_weights(::AbstractOrderedWeightsArrayFormulation, ::VecNum)
 OWA_RevFunc
 OWA_CalOccupant
 odd_even_merge_pass!

@@ -12,9 +12,9 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     DiscreteAllocationResult(;
-        retcode::OptimisationReturnCode,
-        s_retcode::Option{<:OptimisationReturnCode},
-        l_retcode::Option{<:OptimisationReturnCode},
+        retcode::AbstractOptimisationReturnCode,
+        s_retcode::Option{<:AbstractOptimisationReturnCode},
+        l_retcode::Option{<:AbstractOptimisationReturnCode},
         shares::VecNum,
         cost::VecNum,
         w::VecNum,
@@ -30,14 +30,14 @@ Keywords correspond to the struct's fields.
 # Related
 
   - [`DiscreteAllocation`](@ref)
-  - [`FiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractFiniteAllocationOptimisationResult`](@ref)
   - [`GreedyAllocationResult`](@ref)
 
 # References
 
   - $(ref_dict[:martin2021]) Methods, page 3. $(ref_dict[:no_original_source])
 """
-@concrete struct DiscreteAllocationResult <: FiniteAllocationOptimisationResult
+@concrete struct DiscreteAllocationResult <: AbstractFiniteAllocationOptimisationResult
     """
     $(field_dict[:retcode])
     """
@@ -82,9 +82,9 @@ Keywords correspond to the struct's fields.
     $(field_dict[:fb_res])
     """
     fb
-    function DiscreteAllocationResult(retcode::OptimisationReturnCode,
-                                      s_retcode::Option{<:OptimisationReturnCode},
-                                      l_retcode::Option{<:OptimisationReturnCode},
+    function DiscreteAllocationResult(retcode::AbstractOptimisationReturnCode,
+                                      s_retcode::Option{<:AbstractOptimisationReturnCode},
+                                      l_retcode::Option{<:AbstractOptimisationReturnCode},
                                       shares::VecNum, cost::VecNum, w::VecNum, cash::Number,
                                       fees::Number, s_model::Option{<:JuMP.Model},
                                       l_model::Option{<:JuMP.Model},
@@ -95,9 +95,9 @@ Keywords correspond to the struct's fields.
                                                 w, cash, fees, s_model, l_model, fb)
     end
 end
-function DiscreteAllocationResult(; retcode::OptimisationReturnCode,
-                                  s_retcode::Option{<:OptimisationReturnCode},
-                                  l_retcode::Option{<:OptimisationReturnCode},
+function DiscreteAllocationResult(; retcode::AbstractOptimisationReturnCode,
+                                  s_retcode::Option{<:AbstractOptimisationReturnCode},
+                                  l_retcode::Option{<:AbstractOptimisationReturnCode},
                                   shares::VecNum, cost::VecNum, w::VecNum, cash::Number,
                                   fees::Number, s_model::Option{<:JuMP.Model},
                                   l_model::Option{<:JuMP.Model},
@@ -148,7 +148,7 @@ Where:
 
 The fee of [`set_allocation_fees!`](@ref) enters the budget and never the objective. The objective reads *track well, and leave no capital idle*, so a fee added to ``r`` and minimised would reward the model for paying more fees, because a larger fee shrinks the leftover. The budget instead states that the fee must be affordable. The objective still pushes ``\\boldsymbol{x}^\\intercal \\boldsymbol{p}`` up, so every unit of fee competes with a unit of position, and the model drops a position whose fixed fee buys too little tracking.
 
-`wf` selects the row that bounds ``u``, and the error term ``e`` that takes the place of ``u`` in the objective ``e + r``. The norm `wf.alg` selects the norm of the row, and the deviation `wf.dev` selects the residual and ``e``. The integrality and the budget do not change with it.
+`wf` selects the row that bounds ``u``, and the error term ``e`` that takes the place of ``u`` in the objective ``e + r``. The norm `wf.norm` selects the norm of the row, and the deviation `wf.dev` selects the residual and ``e``. The integrality and the budget do not change with it.
 
 | `wf.dev`                          | Row on ``u``                                                                                                        | ``e``   |
 |:--------------------------------- |:------------------------------------------------------------------------------------------------------------------- |:------- |
@@ -157,7 +157,7 @@ The fee of [`set_allocation_fees!`](@ref) enters the budget and never the object
 
 Where:
 
-  - ``\\lVert \\cdot \\rVert``: The norm of `wf.alg`.
+  - ``\\lVert \\cdot \\rVert``: The norm of `wf.norm`.
   - $(math_dict[:oslash])
   - ``\\boldsymbol{1}``: Vector of ones.
 
@@ -177,7 +177,7 @@ $(DocStringExtensions.FIELDS)
         slv::Slv_VecSlv,
         sc::Number = 1,
         so::Number = 1,
-        wf::JuMPWeightFinaliserFormulation = ErrorWeightFinaliser(;
+        wf::AbstractJuMPWeightFinaliserFormulation = ErrorWeightFinaliser(;
                                                  dev = AbsoluteWeightDeviation()),
         unit::LuE_Lu = LotUnit(),
         sets::Option{<:UniverseSets} = nothing,
@@ -218,10 +218,10 @@ DiscreteAllocation
       sc ┼ Int64: 1
       so ┼ Int64: 1
       wf ┼ ErrorWeightFinaliser
-         │   alg ┼ L1Norm
-         │       │   ddof ┴ Int64: 0
-         │   dev ┼ AbsoluteWeightDeviation()
-         │   pen ┴ LimitPenaltyPlacement()
+         │        norm ┼ L1Norm
+         │             │   ddof ┴ Int64: 0
+         │         dev ┼ AbsoluteWeightDeviation()
+         │   placement ┴ LimitPenaltyPlacement()
     unit ┼ LotUnit
          │   val ┴ Int64: 1
     sets ┼ nothing
@@ -238,7 +238,7 @@ DiscreteAllocation
 
   - [`optimise`](@ref)
   - [`DiscreteAllocationResult`](@ref)
-  - [`FiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractFiniteAllocationOptimisationEstimator`](@ref)
   - [`GreedyAllocation`](@ref)
   - [`set_discrete_error!`](@ref)
   - [`port_opt_view`](@ref)
@@ -247,7 +247,8 @@ DiscreteAllocation
 
   - $(ref_dict[:martin2021]) Methods, page 3. $(ref_dict[:no_original_source])
 """
-@propagatable @concrete struct DiscreteAllocation <: FiniteAllocationOptimisationEstimator
+@propagatable @concrete struct DiscreteAllocation <:
+                               AbstractFiniteAllocationOptimisationEstimator
     """
     $(field_dict[:slv])
     """
@@ -281,7 +282,7 @@ DiscreteAllocation
     """
     @vprop fb
     function DiscreteAllocation(slv::Slv_VecSlv, sc::Number, so::Number,
-                                wf::JuMPWeightFinaliserFormulation, unit::LuE_Lu,
+                                wf::AbstractJuMPWeightFinaliserFormulation, unit::LuE_Lu,
                                 sets::Option{<:UniverseSets}, strict::Bool,
                                 fb::Option{<:FOptE_FOpt})
         if isa(slv, VecSlv)
@@ -301,8 +302,8 @@ DiscreteAllocation
     end
 end
 function DiscreteAllocation(; slv::Slv_VecSlv, sc::Number = 1, so::Number = 1,
-                            wf::JuMPWeightFinaliserFormulation = ErrorWeightFinaliser(;
-                                                                                      dev = AbsoluteWeightDeviation()),
+                            wf::AbstractJuMPWeightFinaliserFormulation = ErrorWeightFinaliser(;
+                                                                                              dev = AbsoluteWeightDeviation()),
                             unit::LuE_Lu = LotUnit(),
                             sets::Option{<:UniverseSets} = nothing, strict::Bool = false,
                             fb::Option{<:FOptE_FOpt} = GreedyAllocation(; unit = unit,
@@ -327,7 +328,7 @@ This row is the one part of the model that the error of [`DiscreteAllocation`](@
 
 ## Constraints
 
-  - `cerr`: The tuple `(cone, csum, z)` of rows and variables that [`set_norm_error_epigraph!`](@ref) returns for the norm `wf.alg`, which bound the norm of the residual ``\\boldsymbol{d}`` by ``u``.
+  - `cerr`: The tuple `(cone, csum, z)` of rows and variables that [`set_norm_error_epigraph!`](@ref) returns for the norm `wf.norm`, which bound the norm of the residual ``\\boldsymbol{d}`` by ``u``.
 
 The rows are the epigraph of a norm. The objective of [`finite_sub_allocation`](@ref) minimises ``u`` with a positive coefficient, so ``u`` equals the norm at the optimum.
 
@@ -368,7 +369,7 @@ function set_discrete_error!(model::JuMP.Model, w::VecNum, p::VecNum, cash::Numb
     u = model[:u]
     model[:cerr] = set_norm_error_epigraph!(model, u,
                                             weight_deviation(wf.dev, x .* p, w, cash),
-                                            wf.alg)
+                                            wf.norm)
     return deviation_error_term(wf.dev, u, cash)
 end
 """
@@ -605,7 +606,7 @@ Where:
   - `aw::VecNum`: Realised weights, rescaled to sum to `bgt`.
   - `acash::Number`: Cash left over, `cash` less the cost of the shares and the fee.
   - `fee::Number`: The fee this side paid over the whole horizon.
-  - `res::OptimisationReturnCode`: An [`OptimisationSuccess`](@ref) or an [`OptimisationFailure`](@ref) carrying the solver trials.
+  - `res::AbstractOptimisationReturnCode`: An [`OptimisationSuccess`](@ref) or an [`OptimisationFailure`](@ref) carrying the solver trials.
   - `model::JuMP.Model`: The solved model.
 
 # Related
@@ -681,7 +682,7 @@ function finite_sub_allocation(w::VecNum, p::VecNum, lu::Num_VecNum, cash::Numbe
     return shares, cost, aw, acash, afee, res, model
 end
 """
-    _optimise(da::DiscreteAllocation, fai::FiniteAllocationInput; str_names::Bool = false,
+    optimise_once(da::DiscreteAllocation, fai::FiniteAllocationInput; str_names::Bool = false,
               save::Bool = true, kwargs...) -> DiscreteAllocationResult
 
 Allocate a book into whole lots with a [`DiscreteAllocation`](@ref).
@@ -718,8 +719,8 @@ Allocate a book into whole lots with a [`DiscreteAllocation`](@ref).
   - [`DiscreteAllocationResult`](@ref)
   - [`FiniteAllocationInput`](@ref)
 """
-function _optimise(da::DiscreteAllocation, fai::FiniteAllocationInput;
-                   str_names::Bool = false, save::Bool = true, kwargs...)
+function optimise_once(da::DiscreteAllocation, fai::FiniteAllocationInput;
+                       str_names::Bool = false, save::Bool = true, kwargs...)
     p, cash, ca = fai.prices, fai.cash, fai.ca
     w, lbgt, sbgt, lidx, sidx, lsf, ssf = prepare_finite_allocation(fai)
     lu = allocation_lot_unit(da.unit, da.sets, da.strict, fai)

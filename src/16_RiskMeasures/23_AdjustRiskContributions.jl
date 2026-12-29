@@ -227,8 +227,8 @@ Where:
  1. Return `nothing` when [`has_fixed_target`](@ref) of `r`, `fees` and `T` is `true`. This applies to steps 2 and 7.
  2. Return `2` for a member of [`SquaredRiskMeasures`](@ref), `3` for a member of [`CubedRiskMeasures`](@ref), `4` for a member of [`FourthPowerRiskMeasures`](@ref), and `0` for a member of [`ScaleFreeRiskMeasures`](@ref).
  3. For [`RiskTrackingRiskMeasure`](@ref), return `nothing` when its benchmark is a fixed target. Otherwise return the degree of its measure `r` under `fees` and `T`. The benchmark weights are zero at this step, so the measure tracks `r` itself on the same net returns.
- 4. For [`RiskRatio`](@ref) and [`NonOptimisationRiskRatio`](@ref), get the degree of each side under `fees` and `T` with [`scalarised_degree`](@ref), and subtract the degree of `r2` from the degree of `r1` with [`degree_difference`](@ref).
- 5. For [`MeanReturnRiskRatio`](@ref) and [`ExpectedReturnRiskRatio`](@ref), return `nothing` when `rf` is not zero. Otherwise subtract the degree of `rk` from the degree of `rt`, in the same way. A return estimator does not read `T`. [`ExpectedReturn`](@ref) has the degree of its return estimator `rt`.
+ 4. For [`RiskRatio`](@ref) and [`NonOptimisationRiskRatio`](@ref), get the degree of each side under `fees` and `T` with [`scalarised_degree`](@ref), and subtract the degree of `den` from the degree of `num` with [`degree_difference`](@ref).
+ 5. For [`MeanReturnRiskRatio`](@ref) and [`ExpectedReturnRiskRatio`](@ref), return `nothing` when `rf` is not zero. Otherwise subtract the degree of `r` from the degree of `ret`, in the same way. A return estimator does not read `T`. [`ExpectedReturn`](@ref) has the degree of its return estimator `ret`.
  6. Return `nothing` for [`VarianceSkewKurtosis`](@ref), whose three terms have the degrees 2, 3 and 4, and for a member of [`RelativeDrawdownRiskMeasures`](@ref).
  7. Return `1` for every other measure.
 
@@ -252,8 +252,8 @@ julia> PortfolioOptimisers.homogeneity_degree(ConditionalValueatRisk())
 1
 
 julia> PortfolioOptimisers.homogeneity_degree(NonOptimisationRiskRatio(;
-                                                                       r1 = ConditionalValueatRisk(),
-                                                                       r2 = Variance()))
+                                                                       num = ConditionalValueatRisk(),
+                                                                       den = Variance()))
 -1
 
 julia> PortfolioOptimisers.homogeneity_degree(EqualRisk())
@@ -273,7 +273,7 @@ julia> PortfolioOptimisers.homogeneity_degree(LowOrderMoment(; mu = 0.0), fees)
 julia> PortfolioOptimisers.homogeneity_degree(LowOrderMoment(), fees)
 1
 
-julia> r = RiskRatio(; r1 = OrderedWeightsArray(), r2 = Variance());
+julia> r = RiskRatio(; num = OrderedWeightsArray(), den = Variance());
 
 julia> PortfolioOptimisers.homogeneity_degree(r, fees),
        PortfolioOptimisers.homogeneity_degree(r, fees, 200)
@@ -325,21 +325,21 @@ function homogeneity_degree(::Union{VarianceSkewKurtosis, RelativeDrawdownRiskMe
 end
 function homogeneity_degree(r::RiskRatio, fees::Option{<:Fees} = nothing,
                             T::Option{<:Integer} = nothing)
-    return degree_difference(homogeneity_degree(r.r1, fees, T),
-                             homogeneity_degree(r.r2, fees, T))
+    return degree_difference(homogeneity_degree(r.num, fees, T),
+                             homogeneity_degree(r.den, fees, T))
 end
 function homogeneity_degree(r::NonOptimisationRiskRatio, fees::Option{<:Fees} = nothing,
                             T::Option{<:Integer} = nothing)
-    return degree_difference(scalarised_degree(r.r1, r.sca1, fees, T),
-                             scalarised_degree(r.r2, r.sca2, fees, T))
+    return degree_difference(scalarised_degree(r.num, r.num_sca, fees, T),
+                             scalarised_degree(r.den, r.den_sca, fees, T))
 end
 function homogeneity_degree(r::MeanReturnRiskRatio, fees::Option{<:Fees} = nothing,
                             T::Option{<:Integer} = nothing)
     if !iszero(r.rf)
         return nothing
     end
-    return degree_difference(homogeneity_degree(r.rt, fees),
-                             scalarised_degree(r.rk, r.sca, fees, T))
+    return degree_difference(homogeneity_degree(r.ret, fees),
+                             scalarised_degree(r.r, r.sca, fees, T))
 end
 """
     has_fixed_target(r::AbstractBaseRiskMeasure) -> Bool
@@ -369,7 +369,7 @@ Such a measure is not homogeneous in the weights, so [`homogeneity_degree`](@ref
 
 # Returns
 
-  - `flag::Bool`: `true` when the target is fixed and not zero.
+  - `normalise::Bool`: `true` when the target is fixed and not zero.
 
 # Examples
 
@@ -430,8 +430,11 @@ end
 function has_fixed_target(mu::VectorScalar)
     return !iszero(mu.s)
 end
-function has_fixed_target(tr::Union{WeightsTracking, ReturnsTracking})
+function has_fixed_target(tr::WeightsTracking)
     return !iszero(tr.w)
+end
+function has_fixed_target(tr::ReturnsTracking)
+    return !iszero(tr.B)
 end
 function has_fixed_target(tr::DataBenchmarkTracking)
     return isnothing(tr.B) || !iszero(tr.B)
@@ -542,7 +545,7 @@ function fixed_fee_terms(fees::Fees, ::AmortisedFees)
 end
 """
     reads_fees(r::AbstractBaseRiskMeasure) -> Bool
-    reads_fees(kind::RiskInputKind) -> Bool
+    reads_fees(kind::AbstractRiskInputKind) -> Bool
 
 Return `true` when the risk of the measure `r` reads the fees.
 
@@ -551,7 +554,7 @@ The input kind of `r`, from [`risk_input_kind`](@ref), gives the default. A [`We
 # Arguments
 
   - $(arg_dict[:r])
-  - `kind::RiskInputKind`: The input kind of a measure.
+  - `kind::AbstractRiskInputKind`: The input kind of a measure.
 
 # Returns
 
@@ -571,12 +574,12 @@ false
 
   - [`has_fixed_target`](@ref)
   - [`risk_input_kind`](@ref)
-  - [`RiskInputKind`](@ref)
+  - [`AbstractRiskInputKind`](@ref)
 """
 function reads_fees(r::AbstractBaseRiskMeasure)
     return reads_fees(risk_input_kind(r))
 end
-function reads_fees(::RiskInputKind)
+function reads_fees(::AbstractRiskInputKind)
     return true
 end
 function reads_fees(::WeightsInput)
@@ -853,7 +856,7 @@ function owa_weights(owa::OWA_Func_VecNum, T::Integer, sym::Symbol = :owa)
     return ow
 end
 """
-    scalarised_degree(r::BaseRM_VecBaseRM, sca::Option{<:Scalariser}, fees::Option{<:Fees} = nothing,
+    scalarised_degree(r::BaseRM_VecBaseRM, sca::Option{<:AbstractScalariser}, fees::Option{<:Fees} = nothing,
                       T::Option{<:Integer} = nothing) -> Option{<:Integer}
 
 Return the degree of homogeneity of one side of a ratio, which is one measure or a vector of measures that `sca` combines, under the fees `fees` on `T` observations.
@@ -863,7 +866,7 @@ A single measure ignores `sca`. A vector has the common degree of its elements u
 # Arguments
 
   - $(arg_dict[:r])
-  - `sca::Option{<:Scalariser}`: Scalariser of the side.
+  - `sca::Option{<:AbstractScalariser}`: AbstractScalariser of the side.
   - `fees`: The fees that the risk pays, or `nothing`.
   - `T`: The number of observations of the net returns, or `nothing` when it is not known.
 
@@ -876,7 +879,7 @@ A single measure ignores `sca`. A vector has the common degree of its elements u
   - [`homogeneity_degree`](@ref)
   - [`degree_difference`](@ref)
 """
-function scalarised_degree(r::AbstractBaseRiskMeasure, ::Option{<:Scalariser},
+function scalarised_degree(r::AbstractBaseRiskMeasure, ::Option{<:AbstractScalariser},
                            fees::Option{<:Fees} = nothing, T::Option{<:Integer} = nothing)
     return homogeneity_degree(r, fees, T)
 end
@@ -884,7 +887,7 @@ function scalarised_degree(::VecBaseRM, ::LogSumExpScalariser, ::Option{<:Fees} 
                            ::Option{<:Integer} = nothing)
     return nothing
 end
-function scalarised_degree(rs::VecBaseRM, ::Option{<:Scalariser},
+function scalarised_degree(rs::VecBaseRM, ::Option{<:AbstractScalariser},
                            fees::Option{<:Fees} = nothing, T::Option{<:Integer} = nothing)
     d = homogeneity_degree(first(rs), fees, T)
     return all(r -> homogeneity_degree(r, fees, T) == d, rs) ? d : nothing

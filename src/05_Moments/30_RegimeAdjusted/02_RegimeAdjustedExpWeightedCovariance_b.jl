@@ -22,7 +22,7 @@ holds even where `lo > 1` or `hi < 1`.
     state exactly symmetric, so the block is exactly symmetric and the read does not symmetrise
     it.
  4. Find the multiplier: one while `cache.n_regime_obs < ce.regime_min_obs`, else
-    [`regime_multiplier`](@ref) of the regime state, clamped to `ce.regime_lohi_mult` where it is
+    [`regime_multiplier`](@ref) of the regime state, clamped to `ce.regime_mult_bounds` where it is
     not `nothing`.
  5. Return the matrix times the square of the multiplier.
 
@@ -66,11 +66,11 @@ function regime_adjusted_covariance(cache::RegimeAdjustedCovarianceState,
     # The clamp bounds an estimate; the warm-up factor of one is no estimate, so it holds.
     factor = if cache.n_regime_obs < ce.regime_min_obs
         one(T)
-    elseif isnothing(ce.regime_lohi_mult)
+    elseif isnothing(ce.regime_mult_bounds)
         regime_multiplier(ce.regime_method, cache.regime_state)
     else
         clamp(regime_multiplier(ce.regime_method, cache.regime_state),
-              ce.regime_lohi_mult[1], ce.regime_lohi_mult[2])
+              ce.regime_mult_bounds[1], ce.regime_mult_bounds[2])
     end
 
     return sigma * factor^2
@@ -86,7 +86,7 @@ A target that has no method of its own reads its [`regime_statistic`](@ref) of t
 
 # Arguments
 
-  - `target::RegimeAdjustedTarget`: Regime-adjustment target.
+  - `target::AbstractRegimeAdjustedTarget`: Regime-adjustment target.
   - `cache::RegimeAdjustedCovarianceState`: Online covariance computation cache.
   - `ce::RegimeAdjustedExpWeightedCovariance`: Covariance estimator configuration.
   - `X::VecNum`: Current centred returns vector of every asset.
@@ -101,9 +101,9 @@ A target that has no method of its own reads its [`regime_statistic`](@ref) of t
 
   - [`update_regime!`](@ref)
   - [`regime_statistic`](@ref)
-  - [`RegimeAdjustedTarget`](@ref)
+  - [`AbstractRegimeAdjustedTarget`](@ref)
 """
-function regime_target_statistic(target::RegimeAdjustedTarget,
+function regime_target_statistic(target::AbstractRegimeAdjustedTarget,
                                  cache::RegimeAdjustedCovarianceState,
                                  ce::RegimeAdjustedExpWeightedCovariance, X::VecNum,
                                  idx::AbstractVector{<:Integer})
@@ -168,7 +168,7 @@ method that the library does not define takes no law factor either.
 
 # Arguments
 
-  - `::RegimeAdjustedMethod`: Regime adjustment method.
+  - `::AbstractRegimeAdjustedMethod`: Regime adjustment method.
   - `::RegimeAdjustedCovarianceState`: Online covariance computation cache (unused).
   - `::RegimeAdjustedExpWeightedCovariance`: Covariance estimator configuration (unused).
   - `C::MatNum`: Bias-corrected covariance block of the contributing assets.
@@ -184,7 +184,8 @@ method that the library does not define takes no law factor either.
   - [`regime_target_statistic`](@ref)
   - [`regime_law_factor`](@ref)
 """
-function diagonal_law_factor(::RegimeAdjustedMethod, ::RegimeAdjustedCovarianceState,
+function diagonal_law_factor(::AbstractRegimeAdjustedMethod,
+                             ::RegimeAdjustedCovarianceState,
                              ::RegimeAdjustedExpWeightedCovariance, C::MatNum,
                              ::AbstractVector{<:Integer}, ::AbstractVector)
     return one(eltype(C))
@@ -520,7 +521,8 @@ function regime_law_factor(method::LogRegimeAdjusted, mu::VecNum)
     n = length(mu)
     integral = sum(x) do xi
         t = exp(xi)
-        return inv(one(t) + t) - exp(regime_law_log_laplace(mu, method.x, method.y, t))
+        return inv(one(t) + t) -
+               exp(regime_law_log_laplace(mu, method.gamma_shape, method.gamma_scale, t))
     end
     elog = log(n * one(T)) + step(x) * integral - Base.MathConstants.eulergamma
 
@@ -626,7 +628,7 @@ matrix of ``2 x`` degrees of freedom.
   - [`regime_law_correction`](@ref)
 """
 function regime_law_shape(method::LogRegimeAdjusted)
-    return (method.x, 2 * method.x)
+    return (method.gamma_shape, 2 * method.gamma_shape)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -686,7 +688,7 @@ the weights are ``2 x \\tau`` and ``\\tau^{2}``. [`regime_law_correction`](@ref)
   - [`regime_law_correction`](@ref)
 """
 function regime_law_weights(method::LogRegimeAdjusted, ltau::Number)
-    return (log(method.x * one(ltau)), -2 * log(2 * one(ltau)))
+    return (log(method.gamma_shape * one(ltau)), -2 * log(2 * one(ltau)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1250,8 +1252,8 @@ end
         ce::RegimeAdjustedExpWeightedCovariance,
         X::MatNum;
         dims::Int = 1,
-        estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        emsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> MatNum
 
@@ -1266,18 +1268,18 @@ the square of the regime multiplier.
   - `ce`: Regime-adjusted exponentially weighted covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `estimation_mask`: Optional boolean matrix with the same size as `X`. When provided, only
-    assets where `estimation_mask[i, :]` (or `[:, i]`) is `true` contribute to the regime state
+  - `emsk`: Optional boolean matrix with the same size as `X`. When provided, only
+    assets where `emsk[i, :]` (or `[:, i]`) is `true` contribute to the regime state
     update for observation `i`.
-  - `active_mask`: Optional boolean matrix with the same size as `X`. When provided, assets that
+  - `amsk`: Optional boolean matrix with the same size as `X`. When provided, assets that
     become inactive have their covariance entries and observation count reset.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `estimation_mask` is not `nothing`, `size(X) == size(estimation_mask)`.
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `emsk` is not `nothing`, `size(X) == size(emsk)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
 
 # Returns
 
@@ -1299,13 +1301,12 @@ julia> size(cov(ce, X))
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
   - [`RegimeAdjustedCovarianceState`](@ref)
   - [`regime_adjusted_covariance`](@ref)
-  - [`Statistics.cor(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`Statistics.cor(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
 """
 function Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1,
-                        estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cache = regime_adjusted_covariance_pass!(Returns(nothing), ce, X, dims, estimation_mask,
-                                             active_mask)
+                        emsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cache = regime_adjusted_covariance_pass!(Returns(nothing), ce, X, dims, emsk, amsk)
     return regime_adjusted_covariance(cache, ce)
 end
 """
@@ -1327,7 +1328,7 @@ The recursion updates only the sub-block of the assets that are valid at each ob
 
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
   - [`gap_fill_value`](@ref)
-  - [`Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
 """
 function gap_fill_value(::RegimeAdjustedExpWeightedCovariance)
     return NaN
@@ -1341,15 +1342,15 @@ function series_folds(ce::RegimeAdjustedExpWeightedCovariance)
 end
 function fold_mask_keywords(::Union{RegimeAdjustedExpWeightedVariance,
                                     RegimeAdjustedExpWeightedCovariance}, amsk, emsk)
-    return (; active_mask = amsk, estimation_mask = emsk)
+    return (; amsk = amsk, emsk = emsk)
 end
 """
     Statistics.cor(
         ce::RegimeAdjustedExpWeightedCovariance,
         X::MatNum;
         dims::Int = 1,
-        estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        emsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> MatNum
 
@@ -1363,18 +1364,18 @@ scales the whole matrix, so it cancels in the rescale and the correlation does n
   - `ce`: Regime-adjusted exponentially weighted covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `estimation_mask`: Optional boolean matrix with the same size as `X`. When provided, only
-    assets where `estimation_mask[i, :]` (or `[:, i]`) is `true` contribute to the regime state
+  - `emsk`: Optional boolean matrix with the same size as `X`. When provided, only
+    assets where `emsk[i, :]` (or `[:, i]`) is `true` contribute to the regime state
     update for observation `i`.
-  - `active_mask`: Optional boolean matrix with the same size as `X`. When provided, assets that
+  - `amsk`: Optional boolean matrix with the same size as `X`. When provided, assets that
     become inactive have their covariance entries and observation count reset.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `estimation_mask` is not `nothing`, `size(X) == size(estimation_mask)`.
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `emsk` is not `nothing`, `size(X) == size(emsk)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
 
 # Returns
 
@@ -1397,22 +1398,21 @@ julia> LinearAlgebra.diag(cor(ce, X))
 
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
   - [`regime_adjusted_correlation`](@ref)
-  - [`Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
 """
 function Statistics.cor(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1,
-                        estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    return regime_adjusted_correlation(Statistics.cov(ce, X; dims = dims,
-                                                      estimation_mask = estimation_mask,
-                                                      active_mask = active_mask, kwargs...))
+                        emsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    return regime_adjusted_correlation(Statistics.cov(ce, X; dims = dims, emsk = emsk,
+                                                      amsk = amsk, kwargs...))
 end
 """
     partial_fit!(
         ce::RegimeAdjustedExpWeightedCovariance,
         X::MatNum;
         dims::Int = 1,
-        estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        emsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> RegimeAdjustedExpWeightedCovariance
 
@@ -1427,17 +1427,17 @@ what [`merge_states`](@ref) refuses: two blocks each fitted from a cold start do
   - `ce`: Regime-adjusted exponentially weighted covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `estimation_mask`: Optional boolean matrix with the same size as `X`, restricting which
+  - `emsk`: Optional boolean matrix with the same size as `X`, restricting which
     assets contribute to the regime state update.
-  - `active_mask`: Optional boolean matrix with the same size as `X`. An asset that becomes
+  - `amsk`: Optional boolean matrix with the same size as `X`. An asset that becomes
     inactive has its covariance entries and observation count reset.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `estimation_mask` is not `nothing`, `size(X) == size(estimation_mask)`.
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `emsk` is not `nothing`, `size(X) == size(emsk)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
   - If `ce.cache` is not `nothing`, it holds as many assets as `X`.
 
 # Returns
@@ -1474,18 +1474,18 @@ function partial_fit!(ce::RegimeAdjustedExpWeightedCovariance{<:Any, <:Any, <:An
                                                               <:Any, <:Any, <:Any, <:Any,
                                                               <:Option{<:RegimeAdjustedCovarianceState}},
                       X::MatNum; dims::Int = 1,
-                      estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cache = regime_adjusted_covariance_pass!(Returns(nothing), ce, X, dims, estimation_mask,
-                                             active_mask, ce.cache)
+                      emsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                      amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cache = regime_adjusted_covariance_pass!(Returns(nothing), ce, X, dims, emsk, amsk,
+                                             ce.cache)
     return cache === ce.cache ? ce : rebuild_struct(ce, (; cache = cache))
 end
 """
     partial_fit!(
         ce::RegimeAdjustedExpWeightedCovariance,
         x::VecNum;
-        estimation_mask::Option{<:AbstractVector{<:Bool}} = nothing,
-        active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+        emsk::Option{<:AbstractVector{<:Bool}} = nothing,
+        amsk::Option{<:AbstractVector{<:Bool}} = nothing,
         kwargs...
     ) -> RegimeAdjustedExpWeightedCovariance
 
@@ -1498,16 +1498,16 @@ folds one at a time. This is the shape a caller has when the observations arrive
 
   - `ce`: Regime-adjusted exponentially weighted covariance estimator.
   - `x::VecNum`: One observation, with one entry per asset.
-  - `estimation_mask`: Optional boolean vector with the same length as `x`, restricting which
+  - `emsk`: Optional boolean vector with the same length as `x`, restricting which
     assets contribute to the regime state update.
-  - `active_mask`: Optional boolean vector with the same length as `x`. An asset that becomes
+  - `amsk`: Optional boolean vector with the same length as `x`. An asset that becomes
     inactive has its covariance entries and observation count reset.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
-  - If `estimation_mask` is not `nothing`, `length(x) == length(estimation_mask)`.
-  - If `active_mask` is not `nothing`, `length(x) == length(active_mask)`.
+  - If `emsk` is not `nothing`, `length(x) == length(emsk)`.
+  - If `amsk` is not `nothing`, `length(x) == length(amsk)`.
   - If `ce.cache` is not `nothing`, it holds as many assets as `x`.
 
 # Returns
@@ -1530,7 +1530,7 @@ true
 
 # Related
 
-  - [`partial_fit!(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`partial_fit!(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
   - [`Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance)`](@ref)
 """
@@ -1539,18 +1539,16 @@ function partial_fit!(ce::RegimeAdjustedExpWeightedCovariance{<:Any, <:Any, <:An
                                                               <:Any, <:Any, <:Any, <:Any,
                                                               <:Any, <:Any, <:Any, <:Any,
                                                               <:Option{<:RegimeAdjustedCovarianceState}},
-                      x::VecNum;
-                      estimation_mask::Option{<:AbstractVector{<:Bool}} = nothing,
-                      active_mask::Option{<:AbstractVector{<:Bool}} = nothing, kwargs...)
-    return partial_fit!(ce, permutedims(x); dims = 1,
-                        estimation_mask = if isnothing(estimation_mask)
+                      x::VecNum; emsk::Option{<:AbstractVector{<:Bool}} = nothing,
+                      amsk::Option{<:AbstractVector{<:Bool}} = nothing, kwargs...)
+    return partial_fit!(ce, permutedims(x); dims = 1, emsk = if isnothing(emsk)
                             nothing
                         else
-                            permutedims(estimation_mask)
-                        end, active_mask = if isnothing(active_mask)
+                            permutedims(emsk)
+                        end, amsk = if isnothing(amsk)
                             nothing
                         else
-                            permutedims(active_mask)
+                            permutedims(amsk)
                         end)
 end
 """
@@ -1639,7 +1637,7 @@ ERROR: ArgumentError: `ce` holds no partial-fit state, so there is nothing to re
 
 # Related
 
-  - [`partial_fit!(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`partial_fit!(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance, state::RegimeAdjustedCovarianceState; kwargs...)`](@ref)
   - [`RegimeAdjustedCovarianceState`](@ref)
 """
@@ -1733,7 +1731,7 @@ ERROR: ArgumentError: `ce` holds no partial-fit state, so there is nothing to re
 
 # Related
 
-  - [`partial_fit!(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`partial_fit!(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`Statistics.cor(ce::RegimeAdjustedExpWeightedCovariance, state::RegimeAdjustedCovarianceState; kwargs...)`](@ref)
   - [`RegimeAdjustedCovarianceState`](@ref)
 """
@@ -1780,7 +1778,7 @@ exact, and it is the route this family gives.
   - [`RegimeAdjustedCovarianceState`](@ref)
   - [`merge_states`](@ref)
   - [`assert_mergeable_states`](@ref)
-  - [`partial_fit!(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`partial_fit!(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
 """
 function merge_states(a::RegimeAdjustedCovarianceState, b::RegimeAdjustedCovarianceState)
     assert_mergeable_states(a, b)
@@ -1884,8 +1882,7 @@ This estimator is mask-aware, so it overrides the reduce-and-expand root of the 
 function Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     amsk, emsk = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.cov(ce, X; dims = dims, estimation_mask = emsk, active_mask = amsk,
-                          kwargs...)
+    return Statistics.cov(ce, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
 end
 """
     Statistics.cor(
@@ -1920,8 +1917,7 @@ This is the covariance of the same call, rescaled to a unit diagonal, and it rea
 function Statistics.cor(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     amsk, emsk = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.cor(ce, X; dims = dims, estimation_mask = emsk, active_mask = amsk,
-                          kwargs...)
+    return Statistics.cor(ce, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
 end
 """
     Statistics.var(
@@ -1956,8 +1952,7 @@ This is the diagonal of the covariance of the same call, and it reads the panel'
 function Statistics.var(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     amsk, emsk = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.var(ce, X; dims = dims, estimation_mask = emsk, active_mask = amsk,
-                          kwargs...)
+    return Statistics.var(ce, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
 end
 """
     Statistics.std(
@@ -1992,8 +1987,7 @@ This is the square root of the diagonal of the covariance of the same call, and 
 function Statistics.std(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     amsk, emsk = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.std(ce, X; dims = dims, estimation_mask = emsk, active_mask = amsk,
-                          kwargs...)
+    return Statistics.std(ce, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
 end
 
 """
@@ -2001,8 +1995,8 @@ end
         ce::RegimeAdjustedExpWeightedCovariance,
         X::MatNum;
         dims::Int = 1,
-        estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        emsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> Matrix{<:Number}
 
@@ -2017,18 +2011,18 @@ The fallback cannot answer this estimator. It slices `X` once per row and passes
   - `ce`: Regime-adjusted exponentially weighted covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `estimation_mask`: Optional boolean matrix with the same size as `X`. When provided,
-    only assets where `estimation_mask[i, :]` (or `[:, i]`) is `true` contribute to the
+  - `emsk`: Optional boolean matrix with the same size as `X`. When provided,
+    only assets where `emsk[i, :]` (or `[:, i]`) is `true` contribute to the
     regime state update for observation `i`.
-  - `active_mask`: Optional boolean matrix with the same size as `X`. When provided,
+  - `amsk`: Optional boolean matrix with the same size as `X`. When provided,
     assets that become inactive have their covariance and observation count reset.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `estimation_mask` is not `nothing`, `size(X) == size(estimation_mask)`.
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `emsk` is not `nothing`, `size(X) == size(emsk)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
 
 # Returns
 
@@ -2042,11 +2036,11 @@ The fallback cannot answer this estimator. It slices `X` once per row and passes
   - [`variance_series(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 """
 function variance_series(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1,
-                         estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                         emsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
     val = Matrix{eltype(X)}(undef, size(X, dims), size(X, setdiff((1, 2), (dims,))[1]))
-    regime_adjusted_covariance_pass!(ce, X, dims, estimation_mask, active_mask) do i, cache
+    regime_adjusted_covariance_pass!(ce, X, dims, emsk, amsk) do i, cache
         val[i, :] = LinearAlgebra.diag(regime_adjusted_covariance(cache, ce;
                                                                   repair = false))
         return nothing
@@ -2083,14 +2077,13 @@ This is the diagonal of the covariance of the same call, read after each observa
 # Related
 
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
-  - [`variance_series(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`variance_series(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`variance_series(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref)
 """
 function variance_series(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     amsk, emsk = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return variance_series(ce, X; dims = dims, estimation_mask = emsk, active_mask = amsk,
-                           kwargs...)
+    return variance_series(ce, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
 end
 
 # Folds in every configuration; only its merge refuses (see [`supports_partial_fit`](@ref)).

@@ -1,13 +1,13 @@
 ```@meta
-Description = "Risk budgeting, private API of PortfolioOptimisers.jl: AbstractResolvedRiskBudgeting, RiskBudgetingFormulation, RiskBudgetingAlgorithm, …"
+Description = "Risk budgeting, private API of PortfolioOptimisers.jl: AbstractResolvedRiskBudgeting, AbstractRiskBudgetingFormulation, AbstractRiskBudgetingAlgorithm, …"
 ```
 
 # Risk budgeting: private API
 
 ```@docs
 AbstractResolvedRiskBudgeting
-RiskBudgetingFormulation
-RiskBudgetingAlgorithm
+AbstractRiskBudgetingFormulation
+AbstractRiskBudgetingAlgorithm
 ResolvedFactorRiskBudgeting
 ResolvedAssetRiskBudgeting
 risk_budgeting_td_defaults

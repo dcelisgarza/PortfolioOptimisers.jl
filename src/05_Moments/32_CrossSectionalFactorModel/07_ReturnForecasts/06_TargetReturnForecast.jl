@@ -162,7 +162,7 @@ PrequentialCalibration()
   - [`NormalEquationsFit`](@ref)
   - [`target_forecast_prequential`](@ref)
   - [`return_forecast_step`](@ref)
-  - [`CrossValidationEstimator`](@ref)
+  - [`AbstractCrossValidationEstimator`](@ref)
 """
 struct PrequentialCalibration <: AbstractAlgorithm end
 """
@@ -397,14 +397,14 @@ $(DocStringExtensions.TYPEDFIELDS)
 # Constructors
 
     TargetReturnForecast(; scores::DescriptorScores,
-                         tgt::AbstractRegressionTarget = LinearModel(),
+                         target::AbstractRegressionTarget = LinearModel(),
                          horizon::Integer = 1, lag::Integer = 1,
                          target_outlier::Option{<:AbstractCrossSectionalTransform} = CrossSectionalWinsoriser(),
                          target_scoring::Option{<:AbstractCrossSectionalTransform} = nothing,
                          scale::Real = 1.0,
                          half_life::Real = 20.0, decay::Real = half_life_decay(half_life),
                          min_obs::Integer = 1,
-                         cv::Union{Nothing, CrossValidationEstimator, PrequentialCalibration} = PrequentialCalibration(),
+                         cv::Union{Nothing, AbstractCrossValidationEstimator, PrequentialCalibration} = PrequentialCalibration(),
                          warmup::AbstractCalibrationWarmup = NaNWarmup(),
                          paths::AbstractPathCalibration = PooledPathCalibration(),
                          unit::AbstractForecastUnit = IdiosyncraticReturnUnit(),
@@ -433,19 +433,19 @@ TargetReturnForecast
                  │    neutralise ┼ nothing
                  │            nw ┼ EstimationMaskWeights()
                  │           cre ┼ CrossSectionalLinearRegression
-                 │               │         alg ┼ PseudoInverseFallback()
+                 │               │       solve ┼ PseudoInverseFallback()
                  │               │   intercept ┼ Bool: true
                  │               │    leverage ┼ Bool: true
                  │               │          ex ┴ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
                  │       outlier ┼ CrossSectionalWinsoriser
-                 │               │    low ┼ Float64: 0.01
-                 │               │   high ┴ Float64: 0.99
+                 │               │   lb ┼ Float64: 0.01
+                 │               │   ub ┴ Float64: 0.99
                  │       scoring ┼ CrossSectionalStandardiser
                  │               │   min_group_size ┼ Int64: 8
                  │               │             atol ┴ Float64: 1.0e-12
                  │         group ┼ nothing
                  │            ex ┴ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
-             tgt ┼ LinearModel
+          target ┼ LinearModel
                  │   kwargs ┴ @NamedTuple{}: NamedTuple()
          horizon ┼ Int64: 1
              lag ┼ Int64: 1
@@ -470,7 +470,7 @@ TargetReturnForecast
   - [`return_forecast`](@ref)
   - [`DescriptorScores`](@ref)
   - [`AbstractRegressionTarget`](@ref)
-  - [`CrossValidationEstimator`](@ref)
+  - [`AbstractCrossValidationEstimator`](@ref)
   - [`ExpWeightedReturnForecast`](@ref)
 """
 @concrete struct TargetReturnForecast <: AbstractReturnForecastEstimator
@@ -479,9 +479,9 @@ TargetReturnForecast
     """
     scores
     """
-    $(field_dict[:retgt])
+    $(field_dict[:target])
     """
-    tgt
+    target
     """
     $(field_dict[:rf_horizon])
     """
@@ -511,7 +511,7 @@ TargetReturnForecast
     """
     min_obs
     """
-    The rule that gives the uncalibrated predictions the calibration reads. [`PrequentialCalibration`](@ref), the default, reads the prediction of each observation from the model fitted on the targets that had matured at it. A cross-validation estimator reads the out-of-fold predictions of its folds, and `nothing` reads the in-sample predictions. The field takes an estimator and never an integer: `KFold(; n = k)` gives `k` consecutive folds with no shuffle, which is the split that an integer `k` means in a K-fold short form.
+    The rule that gives the uncalibrated predictions the calibration reads. [`PrequentialCalibration`](@ref), the default, reads the prediction of each observation from the model fitted on the targets that had matured at it. A cross-validation estimator reads the out-of-fold predictions of its folds, and `nothing` reads the in-sample predictions. The field takes an estimator and never an integer: `KFold(; n_folds = k)` gives `k` consecutive folds with no shuffle, which is the split that an integer `k` means in a K-fold short form.
 
     The sizes and the purge of the estimator count valid samples, which are pairs of an observation and an asset. [`DateWalkForward`](@ref) cuts between observations and never inside one, so its sizes count dates and its purge counts observations. It needs the timestamps `ts` of the returns data, in increasing order.
 
@@ -546,12 +546,13 @@ TargetReturnForecast
     Whether the fit appends a column of ones to the scores, so that the model carries an intercept.
     """
     intercept
-    function TargetReturnForecast(scores::DescriptorScores, tgt::AbstractRegressionTarget,
-                                  horizon::Integer, lag::Integer,
+    function TargetReturnForecast(scores::DescriptorScores,
+                                  target::AbstractRegressionTarget, horizon::Integer,
+                                  lag::Integer,
                                   target_outlier::Option{<:AbstractCrossSectionalTransform},
                                   target_scoring::Option{<:AbstractCrossSectionalTransform},
                                   scale::Real, decay::Real, min_obs::Integer,
-                                  cv::Union{Nothing, CrossValidationEstimator,
+                                  cv::Union{Nothing, AbstractCrossValidationEstimator,
                                             PrequentialCalibration},
                                   warmup::AbstractCalibrationWarmup,
                                   paths::AbstractPathCalibration,
@@ -563,33 +564,33 @@ TargetReturnForecast
         assert_gt0(scale, :scale)
         assert_ew_decay(decay)
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
-        return new{typeof(scores), typeof(tgt), typeof(horizon), typeof(lag),
+        return new{typeof(scores), typeof(target), typeof(horizon), typeof(lag),
                    typeof(target_outlier), typeof(target_scoring), typeof(scale),
                    typeof(decay), typeof(min_obs), typeof(cv), typeof(warmup),
                    typeof(paths), typeof(unit), typeof(whole_history), typeof(calibrate),
-                   typeof(intercept)}(scores, tgt, horizon, lag, target_outlier,
+                   typeof(intercept)}(scores, target, horizon, lag, target_outlier,
                                       target_scoring, scale, decay, min_obs, cv, warmup,
                                       paths, unit, whole_history, calibrate, intercept)
     end
 end
 function TargetReturnForecast(; scores::DescriptorScores,
-                              tgt::AbstractRegressionTarget = LinearModel(),
+                              target::AbstractRegressionTarget = LinearModel(),
                               horizon::Integer = 1, lag::Integer = 1,
                               target_outlier::Option{<:AbstractCrossSectionalTransform} = CrossSectionalWinsoriser(),
                               target_scoring::Option{<:AbstractCrossSectionalTransform} = nothing,
                               scale::Real = 1.0, half_life::Real = 20.0,
                               decay::Real = half_life_decay(half_life),
                               min_obs::Integer = 1,
-                              cv::Union{Nothing, CrossValidationEstimator,
+                              cv::Union{Nothing, AbstractCrossValidationEstimator,
                                         PrequentialCalibration} = PrequentialCalibration(),
                               warmup::AbstractCalibrationWarmup = NaNWarmup(),
                               paths::AbstractPathCalibration = PooledPathCalibration(),
                               unit::AbstractForecastUnit = IdiosyncraticReturnUnit(),
                               whole_history::Bool = true, calibrate::Bool = true,
                               intercept::Bool = false)::TargetReturnForecast
-    return TargetReturnForecast(scores, tgt, horizon, lag, target_outlier, target_scoring,
-                                scale, decay, min_obs, cv, warmup, paths, unit,
-                                whole_history, calibrate, intercept)
+    return TargetReturnForecast(scores, target, horizon, lag, target_outlier,
+                                target_scoring, scale, decay, min_obs, cv, warmup, paths,
+                                unit, whole_history, calibrate, intercept)
 end
 function fits_idiosyncratic_target(::TargetReturnForecast)::Bool
     return true
@@ -747,7 +748,7 @@ end
 
 Return the regression target that a [`TargetReturnForecast`](@ref) fits on its flattened design.
 
-Under `intercept`, [`target_forecast_design`](@ref) appends the column of ones after the scores, so it is the last column of the flattened design. The function names it with [`InterceptColumn`](@ref), so that a penalised target such as [`ElasticNet`](@ref) does not shrink the intercept. An unpenalised target ignores the call. Without `intercept`, the function returns `rfe.tgt`.
+Under `intercept`, [`target_forecast_design`](@ref) appends the column of ones after the scores, so it is the last column of the flattened design. The function names it with [`InterceptColumn`](@ref), so that a penalised target such as [`ElasticNet`](@ref) does not shrink the intercept. An unpenalised target ignores the call. Without `intercept`, the function returns `rfe.target`.
 
 # Arguments
 
@@ -756,7 +757,7 @@ Under `intercept`, [`target_forecast_design`](@ref) appends the column of ones a
 
 # Returns
 
-  - `tgt::AbstractRegressionTarget`: The target of every fit of the member.
+  - `target::AbstractRegressionTarget`: The target of every fit of the member.
 
 # Related
 
@@ -765,7 +766,7 @@ Under `intercept`, [`target_forecast_design`](@ref) appends the column of ones a
   - [`target_forecast_fit`](@ref)
 """
 function target_forecast_target(rfe::TargetReturnForecast, Sf::MatNum)
-    return rfe.intercept ? factory(rfe.tgt, InterceptColumn(size(Sf, 2))) : rfe.tgt
+    return rfe.intercept ? factory(rfe.target, InterceptColumn(size(Sf, 2))) : rfe.target
 end
 """
     target_forecast_fit(rfe::TargetReturnForecast, Sf::MatNum, yf::VecNum,
@@ -805,7 +806,7 @@ end
     target_forecast_uncalibrated(cv::Nothing, rfe::TargetReturnForecast, model,
                                  Sf::MatNum, yf::VecNum, ok::AbstractVector{Bool},
                                  N::Integer, ts::Option{<:AbstractVector}) -> VecNum
-    target_forecast_uncalibrated(cv::CrossValidationEstimator, rfe::TargetReturnForecast,
+    target_forecast_uncalibrated(cv::AbstractCrossValidationEstimator, rfe::TargetReturnForecast,
                                  model, Sf::MatNum, yf::VecNum, ok::AbstractVector{Bool},
                                  N::Integer,
                                  ts::Option{<:AbstractVector}) -> VecNum_VecVecNum
@@ -846,7 +847,7 @@ The method that Julia selects is the algorithm.
 
   - [`TargetReturnForecast`](@ref)
   - [`target_forecast_fit`](@ref)
-  - [`CrossValidationEstimator`](@ref)
+  - [`AbstractCrossValidationEstimator`](@ref)
   - [`PrequentialCalibration`](@ref)
 """
 function target_forecast_uncalibrated(::Nothing, ::TargetReturnForecast, model, Sf::MatNum,
@@ -854,7 +855,7 @@ function target_forecast_uncalibrated(::Nothing, ::TargetReturnForecast, model, 
                                       ::Option{<:AbstractVector})::VecNum
     return target_forecast_insample(model, Sf, ok)
 end
-function target_forecast_uncalibrated(cv::CrossValidationEstimator,
+function target_forecast_uncalibrated(cv::AbstractCrossValidationEstimator,
                                       rfe::TargetReturnForecast, model, Sf::MatNum,
                                       yf::VecNum, ok::AbstractVector{Bool}, N::Integer,
                                       ts::Option{<:AbstractVector})::VecNum_VecVecNum
@@ -925,7 +926,7 @@ The fit is the regression target fitted again through `StatsAPI.fit` on every ma
 
 # Arguments
 
-  - `tgt`: The regression target, `rfe.tgt`.
+  - `tgt`: The regression target, `rfe.target`.
   - `g`: The rows between an observation and the maturity of its target, `lag + horizon - 1`.
   - `Sf`: The flattened design, `nt · N × K`.
   - `yf`: The flattened target.
@@ -1316,7 +1317,7 @@ The four-argument method also fits the calibration coefficient `κ⊥` of the or
 # Algorithm
 
  1. Compute the Descriptor scores over all the returns data through [`descriptor_panel_scores`](@ref).
- 2. When the fit folds, as [`target_forecast_folds`](@ref) answers, run every observation from an empty state through [`return_forecast_step`](@ref), and build the Result through [`return_forecast_result`](@ref). The steps below are the fit of every other pair of `cv` and `tgt`.
+ 2. When the fit folds, as [`target_forecast_folds`](@ref) answers, run every observation from an empty state through [`return_forecast_step`](@ref), and build the Result through [`return_forecast_result`](@ref). The steps below are the fit of every other pair of `cv` and `target`.
  3. Build the scores, the target `y`, the forward mean target `fwd` and the weights on one observation axis through [`target_forecast_design`](@ref), which reads `whole_history`.
  4. Count the observations whose target has matured, all but the last `lag + horizon - 1`, giving `nt`. Flatten them into one sample per `(observation, asset)` pair through [`target_forecast_samples`](@ref), giving `Sf`, `yf` and `ok`.
  5. Fit the regression target on the valid samples through [`target_forecast_fit`](@ref), giving `model`.
@@ -1338,7 +1339,7 @@ The four-argument method also fits the calibration coefficient `κ⊥` of the or
 
 # Returns
 
-  - `rf::TargetReturnForecastResult`: The fitted forecast, the model, the calibration coefficient and, when `cre` is given, `κ⊥`.
+  - `forecast::TargetReturnForecastResult`: The fitted forecast, the model, the calibration coefficient and, when `cre` is given, `κ⊥`.
 
 # Related
 
@@ -1355,7 +1356,7 @@ function return_forecast(rfe::TargetReturnForecast, rd::ReturnsResult,
                          csfm::CrossSectionalFactorModel,
                          cre::Option{<:AbstractCrossSectionalRegressionEstimator} = nothing)::TargetReturnForecastResult
     P = descriptor_panel_scores(rfe.scores, rd)
-    if target_forecast_folds(rfe.cv, rfe.tgt)
+    if target_forecast_folds(rfe.cv, rfe.target)
         (; hist, fs) = return_forecast_step(rfe, P, csfm, nothing, cre)
         return return_forecast_result(rfe, hist, fs)
     end

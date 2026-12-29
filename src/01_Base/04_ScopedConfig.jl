@@ -709,7 +709,7 @@ struct ResourceLimits
     """
     max_n_subsets::Int
     """
-    The maximum number of points of an efficient-frontier sweep that the [`Frontier`](@ref) algorithm of [`MeanRisk`](@ref) and [`NearOptimalCentering`](@ref) accepts. The default is `100_000`. Each point runs a full inner `optimise_JuMP_model!` solve, so this cap bounds compute, and it has the same value as `max_n_subsets`. The default of [`Frontier`](@ref) is `N = 20`. The library checks this cap at two points. The constructor of [`Frontier`](@ref) caps the `N` of one bound. At Model Assembly, [`assert_frontier_sweep_cap`](@ref) caps the product over every swept return term and every swept risk measure. The sweep is an `Iterators.product`, so `k` bounds of `N` points cost `N^k` solves.
+    The maximum number of points of an efficient-frontier sweep that the [`Frontier`](@ref) algorithm of [`MeanRisk`](@ref) and [`NearOptimalCentring`](@ref) accepts. The default is `100_000`. Each point runs a full inner `optimise_JuMP_model!` solve, so this cap bounds compute, and it has the same value as `max_n_subsets`. The default of [`Frontier`](@ref) is `N = 20`. The library checks this cap at two points. The constructor of [`Frontier`](@ref) caps the `N` of one bound. At Model Assembly, [`assert_frontier_sweep_cap`](@ref) caps the product over every swept return term and every swept risk measure. The sweep is an `Iterators.product`, so `k` bounds of `N` points cost `N^k` solves.
     """
     max_frontier::Int
     """

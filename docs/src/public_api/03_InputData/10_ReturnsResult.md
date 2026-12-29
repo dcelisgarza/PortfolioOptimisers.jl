@@ -6,7 +6,7 @@ Description = "Returns result, public API of PortfolioOptimisers.jl: AbstractRet
 
 ## Prices to returns
 
-Every optimiser works on returns, except a [`FiniteAllocationOptimisationEstimator`](@ref), which works on prices. The types and functions below hold returns and compute them from prices.
+Every optimiser works on returns, except an [`AbstractFiniteAllocationOptimisationEstimator`](@ref), which works on prices. The types and functions below hold returns and compute them from prices.
 
 ## Types
 

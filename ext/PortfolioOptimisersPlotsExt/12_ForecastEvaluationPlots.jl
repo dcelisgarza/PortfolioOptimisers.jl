@@ -59,7 +59,7 @@ function PortfolioOptimisers.plot_forecast_cumulative_ic(fe::PortfolioOptimisers
                                                          w::Option{<:MatNum} = nothing;
                                                          min_count::Integer = fe.min_count,
                                                          kwargs...)
-    dates::AbstractVector{<:Integer} = fe.dates
+    dates::AbstractVector{<:Integer} = fe.idx
     ic = PortfolioOptimisers.forecast_ic(fe, w; min_count = min_count)
     return forecast_plot_series(dates, cumulative_exposure_ic(ic), FORECAST_IC_LABELS,
                                 "Cumulative Forecast IC", "Observation", "Cumulative IC";
@@ -71,8 +71,8 @@ function PortfolioOptimisers.plot_forecast_cumulative_ic(fe::PortfolioOptimisers
                                                          min_count::Integer = fe.min_count,
                                                          kwargs...)
     return PortfolioOptimisers.plot_forecast_cumulative_ic(fe,
-                                                           PortfolioOptimisers.cs_diagnostic_weights(weighting,
-                                                                                                     csfm);
+                                                           PortfolioOptimisers.cross_sectional_diagnostic_weights(weighting,
+                                                                                                                  csfm);
                                                            min_count = min_count, kwargs...)
 end
 # The comparison overlays. Each draws one series per evaluation on the dates the
@@ -85,7 +85,7 @@ function forecast_overlay_series(fes::AbstractVector{<:PortfolioOptimisers.Forec
                                  reference::Real = 0.0, kwargs...)
     PortfolioOptimisers.forecast_summary_assert_comparable(fes)
     labels = PortfolioOptimisers.forecast_summary_names(names, length(fes))
-    dates::AbstractVector{<:Integer} = first(fes).dates
+    dates::AbstractVector{<:Integer} = first(fes).idx
     # The element is asserted rather than taken from the iterator, for the reason
     # `forecast_evaluation_summary` states.
     series = [f(fes[k]::PortfolioOptimisers.ForecastEvaluationResult)
@@ -104,7 +104,7 @@ function forecast_overlay_ic(fe::PortfolioOptimisers.ForecastEvaluationResult, w
 end
 function forecast_overlay_book(fe::PortfolioOptimisers.ForecastEvaluationResult,
                                kind::Symbol, compound::Bool)
-    ret = PortfolioOptimisers.forecast_portfolio(fe; kind = kind).ret
+    ret = PortfolioOptimisers.forecast_portfolio(fe; book = kind).ret
     return forecast_cumulative_book(ret, compound,
                                     PortfolioOptimisers.forecast_path_span(fe))
 end
@@ -121,21 +121,21 @@ function PortfolioOptimisers.plot_forecast_cumulative_ic(fes::AbstractVector{<:P
                                                          csfm::PortfolioOptimisers.CrossSectionalFactorModel;
                                                          weighting = nothing, kwargs...)
     return PortfolioOptimisers.plot_forecast_cumulative_ic(fes,
-                                                           PortfolioOptimisers.cs_diagnostic_weights(weighting,
-                                                                                                     csfm);
+                                                           PortfolioOptimisers.cross_sectional_diagnostic_weights(weighting,
+                                                                                                                  csfm);
                                                            kwargs...)
 end
 function PortfolioOptimisers.plot_forecast_rolling_ic(fe::PortfolioOptimisers.ForecastEvaluationResult,
                                                       w::Option{<:MatNum} = nothing;
-                                                      rolling::Integer = 0,
+                                                      window::Integer = 0,
                                                       min_count::Integer = fe.min_count,
                                                       kwargs...)
-    dates::AbstractVector{<:Integer} = fe.dates
+    dates::AbstractVector{<:Integer} = fe.idx
     ic = PortfolioOptimisers.forecast_ic(fe, w; min_count = min_count)
     T = size(ic, 1)
-    width = iszero(rolling) ? ceil(Int, sqrt(T)) : rolling
+    width = iszero(window) ? ceil(Int, sqrt(T)) : window
     if !(1 <= width <= T)
-        throw(DomainError(rolling, "rolling must be in 1:$(T), or 0 for √T"))
+        throw(DomainError(window, "rolling must be in 1:$(T), or 0 for √T"))
     end
     # The same derivation `forecast_rolling_mean` makes, over the same values, so the matrix
     # it fills and the vectors it answers agree on their element type.
@@ -151,28 +151,28 @@ end
 function PortfolioOptimisers.plot_forecast_rolling_ic(fe::PortfolioOptimisers.ForecastEvaluationResult,
                                                       csfm::PortfolioOptimisers.CrossSectionalFactorModel;
                                                       weighting = nothing,
-                                                      rolling::Integer = 0,
+                                                      window::Integer = 0,
                                                       min_count::Integer = fe.min_count,
                                                       kwargs...)
     return PortfolioOptimisers.plot_forecast_rolling_ic(fe,
-                                                        PortfolioOptimisers.cs_diagnostic_weights(weighting,
-                                                                                                  csfm);
-                                                        rolling = rolling,
+                                                        PortfolioOptimisers.cross_sectional_diagnostic_weights(weighting,
+                                                                                                               csfm);
+                                                        window = window,
                                                         min_count = min_count, kwargs...)
 end
 function PortfolioOptimisers.plot_forecast_cumulative_returns(fe::PortfolioOptimisers.ForecastEvaluationResult;
-                                                              kinds = (:rank, :zscore),
+                                                              books = (:rank, :zscore),
                                                               compound::Bool = false,
                                                               kwargs...)
-    dates::AbstractVector{<:Integer} = fe.dates
-    rets = [PortfolioOptimisers.forecast_portfolio(fe; kind = k).ret for k in kinds]
+    dates::AbstractVector{<:Integer} = fe.idx
+    rets = [PortfolioOptimisers.forecast_portfolio(fe; book = k).ret for k in books]
     Tf = eltype(first(rets))
     cum = Matrix{Tf}(undef, length(dates), length(rets))
     span = PortfolioOptimisers.forecast_path_span(fe)
     for k in eachindex(rets)
         cum[:, k] = forecast_cumulative_book(rets[k], compound, span)
     end
-    labels = [forecast_book_label(k) for k in kinds]
+    labels = [forecast_book_label(k) for k in books]
     kind = compound ? "Compounded" : "Uncompounded"
     return forecast_plot_series(dates, cum, labels,
                                 "Forecast Book Cumulative Returns ($kind)", "Observation",
@@ -180,13 +180,13 @@ function PortfolioOptimisers.plot_forecast_cumulative_returns(fe::PortfolioOptim
 end
 function PortfolioOptimisers.plot_forecast_cumulative_returns(fes::AbstractVector{<:PortfolioOptimisers.ForecastEvaluationResult};
                                                               names = nothing,
-                                                              kind::Symbol = :rank,
+                                                              book::Symbol = :rank,
                                                               compound::Bool = false,
                                                               kwargs...)
-    label = forecast_book_label(kind)
+    label = forecast_book_label(book)
     comp = compound ? "Compounded" : "Uncompounded"
     return forecast_overlay_series(fes, names,
-                                   fe -> forecast_overlay_book(fe, kind, compound),
+                                   fe -> forecast_overlay_book(fe, book, compound),
                                    "Forecast $(label) Book Cumulative Returns ($comp)",
                                    "Cumulative Return";
                                    # A compounded book is a wealth index that starts near
@@ -197,7 +197,7 @@ function PortfolioOptimisers.plot_forecast_quantile_returns(fe::PortfolioOptimis
                                                             quantiles = (0.1,),
                                                             compound::Bool = false,
                                                             kwargs...)
-    dates::AbstractVector{<:Integer} = fe.dates
+    dates::AbstractVector{<:Integer} = fe.idx
     spread = PortfolioOptimisers.forecast_quantile_spread(fe; quantiles = quantiles).spread
     Tf = eltype(spread)
     cum = Matrix{Tf}(undef, size(spread, 1), size(spread, 2))
@@ -230,8 +230,8 @@ function PortfolioOptimisers.plot_forecast_calibration(fe::PortfolioOptimisers.F
                                                        weighting = nothing,
                                                        bins::Integer = 10, kwargs...)
     return PortfolioOptimisers.plot_forecast_calibration(fe,
-                                                         PortfolioOptimisers.cs_diagnostic_weights(weighting,
-                                                                                                   csfm);
+                                                         PortfolioOptimisers.cross_sectional_diagnostic_weights(weighting,
+                                                                                                                csfm);
                                                          bins = bins, kwargs...)
 end
 # The two window tables answer the same eleven figures, so the two pairs of figures share
@@ -253,13 +253,14 @@ end
 function PortfolioOptimisers.plot_forecast_ic_by_holding_period(fe::PortfolioOptimisers.ForecastEvaluationResult,
                                                                 X::MatNum,
                                                                 w::Option{<:MatNum} = nothing;
-                                                                n::Integer = 10,
+                                                                n_periods::Integer = 10,
                                                                 min_count::Integer = fe.min_count,
                                                                 mt::PortfolioOptimisers.AbstractMeanTestEstimator = WildBootstrapMeanTest(),
                                                                 constant::PortfolioOptimisers.AbstractConstantSeriesRule = PriceRatioRoundOff(),
                                                                 kwargs...)
-    t = PortfolioOptimisers.forecast_holding_period(fe, X, w; n = n, min_count = min_count,
-                                                    mt = mt, constant = constant)
+    t = PortfolioOptimisers.forecast_holding_period(fe, X, w; n_periods = n_periods,
+                                                    min_count = min_count, mt = mt,
+                                                    constant = constant)
     return forecast_window_ic_figure(t.period, t.spearman_mean_ic, t.pearson_mean_ic,
                                      "Forecast IC by Holding Period"; kwargs...)
 end
@@ -267,30 +268,31 @@ function PortfolioOptimisers.plot_forecast_ic_by_holding_period(fe::PortfolioOpt
                                                                 rd::ReturnsResult,
                                                                 csfm::PortfolioOptimisers.CrossSectionalFactorModel;
                                                                 weighting = nothing,
-                                                                n::Integer = 10,
+                                                                n_periods::Integer = 10,
                                                                 min_count::Integer = fe.min_count,
                                                                 kwargs...)
     return PortfolioOptimisers.plot_forecast_ic_by_holding_period(fe,
                                                                   PortfolioOptimisers.forecast_target_history(fe.target,
                                                                                                               rd,
                                                                                                               csfm),
-                                                                  PortfolioOptimisers.cs_diagnostic_weights(weighting,
-                                                                                                            csfm);
-                                                                  n = n,
+                                                                  PortfolioOptimisers.cross_sectional_diagnostic_weights(weighting,
+                                                                                                                         csfm);
+                                                                  n_periods = n_periods,
                                                                   min_count = min_count,
                                                                   kwargs...)
 end
 function PortfolioOptimisers.plot_forecast_portfolio_by_holding_period(fe::PortfolioOptimisers.ForecastEvaluationResult,
                                                                        X::MatNum,
                                                                        w::Option{<:MatNum} = nothing;
-                                                                       n::Integer = 10,
+                                                                       n_periods::Integer = 10,
                                                                        min_count::Integer = fe.min_count,
                                                                        ppy::Number = fe.ppy,
                                                                        mt::PortfolioOptimisers.AbstractMeanTestEstimator = WildBootstrapMeanTest(),
                                                                        constant::PortfolioOptimisers.AbstractConstantSeriesRule = PriceRatioRoundOff(),
                                                                        kwargs...)
-    t = PortfolioOptimisers.forecast_holding_period(fe, X, w; n = n, min_count = min_count,
-                                                    ppy = ppy, mt = mt, constant = constant)
+    t = PortfolioOptimisers.forecast_holding_period(fe, X, w; n_periods = n_periods,
+                                                    min_count = min_count, ppy = ppy,
+                                                    mt = mt, constant = constant)
     return forecast_window_book_figure(t.period, t.rank_ann_return, t.rank_sharpe,
                                        t.zscore_ann_return, t.zscore_sharpe,
                                        "Forecast Books by Holding Period"; kwargs...)
@@ -299,7 +301,7 @@ function PortfolioOptimisers.plot_forecast_portfolio_by_holding_period(fe::Portf
                                                                        rd::ReturnsResult,
                                                                        csfm::PortfolioOptimisers.CrossSectionalFactorModel;
                                                                        weighting = nothing,
-                                                                       n::Integer = 10,
+                                                                       n_periods::Integer = 10,
                                                                        min_count::Integer = fe.min_count,
                                                                        ppy::Number = fe.ppy,
                                                                        kwargs...)
@@ -307,9 +309,9 @@ function PortfolioOptimisers.plot_forecast_portfolio_by_holding_period(fe::Portf
                                                                          PortfolioOptimisers.forecast_target_history(fe.target,
                                                                                                                      rd,
                                                                                                                      csfm),
-                                                                         PortfolioOptimisers.cs_diagnostic_weights(weighting,
-                                                                                                                   csfm);
-                                                                         n = n,
+                                                                         PortfolioOptimisers.cross_sectional_diagnostic_weights(weighting,
+                                                                                                                                csfm);
+                                                                         n_periods = n_periods,
                                                                          min_count = min_count,
                                                                          ppy = ppy,
                                                                          kwargs...)
@@ -317,12 +319,13 @@ end
 function PortfolioOptimisers.plot_forecast_ic_decay(fe::PortfolioOptimisers.ForecastEvaluationResult,
                                                     X::MatNum,
                                                     w::Option{<:MatNum} = nothing;
-                                                    n::Integer = 10,
+                                                    n_periods::Integer = 10,
                                                     min_count::Integer = fe.min_count,
                                                     mt::PortfolioOptimisers.AbstractMeanTestEstimator = WildBootstrapMeanTest(),
                                                     constant::PortfolioOptimisers.AbstractConstantSeriesRule = PriceRatioRoundOff(),
                                                     kwargs...)
-    t = PortfolioOptimisers.forecast_decay(fe, X, w; n = n, min_count = min_count, mt = mt,
+    t = PortfolioOptimisers.forecast_decay(fe, X, w; n_periods = n_periods,
+                                           min_count = min_count, mt = mt,
                                            constant = constant)
     return forecast_window_ic_figure(t.period, t.spearman_mean_ic, t.pearson_mean_ic,
                                      "Forecast IC Decay"; kwargs...)
@@ -330,29 +333,31 @@ end
 function PortfolioOptimisers.plot_forecast_ic_decay(fe::PortfolioOptimisers.ForecastEvaluationResult,
                                                     rd::ReturnsResult,
                                                     csfm::PortfolioOptimisers.CrossSectionalFactorModel;
-                                                    weighting = nothing, n::Integer = 10,
+                                                    weighting = nothing,
+                                                    n_periods::Integer = 10,
                                                     min_count::Integer = fe.min_count,
                                                     kwargs...)
     return PortfolioOptimisers.plot_forecast_ic_decay(fe,
                                                       PortfolioOptimisers.forecast_target_history(fe.target,
                                                                                                   rd,
                                                                                                   csfm),
-                                                      PortfolioOptimisers.cs_diagnostic_weights(weighting,
-                                                                                                csfm);
-                                                      n = n, min_count = min_count,
-                                                      kwargs...)
+                                                      PortfolioOptimisers.cross_sectional_diagnostic_weights(weighting,
+                                                                                                             csfm);
+                                                      n_periods = n_periods,
+                                                      min_count = min_count, kwargs...)
 end
 function PortfolioOptimisers.plot_forecast_portfolio_decay(fe::PortfolioOptimisers.ForecastEvaluationResult,
                                                            X::MatNum,
                                                            w::Option{<:MatNum} = nothing;
-                                                           n::Integer = 10,
+                                                           n_periods::Integer = 10,
                                                            min_count::Integer = fe.min_count,
                                                            ppy::Number = fe.ppy,
                                                            mt::PortfolioOptimisers.AbstractMeanTestEstimator = WildBootstrapMeanTest(),
                                                            constant::PortfolioOptimisers.AbstractConstantSeriesRule = PriceRatioRoundOff(),
                                                            kwargs...)
-    t = PortfolioOptimisers.forecast_decay(fe, X, w; n = n, min_count = min_count,
-                                           ppy = ppy, mt = mt, constant = constant)
+    t = PortfolioOptimisers.forecast_decay(fe, X, w; n_periods = n_periods,
+                                           min_count = min_count, ppy = ppy, mt = mt,
+                                           constant = constant)
     return forecast_window_book_figure(t.period, t.rank_ann_return, t.rank_sharpe,
                                        t.zscore_ann_return, t.zscore_sharpe,
                                        "Forecast Books by Decay Window"; kwargs...)
@@ -361,32 +366,33 @@ function PortfolioOptimisers.plot_forecast_portfolio_decay(fe::PortfolioOptimise
                                                            rd::ReturnsResult,
                                                            csfm::PortfolioOptimisers.CrossSectionalFactorModel;
                                                            weighting = nothing,
-                                                           n::Integer = 10,
+                                                           n_periods::Integer = 10,
                                                            min_count::Integer = fe.min_count,
                                                            ppy::Number = fe.ppy, kwargs...)
     return PortfolioOptimisers.plot_forecast_portfolio_decay(fe,
                                                              PortfolioOptimisers.forecast_target_history(fe.target,
                                                                                                          rd,
                                                                                                          csfm),
-                                                             PortfolioOptimisers.cs_diagnostic_weights(weighting,
-                                                                                                       csfm);
-                                                             n = n, min_count = min_count,
+                                                             PortfolioOptimisers.cross_sectional_diagnostic_weights(weighting,
+                                                                                                                    csfm);
+                                                             n_periods = n_periods,
+                                                             min_count = min_count,
                                                              ppy = ppy, kwargs...)
 end
 function PortfolioOptimisers.plot_forecast_factor_correlation(fe::PortfolioOptimisers.ForecastEvaluationResult,
                                                               B::Arr3Num,
                                                               w::Option{<:MatNum} = nothing;
                                                               nf::Option{<:AbstractVector} = nothing,
-                                                              dates::AbstractVector{<:Integer} = axes(fe.alpha,
-                                                                                                      1),
+                                                              idx::AbstractVector{<:Integer} = axes(fe.alpha,
+                                                                                                    1),
                                                               rank::Bool = false,
                                                               min_count::Integer = fe.min_count,
                                                               kwargs...)
-    c = PortfolioOptimisers.forecast_factor_correlation(fe, B, w; dates = dates,
-                                                        rank = rank, min_count = min_count)
+    c = PortfolioOptimisers.forecast_factor_correlation(fe, B, w; idx = idx, rank = rank,
+                                                        min_count = min_count)
     labels = isnothing(nf) ? string.(1:size(c, 2)) : string.(nf)
     method = rank ? "Spearman" : "Pearson"
-    return forecast_plot_series(dates, c, labels, "Forecast Factor Correlation ($method)",
+    return forecast_plot_series(idx, c, labels, "Forecast Factor Correlation ($method)",
                                 "Observation", "ρ"; kwargs...)
 end
 function PortfolioOptimisers.plot_forecast_factor_correlation(fe::PortfolioOptimisers.ForecastEvaluationResult,
@@ -394,24 +400,24 @@ function PortfolioOptimisers.plot_forecast_factor_correlation(fe::PortfolioOptim
                                                               nf::Option{<:AbstractVector} = nothing,
                                                               weighting = nothing,
                                                               kwargs...)
-    B = PortfolioOptimisers.cs_diagnostic_exposures(csfm)
+    B = PortfolioOptimisers.cross_sectional_diagnostic_exposures(csfm)
     return PortfolioOptimisers.plot_forecast_factor_correlation(fe, B,
-                                                                PortfolioOptimisers.cs_diagnostic_weights(weighting,
-                                                                                                          csfm);
+                                                                PortfolioOptimisers.cross_sectional_diagnostic_weights(weighting,
+                                                                                                                       csfm);
                                                                 nf = if isnothing(nf)
                                                                     csfm.nf
                                                                 else
                                                                     nf
                                                                 end, kwargs...)
 end
-# The answer of the block method carries its names but not its rows, so `dates` states
+# The answer of the block method carries its names but not its rows, so `idx` states
 # them, and the default reads every row of the answer.
 function PortfolioOptimisers.plot_forecast_factor_correlation(c::PortfolioOptimisers.FactorDiagnosticResult;
                                                               nf::Option{<:AbstractVector} = nothing,
-                                                              dates::AbstractVector{<:Integer} = axes(c.X,
-                                                                                                      1),
+                                                              idx::AbstractVector{<:Integer} = axes(c.X,
+                                                                                                    1),
                                                               kwargs...)
-    return forecast_plot_series(dates, c.X, diagnostic_result_labels(c, nf),
+    return forecast_plot_series(idx, c.X, diagnostic_result_labels(c, nf),
                                 "Forecast Factor Correlation", "Observation", "ρ";
                                 kwargs...)
 end
@@ -489,8 +495,8 @@ function PortfolioOptimisers.plot_forecast_evaluation_summary(fes::AbstractVecto
                                                               weighting = nothing,
                                                               kwargs...)
     return PortfolioOptimisers.plot_forecast_evaluation_summary(fes,
-                                                                PortfolioOptimisers.cs_diagnostic_weights(weighting,
-                                                                                                          csfm);
+                                                                PortfolioOptimisers.cross_sectional_diagnostic_weights(weighting,
+                                                                                                                       csfm);
                                                                 kwargs...)
 end
 function PortfolioOptimisers.plot_forecast_evaluation_summary(fe::PortfolioOptimisers.ForecastEvaluationResult,

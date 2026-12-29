@@ -27,13 +27,13 @@ mr = MeanRisk(; opt = JuMPOptimiser(; slv = slv))
 ## 1. Cross-validation
 
 A cross-validation splitter divides the dates into folds. [`KFold`](@ref) is the simplest. It makes
-`n` folds of consecutive dates, and each fold is the test fold once, while the other folds train the
+`n_folds` folds of consecutive dates, and each fold is the test fold once, while the other folds train the
 optimiser. [`cross_val_predict`](@ref) fits the optimiser on the training folds of each split,
 predicts the returns of the portfolio on the test fold, and joins the predictions. So you can score
 the strategy on data that it did not see.
 =#
 
-kfold = KFold(; n = 3)
+kfold = KFold(; n_folds = 3)
 pred = cross_val_predict(mr, rd, kfold)
 
 #=
@@ -41,7 +41,7 @@ We compute the risk of the joined predictions with [`expected_risk`](@ref). The 
 the variance of the predicted returns.
 =#
 
-cv_risk = expected_risk(LowOrderMoment(; alg = SecondMoment()), pred)
+cv_risk = expected_risk(LowOrderMoment(; moment = SecondMoment()), pred)
 
 #=
 [`CombinatorialCrossValidation`](@ref) takes every combination of a number of test folds out of
@@ -63,7 +63,7 @@ search and returns the tuned estimator in its `opt` field. We tune the strength 
 of our `MeanRisk`.
 =#
 
-score = MeanReturnRiskRatio(; rk = LowOrderMoment(; alg = SecondMoment()))
+score = MeanReturnRiskRatio(; r = LowOrderMoment(; moment = SecondMoment()))
 grid = [["opt.l1" => [0.001, 0.01, 0.05]]]
 
 gs_res = search_cross_validation(mr, GridSearchCrossValidation(grid; r = score), rd)
@@ -148,7 +148,7 @@ it in a function of the fold's context.
 =#
 
 caps_online = TimeDependent([BoundedAllocationSet(; wb = wb) for wb in bounds])
-ops_caps = OnlinePortfolioSelection(; alg = ExponentiatedGradient(), set = caps_online)
+ops_caps = OnlinePortfolioSelection(; rule = ExponentiatedGradient(), set = caps_online)
 pred_ops = cross_val_predict(ops_caps, rd, OnlineIndexWalkForward(126, 42))
 
 #=
@@ -176,7 +176,7 @@ and [Time Dependent Optimisers](@ref example-time-dependent-optimisers).
 score of the strategy changes from fold to fold.
 =#
 
-plot_cv_scores(LowOrderMoment(; alg = SecondMoment()), pred)
+plot_cv_scores(LowOrderMoment(; moment = SecondMoment()), pred)
 
 #=
 ## 5. Pipelines: a window of rows and share counts

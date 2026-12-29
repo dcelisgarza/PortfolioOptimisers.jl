@@ -16,8 +16,8 @@ const HU_UB = sigma_ucs(DeltaUncertaintySet(), HU_RD).ub
 # Each estimator fits with no draw, or with a seed, so it gives one set at every fit.
 const HU_UES = (DeltaUncertaintySet(), DeltaUncertaintySet(; pe = nothing),
                 NormalUncertaintySet(; seed = 2324, n_sim = 200,
-                                     alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                              diagonal = false)),
+                                     shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                                diagonal = false)),
                 NormalUncertaintySet(; seed = 2324, n_sim = 200))
 hu_usv(u; kwargs...) = UncertaintySetVariance(; ucs = u, kwargs...)
 function hu_hrp(r, rd = HU_RD; kwargs...)
@@ -49,11 +49,11 @@ end
     # Every family of sets: the estimator gives the weights of its own fitted set.
     for ue in HU_UES
         set = sigma_ucs(ue, HU_RD, HU_PR)
-        for wrap in (hu_usv, u -> RiskRatio(; r1 = hu_usv(u), r2 = StandardDeviation()),
-                     u -> RiskRatio(; r1 = StandardDeviation(), r2 = hu_usv(u)),
+        for wrap in (hu_usv, u -> RiskRatio(; num = hu_usv(u), den = StandardDeviation()),
+                     u -> RiskRatio(; num = StandardDeviation(), den = hu_usv(u)),
                      u -> RiskTrackingRiskMeasure(; r = hu_usv(u),
                                                   tr = WeightsTracking(; w = fill(0.125, 8)),
-                                                  alg = DependentVariableTracking()))
+                                                  tracking = DependentVariableTracking()))
             r, rs = wrap(ue), wrap(set)
             @test PO.holds_ucs_estimator(r) && !PO.holds_ucs_estimator(rs)
             for f in (hu_hrp, hu_hec)
@@ -117,12 +117,12 @@ end
     w = fill(0.125, 8)
     ar(u) = ArithmeticReturn(; ucs = u)
     for (wrap, s) in ((hu_usv, set), (u -> [Variance(), hu_usv(u)], set),
-                      (u -> MeanReturnRiskRatio(; rk = [Variance(), hu_usv(u)]), set),
-                      (u -> NonOptimisationRiskRatio(; r1 = hu_usv(u), r2 = Variance()), set),
-                      (u -> ExpectedReturnRiskRatio(; rk = hu_usv(u)), set),
-                      (u -> ExpectedReturnRiskRatio(; rt = ar(u)), mset),
-                      (u -> ExpectedReturn(; rt = ar(u)), mset),
-                      (u -> ExpectedReturn(; rt = [LogarithmicReturn(), ar(u)]), mset))
+                      (u -> MeanReturnRiskRatio(; r = [Variance(), hu_usv(u)]), set),
+                      (u -> NonOptimisationRiskRatio(; num = hu_usv(u), den = Variance()), set),
+                      (u -> ExpectedReturnRiskRatio(; r = hu_usv(u)), set),
+                      (u -> ExpectedReturnRiskRatio(; ret = ar(u)), mset),
+                      (u -> ExpectedReturn(; ret = ar(u)), mset),
+                      (u -> ExpectedReturn(; ret = [LogarithmicReturn(), ar(u)]), mset))
         @test PO.holds_ucs_estimator(wrap(ue))
         @test !PO.holds_ucs_estimator(wrap(s)) && !PO.holds_ucs_estimator(wrap(nothing))
         r1 = PO.resolve_ucs_measure(wrap(ue), HU_PR, nothing, HU_RD)
@@ -150,7 +150,7 @@ end
     v = normalize(randn(StableRNG(3), 8), 1)
     G = transpose(matrix_square_root(EigenFallbackSquareRoot(), ell.sigma))
     @test isapprox(PO.ucs_variance(ell, HU_PR.sigma, v),
-                   dot(v, something(ell.val, HU_PR.sigma), v) +
+                   dot(v, something(ell.centre, HU_PR.sigma), v) +
                    ell.k * norm(G * vec(v * v')); rtol = 1e-10)
 end
 
@@ -170,10 +170,10 @@ end
     # An estimator with a prior of its own has nothing to fit on, and refuses.
     @test_throws IsNothingError PO.factory(hu_usv(HU_UES[1]), HU_PR, nothing, nothing)
     # A composite gives the slot to the measures that it holds.
-    rr = PO.resolve_ucs_measure(RiskRatio(; r1 = u, r2 = StandardDeviation()), HU_PR,
+    rr = PO.resolve_ucs_measure(RiskRatio(; num = u, den = StandardDeviation()), HU_PR,
                                 nothing, nothing)
     @test !PO.holds_ucs_estimator(rr)
-    @test isapprox(rr.r1.ucs.ub, set.ub; rtol = 1e-12)
+    @test isapprox(rr.num.ucs.ub, set.ub; rtol = 1e-12)
 end
 
 @testset "The returns data are read through accessors with a method on nothing (#2888)" begin

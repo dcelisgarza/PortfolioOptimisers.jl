@@ -136,7 +136,7 @@ The step of [`LeastAngleRegression`](@ref) is:
 """
 function elastic_net_solve(alg::CoordinateDescent, prob::ElasticNetProblem, a::VecNum,
                            ridge::VecNum)
-    (; P, Q, y, z, r, nrm2, pen) = prob
+    (; P, Q, y, z, r, nrm2, penalised) = prob
     den = nrm2 .+ ridge
     # A column of zeros has no coordinate update at `theta = 1`, because its denominator is
     # zero. Its coefficient changes the penalty alone, so it keeps the zero of the start.
@@ -152,7 +152,7 @@ function elastic_net_solve(alg::CoordinateDescent, prob::ElasticNetProblem, a::V
                 z[k] = znew
             end
         end
-        zp = elastic_net_polish(P, Q, y, z, a, ridge, pen)
+        zp = elastic_net_polish(P, Q, y, z, a, ridge, penalised)
         if !isnothing(zp)
             return zp
         end

@@ -1,6 +1,6 @@
 # Two Schur complement algorithms of a user, which run the allocation at half of `gamma`. The
 # second one states its repair flag.
-abstract type HalfSchur2985 <: PortfolioOptimisers.SchurComplementAlgorithm end
+abstract type HalfSchur2985 <: PortfolioOptimisers.AbstractSchurComplementAlgorithm end
 struct SilentSchur2985 <: HalfSchur2985 end
 struct StatedSchur2985 <: HalfSchur2985 end
 function PortfolioOptimisers.schur_complement_weights(pr::PortfolioOptimisers.AbstractPriorResult,
@@ -11,7 +11,8 @@ function PortfolioOptimisers.schur_complement_weights(pr::PortfolioOptimisers.Ab
                                                                                         <:Any,
                                                                                         <:HalfSchur2985})
     nm = SchurComplementParameters(; r = params.r, gamma = params.gamma / 2,
-                                   pdm = params.pdm, alg = NonMonotonicSchurComplement())
+                                   pdm = params.pdm,
+                                   gamma_rule = NonMonotonicSchurComplement())
     return PortfolioOptimisers.schur_complement_weights(pr, items, wb, nm)
 end
 PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) = flag
@@ -285,7 +286,7 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                      settings = Dict("verbose" => false),
                      check_sol = (; allow_local = true, allow_almost = true))
-        jf = JuMPWeightFinaliser(; slv = slv, alg = EntropicProjection(),
+        jf = JuMPWeightFinaliser(; slv = slv, obj = EntropicProjection(),
                                  lcse = LinearConstraintEstimator(; val = "c <= 0.2"))
         sets = UniverseSets(; dict = Dict("nx" => nx))
         hs = optimise(hrp(V0, cap(); wf = jf, sets = sets))
@@ -294,7 +295,8 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         @test hs.w[1] / hs.w[2] ≈ inner.wl.c[1] / inner.wl.c[2] rtol = 1e-2
 
         # With no augmentation, the Schur allocation is the risk parity allocation.
-        nm(; kw...) = SchurComplementParameters(; alg = NonMonotonicSchurComplement(),
+        nm(; kw...) = SchurComplementParameters(;
+                                                gamma_rule = NonMonotonicSchurComplement(),
                                                 kw...)
         schur(params, wb = nothing) = optimise(SchurComplementHierarchicalRiskParity(;
                                                                                      params = params,
@@ -320,7 +322,7 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         @test !PO.schur_repair_flag(MonotonicSchurComplement(), true, 0.1)
         # An algorithm of a user gives no levels, until it states its repair flag. Without
         # correlations `gamma` has no effect, so the allocation is the one of risk parity.
-        half(alg) = SchurComplementParameters(; gamma = 0.5, alg = alg)
+        half(alg) = SchurComplementParameters(; gamma = 0.5, gamma_rule = alg)
         silent, stated = schur(half(SilentSchur2985())), schur(half(StatedSchur2985()))
         @test isnothing(PO.schur_repair_flag(SilentSchur2985(), true, 0.0))
         @test silent.w ≈ inner.w atol = 1e-12
@@ -508,9 +510,9 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         @test fin(ThresholdWeightFinaliser(), cap(; n = 5))[3] === wl
         # A programme that divides by the weights keeps the ratios of a small weight that no
         # bound cuts. Its minimiser keeps them on each level when it scales the book.
-        jf(alg; kw...) = JuMPWeightFinaliser(; slv = Solver(; solver = nothing), alg = alg,
+        jf(obj; kw...) = JuMPWeightFinaliser(; slv = Solver(; solver = nothing), obj = obj,
                                              kw...)
-        rel(n) = jf(ErrorWeightFinaliser(; alg = n))
+        rel(n) = jf(ErrorWeightFinaliser(; norm = n))
         for wf in (jf(EntropicProjection()), jf(TsallisProjection()), rel(L1Norm()),
                    rel(L2Norm()), rel(LpNorm(; p = 3)), rel(LInfNorm()))
             rc, w, l = fin(wf, cap(3 => 0; n = 5))
@@ -521,7 +523,7 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
             @test l.k == [0, 0, 0, 1, 0] && l.c ≈ [0.4, 0.3, 0.3, 0.9, 0]
         end
         @test isnothing(fin(rel(L2Norm()), wb)[3])
-        @test isnothing(fin(jf(ErrorWeightFinaliser(; alg = L2Norm(),
+        @test isnothing(fin(jf(ErrorWeightFinaliser(; norm = L2Norm(),
                                                     dev = AbsoluteWeightDeviation())),
                             cap(3 => 0; n = 5))[3])
         slot = jf(EntropicProjection(); lcse = LinearConstraintEstimator(; val = "a <= 1"))
@@ -578,7 +580,7 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
             @test PO.set_retcode(r, fail).wl === r.wl
         end
         sr = SubsetResamplingResult(; pr = nothing, wb = nothing, fees = nothing,
-                                    ress = [res], idx = [1.0;;],
+                                    res = [res], idx = [1.0;;],
                                     retcode = OptimisationSuccess(), w = res.w, wl = res.wl,
                                     fb = nothing)
         @test PO.set_retcode(sr, fail).wl === res.wl

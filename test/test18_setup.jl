@@ -274,9 +274,9 @@ w0 = range(; start = inv(size(pr.X, 2)), stop = inv(size(pr.X, 2)), length = siz
 wp = StatsBase.pweights(range(; start = inv(size(pr.X, 1)), stop = inv(size(pr.X, 1)),
                               length = size(pr.X, 1)))
 ucs1 = sigma_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(), rng = StableRNG(987654321),
-                                      alg = BoxUncertaintySetAlgorithm()), rd.X)
+                                      shape = BoxUncertaintySetAlgorithm()), rd.X)
 ucs2 = sigma_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(), rng = StableRNG(987654321),
-                                      alg = EllipsoidalUncertaintySetAlgorithm()), rd.X)
+                                      shape = EllipsoidalUncertaintySetAlgorithm()), rd.X)
 rf = 4.2 / 100 / 252
 rd2 = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
                                   timestamp = :Date)[(end - 50):end])
@@ -287,33 +287,36 @@ rets = [ArithmeticReturn(), LogarithmicReturn()]
 rs = [StandardDeviation(), Variance(), UncertaintySetVariance(; ucs = ucs1),
       UncertaintySetVariance(; ucs = ucs2), LowOrderMoment(),
       LowOrderMoment(;
-                     alg = SecondMoment(; alg1 = SemiMoment(), alg2 = SOCRiskExpression())),
-      LowOrderMoment(; alg = SecondMoment(; alg1 = SemiMoment())),
+                     moment = SecondMoment(; deviation = DownsideDeviation(),
+                                           formulation = SOCRiskExpression())),
+      LowOrderMoment(; moment = SecondMoment(; deviation = DownsideDeviation())),
       LowOrderMoment(;
-                     alg = SecondMoment(; alg1 = FullMoment(), alg2 = SOCRiskExpression())),
-      LowOrderMoment(; alg = SecondMoment()),
-      LowOrderMoment(; alg = MeanAbsoluteDeviation()), WorstRealisation(), Range(),
+                     moment = SecondMoment(; deviation = FullDeviation(),
+                                           formulation = SOCRiskExpression())),
+      LowOrderMoment(; moment = SecondMoment()),
+      LowOrderMoment(; moment = MeanAbsoluteDeviation()), WorstRealisation(), Range(),
       ConditionalValueatRisk(), ConditionalValueatRiskRange(), EntropicValueatRisk(),
       EntropicValueatRiskRange(), RelativisticValueatRisk(), RelativisticValueatRiskRange(),
       MaximumDrawdown(), AverageDrawdown(), UlcerIndex(), ConditionalDrawdownatRisk(),
       EntropicDrawdownatRisk(), RelativisticDrawdownatRisk(), Kurtosis(; N = 2), Kurtosis(),
-      OrderedWeightsArray(; alg = ExactOrderedWeightsArray()), OrderedWeightsArray(),
-      OrderedWeightsArrayRange(; alg = ExactOrderedWeightsArray()),
+      OrderedWeightsArray(; formulation = ExactOrderedWeightsArray()),
+      OrderedWeightsArray(),
+      OrderedWeightsArrayRange(; formulation = ExactOrderedWeightsArray()),
       OrderedWeightsArrayRange(), NegativeSkewness(),
-      NegativeSkewness(; alg = SquaredSOCRiskExpression()),
+      NegativeSkewness(; formulation = SquaredSOCRiskExpression()),
       DistributionallyRobustConditionalValueatRisk(),
-      ValueatRisk(; alg = DistributionValueatRisk()),
+      ValueatRisk(; formulation = DistributionValueatRisk()),
       DistributionallyRobustConditionalValueatRiskRange(),
-      ValueatRiskRange(; alg = DistributionValueatRisk()), TurnoverRiskMeasure(; w = w0),
-      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0)),
-      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), alg = L1Norm()),
+      ValueatRiskRange(; formulation = DistributionValueatRisk()),
+      TurnoverRiskMeasure(; w = w0), TrackingRiskMeasure(; tr = WeightsTracking(; w = w0)),
+      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), norm = L1Norm()),
       DistributionallyRobustConditionalDrawdownatRisk(), PowerNormValueatRisk(),
       PowerNormValueatRiskRange(), PowerNormDrawdownatRisk(),
-      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), alg = LpNorm(; p = 2)),
-      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), alg = LInfNorm()),
-      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), alg = LpNorm(; p = 10)),
-      LowOrderMoment(; alg = EvenMoment()),
-      LowOrderMoment(; alg = EvenMoment(; alg = SemiMoment()))]
+      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), norm = LpNorm(; p = 2)),
+      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), norm = LInfNorm()),
+      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), norm = LpNorm(; p = 10)),
+      LowOrderMoment(; moment = EvenMoment()),
+      LowOrderMoment(; moment = EvenMoment(; deviation = DownsideDeviation()))]
 tr = WeightsTracking(; w = w0)
 
 # Julia 1.12.7 moved the numerics of this family, and the reference weights under `assets/`
@@ -374,7 +377,7 @@ function mr_block1(idx)
         if JULIA_NUMERICS_DRIFT &&
            !isa(res.retcode, OptimisationSuccess) &&
            isa(r, TrackingRiskMeasure) &&
-           isa(r.alg, LpNorm)
+           isa(r.norm, LpNorm)
             @test isa(res.retcode, OptimisationFailure)
             # This one reads the estimator, not the solution, so it still holds.
             @test PortfolioOptimisers.needs_previous_weights(mr)
@@ -520,7 +523,8 @@ function mr_block2(idx)
     opt = JuMPOptimiser(; pe = pr, slv = slv)
     i = first(idx)
     for r in rs[idx]
-        r1 = RiskTrackingRiskMeasure(; tr = tr, r = r, alg = DependentVariableTracking())
+        r1 = RiskTrackingRiskMeasure(; tr = tr, r = r,
+                                     tracking = DependentVariableTracking())
         mr = MeanRisk(; r = r1, obj = MaximumRatio(; rf = rf), opt = opt)
         @test PortfolioOptimisers.needs_previous_weights(mr)
         res = optimise(mr, rd)
@@ -671,7 +675,8 @@ function mr_block3(idx)
     opt = JuMPOptimiser(; pe = pr, slv = slv)
     i = first(idx)
     for r in rs[idx]
-        r1 = RiskTrackingRiskMeasure(; tr = tr, r = r, alg = IndependentVariableTracking())
+        r1 = RiskTrackingRiskMeasure(; tr = tr, r = r,
+                                     tracking = IndependentVariableTracking())
         mr = MeanRisk(; r = r1, obj = MaximumRatio(; rf = rf), opt = opt)
         res = optimise(mr, rd)
         @test isa(res.retcode, OptimisationSuccess)
@@ -702,7 +707,7 @@ function mr_block3(idx)
 end
 
 function mr_inline()
-    res = optimise(MeanRisk(; wi = w0,
+    res = optimise(MeanRisk(; w_ini = w0,
                             opt = JuMPOptimiser(; pe = pr,
                                                 slv = Solver(; solver = Clarabel.Optimizer,
                                                              settings = ["verbose" => false,
@@ -771,8 +776,11 @@ end
 
 function mr_block6()
     rs1 = [GenericValueatRiskRange(; loss = ValueatRisk(), gain = ValueatRisk()),
-           GenericValueatRiskRange(; loss = ValueatRisk(; alg = DistributionValueatRisk()),
-                                   gain = ValueatRisk(; alg = DistributionValueatRisk())),
+           GenericValueatRiskRange(;
+                                   loss = ValueatRisk(;
+                                                      formulation = DistributionValueatRisk()),
+                                   gain = ValueatRisk(;
+                                                      formulation = DistributionValueatRisk())),
            GenericValueatRiskRange(; loss = ConditionalValueatRisk(),
                                    gain = ConditionalValueatRisk()),
            GenericValueatRiskRange(; loss = DistributionallyRobustConditionalValueatRisk(),
@@ -784,7 +792,7 @@ function mr_block6()
            GenericValueatRiskRange(; loss = WorstRealisation(), gain = WorstRealisation()),
            GenericValueatRiskRange(; loss = PowerNormValueatRisk(),
                                    gain = PowerNormValueatRisk())]
-    rs2 = [ValueatRiskRange(), ValueatRiskRange(; alg = DistributionValueatRisk()),
+    rs2 = [ValueatRiskRange(), ValueatRiskRange(; formulation = DistributionValueatRisk()),
            ConditionalValueatRiskRange(),
            DistributionallyRobustConditionalValueatRiskRange(), EntropicValueatRiskRange(),
            RelativisticValueatRiskRange(), Range(), PowerNormValueatRiskRange()]
@@ -815,7 +823,7 @@ function mr_block6_distribution_tails()
     # #1821. A `DistributionValueatRisk` tail reads the weights, so `expected_risk` evaluates
     # it on `w` for the loss and on `-w` for the gain. The value must equal what the model
     # optimises, for the symmetric range, for a mixed range, and on either side.
-    vdist = ValueatRisk(; alg = DistributionValueatRisk())
+    vdist = ValueatRisk(; formulation = DistributionValueatRisk())
     opt = JuMPOptimiser(; pe = pr2, slv = slv)
     rs = [GenericValueatRiskRange(; loss = vdist, gain = vdist),
           GenericValueatRiskRange(; loss = vdist, gain = ConditionalValueatRisk()),
@@ -832,8 +840,9 @@ function mr_block6_distribution_tails()
         @test success
     end
     @test isapprox(expected_risk(rs[1], w0, pr2),
-                   expected_risk(ValueatRiskRange(; alg = DistributionValueatRisk()), w0,
-                                 pr2))
+                   expected_risk(ValueatRiskRange(;
+                                                  formulation = DistributionValueatRisk()),
+                                 w0, pr2))
     # The bound of a `DistributionValueatRisk` gain tail bounds the value of that tail. It
     # used to bound the negated value, so it never bound the portfolio.
     r0 = GenericValueatRiskRange(; loss = ConditionalValueatRisk(), gain = vdist)
@@ -844,7 +853,7 @@ function mr_block6_distribution_tails()
                                  gain = ValueatRisk(;
                                                     settings = RiskMeasureSettings(;
                                                                                    ub = ub),
-                                                    alg = DistributionValueatRisk()))
+                                                    formulation = DistributionValueatRisk()))
     res1 = optimise(MeanRisk(; r = r1, obj = MaximumReturn(), opt = opt), rd2)
     @test isa(res1.retcode, OptimisationSuccess)
     g1 = expected_risk(vdist, -res1.w, pr2)
@@ -857,11 +866,11 @@ function mr_block6_asymmetric()
     # ADR 0057. The pairs above are symmetric — both tails share every parameter — so they
     # pass even when a range builder shapes its gain tail with the *loss* tail's parameter.
     # Two of them did: `RelativisticValueatRiskRange` built both power cones from `kappa_a`,
-    # and `PowerNormValueatRiskRange` built both from `pa`. Give the two tails different
+    # and `PowerNormValueatRiskRange` built both from `p_a`. Give the two tails different
     # parameters and the range must still equal the two point measures it is the sum of.
     rs1 = [RelativisticValueatRiskRange(; alpha = 0.03, kappa_a = 0.1, beta = 0.08,
                                         kappa_b = 0.8),
-           PowerNormValueatRiskRange(; alpha = 0.03, pa = 1.5, beta = 0.08, pb = 4.0),
+           PowerNormValueatRiskRange(; alpha = 0.03, p_a = 1.5, beta = 0.08, p_b = 4.0),
            ConditionalValueatRiskRange(; alpha = 0.03, beta = 0.08),
            EntropicValueatRiskRange(; alpha = 0.03, beta = 0.08)]
     rs2 = [GenericValueatRiskRange(;

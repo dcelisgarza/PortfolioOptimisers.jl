@@ -85,7 +85,7 @@ Each branch keeps the quantity that selected its edges, and the two quantities g
 
 With the other quantity, a branch gets its weights from a quantity that did not select its edges, so the function converts neither branch. The result carries no polarity tag, because dispatch on the algorithm gives the polarity.
 
-A consumer that follows a path must first dispatch on `nte.alg`. A shortest path over similarities inverts the order that it must state, and it returns an answer with no error. The two graphs have the same shape and different meanings.
+A consumer that follows a path must first dispatch on `nte.graph`. A shortest path over similarities inverts the order that it must state, and it returns an answer with no error. The two graphs have the same shape and different meanings.
 
 # Two entry points, because the quantity that selects the edges is not always cheap
 
@@ -109,7 +109,7 @@ The methods that take `alg` are for a caller that already holds that matrix. [`c
 
 **The similarity branch**, under an [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref):
 
- 1. Compute the correlation and the distance matrix `D` from `X` with `nte.de` and `nte.ce`. Check `D` against the domain of `nte.alg` with [`assert_similarity_domain`](@ref). Convert the pair to the similarity matrix `S` with [`distance_to_similarity`](@ref). The entry point that takes `alg` receives `S` and starts at step 2.
+ 1. Compute the correlation and the distance matrix `D` from `X` with `nte.de` and `nte.ce`. Check `D` against the domain of `nte.graph` with [`assert_similarity_domain`](@ref). Convert the pair to the similarity matrix `S` with [`distance_to_similarity`](@ref). The entry point that takes `alg` receives `S` and starts at step 2.
  2. Build the triangulated maximally filtered graph over `S` with [`PMFG_T2s`](@ref). Its weighted adjacency matrix is `A`.
  3. Refuse a zero weight in `A` with [`assert_pmfg_weights`](@ref).
  4. Return the `SimpleWeightedGraphs.SimpleWeightedGraph` over `A`. Its weights are the similarities of `S`.
@@ -160,16 +160,16 @@ function calc_weighted_adjacency_graph(nte::NetworkEstimator{<:Any, <:Any,
                                        dims::Int = 1, kwargs...)
     D = distance(nte.de, nte.ce, X; dims = dims, kwargs...)
     assert_distance_reader_rows(D)
-    return calc_weighted_adjacency_graph(nte.alg, D)
+    return calc_weighted_adjacency_graph(nte.graph, D)
 end
 function calc_weighted_adjacency_graph(nte::NetworkEstimator{<:Any, <:Any,
                                                              <:AbstractNonNegativeSimilarityMatrixAlgorithm},
                                        X::MatNum; dims::Int = 1, kwargs...)
     S, D = cor_and_dist(nte.de, nte.ce, X; dims = dims, kwargs...)
     assert_distance_reader_rows(D)
-    assert_similarity_domain(nte.alg, nte.de, D)
-    return calc_weighted_adjacency_graph(nte.alg,
-                                         distance_to_similarity(nte.alg; S = S, D = D))
+    assert_similarity_domain(nte.graph, nte.de, D)
+    return calc_weighted_adjacency_graph(nte.graph,
+                                         distance_to_similarity(nte.graph; S = S, D = D))
 end
 """
     calc_weighted_adjacency(G::Graphs.AbstractGraph)
@@ -282,7 +282,7 @@ A shortest path over the similarities is wrong. A shortest path minimises the su
 
 **The similarity branch**, under an [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref):
 
- 1. Compute the correlation and the distance matrix `D` from `X`. Check `D` against the domain of `nte.alg` with [`assert_similarity_domain`](@ref). Convert the pair to the similarity matrix `S` with [`distance_to_similarity`](@ref).
+ 1. Compute the correlation and the distance matrix `D` from `X`. Check `D` against the domain of `nte.graph` with [`assert_similarity_domain`](@ref). Convert the pair to the similarity matrix `S` with [`distance_to_similarity`](@ref).
  2. Repair `D` into `W` with [`graph_weight_matrix`](@ref). The tree branch does the same repair for the same reason, because a zero weight means an absent edge.
  3. Select the edges of the triangulated maximally filtered graph over `S` with [`PMFG_T2s`](@ref), into `A`. Refuse a zero weight in `A` with [`assert_pmfg_weights`](@ref).
  4. Read the row and the column of every stored entry of `A`. The entry of `W` at each of them is the length of that edge.
@@ -299,7 +299,7 @@ A shortest path over the similarities is wrong. A shortest path minimises the su
 
   - No diagonal entry of `D` is `NaN`. Raises a [`DistanceReaderRefusalError`](@ref) that names the columns of the assets that the reader could not estimate, through [`assert_distance_reader_rows`](@ref). A fit catches it and drops those assets.
   - Throws a `DomainError` if an off-diagonal entry of `D` is negative or `NaN`, through [`graph_weight_matrix`](@ref).
-  - Similarity branch: throws a `DomainError` if `D` leaves the domain of `nte.alg`, through [`assert_similarity_domain`](@ref).
+  - Similarity branch: throws a `DomainError` if `D` leaves the domain of `nte.graph`, through [`assert_similarity_domain`](@ref).
   - Similarity branch: throws a `DomainError` if a zero weight removes an edge of the triangulated maximally filtered graph, through [`assert_pmfg_weights`](@ref).
 
 # Returns
@@ -326,14 +326,14 @@ function calc_distance_weighted_graph(nte::NetworkEstimator{<:Any, <:Any,
                                       X::MatNum; dims::Int = 1, kwargs...)
     S, D = cor_and_dist(nte.de, nte.ce, X; dims = dims, kwargs...)
     assert_distance_reader_rows(D)
-    assert_similarity_domain(nte.alg, nte.de, D)
-    S = distance_to_similarity(nte.alg; S = S, D = D)
+    assert_similarity_domain(nte.graph, nte.de, D)
+    S = distance_to_similarity(nte.graph; S = S, D = D)
     # `PMFG_T2s` selects the edges from the similarity; `D` then supplies their lengths. The
     # repair is `calc_weighted_adjacency_graph`'s tree-branch one, needed here for the same
     # reason -- a zero distance is the value the representation reserves for *absent*.
     W = graph_weight_matrix(D)
     A = PMFG_T2s(S)[1]
-    assert_pmfg_weights(A, nte.alg, nte.de)
+    assert_pmfg_weights(A, nte.graph, nte.de)
     r, c, _ = SparseArrays.findnz(A)
     v = [W[i, j] for (i, j) in zip(r, c)]
     return SimpleWeightedGraphs.SimpleWeightedGraph(SparseArrays.sparse(r, c, v,

@@ -137,7 +137,7 @@ julia> predict(csr, Z)
   - [`CrossSectionalRegression`](@ref)
   - [`cross_sectional_systematic`](@ref)
   - [`cross_sectional_regression`](@ref)
-  - [`cs_regression_r2`](@ref)
+  - [`cross_sectional_regression_r2`](@ref)
 """
 function StatsAPI.predict(csr::CrossSectionalRegression, Z::Arr3Num)::MatNum
     return cross_sectional_systematic(csr.f, csr.b, Z)
@@ -149,8 +149,8 @@ Abstract supertype for the Leverage-One Mask rules of a cross-sectional prior.
 
 A Leverage-One Pair, which the `h1` field of [`CrossSectionalRegression`](@ref) marks, has a residual that is zero by construction. A rule of this family states how the prior reads that residual. A [`CrossSectionalFactorPrior`](@ref) has two fields with a rule:
 
-  - `l1mask` holds for the standardised idiosyncratic returns, which give the residuals of the scenarios and the idiosyncratic correlation. Its default is [`MaskedLeverageOne`](@ref).
-  - `variance_l1mask` holds for the reported idiosyncratic variance history `vs`. With a covariance estimator in `ce`, it also holds for the variances that standardise the returns of the idiosyncratic correlation. Its default is [`UnmaskedLeverageOne`](@ref).
+  - `leverage_one_mask` holds for the standardised idiosyncratic returns, which give the residuals of the scenarios and the idiosyncratic correlation. Its default is [`MaskedLeverageOne`](@ref).
+  - `variance_leverage_one_mask` holds for the reported idiosyncratic variance history `vs`. With a covariance estimator in `ce`, it also holds for the variances that standardise the returns of the idiosyncratic correlation. Its default is [`UnmaskedLeverageOne`](@ref).
 
 The second pass of [`BlendedInverseVarianceWeights`](@ref) takes no rule. Its variance always reads a marked residual as a gap.
 
@@ -160,11 +160,11 @@ A rule is a marker for dispatch, and it holds no data. To implement a new rule, 
 
 ## `leverage_one_residuals`
 
-  - `leverage_one_residuals(l1mask::MyLeverageOneMask, h1::Option{<:AbstractMatrix{Bool}}, eps::MatNum) -> MatNum`: The idiosyncratic returns that the prior reads. The batch fit and the carry fold both call it before `cross_sectional_standardised_residuals` for `l1mask`, and before the variance series for `variance_l1mask`.
+  - `leverage_one_residuals(leverage_one_mask::MyLeverageOneMask, h1::Option{<:AbstractMatrix{Bool}}, eps::MatNum) -> MatNum`: The idiosyncratic returns that the prior reads. The batch fit and the carry fold both call it before `cross_sectional_standardised_residuals` for `leverage_one_mask`, and before the variance series for `variance_leverage_one_mask`.
 
 ### Arguments
 
-  - `l1mask`: The concrete subtype instance.
+  - `leverage_one_mask`: The concrete subtype instance.
   - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
   - `eps`: Idiosyncratic returns, `observations × assets`.
 
@@ -174,11 +174,11 @@ A rule is a marker for dispatch, and it holds no data. To implement a new rule, 
 
 ## `leverage_one_variance_marks`
 
-  - `leverage_one_variance_marks(l1mask::MyLeverageOneMask, h1::Option{<:AbstractMatrix{Bool}}) -> Option{<:AbstractMatrix{Bool}}`: The marks of the pairs whose residual a variance reads as it stands. It is optional. The method of the abstract type returns `h1`, which is correct for each rule that puts a finite value at a marked pair. A rule that puts a gap at each marked pair returns `nothing`.
+  - `leverage_one_variance_marks(leverage_one_mask::MyLeverageOneMask, h1::Option{<:AbstractMatrix{Bool}}) -> Option{<:AbstractMatrix{Bool}}`: The marks of the pairs whose residual a variance reads as it stands. It is optional. The method of the abstract type returns `h1`, which is correct for each rule that puts a finite value at a marked pair. A rule that puts a gap at each marked pair returns `nothing`.
 
 ### Arguments
 
-  - `l1mask`: The concrete subtype instance.
+  - `leverage_one_mask`: The concrete subtype instance.
   - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
 
 ### Returns
@@ -202,9 +202,9 @@ Read the residual of a Leverage-One Pair as a gap.
 
 The residual of a marked pair is not an observation of its idiosyncratic return, so the prior writes `NaN` over it with [`leverage_one_nan`](@ref).
 
-This is the default of the field `l1mask` of a [`CrossSectionalFactorPrior`](@ref), where the gap goes in before the standardisation. The rule `residual_fill` of the prior then states the residual of the pair in the scenarios. The idiosyncratic correlation leaves the pair out, as every other reader of a marked pair does. The rule does not depend on the history of the variance of the pair.
+This is the default of the field `leverage_one_mask` of a [`CrossSectionalFactorPrior`](@ref), where the gap goes in before the standardisation. The rule `residual_fill` of the prior then states the residual of the pair in the scenarios. The idiosyncratic correlation leaves the pair out, as every other reader of a marked pair does. The rule does not depend on the history of the variance of the pair.
 
-In the field `variance_l1mask`, each finite variance of the history `vs` rests on true residuals alone:
+In the field `variance_leverage_one_mask`, each finite variance of the history `vs` rests on true residuals alone:
 
   - An asset that had a sibling before keeps its last true variance while it is alone. An estimator with a finite window drops that variance when the window holds no true residual.
   - An asset that was alone from its first observation has no variance, so it is not investable. It becomes investable when it has enough true residuals for `ve` to give a variance.
@@ -224,9 +224,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Read the residual of a Leverage-One Pair as it stands.
 
-In the field `l1mask` of a [`CrossSectionalFactorPrior`](@ref), the prior standardises the zero residual of a marked pair by its variance. The variance is positive when the asset had a sibling in its level before. The standardised return is then zero, and the scenarios and the idiosyncratic correlation read it as data. Where the variance is zero, the ratio is not finite, and the rule `residual_fill` of the prior states the residual of the pair. This is the form of the oracle that the library is measured against. It stays one keyword away.
+In the field `leverage_one_mask` of a [`CrossSectionalFactorPrior`](@ref), the prior standardises the zero residual of a marked pair by its variance. The variance is positive when the asset had a sibling in its level before. The standardised return is then zero, and the scenarios and the idiosyncratic correlation read it as data. Where the variance is zero, the ratio is not finite, and the rule `residual_fill` of the prior states the residual of the pair. This is the form of the oracle that the library is measured against. It stays one keyword away.
 
-This is the default of the field `variance_l1mask`. The variance of the history `vs` reads the zeros, so it is zero, or it decays towards zero, while the asset is alone. The risk of the asset is then the risk of its exposures, whose level return holds the return of the asset.
+This is the default of the field `variance_leverage_one_mask`. The variance of the history `vs` reads the zeros, so it is zero, or it decays towards zero, while the asset is alone. The risk of the asset is then the risk of its exposures, whose level return holds the return of the asset.
 
 After a sibling lists, the variance still holds the zeros, so the idiosyncratic part of the risk is too small until the estimator forgets them. The variance of the level holds the rest while the factor prior remembers the same observations. [`MaskedLeverageOne`](@ref) leaves the zeros out. By default the scenarios read a gap and this variance reads the zero, so each one has a field of its own.
 
@@ -237,9 +237,9 @@ After a sibling lists, the variance still holds the zeros, so the idiosyncratic 
 """
 struct UnmaskedLeverageOne <: AbstractLeverageOneMask end
 """
-    leverage_one_residuals(l1mask::MaskedLeverageOne, h1::Option{<:AbstractMatrix{Bool}},
+    leverage_one_residuals(leverage_one_mask::MaskedLeverageOne, h1::Option{<:AbstractMatrix{Bool}},
                            eps::MatNum) -> MatNum
-    leverage_one_residuals(l1mask::UnmaskedLeverageOne, h1::Option{<:AbstractMatrix{Bool}},
+    leverage_one_residuals(leverage_one_mask::UnmaskedLeverageOne, h1::Option{<:AbstractMatrix{Bool}},
                            eps::MatNum) -> MatNum
 
 Return the idiosyncratic returns that a Cross-Sectional Factor Prior reads, under a Leverage-One Mask rule.
@@ -253,7 +253,7 @@ The method that Julia selects is the algorithm.
 
 # Arguments
 
-  - `l1mask`: The rule, from the field `l1mask` or `variance_l1mask` of the prior.
+  - `leverage_one_mask`: The rule, from the field `leverage_one_mask` or `variance_leverage_one_mask` of the prior.
   - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
   - `eps`: Idiosyncratic returns, `observations × assets`.
 
@@ -281,9 +281,9 @@ function leverage_one_residuals(::UnmaskedLeverageOne, ::Option{<:AbstractMatrix
     return eps
 end
 """
-    leverage_one_variance_marks(l1mask::AbstractLeverageOneMask,
+    leverage_one_variance_marks(leverage_one_mask::AbstractLeverageOneMask,
                                 h1::Option{<:AbstractMatrix{Bool}}) -> Option{<:AbstractMatrix{Bool}}
-    leverage_one_variance_marks(l1mask::MaskedLeverageOne,
+    leverage_one_variance_marks(leverage_one_mask::MaskedLeverageOne,
                                 h1::Option{<:AbstractMatrix{Bool}}) -> Nothing
 
 Return the marks of the Leverage-One Pairs whose residual a variance history reads as it stands.
@@ -299,7 +299,7 @@ The method that Julia selects is the algorithm.
 
 # Arguments
 
-  - `l1mask`: The rule of the variance history, the field `variance_l1mask` of the block.
+  - `leverage_one_mask`: The rule of the variance history, the field `variance_leverage_one_mask` of the block.
   - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
 
 # Returns

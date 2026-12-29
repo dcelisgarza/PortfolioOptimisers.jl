@@ -63,7 +63,7 @@ include(joinpath(@__DIR__, "test16_setup.jl"))
     end
 
     df = CSV.read(joinpath(@__DIR__, "./assets/FactorRiskBudgeting2.csv.gz"), DataFrame)
-    rr = regression(StepwiseRegression(; alg = BackwardElimination()), rd)
+    rr = regression(StepwiseRegression(; direction = BackwardElimination()), rd)
     for (i, r) in enumerate(rs)
         if i == 25
             continue

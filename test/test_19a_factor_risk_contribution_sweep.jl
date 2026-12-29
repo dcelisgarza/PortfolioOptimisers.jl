@@ -157,7 +157,7 @@ end
     @test isapprox(res.w, resf.w; rtol = 1e-4)
     # The two optimisers that sweep a frontier keep their sweep.
     @test length(optimise(MeanRisk(; opt = opt), FRS_RD).w) == 2
-    @test length(optimise(NearOptimalCentering(; opt = opt), FRS_RD).w) == 2
+    @test length(optimise(NearOptimalCentring(; opt = opt), FRS_RD).w) == 2
     # A one-step projection returns one allocation, so the set refuses a frontier floor.
     @test_throws ArgumentError ProgrammeAllocationSet(; slv = FRS_SLV,
                                                       ret = frs_floor(Frontier(; N = 3)))

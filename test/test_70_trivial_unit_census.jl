@@ -244,7 +244,7 @@ end
                                                         (:set_compact_show!, :set_default!) => "public: (a) a configuration verb that a user calls (#2071)",
                                                         (:with_compact_show, :with_config) => "public: (a) a configuration verb that a user calls (#2071)",
                                                         (:mip_indicators!, :declare_mip_indicators!) => "(b) its kind methods on `mip_indicators!` would be ambiguous with the `AssetMIPSpace` arm, so the generic arm calls `declare_mip_indicators!` (#2071)",
-                                                        (:cs_weights_initial, :cross_sectional_cap_weights) => "public: the verb that a weight policy implements; the two capitalisation policies share `cross_sectional_cap_weights`, which the benchmark weights also read with another power (#2071)",
+                                                        (:cross_sectional_weights_initial, :cross_sectional_cap_weights) => "public: the verb that a weight policy implements; the two capitalisation policies share `cross_sectional_cap_weights`, which the benchmark weights also read with another power (#2071)",
                                                         (:port_opt_view, :port_opt_view) => "public: (a) the one-index form `port_opt_view(pnl, i)` of the public verb selects the assets, and converts the call to the canonical form `(observations, assets, nx)`; the filled slot `:` comes before `i`, so no trailing default holds it (rule 5, #2090)",
                                                         (:panel_info, :panel_info) => "public: (a) the IO-first idiom of `show`: `panel_info(pnl)` writes to `stdout`, so the filled slot `io` comes first and no trailing default holds it (rule 5, #2090)",
                                                         (:panel_mask_lift, :RepeatedObservations) => "(b) a constructor owns no default, so the `Nothing` arm stays in front of `RepeatedObservations` (#2109, #2111)",
@@ -276,9 +276,9 @@ end
                                                         (:partial_fit, :partial_fit!) => "(b) a measured loss (rule 4): the overrides of `Coskewness` and `Cokurtosis` fold one row in 0.11 ms and 0.46 MiB, and 6.27 ms and 13.2 MiB, where the driver `partial_fit!(copy_states(est), x)` takes 0.13 ms and 0.67 MiB, and 6.86 ms and 19.6 MiB, at 30 assets (#2092, remeasured by #2228)",
                                                         (:centre_in_affine_hull, :keeps_joint_location) => "(interface) `keeps_joint_location` walks a `TylerShrinkage` to its intensity, so its composite method calls it too: two methods share the callee, and it is a function of its own, not a worker of the trait, as `observation_count` beside `effective_observation_count` (rule 3, rule 5 of #2116, ruling J-R3 j4 of #2673)",
                                                         (:fixed_centre_rows_message, :fit_rows_message) => "(interface) the generic method answers for an estimator whose limit does not read the centre, and a robust scatter adds a method that reads its limit with a fixed centre (#2672)",
-                                                        (:fit_rows_message, :fields_rows_message) => "public: (a) the keyword form of a public verb passes `active_mask` as a slot of the walk of the fields of an estimator, which `leaf_rows_message` shares (rule 3, #2604, #2613, #2627)",
+                                                        (:fit_rows_message, :fields_rows_message) => "public: (a) the keyword form of a public verb passes `amsk` as a slot of the walk of the fields of an estimator, which `leaf_rows_message` shares (rule 3, #2604, #2613, #2627)",
                                                         (:geodesic_block_mask, :positive_variance_mask) => "(interface) one method for each shrinkage target: 8 other functions share the callee `positive_variance_mask` (rule 3, #2869)",
-                                                        (:vec_to_real_measure, :sample_mean) => "(interface) one method for each measure of a public verb: many functions share the callee `sample_mean` (rule 3, #2869)",
+                                                        (:vector_to_scalar_measure, :sample_mean) => "(interface) one method for each measure of a public verb: many functions share the callee `sample_mean` (rule 3, #2869)",
                                                         # src/09_ConstraintGeneration (#2096).
                                                         (:rebase_linear_constraints, :project_linear_constraint) => "(interface) `project_linear_constraint` walks a `LinearConstraint` by its fields `ineq` and `eq`, so its composite method calls it: it is a function of its own, and its body does not move into `rebase_linear_constraints` (#2116, #2096)",
                                                         # src/11_UncertaintySets (#2098).
@@ -370,7 +370,7 @@ end
                                                :observed_long_run_form => "one method for each long-run form: 3 functions share its callee `long_run_quadratic_form` (rule 3, #2089)",
                                                :mean_test_rng => "the method of the bootstrap test of an interface verb that `# Interfaces` names: `resolve_rng` is a public verb that many functions share, and the default `nothing` drives no hook (rule 3, #2089)",
                                                # src/03_InputData (#2090).
-                                               :gap_fill_seed => "rule 3: its callee `vec_to_real_measure` is a shared public verb",
+                                               :gap_fill_seed => "rule 3: its callee `vector_to_scalar_measure` is a shared public verb",
                                                :apply_preprocessing => "rule 3: its callee `prices_to_returns` is a shared public verb",
                                                :fit_preprocessing => "rule 3: its callees `train_test_split`, a shared public verb, and `rebuild_struct`, which many functions share",
                                                :merge_column => "rule 3: its callee `merge_states` is a shared public verb",
@@ -380,7 +380,7 @@ end
                                                :fraction_round => "one method for each `RoundingMode`: the floor modes call `fraction_floor` and the ceiling modes call `fraction_ceil`, which many readers of a fraction share (rule 3, #2876)",
                                                :rule_tail_count => "one method for each form of a tail: the `FractionOf` method calls `fraction_count`, the one reader of a fraction and its mode (rule 3, #2876, #3018)",
                                                # src/01_Base (#2088).
-                                               :observed_weights => "a per-form method sends a `DynamicAbstractWeights` to `get_observation_weights`, a shared public verb (rule 3, #2088)",
+                                               :observed_weights => "a per-form method sends an `AbstractDynamicWeights` to `get_observation_weights`, a shared public verb (rule 3, #2088)",
                                                :online_state_seed => "each form seeds a buffer through the constructor of its state type, `SampleBufferState`, `ReturnsBufferState` or `PipelineBufferState` (rule 3, #2088)",
                                                :seed_window_path => "its vector method walks the elements through `element_path`, which four walks share, and its method of a schedule calls `schedule_wrapper_path`, which three walks share (rule 3, #2088, #3164)",
                                                :online_entry_state => "its vector method walks the elements through `element_path`, which four walks share (rule 3, #2088)",
@@ -403,7 +403,7 @@ end
                                                :cross_sectional_regression => "its method on the two estimators shares the callee `cross_sectional_block_regression` with the carry fold (rule 3, #2093)",
                                                :cross_sectional_block_regression => "its callee `cross_sectional_regression` is a shared public verb (rule 3, #2093)",
                                                :factor_axis_positions => "two functions share its callee `label_positions` (rule 3, #2093)",
-                                               :cs_diagnostic_factor_names => "one method for each form of the factor axis: two functions share `cs_design_labels`, and `reduce_factor_names` is a shared public verb (rule 3, #2093)",
+                                               :cross_sectional_diagnostic_factor_names => "one method for each form of the factor axis: two functions share `cross_sectional_design_labels`, and `reduce_factor_names` is a shared public verb (rule 3, #2093)",
                                                :descriptor_field_values => "its method on a Descriptor calls `descriptor`, a shared public verb (rule 3, #2093)",
                                                :lookback => "two functions share its callee `lookback_max` (rule 3, #2093)",
                                                :carry_lookback => "two functions share its callee `lookback_max` (rule 3, #2093)",
@@ -413,7 +413,7 @@ end
                                                :target_forecast_variances => "two functions share its callee `forecast_idiosyncratic_variances` (rule 3, #2093)",
                                                :forecast_target_history => "four functions share its callee `forecast_idiosyncratic_returns` (rule 3, #2093)",
                                                :folds_forecast_rows => "the query trait of a member: its method on `TargetReturnForecast` reads `target_forecast_folds` of its fields, which two functions share (rule 3, #2093)",
-                                               :exposure_coverage_weights => "its callee `cs_diagnostic_weights` is a shared public verb (rule 3, #2093)",
+                                               :exposure_coverage_weights => "its callee `cross_sectional_diagnostic_weights` is a shared public verb (rule 3, #2093)",
                                                :descriptor_carry => "the generic method, for an estimator that carries no state, calls the constructor of `CarriedEstimators`, and the other methods walk the Descriptors (rule 3, #2093)",
                                                :orthogonal_forecast_rescale => "an interface verb: its default, for a rule that keeps the orthogonal part, calls the constructor of `ForecastSplitResult`, the public type of its contract, and the method of `OrthogonalPartCalibration` scales the part (rule 3, #2093)",
                                                :unseen_member_design => "an interface verb: its methods that change no observation call the constructor of `UnseenMemberDesignResult`, the public type of its contract, and the method of `ZeroUnseenMember` builds each change (rule 3, #2093)",
@@ -445,7 +445,7 @@ end
                                                :dup_elim_sum_view => "4 functions share its callee `dup_elim_sum_matrices` (rule 3, #2097)",
                                                :scenario_factory => "its callee `factory` is a shared public verb (rule 3, #2097)",
                                                :prior_probability_factory => "its callee `factory` is a shared public verb, and its other methods walk the composites of the prior tree (rule 3, #2116, #2097)",
-                                               :regression_factor_names => "its callee `cs_diagnostic_factor_names` is a shared public verb (rule 3, #2097)",
+                                               :regression_factor_names => "its callee `cross_sectional_diagnostic_factor_names` is a shared public verb (rule 3, #2097)",
                                                :leverage_one_residuals => "4 functions share its callee `leverage_one_nan` (rule 3, #2097)",
                                                :cross_sectional_no_asset_prior => "3 functions share its callee `warned_no_asset_prior` (rule 3, #2602)",
                                                :forget_row_positions => "3 functions share its callee `set_row_key` (rule 3, #2097)",
@@ -493,9 +493,9 @@ end
                                                # src/18_ExpectedReturns (#2990).
                                                :believed_true_count => "one method for each form of the belief: zero, a `CountOf` and a `FractionOf`, whose method calls `fraction_count`, the one reader of a fraction and its mode (rule 3, #2990)",
                                                # src/17_Optimisation outside the JuMP and the online optimisers (#2103).
-                                               :moved_weight_levels => "the optional interface verb of `WeightFinaliser`: its default gives `nothing`, and the `IterativeWeightFinaliser` and `EntropicWeightFinaliser` methods each call a public seam that the `# Interfaces` section names, `bounded_weight_levels`, so a finaliser of a user calls the same seam (rule 3, #2985)",
-                                               :level_weights => "the optional interface verb of `WeightFinaliser`: its default gives the limit book, and the `IterativeWeightFinaliser` method calls `active_level_weights`, a public seam that the `EntropicWeightFinaliser` method also calls (rule 3, #2946)",
-                                               :finaliser_moves_weights => "the optional interface verb of `WeightFinaliser`: its default calls `weights_break_bounds`, which `opt_weight_bounds` and `programme_finalised_weights` also read, and a finaliser that moves weights inside their bounds adds a method (rule 3, #2946)",
+                                               :moved_weight_levels => "the optional interface verb of `AbstractWeightFinaliser`: its default gives `nothing`, and the `IterativeWeightFinaliser` and `EntropicWeightFinaliser` methods each call a public seam that the `# Interfaces` section names, `bounded_weight_levels`, so a finaliser of a user calls the same seam (rule 3, #2985)",
+                                               :level_weights => "the optional interface verb of `AbstractWeightFinaliser`: its default gives the limit book, and the `IterativeWeightFinaliser` method calls `active_level_weights`, a public seam that the `EntropicWeightFinaliser` method also calls (rule 3, #2946)",
+                                               :finaliser_moves_weights => "the optional interface verb of `AbstractWeightFinaliser`: its default calls `weights_break_bounds`, which `opt_weight_bounds` and `programme_finalised_weights` also read, and a finaliser that moves weights inside their bounds adds a method (rule 3, #2946)",
                                                :minimiser_levels => "one method for each norm and geometry: the `LpNorm` method and the method of the objectives with no power each call `powered_weight_levels`, with another power (rule 3, #2946)",
                                                :blend_member_levels => "one method for each kind of Weights Source and Result: its callee `weight_levels` is a shared public verb (rule 3, #2985)",
                                                :with_position_id => "its callee is the constructor of a type, `MultiPeriodPredictionResult` (rule 3, #2103)",
@@ -506,7 +506,7 @@ end
                                                :assert_quantile_level => "one method for each formulation of the Value-at-Risk: the empirical quantile calls `assert_closed_unit_interval`, a formulation with no method of its own calls `assert_unit_interval`, and many constructors share both callees (rule 3, #2903)",
                                                # src/19_FactorAttribution (#2105).
                                                :attribution_idiosyncratic_covariance => "4 functions share its callee `assert_attribution_field`, the check of a field of the block (rule 3, #2105)",
-                                               :attribution_lag => "3 functions share its callee `cs_regression_lag`: the exposure IC and the regression diagnostics read it too (rule 3, #2105)",
+                                               :attribution_lag => "3 functions share its callee `cross_sectional_regression_lag`: the exposure IC and the regression diagnostics read it too (rule 3, #2105)",
                                                :attribution_fold_weights => "3 functions share its callee `weight_path`: the net returns and the cross-validation read it too (rule 3, #2105)",
                                                :attribution_unknown_block => "2 functions share its callee `attribution_unknown_rows`: the predicted attribution reads it too (rule 3, #2105)",
                                                :attribution_standalone => "4 functions share its callee `attribution_finite`, the repair of a non-finite entry (rule 3, #2105)",
@@ -570,14 +570,14 @@ end
                                       :AbstractPenalisedRegressionTarget => "carries an `# Interfaces` section: an Open Family",
                                       :AbstractSearchCrossValidationResult => "carries an `# Interfaces` section: an Open Family",
                                       :AbstractShrunkExpectedReturnsEstimator => "a second shrinkage estimator beside `ShrunkExpectedReturns`, kept by default by #1859 (ADR 0222)",
-                                      :BaseGerberIQCovariance => "carries an `# Interfaces` section: an Open Family",
-                                      :BaseHierarchicalOptimisationResult => "carries an `# Interfaces` section: an Open Family",
-                                      :BaseJuMPOptimisationResult => "a second JuMP optimisation result beside `JuMPOptimisationResult`",
-                                      :BaseSmythBrobyCovariance => "carries an `# Interfaces` section: an Open Family",
-                                      :BootstrapUncertaintySetEstimator => "carries an `# Interfaces` section: an Open Family",
-                                      :HierarchicalScalariser => "the max and sum scalarisers beside `MinimumScalariser`",
-                                      :InverseMatrixSparsificationAlgorithm => "a second sparsification beside `LoGo`, a graphical lasso",
-                                      :OptimisationModelResult => "carries an `# Interfaces` section: an Open Family")
+                                      :AbstractBaseGerberIQCovariance => "carries an `# Interfaces` section: an Open Family",
+                                      :AbstractBaseHierarchicalOptimisationResult => "carries an `# Interfaces` section: an Open Family",
+                                      :AbstractBaseJuMPOptimisationResult => "a second JuMP optimisation result beside `JuMPOptimisationResult`",
+                                      :AbstractBaseSmythBrobyCovariance => "carries an `# Interfaces` section: an Open Family",
+                                      :AbstractBootstrapUncertaintySetEstimator => "carries an `# Interfaces` section: an Open Family",
+                                      :AbstractHierarchicalScalariser => "the max and sum scalarisers beside `MinimumScalariser`",
+                                      :AbstractInverseMatrixSparsificationAlgorithm => "a second sparsification beside `LoGo`, a graphical lasso",
+                                      :AbstractOptimisationModelResult => "carries an `# Interfaces` section: an Open Family")
 
     # ------------------------------------------------------------- the assertions
 

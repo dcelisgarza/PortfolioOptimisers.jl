@@ -85,7 +85,7 @@ CombinatorialCrossValidation
 
   - [`cross_val_predict`](@ref)
   - [`search_cross_validation`](@ref)
-  - [`NonSequentialCrossValidationEstimator`](@ref)
+  - [`AbstractNonSequentialCrossValidationEstimator`](@ref)
   - [`CombinatorialCrossValidationResult`](@ref)
   - [`n_splits`](@ref)
   - [`n_test_paths`](@ref)
@@ -97,7 +97,8 @@ CombinatorialCrossValidation
   - $(ref_dict[:lopezdeprado2018]) Chapter 12.
   - $(ref_dict[:cajas2025]) Section 15.3, Equations 15.1 and 15.2.
 """
-@concrete struct CombinatorialCrossValidation <: NonSequentialCrossValidationEstimator
+@concrete struct CombinatorialCrossValidation <:
+                 AbstractNonSequentialCrossValidationEstimator
     """
     $(field_dict[:n_folds])
     """
@@ -196,12 +197,13 @@ Keywords correspond to the struct's fields.
 # Related
 
   - [`CombinatorialCrossValidation`](@ref)
-  - [`NonSequentialCrossValidationResult`](@ref)
+  - [`AbstractNonSequentialCrossValidationResult`](@ref)
   - [`n_splits`](@ref)
   - [`get_path_ids`](@ref)
   - [`sort_predictions`](@ref)
 """
-@concrete struct CombinatorialCrossValidationResult <: NonSequentialCrossValidationResult
+@concrete struct CombinatorialCrossValidationResult <:
+                 AbstractNonSequentialCrossValidationResult
     """
     $(field_dict[:train_idx])
     """
@@ -538,7 +540,7 @@ end
 """
     optimal_number_folds(T::Integer, target_train_size::Integer,
                          target_n_test_paths::Integer; train_size_w::Number = 1,
-                         n_test_paths_w::Number = 1, maxval::Number = 1e5) -> Tuple{Int, Int}
+                         n_test_paths_w::Number = 1, max_val::Number = 1e5) -> Tuple{Int, Int}
 
 Find the optimal `(n_folds, n_test_folds)` pair for combinatorial cross-validation by minimising a weighted cost that balances the average training size against the number of test paths.
 
@@ -569,7 +571,7 @@ Where:
   - `target_n_test_paths`: Desired number of recombined test paths.
   - `train_size_w`: Weight applied to the training-size component of the cost (default `1`).
   - `n_test_paths_w`: Weight applied to the test-paths component of the cost (default `1`).
-  - `maxval`: Pruning threshold (default `1e5`). Within one `n_folds`, let `m` be the first `n_test_folds` whose cost exceeds `maxval`. The search then skips every `n_test_folds` in `(m, n_folds - m)` and resumes at the mirror value `n_folds - m`, because `binomial(n, k) == binomial(n, n - k)` makes the two ends of the range the cheap ones and the middle the expensive one.
+  - `max_val`: Pruning threshold (default `1e5`). Within one `n_folds`, let `m` be the first `n_test_folds` whose cost exceeds `max_val`. The search then skips every `n_test_folds` in `(m, n_folds - m)` and resumes at the mirror value `n_folds - m`, because `binomial(n, k) == binomial(n, n - k)` makes the two ends of the range the cheap ones and the middle the expensive one.
 
 # Returns
 
@@ -578,7 +580,7 @@ Where:
 # Details
 
   - The search walks `n_folds` from `3` to `T + 1` and `n_test_folds` from `2` to `n_folds`.
-  - A candidate whose split count overflows `Int` is treated as infinitely expensive rather than raising. Such a configuration is unusable: [`CombinatorialCrossValidation`](@ref) refuses it through `max_comb` long before the count reaches that size. Raising `maxval` widens the search into that region, so the guard is what keeps a large `maxval` from failing.
+  - A candidate whose split count overflows `Int` is treated as infinitely expensive rather than raising. Such a configuration is unusable: [`CombinatorialCrossValidation`](@ref) refuses it through `max_comb` long before the count reaches that size. Raising `max_val` widens the search into that region, so the guard is what keeps a large `max_val` from failing.
 
 # Related
 
@@ -588,13 +590,13 @@ Where:
 """
 function optimal_number_folds(T::Integer, target_train_size::Integer,
                               target_n_test_paths::Integer; train_size_w::Number = 1,
-                              n_test_paths_w::Number = 1, maxval::Number = 1e5)
+                              n_test_paths_w::Number = 1, max_val::Number = 1e5)
     # A difference from a count of an unsigned type wraps.
     target_paths = Int(target_n_test_paths)
     function _cost(x::Integer, y::Integer)
         # `binomial` raises rather than saturating, and a configuration whose split count
         # cannot be represented is unusable anyway, so it costs infinity instead of
-        # failing the search. Only a `maxval` large enough to defeat the mirror pruning
+        # failing the search. Only a `max_val` large enough to defeat the mirror pruning
         # reaches this branch.
         ntp = try
             n_test_paths(x, y)
@@ -612,7 +614,7 @@ function optimal_number_folds(T::Integer, target_train_size::Integer,
                target_train_size
     end
     min_cost = typemax(promote_type(typeof(train_size_w), typeof(n_test_paths_w),
-                                    typeof(maxval)))
+                                    typeof(max_val)))
     n_folds_opt = 0
     n_test_folds_opt = 0
     for n_folds in 3:(Int(T) + 1)
@@ -627,7 +629,7 @@ function optimal_number_folds(T::Integer, target_train_size::Integer,
                 n_folds_opt = n_folds
                 n_test_folds_opt = n_test_folds
             end
-            if isnothing(i) && cost > maxval
+            if isnothing(i) && cost > max_val
                 i = n_test_folds
             end
         end
@@ -666,8 +668,8 @@ function fit_and_predict(opt::OptE_TD, rd::ReturnsResult, cv::CombCVER,
     end
     return PopulationPredictionResult(; pred = sort_predictions(cv_res, predictions))
 end
-function fit_and_predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
-                         cv::CombCVER,
+function fit_and_predict(res::AbstractNonFiniteAllocationOptimisationResult,
+                         rd::ReturnsResult, cv::CombCVER,
                          cv_res::CombinatorialCrossValidationResult = split(cv, rd);
                          ex::FLoops.Transducers.Executor = FLoops.ThreadedEx())
     test_idx = cv_res.test_idx

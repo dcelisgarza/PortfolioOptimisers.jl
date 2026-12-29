@@ -325,7 +325,7 @@ The check is a set of methods rather than a list of types in one body, so a form
 # Algorithm
 
  1. The pair is anything but a radius rule beside a squared formulation: return `nothing`.
- 2. A radius rule stands beside a [`VarianceFormulation`](@ref), which covers [`QuadraticRiskExpression`](@ref) and [`SquaredSOCRiskExpression`](@ref): refuse.
+ 2. A radius rule stands beside an [`AbstractVarianceFormulation`](@ref), which covers [`QuadraticRiskExpression`](@ref) and [`SquaredSOCRiskExpression`](@ref): refuse.
  3. A radius rule stands beside an [`RSOCRiskExpression`](@ref): refuse.
 
 # Arguments
@@ -342,13 +342,13 @@ The check is a set of methods rather than a list of types in one body, so a form
   - [`L2Regularisation`](@ref)
   - [`Num_AmbRadCal`](@ref)
   - [`squared_norm_radius_msg`](@ref)
-  - [`SecondMomentFormulation`](@ref)
+  - [`AbstractSecondMomentFormulation`](@ref)
 """
 function assert_ambiguity_radius_formulation(::Any, ::Any)
     return nothing
 end
 function assert_ambiguity_radius_formulation(::AbstractAmbiguityRadiusCalibrationAlgorithm,
-                                             alg::VarianceFormulation)
+                                             alg::AbstractVarianceFormulation)
     return throw(ArgumentError(squared_norm_radius_msg(alg)))
 end
 function assert_ambiguity_radius_formulation(::AbstractAmbiguityRadiusCalibrationAlgorithm,
@@ -360,7 +360,7 @@ $(DocStringExtensions.TYPEDEF)
 
 L2-norm penalty term that a [`JuMPOptimiser`](@ref) adds to the objective.
 
-The penalty shrinks the weights towards zero, and under a budget it spreads them over the assets. The `alg` field selects the formulation, which sets the cones the solver sees and the power of the norm, so one `val` gives a different penalty under each formulation. Under [`MaximumRatio`](@ref) the model's weights are the homogenised vector ``k \\boldsymbol{w}``, and ``k`` scales with the normalisation `ohf` of the ratio. Each formulation gives a penalty of degree one in ``k``: the squared formulations divide ``\\lVert k \\boldsymbol{w} \\rVert_2^2`` by ``k``, through [`squared_norm_over_k!`](@ref). When the ratio bounds the risk and maximises the return, the weights do not depend on `ohf`. When the ratio fixes the return and minimises the risk, they do not depend on `ohf` if the risk term also has degree one, as a standard deviation or a conditional value at risk has. A [`Variance`](@ref) in the SOC or quadratic formulation has degree two, so beside it the strength of every penalty changes with `ohf`.
+The penalty shrinks the weights towards zero, and under a budget it spreads them over the assets. The `formulation` field selects the formulation, which sets the cones the solver sees and the power of the norm, so one `val` gives a different penalty under each formulation. Under [`MaximumRatio`](@ref) the model's weights are the homogenised vector ``k \\boldsymbol{w}``, and ``k`` scales with the normalisation `ohf` of the ratio. Each formulation gives a penalty of degree one in ``k``: the squared formulations divide ``\\lVert k \\boldsymbol{w} \\rVert_2^2`` by ``k``, through [`squared_norm_over_k!`](@ref). When the ratio bounds the risk and maximises the return, the weights do not depend on `ohf`. When the ratio fixes the return and minimises the risk, they do not depend on `ohf` if the risk term also has degree one, as a standard deviation or a conditional value at risk has. A [`Variance`](@ref) in the SOC or quadratic formulation has degree two, so beside it the strength of every penalty changes with `ohf`.
 
 # Mathematical definition
 
@@ -384,7 +384,7 @@ $(DocStringExtensions.FIELDS)
 
     L2Regularisation(;
         val::Num_AmbRadCal = 1e-4,
-        alg::SecondMomentFormulation = SOCRiskExpression()
+        formulation::AbstractSecondMomentFormulation = SOCRiskExpression()
     ) -> L2Regularisation
 
 Keywords correspond to the struct's fields.
@@ -392,7 +392,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - If `val` is a number: `val >= 0` and finite.
-  - If `val` holds an ambiguity-radius rule: `alg` must be [`SOCRiskExpression`](@ref).
+  - If `val` holds an ambiguity-radius rule: `formulation` must be [`SOCRiskExpression`](@ref).
 
 # Related
 
@@ -401,7 +401,7 @@ Keywords correspond to the struct's fields.
   - [`assert_ambiguity_radius_formulation`](@ref)
   - [`L2Reg_VecL2Reg`](@ref)
   - [`VecL2Reg`](@ref)
-  - [`SecondMomentFormulation`](@ref)
+  - [`AbstractSecondMomentFormulation`](@ref)
   - [`set_l2_regularisation!`](@ref)
   - [`_set_l2_regularisation!`](@ref)
   - [`LpRegularisation`](@ref)
@@ -418,16 +418,17 @@ Keywords correspond to the struct's fields.
     """
     $(field_dict[:l2reg_alg])
     """
-    alg
-    function L2Regularisation(val::Num_AmbRadCal, alg::SecondMomentFormulation)
+    formulation
+    function L2Regularisation(val::Num_AmbRadCal,
+                              formulation::AbstractSecondMomentFormulation)
         assert_nonempty_nonneg_finite_val(val, :val)
-        assert_ambiguity_radius_formulation(val, alg)
-        return new{typeof(val), typeof(alg)}(val, alg)
+        assert_ambiguity_radius_formulation(val, formulation)
+        return new{typeof(val), typeof(formulation)}(val, formulation)
     end
 end
 function L2Regularisation(; val::Num_AmbRadCal = 1e-4,
-                          alg::SecondMomentFormulation = SOCRiskExpression())
-    return L2Regularisation(val, alg)
+                          formulation::AbstractSecondMomentFormulation = SOCRiskExpression())
+    return L2Regularisation(val, formulation)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -444,7 +445,7 @@ The slot resolves under the key `:l2reg_val` and not `:val`, because [`LpRegular
 
  1. Resolve the slot `x.val` under the key `:l2reg_val` against `pr`, its observation weights `pr.w` and `slv`, giving `val`.
  2. Pair the declaration of [`calibration_slots`](@ref) with this resolver through [`assert_declared_calibration_resolver`](@ref).
- 3. `val` is the object that `x` already holds: return `x`. Otherwise rebuild the term through the keyword constructor with `val` and `x.alg`.
+ 3. `val` is the object that `x` already holds: return `x`. Otherwise rebuild the term through the keyword constructor with `val` and `x.formulation`.
 
 # Arguments
 
@@ -470,7 +471,7 @@ function factory(x::L2Regularisation, pr::AbstractPriorResult, slv = nothing)
     if val === x.val
         return x
     end
-    return L2Regularisation(; val = val, alg = x.alg)
+    return L2Regularisation(; val = val, formulation = x.formulation)
 end
 # Calibration slots — see `calibration_slots`.
 calibration_slots(x::L2Regularisation) = (; val = x.val)
@@ -587,7 +588,7 @@ end
     _set_l2_regularisation!(model::JuMP.Model, i::Integer, w::VecNum,
                             l2::L2Regularisation{<:Any, <:RSOCRiskExpression}, sc::Number; prefix::Symbol = Symbol(""))
 
-Add the penalty of the L2 term at position `i` to the objective penalty, in the formulation that `l2.alg` selects.
+Add the penalty of the L2 term at position `i` to the objective penalty, in the formulation that `l2.formulation` selects.
 
 [`SOCRiskExpression`](@ref) penalises ``\\lVert \\boldsymbol{w} \\rVert_2``, and [`SquaredSOCRiskExpression`](@ref), [`QuadraticRiskExpression`](@ref) and [`RSOCRiskExpression`](@ref) penalise ``\\lVert \\boldsymbol{w} \\rVert_2^2``, so one `val` gives a different penalty under each. Under [`MaximumRatio`](@ref) the model's `w` is the homogenised vector ``k \\boldsymbol{w}``, so the penalty acts on ``k \\boldsymbol{w}``. The three squared formulations divide the square by ``k``, so every penalty has degree one in ``k``. Under every other objective ``k = 1``: [`QuadraticRiskExpression`](@ref) and [`SquaredSOCRiskExpression`](@ref) then give a quadratic penalty, and [`add_to_objective_penalty!`](@ref) promotes an affine objective penalty to a `JuMP.QuadExpr` to hold it. Under [`MaximumRatio`](@ref) the quotient is not quadratic, so [`squared_norm_over_k!`](@ref) states it as a rotated second-order cone.
 
@@ -655,7 +656,7 @@ Where:
 # Related
 
   - [`L2Regularisation`](@ref)
-  - [`SecondMomentFormulation`](@ref)
+  - [`AbstractSecondMomentFormulation`](@ref)
   - [`set_l2_regularisation!`](@ref)
   - [`add_to_objective_penalty!`](@ref)
 """

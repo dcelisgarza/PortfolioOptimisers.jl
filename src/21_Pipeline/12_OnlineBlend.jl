@@ -70,7 +70,7 @@ Each member steps by its own rule, as each step of a [`Pipeline`](@ref) does.
   - [`partial_fit!`](@ref)
   - [`Blend`](@ref)
 """
-function step_blend_member(opt::OptimisationEstimator, rd::ReturnsResult, ::Integer)
+function step_blend_member(opt::AbstractPortfolioOptimiser, rd::ReturnsResult, ::Integer)
     return partial_fit!(opt, rd)
 end
 function step_blend_member(p::Pipeline, rd::ReturnsResult, k::Integer)
@@ -303,7 +303,7 @@ The method writes no state, so `min_solved` applies at each call. A member that 
 # Related
 
   - [`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref)
-  - [`_optimise(bl::Blend, rd::ReturnsResult)`](@ref)
+  - [`optimise_once(bl::Blend, rd::ReturnsResult)`](@ref)
   - [`read_out_blend_member`](@ref)
 """
 function optimise(bl::Blend; kwargs...)
@@ -352,7 +352,7 @@ function read_out_blend_members(bl::Blend, ::PipelineBufferState; kwargs...)
     return bl.members
 end
 """
-    read_out_blend_member(opt::OptimisationEstimator; kwargs...)
+    read_out_blend_member(opt::AbstractPortfolioOptimiser; kwargs...)
     read_out_blend_member(p::Pipeline; kwargs...)
     read_out_blend_member(res::AbstractResult; kwargs...)
 
@@ -374,7 +374,7 @@ An optimisation estimator reads out through `optimise(opt)` with no returns, a n
   - [`read_out_blend_members`](@ref)
   - [`step_blend_member`](@ref)
 """
-function read_out_blend_member(opt::OptimisationEstimator; kwargs...)
+function read_out_blend_member(opt::AbstractPortfolioOptimiser; kwargs...)
     return optimise(opt; kwargs...)
 end
 function read_out_blend_member(p::Pipeline; kwargs...)

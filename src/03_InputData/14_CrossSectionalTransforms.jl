@@ -794,7 +794,7 @@ Where:
   - ``n_{t} = \\lvert \\mathcal{E}_{t} \\rvert``: Size of the estimation set of observation ``t``.
   - ``v_{t,(k)}``: The ``k``-th smallest value of the estimation set of observation ``t``.
   - ``q_{t}(p)``: Sample quantile of the estimation set of observation ``t`` at the level ``p``, the linear interpolation between two adjacent order statistics.
-  - ``\\ell``, ``u``: Levels `low` and `high` of the lower and the upper edge of the band.
+  - ``\\ell``, ``u``: Levels `lb` and `ub` of the lower and the upper edge of the band.
 
 Every asset of the estimation set has the same importance in the quantiles. An asset outside that set is still clipped to the same band, and a `NaN` stays a `NaN`.
 
@@ -804,21 +804,21 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    CrossSectionalWinsoriser(; low::Real = 0.01, high::Real = 0.99) -> CrossSectionalWinsoriser
+    CrossSectionalWinsoriser(; lb::Real = 0.01, ub::Real = 0.99) -> CrossSectionalWinsoriser
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `0 <= low < high <= 1`.
+  - `0 <= lb < ub <= 1`.
 
 # Examples
 
 ```jldoctest
 julia> CrossSectionalWinsoriser()
 CrossSectionalWinsoriser
-   low ┼ Float64: 0.01
-  high ┴ Float64: 0.99
+  lb ┼ Float64: 0.01
+  ub ┴ Float64: 0.99
 ```
 
 # Related
@@ -831,21 +831,21 @@ CrossSectionalWinsoriser
     """
     Percentile level of the lower edge of the band.
     """
-    low
+    lb
     """
     Percentile level of the upper edge of the band.
     """
-    high
-    function CrossSectionalWinsoriser(low::Real, high::Real)
-        @argcheck(zero(low) <= low < high <= one(high),
-                  DomainError((low, high),
-                              "low and high must satisfy 0 <= low < high <= 1, got low = $(low) and high = $(high)"))
-        return new{typeof(low), typeof(high)}(low, high)
+    ub
+    function CrossSectionalWinsoriser(lb::Real, ub::Real)
+        @argcheck(zero(lb) <= lb < ub <= one(ub),
+                  DomainError((lb, ub),
+                              "lb and ub must satisfy 0 <= lb < ub <= 1, got lb = $(lb) and ub = $(ub)"))
+        return new{typeof(lb), typeof(ub)}(lb, ub)
     end
 end
-function CrossSectionalWinsoriser(; low::Real = 0.01,
-                                  high::Real = 0.99)::CrossSectionalWinsoriser
-    return CrossSectionalWinsoriser(low, high)
+function CrossSectionalWinsoriser(; lb::Real = 0.01,
+                                  ub::Real = 0.99)::CrossSectionalWinsoriser
+    return CrossSectionalWinsoriser(lb, ub)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1035,7 +1035,7 @@ Where:
   - $(math_dict[:E_t_cst])
   - $(math_dict[:mu_sigma_t_cst])
 
-With `scale = false` the score is ``g_{t,i} - \\mu_{t}``, and no division by ``\\sigma_{t}`` happens. Every asset of the estimation set has the same importance in the ranking, and the recentring is weighted. The recentring and the rescaling always run over the whole observation, never inside a group. An observation whose scale is at or below `atol` scores zero after the recentring, and a `NaN` stays a `NaN`.
+With `scaled = false` the score is ``g_{t,i} - \\mu_{t}``, and no division by ``\\sigma_{t}`` happens. Every asset of the estimation set has the same importance in the ranking, and the recentring is weighted. The recentring and the rescaling always run over the whole observation, never inside a group. An observation whose scale is at or below `atol` scores zero after the recentring, and a `NaN` stays a `NaN`.
 
 # Fields
 
@@ -1043,7 +1043,7 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    CrossSectionalGaussianRank(; min_group_size::Integer = 8, scale::Bool = true, atol::Real = 1e-12) -> CrossSectionalGaussianRank
+    CrossSectionalGaussianRank(; min_group_size::Integer = 8, scaled::Bool = true, atol::Real = 1e-12) -> CrossSectionalGaussianRank
 
 Keywords correspond to the struct's fields.
 
@@ -1058,7 +1058,7 @@ Keywords correspond to the struct's fields.
 julia> CrossSectionalGaussianRank()
 CrossSectionalGaussianRank
   min_group_size ┼ Int64: 8
-           scale ┼ Bool: true
+          scaled ┼ Bool: true
             atol ┴ Float64: 1.0e-12
 ```
 
@@ -1077,22 +1077,22 @@ CrossSectionalGaussianRank
     """
     Whether to divide the recentred scores by their equal-weighted scale. Leave it `false` to feed a scale-invariant consumer, which then reads no dispersion noise from the estimate of that scale.
     """
-    scale
+    scaled
     """
     $(field_dict[:atol_cs])
     """
     atol
-    function CrossSectionalGaussianRank(min_group_size::Integer, scale::Bool, atol::Real)
+    function CrossSectionalGaussianRank(min_group_size::Integer, scaled::Bool, atol::Real)
         assert_gt0(min_group_size, :min_group_size)
         assert_finite(atol, :atol)
         assert_nonneg(atol, :atol)
-        return new{typeof(min_group_size), typeof(scale), typeof(atol)}(min_group_size,
-                                                                        scale, atol)
+        return new{typeof(min_group_size), typeof(scaled), typeof(atol)}(min_group_size,
+                                                                         scaled, atol)
     end
 end
-function CrossSectionalGaussianRank(; min_group_size::Integer = 8, scale::Bool = true,
+function CrossSectionalGaussianRank(; min_group_size::Integer = 8, scaled::Bool = true,
                                     atol::Real = 1e-12)::CrossSectionalGaussianRank
-    return CrossSectionalGaussianRank(min_group_size, scale, atol)
+    return CrossSectionalGaussianRank(min_group_size, scaled, atol)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1210,7 +1210,7 @@ The two outlier members, [`CrossSectionalWinsoriser`](@ref) and [`CrossSectional
 ```jldoctest
 julia> X = [1.0 NaN 3.0 4.0; 4.0 3.0 2.0 1.0];
 
-julia> cross_sectional_transform(CrossSectionalWinsoriser(; low = 0.1, high = 0.9), X)
+julia> cross_sectional_transform(CrossSectionalWinsoriser(; lb = 0.1, ub = 0.9), X)
 2×4 Matrix{Float64}:
  1.4  NaN    3.0  3.8
  3.7    3.0  2.0  1.3
@@ -1237,8 +1237,8 @@ function cross_sectional_transform(ct::CrossSectionalWinsoriser, X::MatNum;
     assert_cross_sectional_matrix(X)
     assert_cross_sectional_weights(X, w)
     assert_cross_sectional_groups(X, groups)
-    T = promote_type(eltype(X), cross_sectional_weight_type(w), typeof(ct.low),
-                     typeof(ct.high))
+    T = promote_type(eltype(X), cross_sectional_weight_type(w), typeof(ct.lb),
+                     typeof(ct.ub))
     A = convert(Matrix{T}, X)
     fin = isfinite.(A)
     est = cross_sectional_estimation_mask(fin, w)
@@ -1251,10 +1251,10 @@ function cross_sectional_transform(ct::CrossSectionalWinsoriser, X::MatNum;
             continue
         end
         v = sort!(copyto!(view(buf, 1:length(idx)), view(A, t, idx)))
-        qlo = Statistics.quantile(v, ct.low; sorted = true)
-        qhi = Statistics.quantile(v, ct.high; sorted = true)
+        q_lo = Statistics.quantile(v, ct.lb; sorted = true)
+        q_hi = Statistics.quantile(v, ct.ub; sorted = true)
         for i in axes(A, 2)
-            Y[t, i] = clamp(A[t, i], qlo, qhi)
+            Y[t, i] = clamp(A[t, i], q_lo, q_hi)
         end
     end
     return Y
@@ -1316,7 +1316,7 @@ function cross_sectional_transform(ct::CrossSectionalGaussianRank, X::MatNum;
     P = cross_sectional_percentile_ranks(A, fin, est, groups, ct.min_group_size)
     Y = [isnan(p) ? p : sqrt(2 * one(p)) * SpecialFunctions.erfinv(2 * p - one(p))
          for p in P]
-    cross_sectional_recentre_rescale!(Y, fin, est, w, ct.atol, ct.scale)
+    cross_sectional_recentre_rescale!(Y, fin, est, w, ct.atol, ct.scaled)
     return Y
 end
 function cross_sectional_transform(ct::CrossSectionalPercentileRank, X::MatNum;

@@ -220,37 +220,38 @@ end
 # --------------------------------------------------------------------------------------
 @testset "sequential formulation constructors" begin
     f = SequentialTailView()
-    @test f.iters == 20
+    @test f.max_iters == 20
     @test f.tol == 1e-8
-    @test SequentialTailView(; iters = 0, tol = 1e-4).iters == 0
-    @test_throws DomainError SequentialTailView(; iters = -1)
+    @test SequentialTailView(; max_iters = 0, tol = 1e-4).max_iters == 0
+    @test_throws DomainError SequentialTailView(; max_iters = -1)
     @test_throws DomainError SequentialTailView(; tol = 0.0)
     # One sequential formulation serves every measure, and the view group names the
     # measure. Issue #1872.
     @test isa(f, PO.AbstractEntropyPoolingViewFormulation)
     v = LinearConstraintEstimator(; val = "AAPL <= 0.1")
-    @test ConditionalValueatRiskView(; views = v, alg = f).alg === f
-    @test EntropicValueatRiskView(; views = v, alg = f).alg === f
-    @test RelativisticValueatRiskView(; views = v, alg = f).alg === f
+    @test ConditionalValueatRiskView(; views = v, formulation = f).formulation === f
+    @test EntropicValueatRiskView(; views = v, formulation = f).formulation === f
+    @test RelativisticValueatRiskView(; views = v, formulation = f).formulation === f
     # A vector that mixes a formulation of the measure with the shared one keeps working,
     # and an entry of another measure is refused at construction.
     @test length(ConditionalValueatRiskView(; views = v,
-                                            alg = [LinearConditionalValueatRiskView(), f]).alg) ==
-          2
+                                            formulation = [LinearConditionalValueatRiskView(),
+                                                           f]).formulation) == 2
     @test length(EntropicValueatRiskView(; views = v,
-                                         alg = [ConicEntropicValueatRiskView(), f,
-                                                GridTailView()]).alg) == 3
+                                         formulation = [ConicEntropicValueatRiskView(), f,
+                                                        GridTailView()]).formulation) == 3
     @test length(RelativisticValueatRiskView(; views = v,
-                                             alg = [ConicRelativisticValueatRiskView(), f,
-                                                    GridTailView()]).alg) == 3
+                                             formulation = [ConicRelativisticValueatRiskView(),
+                                                            f, GridTailView()]).formulation) ==
+          3
     @test_throws ArgumentError ConditionalValueatRiskView(; views = v,
-                                                          alg = [f, GridTailView()])
+                                                          formulation = [f, GridTailView()])
     @test_throws ArgumentError EntropicValueatRiskView(; views = v,
-                                                       alg = [f,
-                                                              LinearConditionalValueatRiskView()])
+                                                       formulation = [f,
+                                                                      LinearConditionalValueatRiskView()])
     @test_throws ArgumentError RelativisticValueatRiskView(; views = v,
-                                                           alg = [f,
-                                                                  ConicEntropicValueatRiskView()])
+                                                           formulation = [f,
+                                                                          ConicEntropicValueatRiskView()])
 end
 
 @testset "ep_sequential_sides orients the view as a lower bound and splits its assets" begin
@@ -288,7 +289,7 @@ end
     tgt = cv1 * 0.85
     pr = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                    cvar_views = ConditionalValueatRiskView(;
-                                                                           alg = SequentialTailView(),
+                                                                           formulation = SequentialTailView(),
                                                                            alpha = al,
                                                                            views = LinearConstraintEstimator(;
                                                                                                              val = "AAPL <= $tgt"))),
@@ -305,7 +306,7 @@ end
     rd2 = ReturnsResult(; nx = rd.nx, X = X2)
     mk(t) = EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                 cvar_views = ConditionalValueatRiskView(;
-                                                                        alg = SequentialTailView(),
+                                                                        formulation = SequentialTailView(),
                                                                         views = LinearConstraintEstimator(;
                                                                                                           val = "AAPL <= $t")))
     flat = prior(mk(0.5), rd2)
@@ -329,7 +330,7 @@ end
     @test isnothing(PO.ep_row_tilt(w2, xP, LinearAlgebra.dot(w2, xP)))
     pr2 = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                     cvar_views = ConditionalValueatRiskView(;
-                                                                            alg = SequentialTailView(),
+                                                                            formulation = SequentialTailView(),
                                                                             views = LinearConstraintEstimator(;
                                                                                                               val = "AMD - AAPL >= $tA"))),
                 rd2)
@@ -435,8 +436,8 @@ end
     @test isapprox(ep_sevar(1, pr.w) - ep_sevar(size(ep_sX, 2), pr.w), tgt, rtol = 1e-5)
     pr0_ = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                      evar_views = EntropicValueatRiskView(;
-                                                                          alg = SequentialTailView(;
-                                                                                                   iters = 0),
+                                                                          formulation = SequentialTailView(;
+                                                                                                           max_iters = 0),
                                                                           views = v)),
                  ep_srd)
     @test isapprox(pr0_.kld, klds[1], rtol = 1e-6)
@@ -452,7 +453,7 @@ end
     v = LinearConstraintEstimator(; val = "AAPL <= $tgt")
     ps = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                    cvar_views = ConditionalValueatRiskView(;
-                                                                           alg = SequentialTailView(),
+                                                                           formulation = SequentialTailView(),
                                                                            views = v)),
                ep_srd)
     pi_ = prior(EntropyPoolingPrior(; sets = sets, opt = ep_mopt,
@@ -467,7 +468,7 @@ end
     v2 = LinearConstraintEstimator(; val = "AAPL - $nN == $tgt2")
     ps2 = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                     cvar_views = ConditionalValueatRiskView(;
-                                                                            alg = SequentialTailView(),
+                                                                            formulation = SequentialTailView(),
                                                                             views = v2)),
                 ep_srd)
     pi2 = prior(EntropyPoolingPrior(; sets = sets, opt = ep_mopt,
@@ -480,7 +481,7 @@ end
     v3 = LinearConstraintEstimator(; val = "AAPL >= $(ep_spcvar * 1.2)")
     ps3 = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                     cvar_views = ConditionalValueatRiskView(;
-                                                                            alg = SequentialTailView(),
+                                                                            formulation = SequentialTailView(),
                                                                             views = v3)),
                 ep_srd)
     pl3 = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
@@ -525,7 +526,7 @@ end
     tgt4 = ep_spevar * 0.9
     pu = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                    evar_views = EntropicValueatRiskView(;
-                                                                        alg = SequentialTailView(),
+                                                                        formulation = SequentialTailView(),
                                                                         views = LinearConstraintEstimator(;
                                                                                                           val = "AAPL <= $tgt4"))),
                ep_srd)
@@ -534,7 +535,7 @@ end
     pu2 = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                     rlvar_views = RelativisticValueatRiskView(;
                                                                               kappa = ep_k,
-                                                                              alg = SequentialTailView(),
+                                                                              formulation = SequentialTailView(),
                                                                               views = LinearConstraintEstimator(;
                                                                                                                 val = "AAPL <= $tgt5"))),
                 ep_srd)
@@ -664,7 +665,7 @@ end
     mk(a, val; opt = ep_jopt) = EntropyPoolingPrior(; sets = sets, opt = opt,
                                                     cvar_views = ConditionalValueatRiskView(;
                                                                                             alpha = a,
-                                                                                            alg = SequentialTailView(),
+                                                                                            formulation = SequentialTailView(),
                                                                                             views = LinearConstraintEstimator(;
                                                                                                                               val = val)))
     # The 10 equal weights are 0.1, so `alpha = 0.05` is below the weight of the worst loss,
@@ -714,7 +715,7 @@ end
     prz = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                     w = StatsBase.pweights(wz),
                                     cvar_views = ConditionalValueatRiskView(; alpha = 0.05,
-                                                                            alg = SequentialTailView(),
+                                                                            formulation = SequentialTailView(),
                                                                             views = LinearConstraintEstimator(;
                                                                                                               val = "AAPL <= $tq"))),
                 ep_srd)

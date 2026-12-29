@@ -1,5 +1,5 @@
 ```@meta
-Description = "Gerber covariance, public API of PortfolioOptimisers.jl: BaseGerberCovariance, GerberCovarianceAlgorithm, Gerber0, Gerber1, Gerber2, GerberCovariance, cov, …"
+Description = "Gerber covariance, public API of PortfolioOptimisers.jl: AbstractBaseGerberCovariance, AbstractGerberCovarianceAlgorithm, Gerber0, Gerber1, Gerber2, …"
 ```
 
 # Gerber covariance
@@ -13,8 +13,8 @@ Three variants are published, and the library has all three, `Gerber0`, `Gerber1
 Subtype these to write a new Gerber covariance estimator or algorithm.
 
 ```@docs
-BaseGerberCovariance
-GerberCovarianceAlgorithm
+AbstractBaseGerberCovariance
+AbstractGerberCovarianceAlgorithm
 ```
 
 ## Gerber covariance estimators and algorithms

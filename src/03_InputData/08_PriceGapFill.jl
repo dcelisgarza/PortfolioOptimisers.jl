@@ -159,7 +159,7 @@ julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 4),
 
 julia> res = fit_preprocessing(PriceGapFill(), PricesResult(; X = X));
 
-julia> res.v
+julia> res.vals
 2-element Vector{Float64}:
  130.0
    7.0
@@ -222,32 +222,33 @@ $(DocStringExtensions.FIELDS)
     """
     Fitted values, aligned with `nx`. Under [`CarriedPrice`](@ref) each value is the last observed training price of its asset, or `missing` when an absence from the listing follows that price in the training window, or when the asset has no observed training price. A `missing` seed is never written. Under a [`Num_VecToScaM`](@ref) each value is the reduction of the observed training prices of its asset.
     """
-    v
+    vals
     """
-    Last timestamp of the training window. Under [`CarriedPrice`](@ref) the fill writes a seed of `v` only onto an observation after `te`. A gap at or before `te` thus never takes the seed. A [`Num_VecToScaM`](@ref) does not read `te`.
+    Last timestamp of the training window. Under [`CarriedPrice`](@ref) the fill writes a seed of `vals` only onto an observation after `ts_last`. A gap at or before `ts_last` thus never takes the seed. A [`Num_VecToScaM`](@ref) does not read `ts_last`.
     """
-    te
+    ts_last
     """
-    Convention that reads `v`, copied from the estimator.
+    Convention that reads `vals`, copied from the estimator.
     """
     fill
     """
     $(field_dict[:strict_span])
     """
     strict
-    function PriceGapFillResult(nx::AbstractVector{Symbol}, v::AbstractVector, te,
+    function PriceGapFillResult(nx::AbstractVector{Symbol}, vals::AbstractVector, ts_last,
                                 fill::Union{CarriedPrice, Num_VecToScaM}, strict::Bool)
-        @argcheck(length(nx) == length(v), DimensionMismatch)
-        return new{typeof(nx), typeof(v), typeof(te), typeof(fill), typeof(strict)}(nx, v,
-                                                                                    te,
-                                                                                    fill,
-                                                                                    strict)
+        @argcheck(length(nx) == length(vals), DimensionMismatch)
+        return new{typeof(nx), typeof(vals), typeof(ts_last), typeof(fill), typeof(strict)}(nx,
+                                                                                            vals,
+                                                                                            ts_last,
+                                                                                            fill,
+                                                                                            strict)
     end
 end
-function PriceGapFillResult(; nx::AbstractVector{Symbol}, v::AbstractVector, te,
+function PriceGapFillResult(; nx::AbstractVector{Symbol}, vals::AbstractVector, ts_last,
                             fill::Union{CarriedPrice, Num_VecToScaM},
                             strict::Bool)::PriceGapFillResult
-    return PriceGapFillResult(nx, v, te, fill, strict)
+    return PriceGapFillResult(nx, vals, ts_last, fill, strict)
 end
 """
     prices_listing_span(pr::PricesResult) -> Option{<:AbstractMatrix{Bool}}
@@ -424,7 +425,7 @@ Where:
 The method that Julia selects is the algorithm.
 
  1. [`CarriedPrice`](@ref): return the last entry of `obs` when `open` is `true`. It is the seed for a later window that opens inside a gap. Return `missing` otherwise, because the seed would cross an absence.
- 2. [`Num_VecToScaM`](@ref): return the reduction of `obs` through [`vec_to_real_measure`](@ref). The value carries no price, so an absence does not retire it.
+ 2. [`Num_VecToScaM`](@ref): return the reduction of `obs` through [`vector_to_scalar_measure`](@ref). The value carries no price, so an absence does not retire it.
 
 # Arguments
 
@@ -441,13 +442,13 @@ The method that Julia selects is the algorithm.
   - [`PriceGapFill`](@ref)
   - [`PriceGapFillResult`](@ref)
   - [`PortfolioOptimisers.gap_fill_open`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
 """
 function gap_fill_seed(::CarriedPrice, obs::VecNum, open::Bool)
     return open ? obs[end] : missing
 end
 function gap_fill_seed(fill::Num_VecToScaM, obs::VecNum, ::Bool)
-    return vec_to_real_measure(fill, obs)
+    return vector_to_scalar_measure(fill, obs)
 end
 """
     gap_fill_column!(fill::CarriedPrice, X::AbstractMatrix, span::AbstractMatrix{Bool}, j::Integer, v::Union{Missing, Number}, t0::Integer) -> AbstractMatrix
@@ -587,10 +588,10 @@ function apply_preprocessing(res::PriceGapFillResult, pr::PricesResult)::PricesR
     vals = copy(values(pr.X))
     span = gap_fill_span(prices_listing_span(pr), vals, res.strict)
     #! The seed is a training price, so it is written only after the training window. A
-    #! `TimeArray`'s clock is sorted, so the first observation past `te` is the first the
+    #! `TimeArray`'s clock is sorted, so the first observation past `ts_last` is the first the
     #! seed precedes; on the training window itself that is one past the end.
-    t0 = searchsortedlast(TimeSeries.timestamp(pr.X), res.te) + 1
-    for (name, v) in zip(res.nx, res.v)
+    t0 = searchsortedlast(TimeSeries.timestamp(pr.X), res.ts_last) + 1
+    for (name, v) in zip(res.nx, res.vals)
         j = findfirst(==(name), names)
         if isnothing(j)
             continue

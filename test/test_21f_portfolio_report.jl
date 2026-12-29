@@ -79,9 +79,9 @@ end
     @test dist.count[srow] == length(sh)
     @test dist.median[srow] ≈ median(sh)
     @test dist.min[srow] == minimum(sh) && dist.max[srow] == maximum(sh)
-    @test !("date0" in dist.figure) && !("path" in dist.figure)
+    @test !("ts_first" in dist.figure) && !("path" in dist.figure)
     # A figure with no finite value shows empty cells.
-    trow = findfirst(==("excess_ret"), dist.figure)
+    trow = findfirst(==("excess_return"), dist.figure)
     @test dist.count[trow] == 0 && ismissing(dist.median[trow])
     # The single-prediction method is a report of one entry, with no group column.
     r1 = portfolio_report(RP_ONE; name = "solo", meta = ["k" => "v"])

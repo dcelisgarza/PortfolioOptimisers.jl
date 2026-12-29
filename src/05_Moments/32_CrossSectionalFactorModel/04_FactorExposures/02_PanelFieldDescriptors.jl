@@ -169,7 +169,7 @@ Where:
   - ``d_{t,i}``: Descriptor of asset ``i`` at observation ``t``.
   - ``z^{(k)}_{t,i}``, ``c_{k}``: The numerator's Panel Fields and their coefficients. A single name is one field with coefficient one.
   - ``y^{(l)}_{t,i}``, ``c'_{l}``: The denominator's Panel Fields and their coefficients.
-  - ``\\mathcal{P}``: The Panel Fields that `pos` names.
+  - ``\\mathcal{P}``: The Panel Fields that `mask_gt0` names.
 
 A cell that is not observed in any field it reads, or that is not active, is `NaN`. A quotient that overflows is `NaN` too, through [`positive_divide`](@ref).
 
@@ -185,7 +185,7 @@ $(DocStringExtensions.FIELDS)
         num::Union{AbstractString, AbstractVector{<:Pair{<:AbstractString, <:Real}}},
         den::Union{AbstractString, AbstractVector{<:Pair{<:AbstractString, <:Real}}},
         nonneg::Option{<:VecStr} = nothing,
-        pos::Option{<:VecStr} = nothing,
+        mask_gt0::Option{<:VecStr} = nothing,
         gt0::Option{<:VecStr} = nothing
     ) -> PanelFieldRatio
 
@@ -194,26 +194,26 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - `num` and `den` are well formed, see [`assert_panel_terms`](@ref).
-  - Every name in `nonneg`, `pos` and `gt0` is a Panel Field that `num` or `den` reads, see [`assert_panel_guard_names`](@ref).
+  - Every name in `nonneg`, `mask_gt0` and `gt0` is a Panel Field that `num` or `den` reads, see [`assert_panel_guard_names`](@ref).
 
 # Examples
 
 ```jldoctest
 julia> PanelFieldRatio(; num = "book_equity", den = "market_cap")
 PanelFieldRatio
-     num ┼ String: \"book_equity\"
-     den ┼ String: \"market_cap\"
-  nonneg ┼ nothing
-     pos ┼ nothing
-     gt0 ┴ nothing
+       num ┼ String: \"book_equity\"
+       den ┼ String: \"market_cap\"
+    nonneg ┼ nothing
+  mask_gt0 ┼ nothing
+       gt0 ┴ nothing
 
 julia> PanelFieldRatio(; num = ["sales_ttm" => 1, "cost_of_revenue_ttm" => -1], den = "sales_ttm")
 PanelFieldRatio
-     num ┼ Vector{Pair{String, Int64}}: [\"sales_ttm\" => 1, \"cost_of_revenue_ttm\" => -1]
-     den ┼ String: \"sales_ttm\"
-  nonneg ┼ nothing
-     pos ┼ nothing
-     gt0 ┴ nothing
+       num ┼ Vector{Pair{String, Int64}}: [\"sales_ttm\" => 1, \"cost_of_revenue_ttm\" => -1]
+       den ┼ String: \"sales_ttm\"
+    nonneg ┼ nothing
+  mask_gt0 ┼ nothing
+       gt0 ┴ nothing
 ```
 
 # Related
@@ -243,7 +243,7 @@ PanelFieldRatio
     """
     Names of Panel Fields that must be strictly positive for the ratio to be defined, beyond the denominator itself, or `nothing`. The ratio is `NaN` where one of them is not.
     """
-    pos
+    mask_gt0
     """
     $(field_dict[:gt0_pnl])
     """
@@ -252,19 +252,19 @@ PanelFieldRatio
                                         AbstractVector{<:Pair{<:AbstractString, <:Real}}},
                              den::Union{AbstractString,
                                         AbstractVector{<:Pair{<:AbstractString, <:Real}}},
-                             nonneg::Option{<:VecStr}, pos::Option{<:VecStr},
+                             nonneg::Option{<:VecStr}, mask_gt0::Option{<:VecStr},
                              gt0::Option{<:VecStr})
         assert_panel_terms(num, :num)
         assert_panel_terms(den, :den)
         known = vcat(panel_term_names(num), panel_term_names(den))
         assert_panel_guard_names(nonneg, known, :nonneg)
-        assert_panel_guard_names(pos, known, :pos)
+        assert_panel_guard_names(mask_gt0, known, :mask_gt0)
         assert_panel_guard_names(gt0, known, :gt0)
-        return new{typeof(num), typeof(den), typeof(nonneg), typeof(pos), typeof(gt0)}(num,
-                                                                                       den,
-                                                                                       nonneg,
-                                                                                       pos,
-                                                                                       gt0)
+        return new{typeof(num), typeof(den), typeof(nonneg), typeof(mask_gt0), typeof(gt0)}(num,
+                                                                                            den,
+                                                                                            nonneg,
+                                                                                            mask_gt0,
+                                                                                            gt0)
     end
 end
 function PanelFieldRatio(;
@@ -273,9 +273,9 @@ function PanelFieldRatio(;
                          den::Union{AbstractString,
                                     AbstractVector{<:Pair{<:AbstractString, <:Real}}},
                          nonneg::Option{<:VecStr} = nothing,
-                         pos::Option{<:VecStr} = nothing,
+                         mask_gt0::Option{<:VecStr} = nothing,
                          gt0::Option{<:VecStr} = nothing)::PanelFieldRatio
-    return PanelFieldRatio(num, den, nonneg, pos, gt0)
+    return PanelFieldRatio(num, den, nonneg, mask_gt0, gt0)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -511,7 +511,7 @@ The three archetypes read the same way, through [`descriptor_field_values`](@ref
 
 The method that Julia selects is the algorithm.
 
- 1. [`PanelFieldRatio`](@ref): check the `nonneg` and `gt0` guards, read the numerator and the denominator, divide through [`positive_divide`](@ref), and write `NaN` where a `pos` field is not positive.
+ 1. [`PanelFieldRatio`](@ref): check the `nonneg` and `gt0` guards, read the numerator and the denominator, divide through [`positive_divide`](@ref), and write `NaN` where a `mask_gt0` field is not positive.
  2. [`PanelFieldLog`](@ref): check the field under `gt0`, read it, and take its logarithm where it is strictly positive and `NaN` elsewhere.
  3. [`Passthrough`](@ref): read the field.
 
@@ -571,7 +571,7 @@ function descriptor(de::PanelFieldRatio, rd::ReturnsResult)::Matrix{<:Real}
     assert_panel_field_sign(rd, de.gt0, true)
     D = positive_divide.(descriptor_field_values(rd, de.num),
                          descriptor_field_values(rd, de.den))
-    positive_panel_fields_fill!(D, rd, de.pos)
+    positive_panel_fields_fill!(D, rd, de.mask_gt0)
     descriptor_active_fill!(D, rd.pnl)
     return D
 end
@@ -617,11 +617,11 @@ The ratio is `book_equity / market_cap` at each observation. A market capitalisa
 ```jldoctest
 julia> BookToPrice()
 PanelFieldRatio
-     num ┼ String: \"book_equity\"
-     den ┼ String: \"market_cap\"
-  nonneg ┼ nothing
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"market_cap\"]
+       num ┼ String: \"book_equity\"
+       den ┼ String: \"market_cap\"
+    nonneg ┼ nothing
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"market_cap\"]
 ```
 
 # Related
@@ -657,11 +657,11 @@ The ratio is `operating_cash_flow_ttm / market_cap`. A market capitalisation at 
 ```jldoctest
 julia> CashFlowToPrice()
 PanelFieldRatio
-     num ┼ String: \"operating_cash_flow_ttm\"
-     den ┼ String: \"market_cap\"
-  nonneg ┼ nothing
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"market_cap\"]
+       num ┼ String: \"operating_cash_flow_ttm\"
+       den ┼ String: \"market_cap\"
+    nonneg ┼ nothing
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"market_cap\"]
 ```
 
 # Related
@@ -697,11 +697,11 @@ The ratio is `sales_ttm / market_cap`. A market capitalisation at or below zero 
 ```jldoctest
 julia> SalesToPrice()
 PanelFieldRatio
-     num ┼ String: \"sales_ttm\"
-     den ┼ String: \"market_cap\"
-  nonneg ┼ Vector{String}: [\"sales_ttm\"]
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"market_cap\"]
+       num ┼ String: \"sales_ttm\"
+       den ┼ String: \"market_cap\"
+    nonneg ┼ Vector{String}: [\"sales_ttm\"]
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"market_cap\"]
 ```
 
 # Related
@@ -738,11 +738,11 @@ The ratio is `net_income_ttm / market_cap`. A market capitalisation at or below 
 ```jldoctest
 julia> EarningsToPrice()
 PanelFieldRatio
-     num ┼ String: \"net_income_ttm\"
-     den ┼ String: \"market_cap\"
-  nonneg ┼ nothing
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"market_cap\"]
+       num ┼ String: \"net_income_ttm\"
+       den ┼ String: \"market_cap\"
+    nonneg ┼ nothing
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"market_cap\"]
 ```
 
 # Related
@@ -778,11 +778,11 @@ The ratio is `eps_ntm / adj_close`. A price at or below zero is a data error, an
 ```jldoctest
 julia> ForwardEarningsToPrice()
 PanelFieldRatio
-     num ┼ String: \"eps_ntm\"
-     den ┼ String: \"adj_close\"
-  nonneg ┼ nothing
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"adj_close\"]
+       num ┼ String: \"eps_ntm\"
+       den ┼ String: \"adj_close\"
+    nonneg ┼ nothing
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"adj_close\"]
 ```
 
 # Related
@@ -818,11 +818,11 @@ The ratio is `ebitda_ttm / enterprise_value`, `NaN` where the enterprise value i
 ```jldoctest
 julia> EbitdaToEnterpriseValue()
 PanelFieldRatio
-     num ┼ String: \"ebitda_ttm\"
-     den ┼ String: \"enterprise_value\"
-  nonneg ┼ nothing
-     pos ┼ nothing
-     gt0 ┴ nothing
+       num ┼ String: \"ebitda_ttm\"
+       den ┼ String: \"enterprise_value\"
+    nonneg ┼ nothing
+  mask_gt0 ┼ nothing
+       gt0 ┴ nothing
 ```
 
 # Related
@@ -858,11 +858,11 @@ The ratio is `dividends_ttm / market_cap`. A market capitalisation at or below z
 ```jldoctest
 julia> DividendToPrice()
 PanelFieldRatio
-     num ┼ String: \"dividends_ttm\"
-     den ┼ String: \"market_cap\"
-  nonneg ┼ Vector{String}: [\"dividends_ttm\"]
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"market_cap\"]
+       num ┼ String: \"dividends_ttm\"
+       den ┼ String: \"market_cap\"
+    nonneg ┼ Vector{String}: [\"dividends_ttm\"]
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"market_cap\"]
 ```
 
 # Related
@@ -899,11 +899,11 @@ The ratio is `dps_ntm / adj_close`. A price at or below zero is a data error, an
 ```jldoctest
 julia> ForwardDividendToPrice()
 PanelFieldRatio
-     num ┼ String: \"dps_ntm\"
-     den ┼ String: \"adj_close\"
-  nonneg ┼ Vector{String}: [\"dps_ntm\"]
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"adj_close\"]
+       num ┼ String: \"dps_ntm\"
+       den ┼ String: \"adj_close\"
+    nonneg ┼ Vector{String}: [\"dps_ntm\"]
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"adj_close\"]
 ```
 
 # Related
@@ -941,11 +941,11 @@ The ratio is `(dividends_ttm + net_buybacks_ttm) / market_cap`. A market capital
 ```jldoctest
 julia> ShareholderYield()
 PanelFieldRatio
-     num ┼ Vector{Pair{String, Int64}}: [\"dividends_ttm\" => 1, \"net_buybacks_ttm\" => 1]
-     den ┼ String: \"market_cap\"
-  nonneg ┼ Vector{String}: [\"dividends_ttm\"]
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"market_cap\"]
+       num ┼ Vector{Pair{String, Int64}}: [\"dividends_ttm\" => 1, \"net_buybacks_ttm\" => 1]
+       den ┼ String: \"market_cap\"
+    nonneg ┼ Vector{String}: [\"dividends_ttm\"]
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"market_cap\"]
 ```
 
 # Related
@@ -982,11 +982,11 @@ The ratio is `total_debt / (total_debt + book_equity)`. It is `NaN` where the to
 ```jldoctest
 julia> BookLeverage()
 PanelFieldRatio
-     num ┼ String: \"total_debt\"
-     den ┼ Vector{Pair{String, Int64}}: [\"total_debt\" => 1, \"book_equity\" => 1]
-  nonneg ┼ Vector{String}: [\"total_debt\"]
-     pos ┼ nothing
-     gt0 ┴ nothing
+       num ┼ String: \"total_debt\"
+       den ┼ Vector{Pair{String, Int64}}: [\"total_debt\" => 1, \"book_equity\" => 1]
+    nonneg ┼ Vector{String}: [\"total_debt\"]
+  mask_gt0 ┼ nothing
+       gt0 ┴ nothing
 ```
 
 # Related
@@ -1023,11 +1023,11 @@ The ratio is `total_debt / (total_debt + market_cap)`. A market capitalisation a
 ```jldoctest
 julia> MarketLeverage()
 PanelFieldRatio
-     num ┼ String: \"total_debt\"
-     den ┼ Vector{Pair{String, Int64}}: [\"total_debt\" => 1, \"market_cap\" => 1]
-  nonneg ┼ Vector{String}: [\"total_debt\"]
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"market_cap\"]
+       num ┼ String: \"total_debt\"
+       den ┼ Vector{Pair{String, Int64}}: [\"total_debt\" => 1, \"market_cap\" => 1]
+    nonneg ┼ Vector{String}: [\"total_debt\"]
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"market_cap\"]
 ```
 
 # Related
@@ -1064,11 +1064,11 @@ The ratio is `total_debt / total_assets`. Total assets at or below zero are a da
 ```jldoctest
 julia> DebtToAssets()
 PanelFieldRatio
-     num ┼ String: \"total_debt\"
-     den ┼ String: \"total_assets\"
-  nonneg ┼ Vector{String}: [\"total_debt\"]
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"total_assets\"]
+       num ┼ String: \"total_debt\"
+       den ┼ String: \"total_assets\"
+    nonneg ┼ Vector{String}: [\"total_debt\"]
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"total_assets\"]
 ```
 
 # Related
@@ -1107,11 +1107,11 @@ The ratio is `(sales_ttm - cost_of_revenue_ttm) / total_assets`. Total assets at
 ```jldoctest
 julia> GrossProfitability()
 PanelFieldRatio
-     num ┼ Vector{Pair{String, Int64}}: [\"sales_ttm\" => 1, \"cost_of_revenue_ttm\" => -1]
-     den ┼ String: \"total_assets\"
-  nonneg ┼ Vector{String}: [\"sales_ttm\"]
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"total_assets\"]
+       num ┼ Vector{Pair{String, Int64}}: [\"sales_ttm\" => 1, \"cost_of_revenue_ttm\" => -1]
+       den ┼ String: \"total_assets\"
+    nonneg ┼ Vector{String}: [\"sales_ttm\"]
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"total_assets\"]
 ```
 
 # Related
@@ -1149,11 +1149,11 @@ The ratio is `(sales_ttm - cost_of_revenue_ttm) / sales_ttm`, `NaN` where the sa
 ```jldoctest
 julia> GrossMargin()
 PanelFieldRatio
-     num ┼ Vector{Pair{String, Int64}}: [\"sales_ttm\" => 1, \"cost_of_revenue_ttm\" => -1]
-     den ┼ String: \"sales_ttm\"
-  nonneg ┼ Vector{String}: [\"sales_ttm\"]
-     pos ┼ nothing
-     gt0 ┴ nothing
+       num ┼ Vector{Pair{String, Int64}}: [\"sales_ttm\" => 1, \"cost_of_revenue_ttm\" => -1]
+       den ┼ String: \"sales_ttm\"
+    nonneg ┼ Vector{String}: [\"sales_ttm\"]
+  mask_gt0 ┼ nothing
+       gt0 ┴ nothing
 ```
 
 # Related
@@ -1189,11 +1189,11 @@ The ratio is `net_income_ttm / total_assets`. Total assets at or below zero are 
 ```jldoctest
 julia> ReturnOnAssets()
 PanelFieldRatio
-     num ┼ String: \"net_income_ttm\"
-     den ┼ String: \"total_assets\"
-  nonneg ┼ nothing
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"total_assets\"]
+       num ┼ String: \"net_income_ttm\"
+       den ┼ String: \"total_assets\"
+    nonneg ┼ nothing
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"total_assets\"]
 ```
 
 # Related
@@ -1229,11 +1229,11 @@ The ratio is `net_income_ttm / book_equity`, `NaN` where the book equity is not 
 ```jldoctest
 julia> ReturnOnEquity()
 PanelFieldRatio
-     num ┼ String: \"net_income_ttm\"
-     den ┼ String: \"book_equity\"
-  nonneg ┼ nothing
-     pos ┼ nothing
-     gt0 ┴ nothing
+       num ┼ String: \"net_income_ttm\"
+       den ┼ String: \"book_equity\"
+    nonneg ┼ nothing
+  mask_gt0 ┼ nothing
+       gt0 ┴ nothing
 ```
 
 # Related
@@ -1268,11 +1268,11 @@ The ratio is `sales_ttm / total_assets`. Total assets at or below zero are a dat
 ```jldoctest
 julia> AssetTurnover()
 PanelFieldRatio
-     num ┼ String: \"sales_ttm\"
-     den ┼ String: \"total_assets\"
-  nonneg ┼ Vector{String}: [\"sales_ttm\"]
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"total_assets\"]
+       num ┼ String: \"sales_ttm\"
+       den ┼ String: \"total_assets\"
+    nonneg ┼ Vector{String}: [\"sales_ttm\"]
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"total_assets\"]
 ```
 
 # Related
@@ -1308,11 +1308,11 @@ The ratio is `operating_cash_flow_ttm / total_assets`. Total assets at or below 
 ```jldoctest
 julia> CashFlowToAssets()
 PanelFieldRatio
-     num ┼ String: \"operating_cash_flow_ttm\"
-     den ┼ String: \"total_assets\"
-  nonneg ┼ nothing
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"total_assets\"]
+       num ┼ String: \"operating_cash_flow_ttm\"
+       den ┼ String: \"total_assets\"
+    nonneg ┼ nothing
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"total_assets\"]
 ```
 
 # Related
@@ -1348,11 +1348,11 @@ The ratio is `sales_ttm / enterprise_value`, `NaN` where the enterprise value is
 ```jldoctest
 julia> SalesToEnterpriseValue()
 PanelFieldRatio
-     num ┼ String: \"sales_ttm\"
-     den ┼ String: \"enterprise_value\"
-  nonneg ┼ Vector{String}: [\"sales_ttm\"]
-     pos ┼ nothing
-     gt0 ┴ nothing
+       num ┼ String: \"sales_ttm\"
+       den ┼ String: \"enterprise_value\"
+    nonneg ┼ Vector{String}: [\"sales_ttm\"]
+  mask_gt0 ┼ nothing
+       gt0 ┴ nothing
 ```
 
 # Related
@@ -1390,11 +1390,11 @@ The ratio is `(net_income_ttm - operating_cash_flow_ttm) / total_assets`. Total 
 ```jldoctest
 julia> AccrualsCashFlow()
 PanelFieldRatio
-     num ┼ Vector{Pair{String, Int64}}: [\"net_income_ttm\" => 1, \"operating_cash_flow_ttm\" => -1]
-     den ┼ String: \"total_assets\"
-  nonneg ┼ nothing
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"total_assets\"]
+       num ┼ Vector{Pair{String, Int64}}: [\"net_income_ttm\" => 1, \"operating_cash_flow_ttm\" => -1]
+       den ┼ String: \"total_assets\"
+    nonneg ┼ nothing
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"total_assets\"]
 ```
 
 # Related
@@ -1432,11 +1432,11 @@ The ratio is `eps_ntm_std / adj_close`. A price at or below zero is a data error
 ```jldoctest
 julia> AnalystDispersionToPrice()
 PanelFieldRatio
-     num ┼ String: \"eps_ntm_std\"
-     den ┼ String: \"adj_close\"
-  nonneg ┼ Vector{String}: [\"eps_ntm_std\"]
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"adj_close\"]
+       num ┼ String: \"eps_ntm_std\"
+       den ┼ String: \"adj_close\"
+    nonneg ┼ Vector{String}: [\"eps_ntm_std\"]
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"adj_close\"]
 ```
 
 # Related
@@ -1505,11 +1505,11 @@ The ratio is `short_interest / adj_shares_outstanding`. A share count at or belo
 ```jldoctest
 julia> ShortInterest()
 PanelFieldRatio
-     num ┼ String: \"short_interest\"
-     den ┼ String: \"adj_shares_outstanding\"
-  nonneg ┼ Vector{String}: [\"short_interest\"]
-     pos ┼ nothing
-     gt0 ┴ Vector{String}: [\"adj_shares_outstanding\"]
+       num ┼ String: \"short_interest\"
+       den ┼ String: \"adj_shares_outstanding\"
+    nonneg ┼ Vector{String}: [\"short_interest\"]
+  mask_gt0 ┼ nothing
+       gt0 ┴ Vector{String}: [\"adj_shares_outstanding\"]
 ```
 
 # Related

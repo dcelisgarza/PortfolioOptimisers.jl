@@ -146,7 +146,7 @@ The return side has no scalariser, only the weighted sum. The library's scalaris
 `scalarize` transforms of cvxpy. Their `max` and `log_sum_exp` ignore the sense of the
 objective, so they fail on a concave expression that the objective maximises. cvxpy has no
 `min`. A stored `-ret` gives them the right sense. But the objective, the bounds, the ratio and
-[`NearOptimalCentering`](@ref) all read the one name `:ret`, and each of them then reads the
+[`NearOptimalCentring`](@ref) all read the one name `:ret`, and each of them then reads the
 wrong sign.
 
 When every term has `settings.rte = false`, `:ret_vec` is absent and `:ret` is zero, with no
@@ -284,7 +284,8 @@ Where:
   - [`set_maximum_ratio_normalisation!`](@ref)
   - [`set_maximum_ratio_scale_floor!`](@ref)
 """
-function set_max_ratio_return_constraints!(::JuMP.Model, ::ObjectiveFunction, args...)
+function set_max_ratio_return_constraints!(::JuMP.Model, ::AbstractObjectiveFunction,
+                                           args...)
     return nothing
 end
 function set_max_ratio_return_constraints!(model::JuMP.Model, obj::MaximumRatio, rets,
@@ -534,7 +535,7 @@ $(val_dict[:relax])
   - $(arg_dict[:model])
   - `pret`: One return term, or a vector of them.
   - `i`: Index of the return term (per-term builders).
-  - `obj::ObjectiveFunction`: Portfolio objective function.
+  - `obj::AbstractObjectiveFunction`: Portfolio objective function.
   - `pr::AbstractPriorResult`: Prior result with asset moments.
   - `kwargs...`: Additional keyword arguments (e.g. `rd` for uncertainty sets).
   - $(arg_dict[:prefix_kw]) A per-term builder takes it, and so does each builder that it calls. A programme Allocation Set passes the prefix of its block for its return floor.
@@ -560,8 +561,9 @@ $(val_dict[:relax])
   - $(ref_dict[:chares2009]) Section 4.2.
   - $(ref_dict[:cajas2025]) Section 8.1.2, Equations 8.5 and 8.6. $(ref_dict[:no_original_source])
 """
-function set_return_constraints!(model::JuMP.Model, pret::JuMPReturnsEstimator,
-                                 obj::ObjectiveFunction, pr::AbstractPriorResult; kwargs...)
+function set_return_constraints!(model::JuMP.Model, pret::AbstractJuMPReturnsEstimator,
+                                 obj::AbstractObjectiveFunction, pr::AbstractPriorResult;
+                                 kwargs...)
     # `scale` is a combination weight, so it is dropped here: one term is not a combination
     # and the weight has nothing to weigh. The vector method below keeps every element's
     # weight, because there the terms really do combine.
@@ -577,8 +579,9 @@ function set_return_constraints!(model::JuMP.Model, pret::JuMPReturnsEstimator,
     set_max_ratio_return_constraints!(model, obj, (pret,), [mu], [forces_risk], pr)
     return nothing
 end
-function set_return_constraints!(model::JuMP.Model, pret::VecJRE, obj::ObjectiveFunction,
-                                 pr::AbstractPriorResult; kwargs...)
+function set_return_constraints!(model::JuMP.Model, pret::VecJRE,
+                                 obj::AbstractObjectiveFunction, pr::AbstractPriorResult;
+                                 kwargs...)
     @argcheck(!isempty(pret), IsEmptyError("`ret` cannot be an empty vector"))
     assert_no_return_objective_compatibility(pret, obj)
     # A term's resolved characteristic is what its own builder returns, and the three shapes
@@ -691,7 +694,7 @@ function set_ucs_return_constraints!(model::JuMP.Model, i, ucs::BoxUncertaintySe
     sc = get_constraint_scale(model)
     w = get_w(model, prefix)
     N = length(w)
-    mu = something(ucs.val, mu)
+    mu = something(ucs.centre, mu)
     d_mu = (ucs.ub - ucs.lb) * 0.5
     bucs_w = state_set!(model, prefix, :bucs_w_, i, JuMP.@variable(model, [1:N]))
     state_set!(model, prefix, :bucs_ret_, i,
@@ -771,7 +774,7 @@ function set_ucs_return_constraints!(model::JuMP.Model, i, ucs::EllipsoidalUncer
                                      prefix::Symbol = Symbol(""))
     sc = get_constraint_scale(model)
     w = get_w(model, prefix)
-    mu = something(ucs.val, mu)
+    mu = something(ucs.centre, mu)
     k = ucs.k
     # A radius of zero leaves the epigraph variable free, so the worst case is the nominal
     # return and no cone is needed.
@@ -1033,7 +1036,7 @@ function set_ucs_return_constraints!(model::JuMP.Model, i,
                                      mu::Num_VecNum, settings::JuMPReturnsSettings,
                                      ::Any = nothing; prefix::Symbol = Symbol(""))
     w = get_w(model, prefix)
-    mu = something(ucs.val, mu)
+    mu = something(ucs.centre, mu)
     L = ucs.L
     # A map with no column spans nothing, so the worst case is the nominal return and no
     # cone is needed.

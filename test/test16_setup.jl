@@ -161,18 +161,19 @@ wp = StatsBase.pweights(range(; start = inv(size(pr.X, 1)), stop = inv(size(pr.X
 rf = 4.2 / 100 / 252
 rs = [StandardDeviation(), Variance(), LowOrderMoment(),
       LowOrderMoment(;
-                     alg = SecondMoment(; alg1 = SemiMoment(), alg2 = SOCRiskExpression())),
-      LowOrderMoment(; alg = SecondMoment(; alg1 = SemiMoment())),
-      LowOrderMoment(; alg = SecondMoment(; alg2 = SOCRiskExpression())),
-      LowOrderMoment(; alg = SecondMoment()),
-      LowOrderMoment(; alg = MeanAbsoluteDeviation()), WorstRealisation(), Range(),
+                     moment = SecondMoment(; deviation = DownsideDeviation(),
+                                           formulation = SOCRiskExpression())),
+      LowOrderMoment(; moment = SecondMoment(; deviation = DownsideDeviation())),
+      LowOrderMoment(; moment = SecondMoment(; formulation = SOCRiskExpression())),
+      LowOrderMoment(; moment = SecondMoment()),
+      LowOrderMoment(; moment = MeanAbsoluteDeviation()), WorstRealisation(), Range(),
       ConditionalValueatRisk(), ConditionalValueatRiskRange(), EntropicValueatRisk(),
       EntropicValueatRiskRange(), RelativisticValueatRisk(), RelativisticValueatRiskRange(),
       MaximumDrawdown(), AverageDrawdown(), UlcerIndex(), ConditionalDrawdownatRisk(),
       EntropicDrawdownatRisk(), RelativisticDrawdownatRisk(), Kurtosis(; N = 2), Kurtosis(),
-      OrderedWeightsArray(; alg = ExactOrderedWeightsArray()), OrderedWeightsArray(),
-      OrderedWeightsArrayRange(), NegativeSkewness(),
-      NegativeSkewness(; alg = SquaredSOCRiskExpression())]
+      OrderedWeightsArray(; formulation = ExactOrderedWeightsArray()),
+      OrderedWeightsArray(), OrderedWeightsArrayRange(), NegativeSkewness(),
+      NegativeSkewness(; formulation = SquaredSOCRiskExpression())]
 sets = UniverseSets(;
                     dict = Dict("nx" => rd.nx, "group1" => rd.nx[1:2:end],
                                 "group2" => rd.nx[2:2:end],

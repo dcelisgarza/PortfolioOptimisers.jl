@@ -1,11 +1,11 @@
 ```@meta
-Description = "Coskewness, public API of PortfolioOptimisers.jl: CoskewnessEstimator, Coskewness, coskewness."
+Description = "Coskewness, public API of PortfolioOptimisers.jl: AbstractCoskewnessEstimator, Coskewness, coskewness."
 ```
 
 # Coskewness
 
 ```@docs
-CoskewnessEstimator
+AbstractCoskewnessEstimator
 Coskewness
 coskewness
 ```

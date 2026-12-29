@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the forms of nonlinear shrinkage.
 
-A form sits in the field `alg` of [`NonlinearShrinkage`](@ref). It gives the shrunk value of each eigenvalue of a correlation matrix.
+A form sits in the field `form` of [`NonlinearShrinkage`](@ref). It gives the shrunk value of each eigenvalue of a correlation matrix.
 
 # Interfaces
 
@@ -151,7 +151,7 @@ Denoises a matrix by nonlinear shrinkage, which moves each eigenvalue by its own
 
 It shrinks the eigenvalues of the correlation matrix and keeps the eigenvectors.
 
-The shrunk value of an eigenvalue estimates the variance of the returns along its eigenvector. No other matrix with the same eigenvectors is closer to the true correlation matrix, in the limit of many assets and many observations. The field `alg` selects the formula:
+The shrunk value of an eigenvalue estimates the variance of the returns along its eigenvector. No other matrix with the same eigenvectors is closer to the true correlation matrix, in the limit of many assets and many observations. The field `form` selects the formula:
 
   - [`ObservationLawShrinkage`](@ref), the default, reads the weight of each observation. It is exact in the limit for unequal weights too, such as exponential ones.
   - [`QuadraticInverseShrinkage`](@ref) reads the Kish count of the weights. It is better when that count is less than about a fifth of the number of assets.
@@ -172,7 +172,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     NonlinearShrinkage(;
-        alg::AbstractNonlinearShrinkageAlgorithm = ObservationLawShrinkage(),
+        form::AbstractNonlinearShrinkageAlgorithm = ObservationLawShrinkage(),
     ) -> NonlinearShrinkage
 
 Keywords correspond to the struct's fields. The weights come from the covariance estimator.
@@ -182,8 +182,8 @@ Keywords correspond to the struct's fields. The weights come from the covariance
 ```jldoctest
 julia> NonlinearShrinkage()
 NonlinearShrinkage
-  alg ┼ ObservationLawShrinkage
-      │   neighbours ┴ Int64: 1
+  form ┼ ObservationLawShrinkage
+       │   neighbours ┴ Int64: 1
 ```
 
 # Related
@@ -205,14 +205,14 @@ NonlinearShrinkage
     """
     Form of the shrinkage, a subtype of [`AbstractNonlinearShrinkageAlgorithm`](@ref).
     """
-    alg
-    function NonlinearShrinkage(alg::AbstractNonlinearShrinkageAlgorithm)
-        return new{typeof(alg)}(alg)
+    form
+    function NonlinearShrinkage(form::AbstractNonlinearShrinkageAlgorithm)
+        return new{typeof(form)}(form)
     end
 end
 function NonlinearShrinkage(;
-                            alg::AbstractNonlinearShrinkageAlgorithm = ObservationLawShrinkage())::NonlinearShrinkage
-    return NonlinearShrinkage(alg)
+                            form::AbstractNonlinearShrinkageAlgorithm = ObservationLawShrinkage())::NonlinearShrinkage
+    return NonlinearShrinkage(form)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -954,7 +954,7 @@ The method with `q` reads `q * size(X, 1)` observations with equal weights.
 
 # Arguments
 
-  - `dn`: The nonlinear shrinkage. Its field `alg` selects the formula.
+  - `dn`: The nonlinear shrinkage. Its field `form` selects the formula.
   - $(arg_dict[:sigrhoX])
   - `T`: The Observation Law of the sample: the weights of its observations, or their number when the weights are equal.
   - `N`: The number of assets. The method does not read it.
@@ -1002,7 +1002,7 @@ function denoise!(dn::NonlinearShrinkage, X::MatNum, T::Num_VecNum, N::Integer)
         StatsBase.cov2cor!(X, s)
     end
     vals, vecs = LinearAlgebra.eigen(LinearAlgebra.Symmetric(X))
-    vecs .*= transpose(sqrt.(shrink_eigenvalues(dn.alg, vals, law)))
+    vecs .*= transpose(sqrt.(shrink_eigenvalues(dn.form, vals, law)))
     LinearAlgebra.mul!(X, vecs, transpose(vecs))
     StatsBase.cov2cor!(X, sqrt.(LinearAlgebra.diag(X)))
     if iscov

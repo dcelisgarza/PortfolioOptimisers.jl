@@ -891,7 +891,7 @@ Every method returns `k` alone. The non-hierarchical methods of the same name re
 
 The `Integer` method runs these steps. It replaces a stated count that is not valid with the nearest valid count, and it never refuses one.
 
- 1. Read the stated count `onc.alg` into `k`, and the ceiling of [`cluster_count_ceiling`](@ref) into `max_k`.
+ 1. Read the stated count `onc.k` into `k`, and the ceiling of [`cluster_count_ceiling`](@ref) into `max_k`.
  2. Lower `k` to `max_k` when it is larger.
  3. Rebuild the tree and order its nodes from the tallest into `nodes`, with [`tall_first_nodes`](@ref).
  4. Ask [`validate_k_value`](@ref) whether the tree has a valid cut at `k`, and return `k` when it has.
@@ -899,15 +899,15 @@ The `Integer` method runs these steps. It replaces a stated count that is not va
  6. Search downward from `k - 1` to `1` for the first valid count `kl`, at the distance `dl = k - kl`. This search always finds one when `k > 1`, because `k = 1` is always a valid cut.
  7. Select the count. If one search alone found a count, take it. If both found one and `du != dl`, take the nearer. If both found one and `du == dl`, take `ku` when `max_k - ku > kl - 1` and `kl` otherwise. So a tie goes to the side with more candidate counts beyond the count it found.
 
-The `SecondOrderDifference` and `SilhouetteScore` methods run the steps that their own algorithm types state. Both pass the array of scores to [`valid_k_clusters`](@ref), which takes the highest score at which the dendrogram has a valid cut. When it reads fewer than three cuts, the `SecondOrderDifference` method has no second-order difference to take and returns the ceiling. This happens with two assets or fewer, and with a ceiling of `1` under `centre = true`.
+The `SecondOrderDifference` and `SilhouetteScore` methods run the steps that their own algorithm types state. Both pass the array of scores to [`valid_k_clusters`](@ref), which takes the highest score at which the dendrogram has a valid cut. When it reads fewer than three cuts, the `SecondOrderDifference` method has no second-order difference to take and returns the ceiling. This happens with two assets or fewer, and with a ceiling of `1` under `central = true`.
 
 # Arguments
 
   - `onc`: The estimator of the number of clusters.
 
       + `onc::OptimalNumberClusters{<:Any, <:Integer}`: Takes the stated `k`, lowered to the ceiling. If that `k` is not valid, it takes the nearest valid count above or below, as steps 5 to 7 state.
-      + `onc::OptimalNumberClusters{<:Any, <:SecondOrderDifference}`: Scores each count by the second-order difference of the within-cluster dispersions, then passes the scores to [`valid_k_clusters`](@ref). [`cut_dispersion`](@ref) gives the dispersion of a cut, the sum over its clusters of `onc.alg.alg` applied to the pairwise distances of the cluster. `onc.alg.centre` states the count that each difference names.
-      + `onc::OptimalNumberClusters{<:Any, <:SilhouetteScore}`: Scores each count by `onc.alg.alg` applied to the vector of per-asset silhouettes, then passes the scores to [`valid_k_clusters`](@ref).
+      + `onc::OptimalNumberClusters{<:Any, <:SecondOrderDifference}`: Scores each count by the second-order difference of the within-cluster dispersions, then passes the scores to [`valid_k_clusters`](@ref). [`cut_dispersion`](@ref) gives the dispersion of a cut, the sum over its clusters of `onc.k.measure` applied to the pairwise distances of the cluster. `onc.k.central` states the count that each difference names.
+      + `onc::OptimalNumberClusters{<:Any, <:SilhouetteScore}`: Scores each count by `onc.k.measure` applied to the vector of per-asset silhouettes, then passes the scores to [`valid_k_clusters`](@ref).
 
   - `res`: The dendrogram.
 
@@ -925,7 +925,7 @@ The `SecondOrderDifference` and `SilhouetteScore` methods run the steps that the
 """
 function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:Integer},
                                  res::Clustering.Hclust, args...)
-    k = onc.alg
+    k = onc.k
     max_k = cluster_count_ceiling(onc.max_k, length(res.order))
     if k > max_k
         k = max_k
@@ -977,9 +977,9 @@ function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:SecondOrder
                                  res::Clustering.Hclust, D::MatNum)
     N = size(D, 1)
     max_k = cluster_count_ceiling(onc.max_k, N)
-    centre = onc.alg.centre
+    centre = onc.k.central
     c1 = min(max_k + (centre ? 1 : 2), N)
-    measure_alg = onc.alg.alg
+    measure_alg = onc.k.measure
     W_list = Vector{eltype(D)}(undef, c1)
     W_list[1] = if centre
         cut_dispersion(measure_alg, D, cut_dendrogram(res, 1))
@@ -1007,7 +1007,7 @@ The dispersion is the sum over the clusters of `measure_alg` applied to the pair
 
 # Arguments
 
-  - `measure_alg`: The vector-to-scalar measure, the `alg` field of the [`SecondOrderDifference`](@ref).
+  - `measure_alg`: The vector-to-scalar measure, the `measure` field of the [`SecondOrderDifference`](@ref).
   - `D`: The distance matrix of the clustering.
   - `lvl`: The labels of the cut, one per asset, from [`cut_dendrogram`](@ref). They are `1:c` for a cut into `c` clusters.
 
@@ -1042,7 +1042,7 @@ function cut_dispersion(measure_alg::Num_VecToScaM, D::MatNum, lvl::VecInt)
         D_list[j] = if isone(k)
             zero(eltype(D))
         else
-            vec_to_real_measure(measure_alg, C_list)
+            vector_to_scalar_measure(measure_alg, C_list)
         end
     end
     return sum(D_list)
@@ -1050,12 +1050,12 @@ end
 function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:SilhouetteScore},
                                  res::Clustering.Hclust, D::MatNum)
     c1 = cluster_count_ceiling(onc.max_k, size(D, 1))
-    measure_alg = onc.alg.alg
+    measure_alg = onc.k.measure
     W_list = Vector{eltype(D)}(undef, c1)
     W_list[1] = typemin(eltype(D))
     for i in 2:c1
         sl = Clustering.silhouettes(cut_dendrogram(res, i), D)
-        W_list[i] = vec_to_real_measure(measure_alg, sl)
+        W_list[i] = vector_to_scalar_measure(measure_alg, sl)
     end
     return valid_k_clusters(res, W_list)
 end

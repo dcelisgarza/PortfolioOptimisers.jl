@@ -39,31 +39,31 @@ end
     @testset "Each moment against a hand computation" begin
         x = _x598
         T = length(x)
-        @test LowOrderMoment(; alg = FirstLowerMoment())(x) ≈ mean(max.(mean(x) .- x, 0))
-        @test LowOrderMoment(; alg = FirstLowerMoment())(x) ≈ 0.0108
-        @test LowOrderMoment(; alg = MeanAbsoluteDeviation())(x) ≈ mean(abs.(_d598))
-        @test LowOrderMoment(; alg = MeanAbsoluteDeviation())(x) ≈ 0.0216
-        @test HighOrderMoment(; alg = ThirdLowerMoment())(x) ≈ -mean(_dm598 .^ 3)
-        @test HighOrderMoment(; alg = FourthMoment())(x) ≈ mean(_d598 .^ 4)
-        @test HighOrderMoment(; alg = FourthMoment(; alg = SemiMoment()))(x) ≈
+        @test LowOrderMoment(; moment = FirstLowerMoment())(x) ≈ mean(max.(mean(x) .- x, 0))
+        @test LowOrderMoment(; moment = FirstLowerMoment())(x) ≈ 0.0108
+        @test LowOrderMoment(; moment = MeanAbsoluteDeviation())(x) ≈ mean(abs.(_d598))
+        @test LowOrderMoment(; moment = MeanAbsoluteDeviation())(x) ≈ 0.0216
+        @test HighOrderMoment(; moment = ThirdLowerMoment())(x) ≈ -mean(_dm598 .^ 3)
+        @test HighOrderMoment(; moment = FourthMoment())(x) ≈ mean(_d598 .^ 4)
+        @test HighOrderMoment(; moment = FourthMoment(; deviation = DownsideDeviation()))(x) ≈
               mean(_dm598 .^ 4)
-        @test LowOrderMoment(; alg = EvenMoment())(x) ≈ sqrt(mean(_d598 .^ 4))
-        @test LowOrderMoment(; alg = EvenMoment(; alg = SemiMoment()))(x) ≈
+        @test LowOrderMoment(; moment = EvenMoment())(x) ≈ sqrt(mean(_d598 .^ 4))
+        @test LowOrderMoment(; moment = EvenMoment(; deviation = DownsideDeviation()))(x) ≈
               sqrt(mean(_dm598 .^ 4))
-        @test LowOrderMoment(; alg = EvenMoment(; p = 3, ddof = 1))(x) ≈
+        @test LowOrderMoment(; moment = EvenMoment(; p = 3, ddof = 1))(x) ≈
               (sum(_d598 .^ 6) / (T - 1))^(1 / 3)
         # At p = 2 and ddof = 0 the even moment is the square root of the fourth moment.
-        @test LowOrderMoment(; alg = EvenMoment())(x) ≈
-              sqrt(HighOrderMoment(; alg = FourthMoment())(x))
+        @test LowOrderMoment(; moment = EvenMoment())(x) ≈
+              sqrt(HighOrderMoment(; moment = FourthMoment())(x))
         # The two forms of the functor give one value.
-        @test LowOrderMoment(; alg = FirstLowerMoment())(x) ≈
-              LowOrderMoment(; alg = FirstLowerMoment())([1.0], _X598)
+        @test LowOrderMoment(; moment = FirstLowerMoment())(x) ≈
+              LowOrderMoment(; moment = FirstLowerMoment())([1.0], _X598)
     end
 
     @testset "The mean absolute deviation against the first lower moment" begin
         x = _x598
-        flm(mu) = LowOrderMoment(; mu = mu, alg = FirstLowerMoment())(x)
-        mad(mu) = LowOrderMoment(; mu = mu, alg = MeanAbsoluteDeviation())(x)
+        flm(mu) = LowOrderMoment(; mu = mu, moment = FirstLowerMoment())(x)
+        mad(mu) = LowOrderMoment(; mu = mu, moment = MeanAbsoluteDeviation())(x)
         # Against the mean the two-sided measure is twice the one-sided one.
         @test mad(nothing) ≈ 2 * flm(nothing)
         # Against another target the identity keeps the gap between the mean and the target.
@@ -79,12 +79,12 @@ end
         x = _x598
         X = _X598
         w = [1.0]
-        r(mu) = LowOrderMoment(; mu = mu, alg = FirstLowerMoment())
+        r(mu) = LowOrderMoment(; mu = mu, moment = FirstLowerMoment())
         @test r(0.005)(w, X) ≈ mean(max.(0.005 .- x, 0))
         @test r([0.005])(w, X) ≈ mean(max.(0.005 .- x, 0))
         @test r(VectorScalar(; v = [0.005], s = 0.001))(w, X) ≈ mean(max.(0.006 .- x, 0))
         # Observation weights weigh the target and the mean of the reduction alike.
-        rw = LowOrderMoment(; w = _lw598, alg = FirstLowerMoment())
+        rw = LowOrderMoment(; w = _lw598, moment = FirstLowerMoment())
         @test rw(w, X) ≈ mean(max.(mean(x, _lw598) .- x, 0), _lw598)
         # The five methods of `calc_moment_target`.
         w2 = [0.6, 0.4]
@@ -129,22 +129,22 @@ end
         x = _x598
         T = length(x)
         unc = SimpleVariance(; me = nothing, corrected = false)
-        @test LowOrderMoment(; alg = SecondMoment())(x) ≈ sum(_d598 .^ 2) / (T - 1)
-        @test LowOrderMoment(; alg = SecondMoment(; ve = unc))(x) ≈ sum(_d598 .^ 2) / T
-        @test LowOrderMoment(; alg = SecondMoment(; alg1 = SemiMoment()))(x) ≈
+        @test LowOrderMoment(; moment = SecondMoment())(x) ≈ sum(_d598 .^ 2) / (T - 1)
+        @test LowOrderMoment(; moment = SecondMoment(; ve = unc))(x) ≈ sum(_d598 .^ 2) / T
+        @test LowOrderMoment(; moment = SecondMoment(; deviation = DownsideDeviation()))(x) ≈
               sum(_dm598 .^ 2) / (T - 1)
-        @test LowOrderMoment(; alg = SecondMoment(; alg2 = SOCRiskExpression()))(x) ≈
+        @test LowOrderMoment(; moment = SecondMoment(; formulation = SOCRiskExpression()))(x) ≈
               sqrt(sum(_d598 .^ 2) / (T - 1))
         # `ve` reads the deviations at a mean of zero, so its `me` has no effect.
         ve_me = SimpleVariance(; me = SimpleExpectedReturns())
-        @test LowOrderMoment(; alg = SecondMoment(; ve = ve_me))(x) ≈
-              LowOrderMoment(; alg = SecondMoment())(x)
+        @test LowOrderMoment(; moment = SecondMoment(; ve = ve_me))(x) ≈
+              LowOrderMoment(; moment = SecondMoment())(x)
         # Against a stated target it is the second moment about that target.
-        @test LowOrderMoment(; mu = 0.05, alg = SecondMoment())(x) ≈
+        @test LowOrderMoment(; mu = 0.05, moment = SecondMoment())(x) ≈
               sum((x .- 0.05) .^ 2) / (T - 1)
         # With observation weights the divisor is `varcorrection` of the weights.
-        r = LowOrderMoment(; w = _lw598, alg = SecondMoment())
-        @test r.alg.ve.w === _lw598
+        r = LowOrderMoment(; w = _lw598, moment = SecondMoment())
+        @test r.moment.ve.w === _lw598
         dw = x .- mean(x, _lw598)
         @test r(x) ≈ StatsBase.varcorrection(_lw598, true) * sum(_lw598 .* dw .^ 2)
     end
@@ -163,12 +163,12 @@ end
         @test ru(x) ≈ 2.034128169893555
         # The unstandardised value is the numerator alone, and `ve = nothing` is the default.
         @test HighOrderMoment().ve === nothing
-        @test HighOrderMoment(; alg = ThirdLowerMoment())(x) ≈ num
+        @test HighOrderMoment(; moment = ThirdLowerMoment())(x) ≈ num
         fm = FourthMoment()
-        sfm = FourthMoment(; alg = SemiMoment())
-        @test HighOrderMoment(; alg = fm, ve = sv)(x) ≈
+        sfm = FourthMoment(; deviation = DownsideDeviation())
+        @test HighOrderMoment(; moment = fm, ve = sv)(x) ≈
               mean(_d598 .^ 4) / (sum(_d598 .^ 2) / (T - 1))^2
-        @test HighOrderMoment(; alg = sfm, ve = sv)(x) ≈
+        @test HighOrderMoment(; moment = sfm, ve = sv)(x) ≈
               mean(_dm598 .^ 4) / (sum(_dm598 .^ 2) / (T - 1))^2
         # The weights of the measure reach the estimator of the denominator.
         rw = HighOrderMoment(; w = _lw598, ve = sv)
@@ -193,14 +193,15 @@ end
         # The order 2p is even for every integer p, so no odd order can be stated.
         @test all(p -> iseven(2 * EvenMoment(; p = p).p), 2:6)
         # Observation weights scale the divisor by their sum.
-        r = LowOrderMoment(; w = _lw598, alg = EvenMoment(; ddof = 1))
+        r = LowOrderMoment(; w = _lw598, moment = EvenMoment(; ddof = 1))
         dw = x .- mean(x, _lw598)
         @test r(x) ≈ (sum(_lw598 .* dw .^ 4) / ((T - 1) / T * sum(_lw598)))^(1 / 2)
-        rs = LowOrderMoment(; w = _lw598, alg = EvenMoment(; alg = SemiMoment()))
+        rs = LowOrderMoment(; w = _lw598,
+                            moment = EvenMoment(; deviation = DownsideDeviation()))
         @test rs(x) ≈ (sum(_lw598 .* min.(dw, 0) .^ 4) / sum(_lw598))^(1 / 2)
         # The degenerate divisors.
-        @test LowOrderMoment(; alg = EvenMoment(; ddof = T))(x) == Inf
-        @test_throws DomainError LowOrderMoment(; alg = EvenMoment(; ddof = T + 1))(x)
+        @test LowOrderMoment(; moment = EvenMoment(; ddof = T))(x) == Inf
+        @test_throws DomainError LowOrderMoment(; moment = EvenMoment(; ddof = T + 1))(x)
     end
 
     @testset "Frequency weights give the even moment of the repeated sample (#2953)" begin
@@ -214,10 +215,10 @@ end
         @test PO.even_moment_divisor(wf, T, 1) ≈ length(rows) - 1
         @test PO.even_moment_divisor(nothing, T, 1) === T - 1
         @test PO.even_moment_divisor(_lw598, T, 1) == (T - 1) / T * sum(_lw598)
-        for alg in (FullMoment(), SemiMoment()), ddof in (0, 1, 30)
-            e = EvenMoment(; ddof = ddof, alg = alg)
-            r = LowOrderMoment(; w = wf, alg = e)
-            @test r(x) ≈ LowOrderMoment(; alg = e)(x[rows])
+        for alg in (FullDeviation(), DownsideDeviation()), ddof in (0, 1, 30)
+            e = EvenMoment(; ddof = ddof, deviation = alg)
+            r = LowOrderMoment(; w = wf, moment = e)
+            @test r(x) ≈ LowOrderMoment(; moment = e)(x[rows])
             m, v, _ = _model_and_value598(r, _pr598)
             @test isapprox(m, v; rtol = 1e-5, atol = 1e-9)
         end
@@ -244,7 +245,7 @@ end
         lw = pweights(fill(1.0, 120))
         rs = factory(HighOrderMoment(; w = lw, ve = SimpleVariance(; me = nothing)), pr)
         @test rs.ve.w === lw
-        @test rs.alg isa ThirdLowerMoment
+        @test rs.moment isa ThirdLowerMoment
         @test PO.port_opt_view(rs, [2, 4]).ve === rs.ve
         for M in (LowOrderMoment, HighOrderMoment)
             # A measure that states nothing takes the mean and the weights of the prior.
@@ -273,20 +274,23 @@ end
 
     @testset "moment_risk overwrites the deviations of a full fourth moment" begin
         val = copy(_d598)
-        PO.moment_risk(HighOrderMoment(; alg = FourthMoment()), val)
+        PO.moment_risk(HighOrderMoment(; moment = FourthMoment()), val)
         @test val ≈ _d598 .^ 4
         val = copy(_d598)
-        PO.moment_risk(HighOrderMoment(; alg = FourthMoment(; alg = SemiMoment())), val)
+        PO.moment_risk(HighOrderMoment(;
+                                       moment = FourthMoment(;
+                                                             deviation = DownsideDeviation())),
+                       val)
         @test val == _d598
     end
 
     @testset "The model of each low-order moment agrees with its functor" begin
         algs = (FirstLowerMoment(), MeanAbsoluteDeviation(), SecondMoment(),
-                SecondMoment(; alg1 = SemiMoment()),
-                SecondMoment(; alg2 = SOCRiskExpression()), EvenMoment(),
-                EvenMoment(; alg = SemiMoment()))
+                SecondMoment(; deviation = DownsideDeviation()),
+                SecondMoment(; formulation = SOCRiskExpression()), EvenMoment(),
+                EvenMoment(; deviation = DownsideDeviation()))
         for alg in algs, mu in (nothing, 0.0, fill(0.004, 4))
-            m, v, _ = _model_and_value598(LowOrderMoment(; mu = mu, alg = alg), _pr598)
+            m, v, _ = _model_and_value598(LowOrderMoment(; mu = mu, moment = alg), _pr598)
             @test isapprox(m, v; rtol = 1e-5, atol = 1e-9)
         end
     end
@@ -303,12 +307,13 @@ end
         slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                      settings = Dict("verbose" => false),
                      check_sol = (; allow_local = true, allow_almost = true))
-        for (p, alg) in ((2, FullMoment()), (2, SemiMoment()), (3, FullMoment()))
-            e = EvenMoment(; p = p, alg = alg)
-            s0 = optimise(MeanRisk(; r = LowOrderMoment(; w = w0, mu = 0.0, alg = e),
+        for (p, alg) in
+            ((2, FullDeviation()), (2, DownsideDeviation()), (3, FullDeviation()))
+            e = EvenMoment(; p = p, deviation = alg)
+            s0 = optimise(MeanRisk(; r = LowOrderMoment(; w = w0, mu = 0.0, moment = e),
                                    opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), rd0),
                                                        slv = slv)), rd0)
-            s1 = optimise(MeanRisk(; r = LowOrderMoment(; mu = 0.0, alg = e),
+            s1 = optimise(MeanRisk(; r = LowOrderMoment(; mu = 0.0, moment = e),
                                    opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), rd1),
                                                        slv = slv)), rd1)
             @test isapprox(s0.w, s1.w; atol = 1e-8)
@@ -318,7 +323,7 @@ end
     end
 
     @testset "The model of the mean absolute deviation holds for every target" begin
-        M(; kw...) = LowOrderMoment(; alg = MeanAbsoluteDeviation(), kw...)
+        M(; kw...) = LowOrderMoment(; moment = MeanAbsoluteDeviation(), kw...)
         ws = pweights(collect(range(0.5, 1.5; length = 120)))
         cases = ((M(; mu = 0.0), _pr598, nothing),
                  (M(; mu = VectorScalar(; v = fill(0.001, 4), s = 0.0005)), _pr598,
@@ -330,7 +335,7 @@ end
             @test isapprox(m, v; rtol = 1e-6, atol = 1e-9)
         end
         # A prior mean that is not the sample mean moves the default target off the mean.
-        prjs = prior(EmpiricalPrior(; me = ShrunkExpectedReturns(; alg = JamesStein())),
+        prjs = prior(EmpiricalPrior(; me = ShrunkExpectedReturns(; shr = JamesStein())),
                      _rd598)
         w1 = [1.0, 0.0, 0.0, 0.0]
         @test abs(mean(_Xm598 * w1) - dot(w1, prjs.mu)) > 1e-4
@@ -359,9 +364,9 @@ end
             @test all(v -> isapprox(v, 4.5e-4; rtol = 1e-12),
                       cov(GeneralCovariance(; w = w), X2))
             @test var(ve, [-0.01, -0.01]) == 0.0
-            @test isapprox(PO.vec_to_real_measure(VarianceValue(; w = w), x), 4.5e-4;
+            @test isapprox(PO.vector_to_scalar_measure(VarianceValue(; w = w), x), 4.5e-4;
                            rtol = 1e-12)
-            @test isapprox(PO.vec_to_real_measure(StandardDeviationValue(; w = w), x),
+            @test isapprox(PO.vector_to_scalar_measure(StandardDeviationValue(; w = w), x),
                            sqrt(4.5e-4); rtol = 1e-12)
             # The available-case arms read the same divisor.
             cvg = CoveragePolicy()
@@ -379,8 +384,9 @@ end
         q = 1e-18
         w = aweights([1.0, q])
         xm = reshape(x, :, 1)
-        rv = LowOrderMoment(; w = w, alg = SecondMoment())
-        rs = LowOrderMoment(; w = w, mu = 0.0, alg = SecondMoment(; alg1 = SemiMoment()))
+        rv = LowOrderMoment(; w = w, moment = SecondMoment())
+        rs = LowOrderMoment(; w = w, mu = 0.0,
+                            moment = SecondMoment(; deviation = DownsideDeviation()))
         @test isapprox(rv([1.0], xm), 4.5e-4; rtol = 1e-12)
         @test isapprox(rs([1.0], xm), 2.0e-4; rtol = 1e-12)
         # A single precision set keeps its digits too, and one observation of positive weight
@@ -404,7 +410,8 @@ end
             ((SquaredSOCRiskExpression(), 5e-5), (SOCRiskExpression(), sqrt(5e-5)),
              (QuadraticRiskExpression(), 5e-5), (RSOCRiskExpression(), 5e-5))
             r = LowOrderMoment(; w = aweights(p), mu = 0.0,
-                               alg = SecondMoment(; alg1 = SemiMoment(), alg2 = alg2))
+                               moment = SecondMoment(; deviation = DownsideDeviation(),
+                                                     formulation = alg2))
             sol = optimise(MeanRisk(; r = r,
                                     opt = JuMPOptimiser(; pe = prj, slv = _slv598)))
             @test isa(sol.retcode, OptimisationSuccess)
@@ -424,7 +431,7 @@ end
         wr = aweights(rand(rng, 50))
         @test var(SimpleVariance(; w = wr), Xr) == var(Xr, wr, 1; corrected = true)
         @test cov(GeneralCovariance(; w = wr), Xr) == cov(Xr, wr, 1; corrected = true)
-        @test PO.vec_to_real_measure(VarianceValue(; w = wr), Xr[:, 1]) ==
+        @test PO.vector_to_scalar_measure(VarianceValue(; w = wr), Xr[:, 1]) ==
               var(Xr[:, 1], wr; corrected = true)
         # Frequency weights keep the divisor of `StatsBase`, `sum(w) - 1`.
         @test PO.variance_count(SimpleVariance(; w = fweights([2, 3])), X2).m == [4.0, 4.0]

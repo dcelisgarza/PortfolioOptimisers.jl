@@ -59,7 +59,7 @@ end
             E[t, :] = Pp * (0.5 / sqrt(252) .* sig .* U[t - 1, :] .+ sig .* randn(rng, N))
         end
         inp = [NumericPanelInput(; name = "s1", vals = beta .* ell' .+ U,
-                                 alg = ForwardPanelFill())]
+                                 fill = ForwardPanelFill())]
         pnl = asset_panel(inp; amsk = trues(T, N), emsk = trues(T, N))
         rd = ReturnsResult(; nx = ["A$i" for i in 1:N], X = zeros(T, N), pnl = pnl)
         Ms = Array{Float64}(undef, N, 2, T)
@@ -229,7 +229,7 @@ end
         @test f.ocalib / f.calib ≈ 1 + var(q.L[:, 2]; corrected = false) rtol = 0.05
         # A member that a cross-validation estimator calibrates is not a fold of the carry, so
         # it reads `κ⊥` from the out-of-fold prediction of the batch fit.
-        kf = TargetReturnForecast(; scores = scores(), cv = KFold(; n = 3))
+        kf = TargetReturnForecast(; scores = scores(), cv = KFold(; n_folds = 3))
         fk = ofit_split(OrthogonalPartCalibration(), kf, q).rf
         @test isfinite(fk.calib) && isfinite(fk.ocalib)
         @test fk.ocalib / fk.calib > 1
@@ -317,7 +317,7 @@ end
         # estimated factors under the latest regression weights, so the split gives `α⊥ = α`.
         function orthogonality(pr)
             rr = pr.rr
-            a = rr.rf.mu
+            a = rr.forecast.mu
             w = rr.rw[end, :]
             Lr = rr.L[:, 1:size(rr.csr.f, 2)]
             ok = isfinite.(a) .& (w .> 0)
@@ -327,7 +327,8 @@ end
         pu = prior(CrossSectionalFactorPrior(; grid_config("FcEW", rd)...), rd)
         @test orthogonality(pr) <= 1e-12
         @test orthogonality(pu) > 1e-3
-        @test parity_compare(pr.rr.b, pr.rr.c * pr.rr.rf.mu; name = "b", scale = :array).ok
+        @test parity_compare(pr.rr.b, pr.rr.c * pr.rr.forecast.mu; name = "b",
+                             scale = :array).ok
         # The history that a rule in `c` reads is the history of the neutralised member: each
         # of its rows is orthogonal to the exposures of its own observation.
         OFIT_SEEN_HISTORY[] = nothing
@@ -403,7 +404,7 @@ end
                                          family = "style")]
         # The default warm-up holds the target for 252 rows of history; a short one reads
         # the slope, clipped at zero.
-        slope = ForecastCalibrationSlope(; wu = ThresholdWarmUp(; min_obs = 20))
+        slope = ForecastCalibrationSlope(; warmup = ThresholdWarmup(; min_obs = 20))
         c(ofit) = prior(CrossSectionalFactorPrior(; factors = factors,
                                                   rfe = ExpWeightedReturnForecast(;
                                                                                   scores = scores()),

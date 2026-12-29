@@ -34,9 +34,9 @@ owa_wcvar
 owa_tg
 owa_wr
 owa_rg
-owa_cvarrg
-owa_wcvarrg
-owa_tgrg
+owa_cvar_rg
+owa_wcvar_rg
+owa_tg_rg
 ```
 
 ## References

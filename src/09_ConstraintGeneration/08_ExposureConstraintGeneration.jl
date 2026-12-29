@@ -708,7 +708,7 @@ function declared_basis(basis::ConstraintBasis, sets::UniverseSets, key::Abstrac
     return ConstraintBasis(M, nx, basis.axis, key)
 end
 """
-    rebase_linear_constraints(lce, sets::UniverseSets, basis, key; datatype, strict, bl_flag)
+    rebase_linear_constraints(lce, sets::UniverseSets, basis, key; datatype, strict, group_mean)
 
 Re-base one wrapped shape. The method depends on the shape that the [`ExposureConstraintEstimator`](@ref) wraps:
 
@@ -734,7 +734,7 @@ The two single-shape methods reach the same row by two routes. The estimator rou
   - `key`: The key against which the names resolve, when the wrapped estimator states no key, or `nothing` for a [`ConstraintBasis`](@ref).
   - `datatype`: Data type of the assembled row.
   - `strict`: If `true`, a name that the universe does not resolve throws, and a row whose coefficients are all zero raises an [`IsZeroError`](@ref). If `false`, each case warns. The function drops the row in both cases.
-  - `bl_flag`: If `true`, a group expands to the mean over its members, as the Black-Litterman views need. If `false`, it expands to the sum.
+  - `group_mean`: If `true`, a group expands to the mean over its members, as the Black-Litterman views need. If `false`, it expands to the sum.
 
 # Validation
 
@@ -757,20 +757,20 @@ function rebase_linear_constraints(lce::LinearConstraintEstimator, sets::Univers
                                    basis::AbstractLoadingsRegressionResult,
                                    key::AbstractString; datatype::DataType = Float64,
                                    strict::Bool = false,
-                                   bl_flag::Bool = false)::Option{<:LinearConstraint}
+                                   group_mean::Bool = false)::Option{<:LinearConstraint}
     key = isnothing(lce.key) ? key : lce.key
     factor_universe(sets, key, size(basis.M, 2), "a $(FactorSpace) constraint", "rr.M")
     return linear_constraints(lce.val, sets, key; datatype = datatype, strict = strict,
-                              bl_flag = bl_flag, rr = basis)
+                              group_mean = group_mean, rr = basis)
 end
 function rebase_linear_constraints(lce::LinearConstraintEstimator, sets::UniverseSets,
                                    basis::ConstraintBasis, ::Nothing;
                                    datatype::DataType = Float64, strict::Bool = false,
-                                   bl_flag::Bool = false)::Option{<:LinearConstraint}
+                                   group_mean::Bool = false)::Option{<:LinearConstraint}
     basis = declared_basis(basis, sets, lce.key)
     # The view over every asset drops the Non-Investable Axis and keeps the rest.
     return linear_constraints(lce.val, port_opt_view(sets, :); datatype = datatype,
-                              strict = strict, bl_flag = bl_flag, rr = basis)
+                              strict = strict, group_mean = group_mean, rr = basis)
 end
 function rebase_linear_constraints(lce::LinearConstraint, ::UniverseSets, basis::RowBasis,
                                    ::Option{<:AbstractString}; strict::Bool = false,
@@ -784,7 +784,7 @@ end
 """
     linear_constraints(lcs::ExposureConstraintEstimator, sets::UniverseSets;
                        datatype::DataType = Float64, strict::Bool = false,
-                       bl_flag::Bool = false,
+                       group_mean::Bool = false,
                        rr::Option{<:AbstractLoadingsRegressionResult} = nothing,
                        rd::Option{<:ReturnsResult} = nothing)
 
@@ -800,7 +800,7 @@ The method checks the basis of the space once with [`constraint_space_basis`](@r
   - `sets`: The declared universe. For a [`FactorSpace`](@ref), it holds the entry that each wrapped [`LinearConstraintEstimator`](@ref) names. That entry is the `key` of the estimator, or else the factor axis that `rr` names, under `sets.tfkey` or `sets.cfkey`.
   - `datatype`: Data type of the assembled row.
   - `strict`: If `true`, a name that the universe does not resolve throws, and a row whose coefficients are all zero raises an [`IsZeroError`](@ref). If `false`, each case warns. The function drops the row in both cases.
-  - `bl_flag`: If `true`, a group expands to the mean over its members, as the Black-Litterman views need. If `false`, it expands to the sum.
+  - `group_mean`: If `true`, a group expands to the mean over its members, as the Black-Litterman views need. If `false`, it expands to the sum.
   - `rr`: The loadings, when the caller holds them and the space states none.
   - `rd`: Returns from which the space can refit or read its basis, or `nothing` on the standalone route.
 
@@ -817,12 +817,12 @@ The method checks the basis of the space once with [`constraint_space_basis`](@r
 """
 function linear_constraints(lcs::ExposureConstraintEstimator, sets::UniverseSets;
                             datatype::DataType = Float64, strict::Bool = false,
-                            bl_flag::Bool = false,
+                            group_mean::Bool = false,
                             rr::Option{<:AbstractLoadingsRegressionResult} = nothing,
                             rd::Option{<:ReturnsResult} = nothing)
     basis, key = constraint_space_basis(lcs.space, sets, rr, rd)
     return rebase_linear_constraints(lcs.lce, sets, basis, key; datatype = datatype,
-                                     strict = strict, bl_flag = bl_flag)
+                                     strict = strict, group_mean = group_mean)
 end
 """
     reader_frames(space::FactorSpace, path::AbstractString, refit::Bool)

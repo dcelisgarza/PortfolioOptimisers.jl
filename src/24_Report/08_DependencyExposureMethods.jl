@@ -180,7 +180,7 @@ function exposure_fold_block(de::DependencyExposure, pred::PredictionResult, par
     return W, nx, koff .+ t, kts, labels, parts
 end
 """
-    decision_row_block(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult, parts::Tuple, j::Integer) -> Tuple
+    decision_row_block(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult, parts::Tuple, j::Integer) -> Tuple
 
 Return the block of [`exposure_result`](@ref) for the weights of an optimisation result: one row at the last row of `rd`, its decision row.
 
@@ -212,8 +212,8 @@ The weights of `res` are chosen with the data up to the last row of `rd`. A [`De
   - [`dependency_exposure`](@ref)
   - [`exposure_fold_block`](@ref)
 """
-function decision_row_block(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
-                            parts::Tuple, j::Integer)
+function decision_row_block(res::AbstractNonFiniteAllocationOptimisationResult,
+                            rd::ReturnsResult, parts::Tuple, j::Integer)
     w, rdv, _ = investable_fold_view(result_investable_mask(res), res.w, rd, nothing)
     wj = member_vector(w, j)
     T = exposure_row_count(rdv)
@@ -382,9 +382,9 @@ end
                         de::DependencyExposure = DependencyExposure(), j::Integer = 1)
     dependency_exposure(ppred::PopulationPredictionResult, G::AbstractExogenousGraph,
                         de::DependencyExposure = DependencyExposure(), j::Integer = 1)
-    dependency_exposure(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
+    dependency_exposure(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult,
                         de::DependencyExposure = DependencyExposure(), j::Integer = 1)
-    dependency_exposure(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
+    dependency_exposure(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult,
                         G::AbstractExogenousGraph, de::DependencyExposure = DependencyExposure(), j::Integer = 1)
     dependency_exposure(W::VecNum_MatNum, rd::ReturnsResult,
                         de::DependencyExposure = DependencyExposure())
@@ -480,14 +480,15 @@ function dependency_exposure(ppred::PopulationPredictionResult,
     return population_exposure([dependency_exposure(p, args...) for p in paths],
                                [population_path_key(paths[k], k) for k in eachindex(paths)])
 end
-function dependency_exposure(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
+function dependency_exposure(res::AbstractNonFiniteAllocationOptimisationResult,
+                             rd::ReturnsResult,
                              de::DependencyExposure = DependencyExposure(),
                              j::Integer = 1)::DependencyExposureResult
     parts, gname = exposure_graphs(de, rd)
     return exposure_result(de, [decision_row_block(res, rd, parts, j)], gname)
 end
-function dependency_exposure(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
-                             G::AbstractExogenousGraph,
+function dependency_exposure(res::AbstractNonFiniteAllocationOptimisationResult,
+                             rd::ReturnsResult, G::AbstractExogenousGraph,
                              de::DependencyExposure = DependencyExposure(),
                              j::Integer = 1)::DependencyExposureResult
     parts, gname = exposure_graphs(de, G)

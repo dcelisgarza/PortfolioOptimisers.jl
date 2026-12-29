@@ -14,7 +14,7 @@ This page adds four things to the [`MeanRisk` objectives](@ref example-meanrisk-
 computes the frontier from both directions, once by minimising risk above a return floor and once
 by maximising return below a risk ceiling, and plots the two on one chart. It introduces
 [`Frontier`](@ref), which finds the bounds of the frontier for you. It then compares the
-[`MeanRisk`](@ref) frontier with the centred frontier of [`NearOptimalCentering`](@ref), which gives
+[`MeanRisk`](@ref) frontier with the centred frontier of [`NearOptimalCentring`](@ref), which gives
 up a little of the objective for a portfolio that holds more assets at each point. Last, it sweeps a
 risk ceiling under [`MaximumRatio`](@ref), which needs a parametric solver wrapper.
 
@@ -155,10 +155,10 @@ plot!(xs_B, ys_B; seriestype = :scatter, marker = (:cross, 7),
       label = "Maximum return below a risk ceiling")
 
 #=
-## 3. The `MeanRisk` frontier vs the `NearOptimalCentering` frontier
+## 3. The `MeanRisk` frontier vs the `NearOptimalCentring` frontier
 
 Each point of the frontier above lies at the *edge* of the set of feasible portfolios, because it
-is the exact optimum of its problem. [`NearOptimalCentering`](@ref),
+is the exact optimum of its problem. [`NearOptimalCentring`](@ref),
 NOC for short, computes a centred frontier instead. At each point it returns the portfolio at the
 analytic centre of the set of near-optimal portfolios, not the one at its edge. That portfolio
 gives up a little of the objective, holds more assets, and moves less when the prior changes. The
@@ -182,9 +182,9 @@ optimiser differs.
 ret15 = ArithmeticReturn(; settings = JuMPReturnsSettings(; lb = Frontier(; N = 15)))
 resM = optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pr, slv = slv_noc, ret = ret15),
                          r = r))
-resN = optimise(NearOptimalCentering(;
-                                     opt = JuMPOptimiser(; pe = pr, slv = slv_noc,
-                                                         ret = ret15), r = r))
+resN = optimise(NearOptimalCentring(;
+                                    opt = JuMPOptimiser(; pe = pr, slv = slv_noc,
+                                                        ret = ret15), r = r))
 
 #=
 NOC solves many `MeanRisk` problems for each point and returns one `retcode` for each point. We
@@ -295,8 +295,8 @@ bar. Here the CVaR is on the x-axis, the arithmetic return on the y-axis, and th
 risk-return ratio.
 =#
 
-plot_measures(resA.w, resA.pr; x = r, y = ExpectedReturn(; rt = resA.ret),
-              c = ExpectedReturnRiskRatio(; rt = resA.ret, rk = r, rf = rf),
+plot_measures(resA.w, resA.pr; x = r, y = ExpectedReturn(; ret = resA.ret),
+              c = ExpectedReturnRiskRatio(; ret = resA.ret, r = r, rf = rf),
               title = "Efficient frontier", xlabel = "CVaR", ylabel = "Arithmetic Return",
               colorbar_title = "\nReturn/Risk Ratio", right_margin = 6Plots.mm)
 
@@ -309,13 +309,13 @@ portfolios do not minimise the CDaR, so this plot is not a front of the CVaR aga
 =#
 
 plot_measures(resA.w, resA.pr; x = r, y = ConditionalDrawdownatRisk(),
-              c = RiskRatio(; r1 = ConditionalDrawdownatRisk(), r2 = r),
+              c = RiskRatio(; num = ConditionalDrawdownatRisk(), den = r),
               title = "CDaR of the CVaR frontier", xlabel = "CVaR", ylabel = "CDaR",
               colorbar_title = "\nCDaR/CVaR Ratio", right_margin = 6Plots.mm)
 
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
 #src - Deepened (ADR 0014, examples-are-deep-dives): the page now delivers what its intro promised
-#src   — both frontier directions AND the NearOptimalCentering frontier. Verified on kaimon
+#src   — both frontier directions AND the NearOptimalCentring frontier. Verified on kaimon
 #src   (session 56c8906d):
 #src   - Direction A (min CVaR | return-lb Frontier, N=30) and Direction B (max return | CVaR-ub
 #src     Frontier via RiskMeasureSettings, N=30) both solve all 30 points (OptimisationSuccess)

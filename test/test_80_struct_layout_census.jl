@@ -15,7 +15,7 @@
     order, which is the smallest size that an order of its fields can reach. A field that holds
     a singleton, such as `nothing`, takes no bytes, so it never breaks the alignment.
 
-    Four structs failed, each by eight bytes. `HindsightSplit` put `prefix::Bool` before
+    Four structs failed, each by eight bytes. `HindsightSplit` put `expand_train::Bool` before
     `start::Int`. `JuMPOptimiser` put `xbgt` among the budgets and `strict` at the end.
     `FactorBlackLittermanPrior` put `rsd` far from `ve`, whose common instance is one byte wide.
     `TargetReturnForecast` spread its three `Bool` flags over the struct.

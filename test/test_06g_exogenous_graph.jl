@@ -485,10 +485,10 @@ end
     @test PO.graph_table_weight("0.5") == 0.5
     @test PO.graph_table_key(Int32(3)) === 3
     bad = copy(mf)
-    bad[bad.kind .== "graph" .&& bad.graph .== "series", :label] .= "static"
+    bad[bad.template .== "graph" .&& bad.graph .== "series", :label] .= "static"
     @test_throws ArgumentError exogenous_graphs(df, bad)
     none = copy(mf)
-    none[none.kind .== "snapshot", :label] .= "none"
+    none[none.template .== "snapshot", :label] .= "none"
     @test_throws ArgumentError exogenous_graphs(df, none)
 end
 
@@ -582,7 +582,7 @@ end
     rd = ReturnsResult(; nx = ["A", "B", "C"], X = X, ng = ["supply"], G = [s])
     plain = ReturnsResult(; nx = ["A", "B", "C"], X = X)
     @test optimise(InverseVolatility(), rd).w == optimise(InverseVolatility(), plain).w
-    pred = cross_val_predict(InverseVolatility(), rd, KFold(; n = 3))
-    ref = cross_val_predict(InverseVolatility(), plain, KFold(; n = 3))
+    pred = cross_val_predict(InverseVolatility(), rd, KFold(; n_folds = 3))
+    ref = cross_val_predict(InverseVolatility(), plain, KFold(; n_folds = 3))
     @test all(k -> pred.pred[k].res.w == ref.pred[k].res.w, eachindex(ref.pred))
 end

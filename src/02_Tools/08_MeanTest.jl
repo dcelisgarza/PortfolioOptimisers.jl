@@ -903,7 +903,7 @@ Where:
   - ``F_{\\nu}``: The distribution function of the Student law with the ``\\nu`` degrees of freedom that `law` sets.
   - ``t``: The t-statistic.
   - ``p``: The two-sided p-value.
-  - ``q``: `q`, so the last line is the confidence interval of the mean at the level ``1 - q``.
+  - ``q``: `alpha`, so the last line is the confidence interval of the mean at the level ``1 - q``.
 
 A long-run variance that is not positive, or a divisor or degrees of freedom that are not positive, give a `NaN` t-statistic, p-value and interval. [`BandCountLaw`](@ref) has no positive count when ``n \\leq 2L + 1``, and [`NullMomentLaw`](@ref) none when the span of the series is at most ``L + 1`` entries. At a `window` of at most one the order is zero, and the t-statistic is ``\\mathrm{IR} \\sqrt{n}``. The rules of `min_obs` and `min_periods` are those of [`WildBootstrapMeanTest`](@ref).
 
@@ -915,7 +915,7 @@ $(DocStringExtensions.FIELDS)
 
     OverlapMeanTest(;
         law::AbstractOverlapStudentLaw = NullMomentLaw(),
-        q::Real = 0.05,
+        alpha::Real = 0.05,
         min_obs::Option{<:Integer} = nothing,
         min_periods::Option{<:Integer} = nothing,
     ) -> OverlapMeanTest
@@ -926,7 +926,7 @@ The law [`NullMomentLaw`](@ref) is the default because it holds the level of the
 
 ## Validation
 
-  - `0 < q < 1`. Raises a `DomainError`.
+  - `0 < alpha < 1`. Raises a `DomainError`.
   - `min_obs >= 2` and `min_periods > 0`, when given. Raise a `DomainError`.
 
 # Examples
@@ -938,7 +938,7 @@ julia> res = PortfolioOptimisers.mean_test(OverlapMeanTest(), [0.1, -0.2, 0.3, 0
 julia> (res.t_stat, res.p_value)
 (1.1952286093343938, 0.29801481173121036)
 
-julia> (res.mean_ci_lower, res.mean_ci_upper)
+julia> (res.mean_ci_lb, res.mean_ci_ub)
 (-0.132294063538519, 0.332294063538519)
 ```
 
@@ -964,7 +964,7 @@ julia> (res.mean_ci_lower, res.mean_ci_upper)
     """
     Significance level of the test, and one less the confidence level of the interval of the mean, in `(0, 1)`.
     """
-    q
+    alpha
     """
     Least number of finite entries a series needs before the test answers, or `nothing` for no rule.
     """
@@ -973,18 +973,19 @@ julia> (res.mean_ci_lower, res.mean_ci_upper)
     Least number of windows that the span of a series needs before the test answers, the span over `window`, or `nothing` for no rule. For a forward window it is the number of holding periods that the history covers.
     """
     min_periods
-    function OverlapMeanTest(law::AbstractOverlapStudentLaw, q::Real,
+    function OverlapMeanTest(law::AbstractOverlapStudentLaw, alpha::Real,
                              min_obs::Option{<:Integer}, min_periods::Option{<:Integer})
-        assert_mean_test_rules(q, min_obs, min_periods)
-        return new{typeof(law), typeof(q), typeof(min_obs), typeof(min_periods)}(law, q,
-                                                                                 min_obs,
-                                                                                 min_periods)
+        assert_mean_test_rules(alpha, min_obs, min_periods)
+        return new{typeof(law), typeof(alpha), typeof(min_obs), typeof(min_periods)}(law,
+                                                                                     alpha,
+                                                                                     min_obs,
+                                                                                     min_periods)
     end
 end
-function OverlapMeanTest(; law::AbstractOverlapStudentLaw = NullMomentLaw(), q::Real = 0.05,
-                         min_obs::Option{<:Integer} = nothing,
+function OverlapMeanTest(; law::AbstractOverlapStudentLaw = NullMomentLaw(),
+                         alpha::Real = 0.05, min_obs::Option{<:Integer} = nothing,
                          min_periods::Option{<:Integer} = nothing)::OverlapMeanTest
-    return OverlapMeanTest(law, q, min_obs, min_periods)
+    return OverlapMeanTest(law, alpha, min_obs, min_periods)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -993,7 +994,7 @@ Tests the mean of a series against zero with a fixed-bandwidth long-run variance
 
 The bandwidth is the fraction `b` of the span of the series, so the long-run variance reads the dependence at every lag up to it, past the overlap of the windows as well. The null law of such a t-statistic is not the normal law, and a change of the volatility over time moves it. The test therefore reads the p-value off `n_sim` draws of the statistic under the null hypothesis, as the source states. Each draw multiplies the centred series by independent standard normal draws, and computes the t-statistic of the product with the same kernel and the same bandwidth. The field `alg` sets how the test draws that law, an [`AbstractBootstrapDraws`](@ref). Every algorithm draws the same law at a different cost.
 
-The t-statistic is not on the scale of the normal law. Read the p-value or the interval to judge the evidence. The p-value is ``(1 + K) / (M + 1)``, so it is never zero, and its resolution is ``1 / (M + 1)``. The interval is the symmetric percentile-t interval of the bootstrap. It excludes zero exactly when the p-value is at most `q`.
+The t-statistic is not on the scale of the normal law. Read the p-value or the interval to judge the evidence. The p-value is ``(1 + K) / (M + 1)``, so it is never zero, and its resolution is ``1 / (M + 1)``. The interval is the symmetric percentile-t interval of the bootstrap. It excludes zero exactly when the p-value is at most `alpha`.
 
 # Mathematical definition
 
@@ -1024,7 +1025,7 @@ Where:
   - ``M``: `n_sim`.
   - ``p``: The two-sided p-value.
   - ``|t^{*}|_{(k)}``: The ``k``-th smallest of the ``|t_{m}^{*}|``, with ``k`` the order in the last line. [`bootstrap_exceedance_cap`](@ref) gives the count ``c``.
-  - ``q``: `q`, so the last line is the confidence interval of the mean at the level ``1 - q``.
+  - ``q``: `alpha`, so the last line is the confidence interval of the mean at the level ``1 - q``.
 
 A t-statistic of a draw that is not finite counts as one at least as large as ``t``. A series with fewer than two finite entries, or with a long-run variance that is not positive, gives a `NaN` t-statistic, p-value and interval. So does a series with fewer than `min_obs` finite entries, and a series whose span holds fewer than `min_periods` windows, the span over `window`. That is the only use of `window`.
 
@@ -1041,7 +1042,7 @@ $(DocStringExtensions.FIELDS)
         span::AbstractMeanTestSpan = FiniteEntrySpan(),
         ddof::Integer = 0,
         n_sim::Integer = 1_999,
-        q::Real = 0.05,
+        alpha::Real = 0.05,
         min_obs::Option{<:Integer} = nothing,
         min_periods::Option{<:Integer} = nothing,
         rng::Random.AbstractRNG = Random.default_rng(),
@@ -1050,7 +1051,7 @@ $(DocStringExtensions.FIELDS)
 
 Keywords correspond to the struct's fields.
 
-The defaults of `kernel`, `b` and `n_sim` are those of the source. Its simulations find that a bandwidth of a mid size, such as `b = 0.4`, holds the size of the test, and that the Bartlett kernel has more power than the quadratic spectral kernel. The source states an option that the test does not take: it can multiply the residuals of an AR(1) fit in place of the deviations from the mean, to reduce the effect of short-run dynamics. The level `q = 0.05` is the one of the library. The source uses `0.1` in its simulations and `0.01` in its application. A smaller `b` gives more power and a larger size distortion under strong dependence. The default `alg` is [`QuadratureSumDraws`](@ref) for the [`QuadraticSpectralKernel`](@ref) and [`ObservationDraws`](@ref) for every other kernel, from [`default_bootstrap_draws`](@ref).
+The defaults of `kernel`, `b` and `n_sim` are those of the source. Its simulations find that a bandwidth of a mid size, such as `b = 0.4`, holds the size of the test, and that the Bartlett kernel has more power than the quadratic spectral kernel. The source states an option that the test does not take: it can multiply the residuals of an AR(1) fit in place of the deviations from the mean, to reduce the effect of short-run dynamics. The level `alpha = 0.05` is the one of the library. The source uses `0.1` in its simulations and `0.01` in its application. A smaller `b` gives more power and a larger size distortion under strong dependence. The default `alg` is [`QuadratureSumDraws`](@ref) for the [`QuadraticSpectralKernel`](@ref) and [`ObservationDraws`](@ref) for every other kernel, from [`default_bootstrap_draws`](@ref).
 
 ## Validation
 
@@ -1058,7 +1059,7 @@ The defaults of `kernel`, `b` and `n_sim` are those of the source. Its simulatio
   - `0 < b <= 1`. Raises a `DomainError`.
   - `ddof >= 0`. Raises a `DomainError`.
   - `n_sim > 0`, and `n_sim` at most the `max_n_sim` of [`RESOURCE_LIMITS`](@ref). Raises a `DomainError`.
-  - `0 < q < 1`, and `1 / (n_sim + 1) <= q`, so the interval has an order statistic. Raises a `DomainError`.
+  - `0 < alpha < 1`, and `1 / (n_sim + 1) <= alpha`, so the interval has an order statistic. Raises a `DomainError`.
   - `min_obs >= 2` and `min_periods > 0`, when given. Raise a `DomainError`.
 
 # Examples
@@ -1075,7 +1076,7 @@ julia> res.t_stat
 julia> 0 < res.p_value <= 1
 true
 
-julia> res.mean_ci_lower < 0.1 < res.mean_ci_upper
+julia> res.mean_ci_lb < 0.1 < res.mean_ci_ub
 true
 ```
 
@@ -1123,7 +1124,7 @@ true
     """
     Significance level of the test, and one less the confidence level of the interval of the mean, in `(0, 1)`.
     """
-    q
+    alpha
     """
     Least number of finite entries a series needs before the test answers, or `nothing` for no rule.
     """
@@ -1143,7 +1144,7 @@ true
     function WildBootstrapMeanTest(kernel::AbstractLongRunKernel,
                                    alg::AbstractBootstrapDraws, b::Real,
                                    span::AbstractMeanTestSpan, ddof::Integer,
-                                   n_sim::Integer, q::Real, min_obs::Option{<:Integer},
+                                   n_sim::Integer, alpha::Real, min_obs::Option{<:Integer},
                                    min_periods::Option{<:Integer}, rng::Random.AbstractRNG,
                                    seed::Option{<:Integer})
         assert_bootstrap_draws(kernel, alg)
@@ -1152,27 +1153,27 @@ true
         @argcheck(ddof >= zero(ddof), DomainError(ddof, "ddof must be >= 0"))
         @argcheck(zero(n_sim) < n_sim, DomainError(n_sim, "n_sim must be > 0"))
         assert_resource_cap(n_sim, RESOURCE_LIMITS[].max_n_sim, :n_sim, :max_n_sim)
-        assert_mean_test_rules(q, min_obs, min_periods)
-        @argcheck(bootstrap_exceedance_cap(q, n_sim) >= 1,
-                  DomainError(q,
-                              "1 / (n_sim + 1) <= q must hold, so the interval has an order statistic of the draws. Got\nq => $q\nn_sim => $n_sim"))
+        assert_mean_test_rules(alpha, min_obs, min_periods)
+        @argcheck(bootstrap_exceedance_cap(alpha, n_sim) >= 1,
+                  DomainError(alpha,
+                              "1 / (n_sim + 1) <= alpha must hold, so the interval has an order statistic of the draws. Got\nalpha => $alpha\nn_sim => $n_sim"))
         return new{typeof(kernel), typeof(alg), typeof(b), typeof(span), typeof(ddof),
-                   typeof(n_sim), typeof(q), typeof(min_obs), typeof(min_periods),
-                   typeof(rng), typeof(seed)}(kernel, alg, b, span, ddof, n_sim, q, min_obs,
-                                              min_periods, rng, seed)
+                   typeof(n_sim), typeof(alpha), typeof(min_obs), typeof(min_periods),
+                   typeof(rng), typeof(seed)}(kernel, alg, b, span, ddof, n_sim, alpha,
+                                              min_obs, min_periods, rng, seed)
     end
 end
 function WildBootstrapMeanTest(; kernel::AbstractLongRunKernel = BartlettKernel(),
                                alg::AbstractBootstrapDraws = default_bootstrap_draws(kernel),
                                b::Real = 0.4,
                                span::AbstractMeanTestSpan = FiniteEntrySpan(),
-                               ddof::Integer = 0, n_sim::Integer = 1_999, q::Real = 0.05,
-                               min_obs::Option{<:Integer} = nothing,
+                               ddof::Integer = 0, n_sim::Integer = 1_999,
+                               alpha::Real = 0.05, min_obs::Option{<:Integer} = nothing,
                                min_periods::Option{<:Integer} = nothing,
                                rng::Random.AbstractRNG = Random.default_rng(),
                                seed::Option{<:Integer} = nothing)::WildBootstrapMeanTest
-    return WildBootstrapMeanTest(kernel, alg, b, span, ddof, n_sim, q, min_obs, min_periods,
-                                 rng, seed)
+    return WildBootstrapMeanTest(kernel, alg, b, span, ddof, n_sim, alpha, min_obs,
+                                 min_periods, rng, seed)
 end
 """
     assert_mean_test_rules(q::Real, min_obs::Option{<:Integer}, min_periods::Option{<:Integer})
@@ -1252,21 +1253,21 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    MeanTestResult(t_stat::Real, p_value::Real, mean_ci_lower::Real, mean_ci_upper::Real)
-    MeanTestResult(; t_stat::Real, p_value::Real, mean_ci_lower::Real, mean_ci_upper::Real)
+    MeanTestResult(t_stat::Real, p_value::Real, mean_ci_lb::Real, mean_ci_ub::Real)
+    MeanTestResult(; t_stat::Real, p_value::Real, mean_ci_lb::Real, mean_ci_ub::Real)
 
 The positional constructor checks the values. The keyword constructor takes each field by name, with no default, and calls it.
 
 ## Validation
 
   - `p_value` is `NaN` or in ``[0, 1]``. Otherwise, the constructor raises a `DomainError`.
-  - `mean_ci_lower <= mean_ci_upper` when both bounds are numbers. Otherwise, the constructor raises a `DomainError`. A `NaN` bound passes.
+  - `mean_ci_lb <= mean_ci_ub` when both bounds are numbers. Otherwise, the constructor raises a `DomainError`. A `NaN` bound passes.
 
 # Examples
 
 ```jldoctest
-julia> res = PortfolioOptimisers.MeanTestResult(; t_stat = 2.5, p_value = 0.04,
-                                                mean_ci_lower = 0.01, mean_ci_upper = 0.09);
+julia> res = PortfolioOptimisers.MeanTestResult(; t_stat = 2.5, p_value = 0.04, mean_ci_lb = 0.01,
+                                                mean_ci_ub = 0.09);
 
 julia> res.p_value
 0.04
@@ -1294,27 +1295,28 @@ p_value must be NaN or in [0, 1]
     """
     p_value
     """
-    Lower bound of the confidence interval of the mean, at the level `q` of the Mean Test.
+    Lower bound of the confidence interval of the mean, at the level `alpha` of the Mean Test.
     """
-    mean_ci_lower
+    mean_ci_lb
     """
-    Upper bound of the confidence interval of the mean, at the level `q` of the Mean Test.
+    Upper bound of the confidence interval of the mean, at the level `alpha` of the Mean Test.
     """
-    mean_ci_upper
-    function MeanTestResult(t_stat::Real, p_value::Real, mean_ci_lower::Real,
-                            mean_ci_upper::Real)
+    mean_ci_ub
+    function MeanTestResult(t_stat::Real, p_value::Real, mean_ci_lb::Real, mean_ci_ub::Real)
         @argcheck(isnan(p_value) || zero(p_value) <= p_value <= one(p_value),
                   DomainError(p_value, "p_value must be NaN or in [0, 1]"))
-        @argcheck(!(mean_ci_lower > mean_ci_upper),
-                  DomainError(mean_ci_lower,
-                              "mean_ci_lower <= mean_ci_upper must hold. Got\nmean_ci_lower => $mean_ci_lower\nmean_ci_upper => $mean_ci_upper"))
-        return new{typeof(t_stat), typeof(p_value), typeof(mean_ci_lower),
-                   typeof(mean_ci_upper)}(t_stat, p_value, mean_ci_lower, mean_ci_upper)
+        @argcheck(!(mean_ci_lb > mean_ci_ub),
+                  DomainError(mean_ci_lb,
+                              "mean_ci_lb <= mean_ci_ub must hold. Got\nmean_ci_lb => $mean_ci_lb\nmean_ci_ub => $mean_ci_ub"))
+        return new{typeof(t_stat), typeof(p_value), typeof(mean_ci_lb), typeof(mean_ci_ub)}(t_stat,
+                                                                                            p_value,
+                                                                                            mean_ci_lb,
+                                                                                            mean_ci_ub)
     end
 end
-function MeanTestResult(; t_stat::Real, p_value::Real, mean_ci_lower::Real,
-                        mean_ci_upper::Real)::MeanTestResult
-    return MeanTestResult(t_stat, p_value, mean_ci_lower, mean_ci_upper)
+function MeanTestResult(; t_stat::Real, p_value::Real, mean_ci_lb::Real,
+                        mean_ci_ub::Real)::MeanTestResult
+    return MeanTestResult(t_stat, p_value, mean_ci_lb, mean_ci_ub)
 end
 """
     mean_test(mt::OverlapMeanTest, c::VecNum, window::Real, rng) -> MeanTestResult
@@ -1370,7 +1372,7 @@ function mean_test(mt::OverlapMeanTest, c::VecNum, window::Real, ::Any)
         return MeanTestResult(t, nan, nan, nan)
     end
     D = Distributions.TDist(nu)
-    h = Distributions.quantile(D, 1 - mt.q / 2) * sqrt(Q / nd) / sqrt(Ts(n))
+    h = Distributions.quantile(D, 1 - mt.alpha / 2) * sqrt(Q / nd) / sqrt(Ts(n))
     return MeanTestResult(t, 2 * Distributions.ccdf(D, abs(t)), m - h, m + h)
 end
 function mean_test(mt::WildBootstrapMeanTest, c::VecNum, window::Real,
@@ -1396,7 +1398,7 @@ function mean_test(mt::WildBootstrapMeanTest, c::VecNum, window::Real,
     end
     at = abs(t)
     K = count(x -> !(x < at), ats)
-    k = mt.n_sim + 1 - bootstrap_exceedance_cap(mt.q, mt.n_sim)
+    k = mt.n_sim + 1 - bootstrap_exceedance_cap(mt.alpha, mt.n_sim)
     h = partialsort!(ats, k) * sqrt(Q / nd) / sqrt(Ts(n))
     return MeanTestResult(t, (1 + K) / (mt.n_sim + 1), m - h, m + h)
 end

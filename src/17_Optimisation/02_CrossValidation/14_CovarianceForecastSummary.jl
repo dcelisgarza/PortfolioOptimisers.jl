@@ -209,18 +209,18 @@ $(DocStringExtensions.FIELDS)
 
     CovarianceForecastSummaryResult(
         names, mahalanobis_mean, mahalanobis_median, mahalanobis_p5, mahalanobis_p95,
-        mahalanobis_band_lo, mahalanobis_band_hi, diagonal_mean, diagonal_median,
-        diagonal_p5, diagonal_p95, diagonal_band_lo, diagonal_band_hi, bias_statistic,
+        mahalanobis_band_lb, mahalanobis_band_ub, diagonal_mean, diagonal_median,
+        diagonal_p5, diagonal_p95, diagonal_band_lb, diagonal_band_ub, bias_statistic,
         bias_p5, bias_p25, bias_p75, bias_p95, qlike_mean, frobenius_mean,
         portfolio_qlike_mean, levels, exceedance, n_steps, n_portfolios, alpha,
         step_weighting
     ) -> CovarianceForecastSummaryResult
 
     CovarianceForecastSummaryResult(; names, mahalanobis_mean, mahalanobis_median,
-                                    mahalanobis_p5, mahalanobis_p95, mahalanobis_band_lo,
-                                    mahalanobis_band_hi, diagonal_mean, diagonal_median,
-                                    diagonal_p5, diagonal_p95, diagonal_band_lo,
-                                    diagonal_band_hi, bias_statistic, bias_p5, bias_p25,
+                                    mahalanobis_p5, mahalanobis_p95, mahalanobis_band_lb,
+                                    mahalanobis_band_ub, diagonal_mean, diagonal_median,
+                                    diagonal_p5, diagonal_p95, diagonal_band_lb,
+                                    diagonal_band_ub, bias_statistic, bias_p5, bias_p25,
                                     bias_p75, bias_p95, qlike_mean, frobenius_mean,
                                     portfolio_qlike_mean,
                                     levels::Union{Tuple{Vararg{Real}}, AbstractVector{<:Real}},
@@ -266,11 +266,11 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
     """
     Lower end of the Gaussian band on the Mahalanobis ratio at level `alpha`. One entry per evaluation.
     """
-    mahalanobis_band_lo
+    mahalanobis_band_lb
     """
     Upper end of the Gaussian band on the Mahalanobis ratio at level `alpha`. One entry per evaluation.
     """
-    mahalanobis_band_hi
+    mahalanobis_band_ub
     """
     Diagonal ratio over the walk-forward, the mean over the steps of the per-step mean over the active assets, weighted by `step_weighting`. One entry per evaluation. The target is one.
     """
@@ -290,11 +290,11 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
     """
     Lower end of the Gaussian band on the diagonal ratio of one asset at level `alpha`. One entry per evaluation.
     """
-    diagonal_band_lo
+    diagonal_band_lb
     """
     Upper end of the Gaussian band on the diagonal ratio of one asset at level `alpha`. One entry per evaluation.
     """
-    diagonal_band_hi
+    diagonal_band_ub
     """
     Bias statistic, the median over the test portfolios of the sample standard deviation of the standardised returns of each portfolio. One entry per evaluation. The target is one. Each portfolio reads the steps at which it holds an active asset, and the median reads the portfolios with at least two such steps. It is `NaN` when no portfolio has two, such as in an evaluation with one step.
     """
@@ -353,10 +353,10 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
     step_weighting
     function CovarianceForecastSummaryResult(names, mahalanobis_mean, mahalanobis_median,
                                              mahalanobis_p5, mahalanobis_p95,
-                                             mahalanobis_band_lo, mahalanobis_band_hi,
+                                             mahalanobis_band_lb, mahalanobis_band_ub,
                                              diagonal_mean, diagonal_median, diagonal_p5,
-                                             diagonal_p95, diagonal_band_lo,
-                                             diagonal_band_hi, bias_statistic, bias_p5,
+                                             diagonal_p95, diagonal_band_lb,
+                                             diagonal_band_ub, bias_statistic, bias_p5,
                                              bias_p25, bias_p75, bias_p95, qlike_mean,
                                              frobenius_mean, portfolio_qlike_mean,
                                              levels::Union{Tuple{Vararg{Real}},
@@ -366,9 +366,9 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
                                              alpha::Number,
                                              step_weighting::AbstractStepWeighting)
         args = (names, mahalanobis_mean, mahalanobis_median, mahalanobis_p5,
-                mahalanobis_p95, mahalanobis_band_lo, mahalanobis_band_hi, diagonal_mean,
-                diagonal_median, diagonal_p5, diagonal_p95, diagonal_band_lo,
-                diagonal_band_hi, bias_statistic, bias_p5, bias_p25, bias_p75, bias_p95,
+                mahalanobis_p95, mahalanobis_band_lb, mahalanobis_band_ub, diagonal_mean,
+                diagonal_median, diagonal_p5, diagonal_p95, diagonal_band_lb,
+                diagonal_band_ub, bias_statistic, bias_p5, bias_p25, bias_p75, bias_p95,
                 qlike_mean, frobenius_mean, portfolio_qlike_mean, levels, exceedance,
                 n_steps, n_portfolios, alpha, step_weighting)
         s = new{map(typeof, args)...}(args...)
@@ -378,9 +378,9 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
 end
 function CovarianceForecastSummaryResult(; names, mahalanobis_mean, mahalanobis_median,
                                          mahalanobis_p5, mahalanobis_p95,
-                                         mahalanobis_band_lo, mahalanobis_band_hi,
+                                         mahalanobis_band_lb, mahalanobis_band_ub,
                                          diagonal_mean, diagonal_median, diagonal_p5,
-                                         diagonal_p95, diagonal_band_lo, diagonal_band_hi,
+                                         diagonal_p95, diagonal_band_lb, diagonal_band_ub,
                                          bias_statistic, bias_p5, bias_p25, bias_p75,
                                          bias_p95, qlike_mean, frobenius_mean,
                                          portfolio_qlike_mean,
@@ -392,9 +392,9 @@ function CovarianceForecastSummaryResult(; names, mahalanobis_mean, mahalanobis_
                                          step_weighting::AbstractStepWeighting)::CovarianceForecastSummaryResult
     return CovarianceForecastSummaryResult(names, mahalanobis_mean, mahalanobis_median,
                                            mahalanobis_p5, mahalanobis_p95,
-                                           mahalanobis_band_lo, mahalanobis_band_hi,
+                                           mahalanobis_band_lb, mahalanobis_band_ub,
                                            diagonal_mean, diagonal_median, diagonal_p5,
-                                           diagonal_p95, diagonal_band_lo, diagonal_band_hi,
+                                           diagonal_p95, diagonal_band_lb, diagonal_band_ub,
                                            bias_statistic, bias_p5, bias_p25, bias_p75,
                                            bias_p95, qlike_mean, frobenius_mean,
                                            portfolio_qlike_mean, levels, exceedance,
@@ -435,9 +435,9 @@ function assert_covariance_summary_fields(s::CovarianceForecastSummaryResult)::N
     shaped = v -> isa(v, AbstractVector) ? length(v) === n : isnothing(n)
     # Each field is read by its name, in a tuple, so the compiler unrolls the checks.
     entry = (s.names, s.mahalanobis_mean, s.mahalanobis_median, s.mahalanobis_p5,
-             s.mahalanobis_p95, s.mahalanobis_band_lo, s.mahalanobis_band_hi,
+             s.mahalanobis_p95, s.mahalanobis_band_lb, s.mahalanobis_band_ub,
              s.diagonal_mean, s.diagonal_median, s.diagonal_p5, s.diagonal_p95,
-             s.diagonal_band_lo, s.diagonal_band_hi, s.bias_statistic, s.bias_p5,
+             s.diagonal_band_lb, s.diagonal_band_ub, s.bias_statistic, s.bias_p5,
              s.bias_p25, s.bias_p75, s.bias_p95, s.qlike_mean, s.frobenius_mean,
              s.portfolio_qlike_mean, s.n_steps, s.n_portfolios)
     ex = isnothing(n) ? (length(s.levels),) : (n, length(s.levels))
@@ -448,10 +448,10 @@ function assert_covariance_summary_fields(s::CovarianceForecastSummaryResult)::N
                           "each evaluation of a summary scored at least one step"))
     assert_nan_or_nonneg(s.n_portfolios, :n_portfolios)
     assert_nan_or_closed_unit_interval(s.exceedance, :exceedance)
-    assert_ordered_bounds(s.mahalanobis_band_lo, s.mahalanobis_band_hi,
-                          :mahalanobis_band_lo, :mahalanobis_band_hi)
-    assert_ordered_bounds(s.diagonal_band_lo, s.diagonal_band_hi, :diagonal_band_lo,
-                          :diagonal_band_hi)
+    assert_ordered_bounds(s.mahalanobis_band_lb, s.mahalanobis_band_ub,
+                          :mahalanobis_band_lb, :mahalanobis_band_ub)
+    assert_ordered_bounds(s.diagonal_band_lb, s.diagonal_band_ub, :diagonal_band_lb,
+                          :diagonal_band_ub)
     return nothing
 end
 """
@@ -503,7 +503,7 @@ The mean of a ratio weights each step by `step_weighting`. The default, [`Degree
   - [`CovarianceForecastSummaryResult`](@ref)
   - [`CovarianceForecastEvaluationResult`](@ref)
   - [`covariance_forecast_evaluation`](@ref)
-  - [`covariance_forecast_compare`](@ref)
+  - [`covariance_forecast_comparison`](@ref)
   - [`target_dof`](@ref)
   - [`target_step_dof`](@ref)
   - [`AbstractStepWeighting`](@ref)
@@ -527,14 +527,14 @@ function covariance_forecast_summary(cfers::AbstractVector{<:CovarianceForecastE
     mmed = similar(mm)
     m5 = similar(mm)
     m95 = similar(mm)
-    mlo = similar(mm)
-    mhi = similar(mm)
+    m_lo = similar(mm)
+    m_hi = similar(mm)
     dm = similar(mm)
     dmed = similar(mm)
     d5 = similar(mm)
     d95 = similar(mm)
-    dlo = similar(mm)
-    dhi = similar(mm)
+    d_lo = similar(mm)
+    d_hi = similar(mm)
     bs = similar(mm)
     b5 = similar(mm)
     b25 = similar(mm)
@@ -561,15 +561,15 @@ function covariance_forecast_summary(cfers::AbstractVector{<:CovarianceForecastE
         m5[i] = summary_quantile(m, 0.05)
         m95[i] = summary_quantile(m, 0.95)
         hw = covariance_ratio_band(z, om, dof)
-        mlo[i] = 1 - hw
-        mhi[i] = 1 + hw
+        m_lo[i] = 1 - hw
+        m_hi[i] = 1 + hw
         dm[i] = LinearAlgebra.dot(som, dbar) / sum(som)
         dmed[i] = Statistics.median(dbar)
         d5[i] = summary_quantile(dbar, 0.05)
         d95[i] = summary_quantile(dbar, 0.95)
         hwd = covariance_ratio_band(z, som, sdof)
-        dlo[i] = 1 - hwd
-        dhi[i] = 1 + hwd
+        d_lo[i] = 1 - hwd
+        d_hi[i] = 1 + hwd
         b = portfolio_step_statistic(Statistics.std, cfer.n_valid, cfer.standardised_return,
                                      2)
         bs[i] = Statistics.median(b)
@@ -587,8 +587,8 @@ function covariance_forecast_summary(cfers::AbstractVector{<:CovarianceForecastE
         ns[i] = length(m)
         np[i] = size(cfer.standardised_return, 2)
     end
-    return CovarianceForecastSummaryResult(nms, mm, mmed, m5, m95, mlo, mhi, dm, dmed, d5,
-                                           d95, dlo, dhi, bs, b5, b25, b75, b95, ql, fr,
+    return CovarianceForecastSummaryResult(nms, mm, mmed, m5, m95, m_lo, m_hi, dm, dmed, d5,
+                                           d95, d_lo, d_hi, bs, b5, b25, b75, b95, ql, fr,
                                            pql, levels, ex, ns, np, alpha, step_weighting)
 end
 function covariance_forecast_summary(cfer::CovarianceForecastEvaluationResult; kwargs...)
@@ -654,7 +654,7 @@ end
 
 Whether each step of a covariance forecast evaluation has a reading of one test portfolio.
 
-A test portfolio has no reading at an unscored step, nor at a scored step where it holds no active asset. Its diagnostic is `NaN` there. `NaN` has no other meaning, because [`resolve_forecast_weights`](@ref) refuses a portfolio with an entry that is not finite. Each portfolio has its own mask, so a gap of one portfolio removes no step of another. The mask keeps an infinite diagnostic, which is a defect of the forecast and not a missing reading. [`covariance_forecast_summary`](@ref), [`covariance_forecast_compare`](@ref), [`plot_covariance_calibration`](@ref) and [`plot_covariance_qlike`](@ref) read the mask.
+A test portfolio has no reading at an unscored step, nor at a scored step where it holds no active asset. Its diagnostic is `NaN` there. `NaN` has no other meaning, because [`resolve_forecast_weights`](@ref) refuses a portfolio with an entry that is not finite. Each portfolio has its own mask, so a gap of one portfolio removes no step of another. The mask keeps an infinite diagnostic, which is a defect of the forecast and not a missing reading. [`covariance_forecast_summary`](@ref), [`covariance_forecast_comparison`](@ref), [`plot_covariance_calibration`](@ref) and [`plot_covariance_qlike`](@ref) read the mask.
 
 # Arguments
 
@@ -851,7 +851,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The Diebold–Mariano–West comparison of two covariance forecasts, one row per loss.
 
-`CovarianceForecastComparisonResult` is what [`covariance_forecast_compare`](@ref) returns. Each column has one entry per loss compared. The losses are the whole-matrix QLIKE, the Frobenius loss, and the portfolio QLIKE of each test portfolio. A positive mean difference says that the first forecast lost more. The t-statistic, the p-value and the interval come from the Mean Test of the comparison, so read the p-value or the interval to judge the evidence: the t-statistic of [`WildBootstrapMeanTest`](@ref) is not on the scale of the normal law.
+`CovarianceForecastComparisonResult` is what [`covariance_forecast_comparison`](@ref) returns. Each column has one entry per loss compared. The losses are the whole-matrix QLIKE, the Frobenius loss, and the portfolio QLIKE of each test portfolio. A positive mean difference says that the first forecast lost more. The t-statistic, the p-value and the interval come from the Mean Test of the comparison, so read the p-value or the interval to judge the evidence: the t-statistic of [`WildBootstrapMeanTest`](@ref) is not on the scale of the normal law.
 
 # Fields
 
@@ -860,14 +860,14 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     CovarianceForecastComparisonResult(
-        names, mean_difference, t_stat, p_value, mean_ci_lower, mean_ci_upper, n_steps
+        names, mean_difference, t_stat, p_value, mean_ci_lb, mean_ci_ub, n_steps
     ) -> CovarianceForecastComparisonResult
 
-Arguments correspond to the struct's fields, in the order they are declared. [`covariance_forecast_compare`](@ref) builds the type, and a caller reads it. The type has no keyword constructor, and it validates nothing.
+Arguments correspond to the struct's fields, in the order they are declared. [`covariance_forecast_comparison`](@ref) builds the type, and a caller reads it. The type has no keyword constructor, and it validates nothing.
 
 # Related
 
-  - [`covariance_forecast_compare`](@ref)
+  - [`covariance_forecast_comparison`](@ref)
   - [`CovarianceForecastEvaluationResult`](@ref)
 """
 @concrete struct CovarianceForecastComparisonResult <: AbstractResult
@@ -890,18 +890,18 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
     """
     Lower bound of the confidence interval of the mean difference, at the level that the Mean Test sets. One entry per loss.
     """
-    mean_ci_lower
+    mean_ci_lb
     """
     Upper bound of the confidence interval of the mean difference, at the level that the Mean Test sets. One entry per loss.
     """
-    mean_ci_upper
+    mean_ci_ub
     """
     Number of steps compared, the steps that both evaluations scored. The loss of a test portfolio reads fewer steps when the portfolio holds no active asset at some of them.
     """
     n_steps
 end
 """
-    covariance_forecast_compare(a::CovarianceForecastEvaluationResult, b::CovarianceForecastEvaluationResult;
+    covariance_forecast_comparison(a::CovarianceForecastEvaluationResult, b::CovarianceForecastEvaluationResult;
                                 mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())
         -> CovarianceForecastComparisonResult
 
@@ -974,9 +974,9 @@ Two degenerate differences have a stated answer:
   - $(ref_dict[:west1996]) Section 2, Theorem 4.1.
   - $(ref_dict[:demetrescu2026robust]) Section 3.1 and Section 4.
 """
-function covariance_forecast_compare(a::CovarianceForecastEvaluationResult,
-                                     b::CovarianceForecastEvaluationResult;
-                                     mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())
+function covariance_forecast_comparison(a::CovarianceForecastEvaluationResult,
+                                        b::CovarianceForecastEvaluationResult;
+                                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())
     @argcheck(isequal(a.dates, b.dates) && a.horizon == b.horizon,
               ArgumentError("the two evaluations do not share their steps: a comparison reads a per-step loss difference, so both must be run over one walk-forward, with the same dates and the same horizon at every step. Run both forecasts through `covariance_forecast_evaluation` with the same `rd` and `cv`."))
     @argcheck(a.x_src == b.x_src,
@@ -1003,8 +1003,8 @@ function covariance_forecast_compare(a::CovarianceForecastEvaluationResult,
     res = [loss_difference_test(mt, series[i], ks[i], rng) for i in eachindex(series, ks)]
     return CovarianceForecastComparisonResult(names, md, [r.t_stat for r in res],
                                               [r.p_value for r in res],
-                                              [r.mean_ci_lower for r in res],
-                                              [r.mean_ci_upper for r in res], M)
+                                              [r.mean_ci_lb for r in res],
+                                              [r.mean_ci_ub for r in res], M)
 end
 """
     loss_difference_test(mt::AbstractMeanTestEstimator, d::VecNum, k::AbstractVector{Bool}, rng)
@@ -1012,7 +1012,7 @@ end
 
 Return the Mean Test of a loss difference against zero, over the entries that both sides scored.
 
-[`covariance_forecast_compare`](@ref) and [`log_wealth_regret`](@ref) call it, so the two comparisons read one test. An entry outside `k` is one that a side did not score. It is missing, so it is in no pair, and the lag between two entries is their distance in the series, not in the subsequence of the scored entries. An entry inside `k` has a loss on both sides. A scored entry that is not finite is a defect of the data and not a missing entry, so the test answers `NaN`, as the mean of the difference does.
+[`covariance_forecast_comparison`](@ref) and [`log_wealth_regret`](@ref) call it, so the two comparisons read one test. An entry outside `k` is one that a side did not score. It is missing, so it is in no pair, and the lag between two entries is their distance in the series, not in the subsequence of the scored entries. An entry inside `k` has a loss on both sides. A scored entry that is not finite is a defect of the data and not a missing entry, so the test answers `NaN`, as the mean of the difference does.
 
 One entry is one step of a walk-forward, or one row of a return series, and two steps do not share a test row. So the data of one entry spans one entry, and the test reads a `window` of one.
 
@@ -1030,7 +1030,7 @@ One entry is one step of a walk-forward, or one row of a return series, and two 
 # Related
 
   - [`mean_test`](@ref)
-  - [`covariance_forecast_compare`](@ref)
+  - [`covariance_forecast_comparison`](@ref)
   - [`log_wealth_regret`](@ref)
 """
 function loss_difference_test(mt::AbstractMeanTestEstimator, d::VecNum,
@@ -1156,7 +1156,7 @@ function covariance_forecast_portfolio(cfer::CovarianceForecastEvaluationResult,
 end
 
 export DegreesOfFreedomStepWeighting, EqualStepWeighting, covariance_forecast_summary,
-       CovarianceForecastSummaryResult, covariance_forecast_compare,
+       CovarianceForecastSummaryResult, covariance_forecast_comparison,
        CovarianceForecastComparisonResult, covariance_forecast_portfolio,
        CovarianceForecastPortfolioResult
 public AbstractStepWeighting, covariance_step_weights

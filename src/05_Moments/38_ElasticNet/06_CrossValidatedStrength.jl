@@ -362,7 +362,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     CrossValidatedStrength(;
-        cv::CrossValidationEstimator = KFold(),
+        cv::AbstractCrossValidationEstimator = KFold(),
         sel::AbstractStrengthSelection = LowestError(),
         grid::AbstractStrengthGrid = EstimatorStrengthGrid()
     ) -> CrossValidatedStrength
@@ -379,7 +379,7 @@ Keywords correspond to the struct's fields.
 julia> CrossValidatedStrength().sel
 LowestError()
 
-julia> CrossValidatedStrength(; cv = KFold(; n = 10), sel = StandardErrorRule()).cv.n
+julia> CrossValidatedStrength(; cv = KFold(; n_folds = 10), sel = StandardErrorRule()).cv.n_folds
 10
 ```
 
@@ -410,7 +410,7 @@ julia> CrossValidatedStrength(; cv = KFold(; n = 10), sel = StandardErrorRule())
     The grid of the strengths. [`EstimatorStrengthGrid`](@ref) takes the default grid of the estimator that holds the rule.
     """
     grid
-    function CrossValidatedStrength(cv::CrossValidationEstimator,
+    function CrossValidatedStrength(cv::AbstractCrossValidationEstimator,
                                     sel::AbstractStrengthSelection,
                                     grid::AbstractStrengthGrid)
         @argcheck(!splits_by_date(cv),
@@ -418,7 +418,7 @@ julia> CrossValidatedStrength(; cv = KFold(; n = 10), sel = StandardErrorRule())
         return new{typeof(cv), typeof(sel), typeof(grid)}(cv, sel, grid)
     end
 end
-function CrossValidatedStrength(; cv::CrossValidationEstimator = KFold(),
+function CrossValidatedStrength(; cv::AbstractCrossValidationEstimator = KFold(),
                                 sel::AbstractStrengthSelection = LowestError(),
                                 grid::AbstractStrengthGrid = EstimatorStrengthGrid())::CrossValidatedStrength
     return CrossValidatedStrength(cv, sel, grid)

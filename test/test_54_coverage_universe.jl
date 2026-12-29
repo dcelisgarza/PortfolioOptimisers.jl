@@ -136,17 +136,16 @@ end
     # form, and an array of another length goes to the estimator, which refuses it.
     A = reshape(collect(1.0:8.0), 2, 4)
     m = [1.0 2.0 3.0 4.0]
-    kw = (; iv = A, estimation_mask = A .> 2, ivpa = [4.0, 3.0, 2.0, 1.0], mean = m,
+    kw = (; iv = A, emsk = A .> 2, ivpa = [4.0, 3.0, 2.0, 1.0], mean = m,
           groups = [1, 2, 3, 4], strict = true)
     @test PO.coverage_keyword_columns(nothing, A, 1; kw...) === (nothing, A, kw)
     @test PO.coverage_keyword_columns(cmsk, A, 1; kw...) == (cmsk, A[:, 1:3],
-                                                             (; iv = A[:, 1:3], estimation_mask = A[:, 1:3] .> 2, ivpa = [4.0, 3.0, 2.0],
+                                                             (; iv = A[:, 1:3], emsk = A[:, 1:3] .> 2, ivpa = [4.0, 3.0, 2.0],
                                                               mean = m[:, 1:3], groups = [1, 2, 3], strict = true))
     At = permutedims(A)
-    @test PO.coverage_keyword_columns(cmsk, At, 2; iv = At, estimation_mask = At .> 2,
+    @test PO.coverage_keyword_columns(cmsk, At, 2; iv = At, emsk = At .> 2,
                                       mean = permutedims(m)) == (cmsk, At[1:3, :],
-                                                                 (; iv = At[1:3, :], estimation_mask = At[1:3, :] .> 2,
-                                                                  mean = permutedims(m)[1:3, :]))
+                                                                 (; iv = At[1:3, :], emsk = At[1:3, :] .> 2, mean = permutedims(m)[1:3, :]))
     @test PO.coverage_reduced_mean(vec(m), cmsk) == [1.0, 2.0, 3.0]
     for x in (nothing, 0, [1.0, 2.0], [1.0 2.0])
         @test PO.coverage_reduced_mean(x, cmsk) === x
@@ -168,7 +167,7 @@ end
     keep = [1, 2, 3]
     iv = fill(0.25, T, N)
     ivpav = [1.1, 1.2, 1.3, 1.4]
-    ce = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
+    ce = ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium())
     sigma = Statistics.cov(ce, Xlist, pnl_full; iv = iv, ivpa = 1.2)
     @test all(isnan, sigma[4, :])
     @test sigma[keep, keep] ==
@@ -428,8 +427,7 @@ end
     # A mask-aware estimator overrides the root and takes the whole window.
     ra = RegimeAdjustedExpWeightedVariance(; decay = 0.94, min_obs = 4, regime_min_obs = 2)
     @test isequal(PO.variance_series(ra, Xhol, pnl_full),
-                  PO.variance_series(ra, Xhol; estimation_mask = pnl_full.emsk,
-                                     active_mask = pnl_full.amsk))
+                  PO.variance_series(ra, Xhol; emsk = pnl_full.emsk, amsk = pnl_full.amsk))
 end
 
 @testset "A NaN frame refuses a type without NaN, issue #1347" begin
@@ -481,16 +479,15 @@ end
 
     # The panel call and the masked keyword call agree, for every verb of every member.
     @test isequal(PO.variance_series(rac, Xhol, pnl_full),
-                  PO.variance_series(rac, Xhol; estimation_mask = pnl_full.emsk,
-                                     active_mask = pnl_full.amsk))
+                  PO.variance_series(rac, Xhol; emsk = pnl_full.emsk, amsk = pnl_full.amsk))
     @test isequal(PO.variance_series(ewv, Xhol, pnl_full),
-                  PO.variance_series(ewv, Xhol; active_mask = pnl_full.amsk))
+                  PO.variance_series(ewv, Xhol; amsk = pnl_full.amsk))
     @test isequal(PO.variance_series(ewc, Xhol, pnl_full),
-                  PO.variance_series(ewc, Xhol; active_mask = pnl_full.amsk))
+                  PO.variance_series(ewc, Xhol; amsk = pnl_full.amsk))
     @test isequal(Statistics.var(ewc, Xhol, pnl_full),
-                  Statistics.var(ewc, Xhol; active_mask = pnl_full.amsk))
+                  Statistics.var(ewc, Xhol; amsk = pnl_full.amsk))
     @test isequal(Statistics.std(ewc, Xhol, pnl_full),
-                  Statistics.std(ewc, Xhol; active_mask = pnl_full.amsk))
+                  Statistics.std(ewc, Xhol; amsk = pnl_full.amsk))
 
     # The forward pass names the expanding-window definition: row `t` is the fit on the first
     # `t` observations, and no row reads an observation after its own.
@@ -510,7 +507,7 @@ end
                       permutedims(PO.variance_series(ce, X0)))
     end
     @test isequal(PO.variance_series(ewv, permutedims(X0); dims = 2,
-                                     active_mask = permutedims(pnl_full.amsk)),
+                                     amsk = permutedims(pnl_full.amsk)),
                   permutedims(PO.variance_series(ewv, X0, pnl_full)))
 
     # The panel arm turns the mask where the caller turns the sample, so the same panel
@@ -567,8 +564,7 @@ end
     @test_throws DomainError PO.variance_series(ewc, X0; dims = 3)
     @test_throws DomainError PO.variance_series(rac, X0; dims = 3)
     # A mask of the wrong size is refused by the pass.
-    @test_throws DimensionMismatch PO.variance_series(ewv, X0;
-                                                      active_mask = trues(T, N + 1))
+    @test_throws DimensionMismatch PO.variance_series(ewv, X0; amsk = trues(T, N + 1))
 end
 
 @testset "The docstrings of 33_CoverageUniverse.jl against numbers" begin

@@ -30,8 +30,8 @@ The graph of an [`ExogenousNetwork`](@ref) can have more vertices than the asset
 **Under any other separation, and over an [`AssetVertexGraph`](@ref):**
 
  1. Measure the separations over the structure into `d` with [`separation_matrix`](@ref).
- 2. Find the budget `dmax` with [`separation_budget`](@ref).
- 3. Select every pair that [`is_related`](@ref) admits at `dmax`. Subtract the identity to set the diagonal to zero. [`is_related`](@ref) tests the unreachable sentinel as well as the budget.
+ 2. Find the budget `max_d` with [`separation_budget`](@ref).
+ 3. Select every pair that [`is_related`](@ref) admits at `max_d`. Subtract the identity to set the diagonal to zero. [`is_related`](@ref) tests the unreachable sentinel as well as the budget.
 
 # Arguments
 
@@ -69,11 +69,11 @@ end
 function _phylogeny_matrix(sep::AbstractSeparationAlgorithm, nte::AbstractNetworkEstimator,
                            g::Gr_AVG)
     d = separation_matrix(sep, g)
-    dmax = separation_budget(sep, nte, d)
+    max_d = separation_budget(sep, nte, d)
     # `is_related` carries both halves of the rule -- the budget and the unreachable sentinel
     # `separation_matrix` passes through unrepaired. The diagonal is zero and therefore always
     # inside the budget, which `- I` then clears, matching the hop branch exactly.
-    return Int.(is_related.(Ref(sep), d, dmax)) - LinearAlgebra.I
+    return Int.(is_related.(Ref(sep), d, max_d)) - LinearAlgebra.I
 end
 """
     phylogeny_matrix(nte::AbstractNetworkEstimator, X::MatNum; dims::Int = 1, kwargs...)
@@ -111,11 +111,11 @@ The two separations select different pairs, and give values of the same kind. Th
 
 The distance selects both structures, so a path length refines a hop count and does not compete with it. The radius ball is not a different kind of neighbourhood.
 
-It gives cardinalities between the shells. Over the same PMFG, the hop count relates `54`, then `121`, then `165` of the `190` pairs. A caller who wants about `100` pairs cannot ask for it. A sweep of `dmax` over the same graph reaches `36`, `55`, `100`, `122`, `151` and `179`. That is the only gain. It is real for [`SemiDefinitePhylogeny`](@ref) and [`IntegerPhylogeny`](@ref), because their constraint strength is that cardinality.
+It gives cardinalities between the shells. Over the same PMFG, the hop count relates `54`, then `121`, then `165` of the `190` pairs. A caller who wants about `100` pairs cannot ask for it. A sweep of `max_d` over the same graph reaches `36`, `55`, `100`, `122`, `151` and `179`. That is the only gain. It is real for [`SemiDefinitePhylogeny`](@ref) and [`IntegerPhylogeny`](@ref), because their constraint strength is that cardinality.
 
 # The default budget of `PathLength` relates every reachable pair
 
-`PathLength()` sets `dmax = nothing`, and [`separation_budget`](@ref) resolves it to the observed diameter. No reachable pair is outside the budget, and every entry off the diagonal is one. The measured count is `190` of `190` pairs on both branches. This is the correct meaning of a budget that the caller does not state, but it is the opposite end of the scale from the default `n = 1` of [`HopCount`](@ref). A caller who replaces one separation by the other, and changes nothing else, gets the largest ball in place of the smallest. State a numeric `dmax` to select fewer pairs.
+`PathLength()` sets `max_d = nothing`, and [`separation_budget`](@ref) resolves it to the observed diameter. No reachable pair is outside the budget, and every entry off the diagonal is one. The measured count is `190` of `190` pairs on both branches. This is the correct meaning of a budget that the caller does not state, but it is the opposite end of the scale from the default `n = 1` of [`HopCount`](@ref). A caller who replaces one separation by the other, and changes nothing else, gets the largest ball in place of the smallest. State a numeric `max_d` to select fewer pairs.
 
 # Algorithm
 

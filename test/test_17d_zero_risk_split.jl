@@ -15,7 +15,7 @@
     constant(z, Y = X) = (Y = copy(Y); Y[:, z] .= 0; returns(Y))
     lpm = LowOrderMoment(; mu = 0.0)
     fixed = FixedSeriationResult(; order = collect(1:N))
-    two = ClustersEstimator(; onc = OptimalNumberClusters(; alg = 2))
+    two = ClustersEstimator(; onc = OptimalNumberClusters(; k = 2))
     scas = (nothing, SumScalariser(), MaximumScalariser(), MinimumScalariser(),
             LogSumExpScalariser(; gamma = 50.0))
     # The largest measured distance to an exact limit is 1.4e-17. A weight is at most one and
@@ -132,7 +132,7 @@
             gamma in (0.0, 0.5), pdm in (PositiveDefinite(), nothing),
             r in (Variance(), StandardDeviation())
 
-            res = optimise(schur(; alg = alg, gamma = gamma, pdm = pdm, r = r), rdc)
+            res = optimise(schur(; gamma_rule = alg, gamma = gamma, pdm = pdm, r = r), rdc)
             @test solved(res)
             @test res.w ≈ [0, 0, 0.5, 0, 0, 0.5, 0, 0] atol = tol
         end
@@ -150,10 +150,10 @@
                                                             SchurComplementParameters(;
                                                                                       kwargs...))[1]
         nm = NonMonotonicSchurComplement()
-        @test weights(S0; gamma = 0.0, alg = nm) ≈
-              weights(small(1e-12); gamma = 0.0, alg = nm) rtol = 1e-6
+        @test weights(S0; gamma = 0.0, gamma_rule = nm) ≈
+              weights(small(1e-12); gamma = 0.0, gamma_rule = nm) rtol = 1e-6
         for alg in (nm, MonotonicSchurComplement()), pdm in (PositiveDefinite(), nothing)
-            w = weights(S0; gamma = 0.5, alg = alg, pdm = pdm)
+            w = weights(S0; gamma = 0.5, gamma_rule = alg, pdm = pdm)
             @test sum(w) ≈ 1
             @test all(0.02 - 1e-12 .<= w .<= 0.2 + 1e-12)
             @test w[[3, 6]] ≈ [0.2, 0.2]
@@ -235,7 +235,7 @@
                                                                [collect(1:M)], wb,
                                                                SchurComplementParameters(;
                                                                                          gamma = g,
-                                                                                         alg = nm,
+                                                                                         gamma_rule = nm,
                                                                                          kwargs...))[1]
         # No constant, one in each half of each split, two in one half, and two in both.
         for z in (Int[], [1], [5], [8], [13], [2, 5], [8, 13], [5, 13]),

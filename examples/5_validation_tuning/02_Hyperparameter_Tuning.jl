@@ -74,7 +74,7 @@ string into an [`Accessors.jl`](https://juliaobjects.github.io/Accessors.jl/stab
 that returns a copy of the estimator with that one field changed.
 
 A search needs a risk measure, `r`, to score every fold, and a cross-validation scheme, `cv`,
-which defaults to [`KFold`](@ref). It also accepts a [`WalkForwardEstimator`](@ref), a
+which defaults to [`KFold`](@ref). It also accepts an [`AbstractWalkForwardEstimator`](@ref), a
 [`CombinatorialCrossValidation`](@ref) and a [`MultipleRandomised`](@ref). Under a
 combinatorial scheme, it scores each path instead of each fold.
 =#
@@ -82,7 +82,7 @@ combinatorial scheme, it scores each path instead of each fold.
 opt = JuMPOptimiser(; slv = slv)
 #! `l2` is `nothing` by default, and the key `l2.val` needs an `L2Regularisation` in it.
 optl2 = JuMPOptimiser(; slv = slv, l2 = L2Regularisation())
-r = MeanReturnRiskRatio(; rk = LowOrderMoment(; alg = SecondMoment()))
+r = MeanReturnRiskRatio(; r = LowOrderMoment(; moment = SecondMoment()))
 st = Stacking(; opti = [MeanRisk(; opt = optl2), RiskBudgeting(; opt = opt)],
               opto = MeanRisk(; opt = opt))
 
@@ -285,7 +285,7 @@ We search a grid of nine candidates. The ratio divides the mean return by the
 
 p_mm = [["opti[2].opt.l1" => [0.0005, 0.001, 0.002],
          "opti[1].opt.l2.val" => [0.0005, 0.005, 0.05]]]
-r_mm = [MeanReturnRiskRatio(; rk = ConditionalValueatRisk()), ConditionalValueatRisk()]
+r_mm = [MeanReturnRiskRatio(; r = ConditionalValueatRisk()), ConditionalValueatRisk()]
 
 #=
 #### 2.3.1 One score for each fold

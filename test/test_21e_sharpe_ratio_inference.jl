@@ -395,9 +395,9 @@ end
     # A `NaN` trial is dropped.
     @test deflated_sharpe_ratio(y, vcat(srs, NaN)) == deflated_sharpe_ratio(y, srs)
     # Fewer independent trials lower the benchmark and raise the ratio.
-    @test deflated_sharpe_ratio(y, srs; ntrials = 10) > deflated_sharpe_ratio(y, srs)
-    @test deflated_sharpe_ratio(y, srs; ntrials = 60) == deflated_sharpe_ratio(y, srs)
-    @test deflated_sharpe_ratio(y, srs; ntrials = 1) == probabilistic_sharpe_ratio(y)
+    @test deflated_sharpe_ratio(y, srs; n_trials = 10) > deflated_sharpe_ratio(y, srs)
+    @test deflated_sharpe_ratio(y, srs; n_trials = 60) == deflated_sharpe_ratio(y, srs)
+    @test deflated_sharpe_ratio(y, srs; n_trials = 1) == probabilistic_sharpe_ratio(y)
     @test deflated_sharpe_ratio(Float32.(y), Float32.(srs)) isa Float32
     @test_throws PortfolioOptimisers.IsEmptyError deflated_sharpe_ratio(y, Float64[])
     @test_throws PortfolioOptimisers.IsEmptyError deflated_sharpe_ratio(y, [NaN])
@@ -405,7 +405,7 @@ end
     @test_throws PortfolioOptimisers.IsNonFiniteError deflated_sharpe_ratio(y,
                                                                             [0.05, 0.1,
                                                                              -Inf])
-    @test_throws DomainError deflated_sharpe_ratio(y, srs; ntrials = 0.5)
+    @test_throws DomainError deflated_sharpe_ratio(y, srs; n_trials = 0.5)
 end
 
 @testset "deflated_sharpe_ratio: the winner of a search with no skill" begin
@@ -530,7 +530,7 @@ end
         X = randn(rng, 60, 2)
         @test number_effective_trials(GalweyTrials(), repeat(X[:, 1], 1, 6)) >= 1
         @test number_effective_trials(CentredGalweyTrials(), X) >= 1
-        @test isapprox(deflated_sharpe_ratio(X[:, 1], X; ntrials = CentredGalweyTrials()),
+        @test isapprox(deflated_sharpe_ratio(X[:, 1], X; n_trials = CentredGalweyTrials()),
                        probabilistic_sharpe_ratio(X[:, 1]))
     end
 end
@@ -558,7 +558,7 @@ end
         end
         @test number_effective_trials(matched, R) === one(F)
         # The best of them meets a benchmark of zero.
-        @test isapprox(deflated_sharpe_ratio(R[:, 1], R; ntrials = matched),
+        @test isapprox(deflated_sharpe_ratio(R[:, 1], R; n_trials = matched),
                        probabilistic_sharpe_ratio(R[:, 1]))
         # A trial with gaps is the same one when the other trials have the same gaps.
         X = R[:, 1:2]
@@ -726,36 +726,36 @@ end
     srs = vec(mean(R; dims = 1) ./ std(R; dims = 1))
     x = R[:, argmax(srs)]
     # The raw count is the count of the method on the Sharpe ratios.
-    @test isapprox(deflated_sharpe_ratio(x, R; ntrials = AllTrials()),
+    @test isapprox(deflated_sharpe_ratio(x, R; n_trials = AllTrials()),
                    deflated_sharpe_ratio(x, srs); rtol = 1e-10)
-    @test isapprox(deflated_sharpe_ratio(x, R; ntrials = 12.5),
-                   deflated_sharpe_ratio(x, srs; ntrials = 12.5); rtol = 1e-10)
+    @test isapprox(deflated_sharpe_ratio(x, R; n_trials = 12.5),
+                   deflated_sharpe_ratio(x, srs; n_trials = 12.5); rtol = 1e-10)
     # The default is the matched count, and it is below the raw count for these groups.
     n = number_effective_trials(MatchedMaximumTrials(; n_sim = 20_000, seed = 1), R)
     dsr = deflated_sharpe_ratio(x, R)
-    @test isapprox(dsr, deflated_sharpe_ratio(x, srs; ntrials = n); rtol = 0.03)
-    @test dsr > 1.05 * deflated_sharpe_ratio(x, R; ntrials = AllTrials())
+    @test isapprox(dsr, deflated_sharpe_ratio(x, srs; n_trials = n); rtol = 0.03)
+    @test dsr > 1.05 * deflated_sharpe_ratio(x, R; n_trials = AllTrials())
     # The risk-free rate reaches the trials and the selected series.
     rf = 1e-5
     srf = vec((mean(R; dims = 1) .- rf) ./ std(R; dims = 1))
-    @test isapprox(deflated_sharpe_ratio(x, R; rf = rf, ntrials = AllTrials()),
+    @test isapprox(deflated_sharpe_ratio(x, R; rf = rf, n_trials = AllTrials()),
                    deflated_sharpe_ratio(x, srf; rf = rf); rtol = 1e-10)
     # A trial with no Sharpe ratio leaves the count and the dispersion.
     est = MatchedMaximumTrials(; n_sim = 100, seed = 1)
-    @test isapprox(deflated_sharpe_ratio(x, hcat(R, fill(0.01, 500)); ntrials = est),
-                   deflated_sharpe_ratio(x, R; ntrials = est); rtol = 1e-10)
+    @test isapprox(deflated_sharpe_ratio(x, hcat(R, fill(0.01, 500)); n_trials = est),
+                   deflated_sharpe_ratio(x, R; n_trials = est); rtol = 1e-10)
     # A matrix of selected series meets one benchmark.
-    @test isapprox(deflated_sharpe_ratio(R[:, 1:3], R; ntrials = est),
-                   [deflated_sharpe_ratio(R[:, i], R; ntrials = est) for i in 1:3];
+    @test isapprox(deflated_sharpe_ratio(R[:, 1:3], R; n_trials = est),
+                   [deflated_sharpe_ratio(R[:, i], R; n_trials = est) for i in 1:3];
                    rtol = 1e-10)
-    @test deflated_sharpe_ratio(Float32.(x), Float32.(R); ntrials = est) isa Float32
+    @test deflated_sharpe_ratio(Float32.(x), Float32.(R); n_trials = est) isa Float32
     @test_throws PortfolioOptimisers.IsNonFiniteError deflated_sharpe_ratio(x, R; rf = NaN)
     @test_throws PortfolioOptimisers.IsNonFiniteError deflated_sharpe_ratio(x,
                                                                             replace(R,
                                                                                     R[1] =>
                                                                                         Inf))
     @test_throws PortfolioOptimisers.IsEmptyError deflated_sharpe_ratio(x, ones(500, 2))
-    @test_throws DomainError deflated_sharpe_ratio(x, R; ntrials = 0.5)
+    @test_throws DomainError deflated_sharpe_ratio(x, R; n_trials = 0.5)
 end
 
 # The Sharpe ratios, the count and the dispersion read one set of trials. A count that keeps a
@@ -773,8 +773,8 @@ end
          CentredGalweyTrials(), MatchedMaximumTrials(; n_sim = 100, seed = 1))
         @test isapprox(number_effective_trials(est, hcat(R, cash)),
                        number_effective_trials(est, R); rtol = 1e-10)
-        @test isapprox(deflated_sharpe_ratio(x, hcat(R, cash); ntrials = est),
-                       deflated_sharpe_ratio(x, R; ntrials = est); rtol = 1e-10)
+        @test isapprox(deflated_sharpe_ratio(x, hcat(R, cash); n_trials = est),
+                       deflated_sharpe_ratio(x, R; n_trials = est); rtol = 1e-10)
     end
     # A spread between the bounds of the two rules, about 7e-16 and 1.1e-13. The rule reaches
     # the Sharpe ratios and the count together.
@@ -787,13 +787,13 @@ end
          CentredGalweyTrials(), MatchedMaximumTrials(; n_sim = 100, seed = 1), 12.5)
         @test isapprox(number_effective_trials(est, F; constant = count),
                        number_effective_trials(est, R); rtol = 1e-10)
-        @test isapprox(deflated_sharpe_ratio(x, F; ntrials = est, constant = count),
-                       deflated_sharpe_ratio(x, R; ntrials = est); rtol = 1e-10)
+        @test isapprox(deflated_sharpe_ratio(x, F; n_trials = est, constant = count),
+                       deflated_sharpe_ratio(x, R; n_trials = est); rtol = 1e-10)
     end
     # The selected series meets the same rule.
     y = 0.0003 .+ 1e-14 .* randn(rng, 500)
-    @test isnan(deflated_sharpe_ratio(y, F; ntrials = AllTrials(), constant = count))
-    @test !isnan(deflated_sharpe_ratio(y, F; ntrials = AllTrials()))
+    @test isnan(deflated_sharpe_ratio(y, F; n_trials = AllTrials(), constant = count))
+    @test !isnan(deflated_sharpe_ratio(y, F; n_trials = AllTrials()))
     # A rule of the user reaches the count.
     @test number_effective_trials(AllTrials(), F;
                                   constant = ConstantBelowDistance(1e-13)) === 100

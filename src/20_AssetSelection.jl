@@ -34,9 +34,9 @@ abstract type AbstractSelectionRule <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Keep the assets whose score is in the closed band `[lo, hi]`.
+Keep the assets whose score is in the closed band `[lb, ub]`.
 
-Both bounds are optional, and both are literal. The rule compares `lo` and `hi` with the raw score, and [`bigger_is_better`](@ref) does not change them. A bound that the caller omits sets no limit on that side.
+Both bounds are optional, and both are literal. The rule compares `lb` and `ub` with the raw score, and [`bigger_is_better`](@ref) does not change them. A bound that the caller omits sets no limit on that side.
 
 # Mathematical definition
 
@@ -50,8 +50,8 @@ Where:
 
   - $(math_dict[:K_keep_set])
   - $(math_dict[:s_i_score])
-  - ``l``: `lo`, the lower bound. An omitted bound is ``-\\infty``.
-  - ``u``: `hi`, the upper bound. An omitted bound is ``+\\infty``.
+  - ``l``: `lb`, the lower bound. An omitted bound is ``-\\infty``.
+  - ``u``: `ub`, the upper bound. An omitted bound is ``+\\infty``.
 
 The band **includes** both bounds, so the rule keeps an asset whose score is equal to ``l`` or to ``u``. To drop the assets whose score is equal to `x`, pass `nextfloat(x)` as the lower bound, or `prevfloat(x)` as the upper bound. A score that is not in ``\\mathbb{R}``, a `NaN` or an infinite value, is outside every band. An omitted bound does not admit it.
 
@@ -62,24 +62,24 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ThresholdRule(;
-        lo::Option{<:Number} = nothing,
-        hi::Option{<:Number} = nothing,
+        lb::Option{<:Number} = nothing,
+        ub::Option{<:Number} = nothing,
     ) -> ThresholdRule
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - At least one of `lo`, `hi` is not `nothing`.
-  - If both are given, `lo <= hi`. Two equal bounds keep the assets at that score.
+  - At least one of `lb`, `ub` is not `nothing`.
+  - If both are given, `lb <= ub`. Two equal bounds keep the assets at that score.
 
 # Examples
 
 ```jldoctest
-julia> ThresholdRule(; lo = 1e-12)   # drop (near-)constant assets
+julia> ThresholdRule(; lb = 1e-12)   # drop (near-)constant assets
 ThresholdRule
-  lo ┼ Float64: 1.0e-12
-  hi ┴ nothing
+  lb ┼ Float64: 1.0e-12
+  ub ┴ nothing
 ```
 
 # Related
@@ -91,25 +91,25 @@ ThresholdRule
     """
     The inclusive lower bound on the score. `nothing` sets no lower bound.
     """
-    lo
+    lb
     """
     The inclusive upper bound on the score. `nothing` sets no upper bound.
     """
-    hi
-    function ThresholdRule(lo::Option{<:Number}, hi::Option{<:Number})
-        @argcheck(!(isnothing(lo) && isnothing(hi)),
-                  IsNothingError("a ThresholdRule needs at least one of lo, hi"))
-        if !isnothing(lo) && !isnothing(hi)
-            @argcheck(lo <= hi,
-                      DomainError((lo, hi),
-                                  "a ThresholdRule needs lo <= hi, got lo = $lo, hi = $hi"))
+    ub
+    function ThresholdRule(lb::Option{<:Number}, ub::Option{<:Number})
+        @argcheck(!(isnothing(lb) && isnothing(ub)),
+                  IsNothingError("a ThresholdRule needs at least one of lb, ub"))
+        if !isnothing(lb) && !isnothing(ub)
+            @argcheck(lb <= ub,
+                      DomainError((lb, ub),
+                                  "a ThresholdRule needs lb <= ub, got lb = $lb, ub = $ub"))
         end
-        return new{typeof(lo), typeof(hi)}(lo, hi)
+        return new{typeof(lb), typeof(ub)}(lb, ub)
     end
 end
-function ThresholdRule(; lo::Option{<:Number} = nothing,
-                       hi::Option{<:Number} = nothing)::ThresholdRule
-    return ThresholdRule(lo, hi)
+function ThresholdRule(; lb::Option{<:Number} = nothing,
+                       ub::Option{<:Number} = nothing)::ThresholdRule
+    return ThresholdRule(lb, ub)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -390,7 +390,7 @@ A non-finite score is outside every band and outside both tails, under each `act
   - [`tail_action_mask`](@ref)
 """
 function rule_keep(rule::ThresholdRule, scores::VecNum, ::Bool)::BitVector
-    lb, ub = rule.lo, rule.hi
+    lb, ub = rule.lb, rule.ub
     return BitVector(isfinite(s) &&
                          (isnothing(lb) || s >= lb) &&
                          (isnothing(ub) || s <= ub) for s in scores)
@@ -535,7 +535,7 @@ function assert_scoreable(score::AbstractBaseRiskMeasure)::Nothing
         elseif isa(score, Skewness)
             " `ThirdCentralMoment()` computes the third moment from a return series, and `ThirdCentralMoment(; ve = SimpleVariance())` the standardised skewness. Both are scoreable."
         elseif isa(score, Kurtosis)
-            " `HighOrderMoment(; alg = FourthMoment())` computes the fourth moment from a return series, and `LowOrderMoment(; alg = EvenMoment())` its square root. Both are scoreable."
+            " `HighOrderMoment(; moment = FourthMoment())` computes the fourth moment from a return series, and `LowOrderMoment(; moment = EvenMoment())` its square root. Both are scoreable."
         else
             ""
         end
@@ -676,7 +676,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> rd = ReturnsResult(; nx = ["A", "B", "C"], X = [0.1 0.0 -0.2; -0.1 0.0 0.3; 0.2 0.0 -0.1]);
 
-julia> sel = ScoreSelector(; score = SCM(), rule = ThresholdRule(; lo = 1e-12));
+julia> sel = ScoreSelector(; score = SCM(), rule = ThresholdRule(; lb = 1e-12));
 
 julia> PortfolioOptimisers.fit_preprocessing(sel, rd).nx
 2-element Vector{String}:
@@ -1434,7 +1434,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Asset selector that drops the assets whose information other assets already carry.
 
-`alg` sets what "redundant" means, and it returns the keep-mask. [`PairwiseCorrelation`](@ref) prunes correlated pairs greedily. [`CorrelationComponents`](@ref) keeps one representative of each correlated group. [`ClusterGroups`](@ref) keeps one representative of each cluster.
+`rule` sets what "redundant" means, and it returns the keep-mask. [`PairwiseCorrelation`](@ref) prunes correlated pairs greedily. [`CorrelationComponents`](@ref) keeps one representative of each correlated group. [`ClusterGroups`](@ref) keeps one representative of each cluster.
 
 `score` sets *which* asset of a redundancy group survives. It is a risk measure on the return series of each asset, or an [`AbstractAssetScorer`](@ref), and [`bigger_is_better`](@ref) sets its order, as in [`ScoreSelector`](@ref). When `score` is `nothing`, a correlation algorithm uses its own rule. The asset with the lower summary correlation with the rest of the universe survives. [`ClusterGroups`](@ref) has no such rule, and it needs a `score`.
 
@@ -1445,7 +1445,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     RedundancySelector(;
-        alg::AbstractRedundancyAlgorithm = PairwiseCorrelation(),
+        rule::AbstractRedundancyAlgorithm = PairwiseCorrelation(),
         score::Option{<:BaseRM_AsSc} = nothing,
     ) -> RedundancySelector
 
@@ -1454,7 +1454,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - If `score` is a risk measure, `supports_precomputed_returns(score)`.
-  - If `requires_score(alg)`, `score` is not `nothing`.
+  - If `requires_score(rule)`, `score` is not `nothing`.
 
 # Examples
 
@@ -1463,7 +1463,7 @@ julia> rd = ReturnsResult(; nx = ["A", "B", "C"],
                           X = [0.10 0.10 -0.05; -0.10 -0.10 0.07; 0.05 0.05 -0.02;
                                0.02 0.02 0.09]);
 
-julia> sel = RedundancySelector(; alg = PairwiseCorrelation(; t = 0.99), score = SCM());
+julia> sel = RedundancySelector(; rule = PairwiseCorrelation(; t = 0.99), score = SCM());
 
 julia> PortfolioOptimisers.fit_preprocessing(sel, rd).nx
 1-element Vector{String}:
@@ -1482,25 +1482,25 @@ julia> PortfolioOptimisers.fit_preprocessing(sel, rd).nx
     """
     The [`AbstractRedundancyAlgorithm`](@ref) that selects the redundant assets.
     """
-    alg
+    rule
     """
     The [`AbstractBaseRiskMeasure`](@ref) or the [`AbstractAssetScorer`](@ref) that selects the survivor of each redundancy group. `nothing` uses the rule of the algorithm.
     """
     score
-    function RedundancySelector(alg::AbstractRedundancyAlgorithm,
+    function RedundancySelector(rule::AbstractRedundancyAlgorithm,
                                 score::Option{<:BaseRM_AsSc})
         if !isnothing(score)
             assert_scoreable(score)
         else
-            @argcheck(!requires_score(alg),
-                      IsNothingError("a $(Base.typename(typeof(alg)).wrapper) redundancy algorithm cannot choose the survivor of a group on its own; give the RedundancySelector a score"))
+            @argcheck(!requires_score(rule),
+                      IsNothingError("a $(Base.typename(typeof(rule)).wrapper) redundancy algorithm cannot choose the survivor of a group on its own; give the RedundancySelector a score"))
         end
-        return new{typeof(alg), typeof(score)}(alg, score)
+        return new{typeof(rule), typeof(score)}(rule, score)
     end
 end
-function RedundancySelector(; alg::AbstractRedundancyAlgorithm = PairwiseCorrelation(),
+function RedundancySelector(; rule::AbstractRedundancyAlgorithm = PairwiseCorrelation(),
                             score::Option{<:BaseRM_AsSc} = nothing)::RedundancySelector
-    return RedundancySelector(alg, score)
+    return RedundancySelector(rule, score)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1513,7 +1513,7 @@ Select the assets that a [`RedundancySelector`](@ref) keeps. The method scores e
 
  1. When the selector has no `score`, set `scores` to `nothing` and `bib` to `false`. The algorithm then uses its own survivor rule.
  2. Otherwise score every asset column of `rd` with [`asset_scores`](@ref), and read `bib` from [`bigger_is_better`](@ref) of that score.
- 3. Return the keep-mask that [`redundancy_keep`](@ref) admits for the `alg` of the selector.
+ 3. Return the keep-mask that [`redundancy_keep`](@ref) admits for the `rule` of the selector.
 
 # Arguments
 
@@ -1536,7 +1536,7 @@ function select_assets(sel::RedundancySelector, rd::AbstractReturnsResult)::BitV
     else
         asset_scores(sel.score, rd), bigger_is_better(sel.score)
     end
-    return redundancy_keep(sel.alg, rd, scores, bib)
+    return redundancy_keep(sel.rule, rd, scores, bib)
 end
 
 export ThresholdRule, RankRule, ScoreSelector, CompleteAssetSelector, PairwiseCorrelation,

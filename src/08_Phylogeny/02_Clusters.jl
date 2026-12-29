@@ -277,25 +277,25 @@ Where:
 
   - $(math_dict[:c_star_clusters])
   - ``i^{\\star}``: Smallest of the three counts of the largest difference.
-  - ``\\delta``: ``1`` when `centre` is `true`, and ``0`` when it is `false`.
+  - ``\\delta``: ``1`` when `central` is `true`, and ``0`` when it is `false`.
   - ``K``: Ceiling of the [`OptimalNumberClusters`](@ref) that holds the score. It is ``\\lfloor \\sqrt{N} \\rfloor`` by default.
   - ``W_{c}``: Within-cluster dispersion of a cut into ``c`` clusters.
   - ``\\mathcal{C}_{j}``: Set of assets in the ``j``-th cluster of that cut.
   - ``d_{uv}``: Entry of the distance matrix that the clustering used.
-  - ``g``: Vector-to-scalar measure `alg`. It reduces the pairwise distances of one cluster to one number. A cluster of one asset has no pairwise distance and contributes ``0``.
+  - ``g``: Vector-to-scalar measure `measure`. It reduces the pairwise distances of one cluster to one number. A cluster of one asset has no pairwise distance and contributes ``0``.
   - $(math_dict[:N])
 
-With `centre = false`, the default, the selected count is the smallest of the three counts, not the centre count. Equation 12.15 of [cajas2025](@cite) prints it so, and the code maximises the equation as printed. The equation admits ``i = 1``. Step 3 of the algorithm below excludes it, because a cut into one cluster is not a selection.
+With `central = false`, the default, the selected count is the smallest of the three counts, not the centre count. Equation 12.15 of [cajas2025](@cite) prints it so, and the code maximises the equation as printed. The equation admits ``i = 1``. Step 3 of the algorithm below excludes it, because a cut into one cluster is not a selection.
 
-With `centre = true`, the selected count is the centre count ``i + 1``. The difference is then the central second difference of the dispersion at the count that it names, the discrete curvature of the elbow. The difference at ``i = 1`` names ``2``. Step 3 then excludes no difference, and the method reads the dispersion of the cut into one cluster.
+With `central = true`, the selected count is the centre count ``i + 1``. The difference is then the central second difference of the dispersion at the count that it names, the discrete curvature of the elbow. The difference at ``i = 1`` names ``2``. Step 3 then excludes no difference, and the method reads the dispersion of the cut into one cluster.
 
-The two choices can select different counts on the same tree. A common implementation of the statistic takes `centre = true` and `alg = MeanValue()`. Its ceiling is the rule `max_k = N -> max(7, round(Int, sqrt(N)) - 1)` of [`OptimalNumberClusters`](@ref). That implementation reads the cuts into ``1`` to ``\\min(N, \\max(8, \\mathrm{round}(\\sqrt{N})))`` clusters and does not test a count against the tree.
+The two choices can select different counts on the same tree. A common implementation of the statistic takes `central = true` and `measure = MeanValue()`. Its ceiling is the rule `max_k = N -> max(7, round(Int, sqrt(N)) - 1)` of [`OptimalNumberClusters`](@ref). That implementation reads the cuts into ``1`` to ``\\min(N, \\max(8, \\mathrm{round}(\\sqrt{N})))`` clusters and does not test a count against the tree.
 
 # The measure defines the dispersion
 
 Equation 12.15 of [cajas2025](@cite) calls ``W_{c}`` the within-cluster dispersion and gives no other definition. The book takes the equation from [yue2008](@cite). No copy of that work is available, so its definition of ``W_{c}`` is not known.
 
-The gap statistic of [tibshirani2001](@cite), Equation 2, takes ``W_{k} = \\sum_{r} D_{r} / (2 n_{r})``. ``D_{r}`` is the sum of the pairwise distances of cluster ``r`` over the ordered pairs. That is ``(n_{r} - 1) / 2`` times the mean of the distances, so a large cluster has more weight. `alg = MeanValue()` takes the mean of the pairwise distances of a cluster. The default `alg = StandardisedValue()` divides that mean by the corrected standard deviation of the same distances.
+The gap statistic of [tibshirani2001](@cite), Equation 2, takes ``W_{k} = \\sum_{r} D_{r} / (2 n_{r})``. ``D_{r}`` is the sum of the pairwise distances of cluster ``r`` over the ordered pairs. That is ``(n_{r} - 1) / 2`` times the mean of the distances, so a large cluster has more weight. `measure = MeanValue()` takes the mean of the pairwise distances of a cluster. The default `measure = StandardisedValue()` divides that mean by the corrected standard deviation of the same distances.
 
 The three definitions can select three different counts. On the sample `randn(StableRNG(987654321), 400, 40)`, `MeanValue()` selects 6 and `StandardisedValue()` selects 4.
 
@@ -307,11 +307,11 @@ The three definitions can select three different counts. On the sample `randn(St
 
 [`optimal_number_clusters`](@ref) does these steps on both branches. Its methods are in `03_Hierarchical_a.jl` and in `04_NonHierarchicalClustering.jl`.
 
- 1. Take the ceiling ``K`` from the [`OptimalNumberClusters`](@ref) that holds the score, with [`cluster_count_ceiling`](@ref). Add ``2`` to it, or ``1`` when `centre` is `true`, and cap the sum at ``N``. The result is `c1`, the number of cuts that the method reads. The difference that names a count also reads the dispersions of the counts above it. The method builds one or two more counts for them.
- 2. Cluster the universe at every count from ``1`` to `c1`. The hierarchical branch cuts the tree at a count when it reads the count. It makes no cut into one cluster when `centre` is `false`.
- 3. Set `W_list[1]` to `typemin` when `centre` is `false`, so that the difference at ``i = 1`` cannot win. When `centre` is `true`, reduce the cut into one cluster to its dispersion instead.
- 4. Reduce every cut from ``2`` to `c1` to one dispersion with `alg`, and write it into `W_list`. On the hierarchical branch, `alg` runs once for each cluster over the pairwise distances of that cluster, and the method sums the results. On the non-hierarchical branch, `alg` runs once over the per-point costs of the k-means run.
- 5. Take the second-order difference of `W_list`. The result is `gaps`. When `centre` is `true`, put `typemin` before its first entry. The entry at position ``c`` is then the score of the count ``c``. If `c1` is ``2`` or less, there is no such difference, and both branches return the ceiling. This happens when ``N \\leq 2``, and when the ceiling is ``1`` and `centre` is `true`.
+ 1. Take the ceiling ``K`` from the [`OptimalNumberClusters`](@ref) that holds the score, with [`cluster_count_ceiling`](@ref). Add ``2`` to it, or ``1`` when `central` is `true`, and cap the sum at ``N``. The result is `c1`, the number of cuts that the method reads. The difference that names a count also reads the dispersions of the counts above it. The method builds one or two more counts for them.
+ 2. Cluster the universe at every count from ``1`` to `c1`. The hierarchical branch cuts the tree at a count when it reads the count. It makes no cut into one cluster when `central` is `false`.
+ 3. Set `W_list[1]` to `typemin` when `central` is `false`, so that the difference at ``i = 1`` cannot win. When `central` is `true`, reduce the cut into one cluster to its dispersion instead.
+ 4. Reduce every cut from ``2`` to `c1` to one dispersion with `measure`, and write it into `W_list`. On the hierarchical branch, `measure` runs once for each cluster over the pairwise distances of that cluster, and the method sums the results. On the non-hierarchical branch, `measure` runs once over the per-point costs of the k-means run.
+ 5. Take the second-order difference of `W_list`. The result is `gaps`. When `central` is `true`, put `typemin` before its first entry. The entry at position ``c`` is then the score of the count ``c``. If `c1` is ``2`` or less, there is no such difference, and both branches return the ceiling. This happens when ``N \\leq 2``, and when the ceiling is ``1`` and `central` is `true`.
  6. Select the count. The hierarchical branch gives the scores to [`valid_k_clusters`](@ref). That function moves down from the largest entry until the dendrogram accepts the count. The non-hierarchical branch has no dendrogram to reject a count, so it takes the `argmax` of the scores. If no entry of the scores is finite, both branches take the length of the score array in place of the `argmax`.
 
 # Fields
@@ -321,8 +321,8 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     SecondOrderDifference(;
-        alg::Num_VecToScaM = StandardisedValue(),
-        centre::Bool = false
+        measure::Num_VecToScaM = StandardisedValue(),
+        central::Bool = false
     ) -> SecondOrderDifference
 
 Keywords correspond to the struct's fields.
@@ -331,20 +331,20 @@ Keywords correspond to the struct's fields.
 
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
-  - `alg`: Recursively updated through [`factory`](@ref).
+  - `measure`: Recursively updated through [`factory`](@ref).
 
 # Examples
 
 ```jldoctest
 julia> SecondOrderDifference()
 SecondOrderDifference
-     alg ┼ StandardisedValue
-         │   mv ┼ MeanValue
-         │      │   w ┴ nothing
-         │   sv ┼ StandardDeviationValue
-         │      │           w ┼ nothing
-         │      │   corrected ┴ Bool: true
-  centre ┴ Bool: false
+  measure ┼ StandardisedValue
+          │   mv ┼ MeanValue
+          │      │   w ┴ nothing
+          │   sv ┼ StandardDeviationValue
+          │      │           w ┼ nothing
+          │      │   corrected ┴ Bool: true
+  central ┴ Bool: false
 ```
 
 # Related
@@ -352,7 +352,7 @@ SecondOrderDifference
   - [`AbstractOptimalNumberClustersAlgorithm`](@ref)
   - [`OptimalNumberClusters`](@ref)
   - [`SilhouetteScore`](@ref)
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`MeanValue`](@ref)
   - [`StandardisedValue`](@ref)
   - [`optimal_number_clusters`](@ref)
@@ -369,25 +369,25 @@ SecondOrderDifference
     """
     $(field_dict[:vsalg])
     """
-    @fprop alg
+    @fprop measure
     """
     $(field_dict[:sodcentre])
     """
-    centre
-    function SecondOrderDifference(alg::Num_VecToScaM, centre::Bool)
-        return new{typeof(alg), typeof(centre)}(alg, centre)
+    central
+    function SecondOrderDifference(measure::Num_VecToScaM, central::Bool)
+        return new{typeof(measure), typeof(central)}(measure, central)
     end
 end
-function SecondOrderDifference(; alg::Num_VecToScaM = StandardisedValue(),
-                               centre::Bool = false)::SecondOrderDifference
-    return SecondOrderDifference(alg, centre)
+function SecondOrderDifference(; measure::Num_VecToScaM = StandardisedValue(),
+                               central::Bool = false)::SecondOrderDifference
+    return SecondOrderDifference(measure, central)
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Selects the number of clusters from the silhouettes of the assets.
 
-The silhouette of an asset compares its mean distance to its own cluster with its mean distance to the nearest other cluster. For each candidate count, `alg` reduces the vector of silhouettes to one number. The count with the largest number wins.
+The silhouette of an asset compares its mean distance to its own cluster with its mean distance to the nearest other cluster. For each candidate count, `measure` reduces the vector of silhouettes to one number. The count with the largest number wins.
 
 # Mathematical definition
 
@@ -407,16 +407,16 @@ Where:
   - ``b_{i}``: Smallest mean distance from asset ``i`` to the members of any other cluster.
   - ``d_{ij}``: Entry of the distance matrix that the clustering used.
   - ``\\boldsymbol{s}``: Vector of silhouettes over all assets, one per asset.
-  - ``g``: Vector-to-scalar measure `alg`.
+  - ``g``: Vector-to-scalar measure `measure`.
   - ``K``: Ceiling of the [`OptimalNumberClusters`](@ref) that holds the score. It is ``\\lfloor \\sqrt{N} \\rfloor`` by default.
   - $(math_dict[:c_star_clusters])
   - $(math_dict[:N])
 
 # The default reduction is the source's standardised score
 
-`alg = StandardisedValue()` divides the mean of ``\\boldsymbol{s}`` by its corrected standard deviation. This is the quality measure of [lopezdeprado2019](@cite), term for term. [lopezdeprado2019](@cite) writes ``q = \\mathrm{E}[\\{s_{i}\\}] / \\sqrt{\\mathrm{V}[\\{s_{i}\\}]}`` and does not say which variance it takes. Equation 12.14 of [cajas2025](@cite) takes the corrected variance. At a fixed ``N`` the two forms differ by a constant factor, so they select the same ``c``.
+`measure = StandardisedValue()` divides the mean of ``\\boldsymbol{s}`` by its corrected standard deviation. This is the quality measure of [lopezdeprado2019](@cite), term for term. [lopezdeprado2019](@cite) writes ``q = \\mathrm{E}[\\{s_{i}\\}] / \\sqrt{\\mathrm{V}[\\{s_{i}\\}]}`` and does not say which variance it takes. Equation 12.14 of [cajas2025](@cite) takes the corrected variance. At a fixed ``N`` the two forms differ by a constant factor, so they select the same ``c``.
 
-`alg = MeanValue()` gives the rule of [rousseeuw1987](@cite), which selects the count with the largest mean silhouette. The mean and the standardised score can select different counts. On the sample `randn(StableRNG(987654321), 400, 40)`, the mean selects 6 and the standardised score selects 4.
+`measure = MeanValue()` gives the rule of [rousseeuw1987](@cite), which selects the count with the largest mean silhouette. The mean and the standardised score can select different counts. On the sample `randn(StableRNG(987654321), 400, 40)`, the mean selects 6 and the standardised score selects 4.
 
 Neither [rousseeuw1987](@cite) nor [lopezdeprado2019](@cite) bounds ``c`` by ``\\sqrt{N}``, and the second tries every count from ``2`` to ``N - 1``. The bound is the ceiling ``K`` of [`OptimalNumberClusters`](@ref), which applies to both scores.
 
@@ -430,7 +430,7 @@ The reduction runs over one vector of length ``N``, not over one cluster at a ti
  2. Cluster the universe at every count from ``1`` to `c1`. The hierarchical branch cuts the tree at a count when it reads the count. It makes no cut into one cluster.
  3. Set `W_list[1]` to `typemin`, so that a single cluster cannot win.
  4. Calculate the silhouettes of the assets for every cut from ``2`` to `c1` with `Clustering.silhouettes`. The result for one cut is `sl`, with one entry for each asset.
- 5. Reduce each `sl` to one score with `alg`, and write it into `W_list`.
+ 5. Reduce each `sl` to one score with `measure`, and write it into `W_list`.
  6. Select the count. The hierarchical branch gives `W_list` to [`valid_k_clusters`](@ref). That function moves down from the largest entry until the dendrogram accepts the count. The non-hierarchical branch has no dendrogram to reject a count, so it takes the `argmax` of `W_list`. If no entry of the scores is finite, both branches take the length of the score array in place of the `argmax`.
 
 # Fields
@@ -440,7 +440,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     SilhouetteScore(;
-        alg::Num_VecToScaM = StandardisedValue()
+        measure::Num_VecToScaM = StandardisedValue()
     ) -> SilhouetteScore
 
 Keywords correspond to the struct's fields.
@@ -449,19 +449,19 @@ Keywords correspond to the struct's fields.
 
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
-  - `alg`: Recursively updated through [`factory`](@ref).
+  - `measure`: Recursively updated through [`factory`](@ref).
 
 # Examples
 
 ```jldoctest
 julia> SilhouetteScore()
 SilhouetteScore
-  alg ┼ StandardisedValue
-      │   mv ┼ MeanValue
-      │      │   w ┴ nothing
-      │   sv ┼ StandardDeviationValue
-      │      │           w ┼ nothing
-      │      │   corrected ┴ Bool: true
+  measure ┼ StandardisedValue
+          │   mv ┼ MeanValue
+          │      │   w ┴ nothing
+          │   sv ┼ StandardDeviationValue
+          │      │           w ┼ nothing
+          │      │   corrected ┴ Bool: true
 ```
 
 # Related
@@ -469,7 +469,7 @@ SilhouetteScore
   - [`AbstractOptimalNumberClustersAlgorithm`](@ref)
   - [`OptimalNumberClusters`](@ref)
   - [`SecondOrderDifference`](@ref)
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`StandardisedValue`](@ref)
   - [`optimal_number_clusters`](@ref)
   - [`factory`](@ref)
@@ -484,20 +484,20 @@ SilhouetteScore
     """
     $(field_dict[:vsalg])
     """
-    @fprop alg
-    function SilhouetteScore(alg::Num_VecToScaM)
-        return new{typeof(alg)}(alg)
+    @fprop measure
+    function SilhouetteScore(measure::Num_VecToScaM)
+        return new{typeof(measure)}(measure)
     end
 end
-function SilhouetteScore(; alg::Num_VecToScaM = StandardisedValue())::SilhouetteScore
-    return SilhouetteScore(alg)
+function SilhouetteScore(; measure::Num_VecToScaM = StandardisedValue())::SilhouetteScore
+    return SilhouetteScore(measure)
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Selects the number of clusters of a dendrogram or a flat partition, under a ceiling.
 
-`alg` is an [`AbstractOptimalNumberClustersAlgorithm`](@ref), which selects the count from the data, or an `Integer`, which states the count.
+`k` is an [`AbstractOptimalNumberClustersAlgorithm`](@ref), which selects the count from the data, or an `Integer`, which states the count.
 
 # The ceiling and a stated `k`
 
@@ -519,7 +519,7 @@ $(DocStringExtensions.FIELDS)
 
     OptimalNumberClusters(;
         max_k::Option{<:Union{Integer, Function}} = nothing,
-        alg::Int_ONC = SecondOrderDifference()
+        k::Int_ONC = SecondOrderDifference()
     ) -> OptimalNumberClusters
 
 Keywords correspond to the struct's fields.
@@ -533,7 +533,7 @@ Keywords correspond to the struct's fields.
 
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
-  - `alg`: Recursively updated through [`factory`](@ref).
+  - `k`: Recursively updated through [`factory`](@ref).
 
 # Examples
 
@@ -541,14 +541,14 @@ Keywords correspond to the struct's fields.
 julia> OptimalNumberClusters(; max_k = 10)
 OptimalNumberClusters
   max_k ┼ Int64: 10
-    alg ┼ SecondOrderDifference
-        │      alg ┼ StandardisedValue
-        │          │   mv ┼ MeanValue
-        │          │      │   w ┴ nothing
-        │          │   sv ┼ StandardDeviationValue
-        │          │      │           w ┼ nothing
-        │          │      │   corrected ┴ Bool: true
-        │   centre ┴ Bool: false
+      k ┼ SecondOrderDifference
+        │   measure ┼ StandardisedValue
+        │           │   mv ┼ MeanValue
+        │           │      │   w ┴ nothing
+        │           │   sv ┼ StandardDeviationValue
+        │           │      │           w ┼ nothing
+        │           │      │   corrected ┴ Bool: true
+        │   central ┴ Bool: false
 ```
 
 # Related
@@ -574,24 +574,24 @@ OptimalNumberClusters
     """
     $(field_dict[:kalg])
     """
-    @fprop alg
-    function OptimalNumberClusters(max_k::Option{<:Union{Integer, Function}}, alg::Int_ONC)
+    @fprop k
+    function OptimalNumberClusters(max_k::Option{<:Union{Integer, Function}}, k::Int_ONC)
         if isa(max_k, Integer)
             @argcheck(one(max_k) <= max_k,
                       DomainError(max_k,
                                   "`OptimalNumberClusters.max_k` is $max_k, and the search needs at least one cluster to choose from. State an integer greater than or equal to `1`, a function of the number of assets, or `nothing` for the default cap."))
         end
-        if isa(alg, Integer)
-            @argcheck(one(alg) <= alg,
-                      DomainError(alg,
-                                  "`OptimalNumberClusters.alg` is $alg, and an integer here fixes the number of clusters, so it is at least `1`. State an integer greater than or equal to `1`, or an algorithm that chooses it."))
+        if isa(k, Integer)
+            @argcheck(one(k) <= k,
+                      DomainError(k,
+                                  "`OptimalNumberClusters.k` is $k, and an integer here fixes the number of clusters, so it is at least `1`. State an integer greater than or equal to `1`, or an algorithm that chooses it."))
         end
-        return new{typeof(max_k), typeof(alg)}(max_k, alg)
+        return new{typeof(max_k), typeof(k)}(max_k, k)
     end
 end
 function OptimalNumberClusters(; max_k::Option{<:Union{Integer, Function}} = nothing,
-                               alg::Int_ONC = SecondOrderDifference())::OptimalNumberClusters
-    return OptimalNumberClusters(max_k, alg)
+                               k::Int_ONC = SecondOrderDifference())::OptimalNumberClusters
+    return OptimalNumberClusters(max_k, k)
 end
 """
     cluster_count_ceiling(max_k::Nothing, N::Integer)
@@ -1189,7 +1189,7 @@ $(DocStringExtensions.FIELDS)
 
     ClustersEstimator(;
         ce::StatsBase.CovarianceEstimator = PortfolioOptimisersCovariance(),
-        de::AbstractDistanceEstimator = Distance(; alg = CanonicalDistance()),
+        de::AbstractDistanceEstimator = Distance(; transform = CanonicalDistance()),
         alg::AbstractClustersAlgorithm = HierarchicalClusteringAlgorithm(),
         onc::AbstractOptimalNumberClustersEstimator = OptimalNumberClusters(),
         x_src::Option{<:AbstractReturnsSource} = nothing
@@ -1222,38 +1222,38 @@ julia> ClustersEstimator()
 ClustersEstimator
      ce ┼ PortfolioOptimisersCovariance
         │   ce ┼ Covariance
-        │      │    me ┼ SimpleExpectedReturns
-        │      │       │   w ┴ nothing
-        │      │    ce ┼ GeneralCovariance
-        │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-        │      │       │    w ┴ nothing
-        │      │   alg ┼ FullMoment()
-        │      │     w ┴ nothing
+        │      │          me ┼ SimpleExpectedReturns
+        │      │             │   w ┴ nothing
+        │      │          ce ┼ GeneralCovariance
+        │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+        │      │             │    w ┴ nothing
+        │      │   deviation ┼ FullDeviation()
+        │      │           w ┴ nothing
         │   mp ┼ MatrixProcessing
-        │      │     pdm ┼ PositiveDefinite
-        │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │      │      dn ┼ nothing
-        │      │      dt ┼ nothing
-        │      │     alg ┼ nothing
-        │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+        │      │      pdm ┼ PositiveDefinite
+        │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │      │       dn ┼ nothing
+        │      │       dt ┼ nothing
+        │      │   custom ┼ nothing
+        │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
      de ┼ Distance
-        │   power ┼ nothing
-        │     alg ┴ CanonicalDistance()
+        │       power ┼ nothing
+        │   transform ┴ CanonicalDistance()
     alg ┼ HierarchicalClusteringAlgorithm
         │       linkage ┼ WardLinkage
         │               │   presquared ┴ Bool: false
         │   branchorder ┴ OptimalLeafOrder()
     onc ┼ OptimalNumberClusters
         │   max_k ┼ nothing
-        │     alg ┼ SecondOrderDifference
-        │         │      alg ┼ StandardisedValue
-        │         │          │   mv ┼ MeanValue
-        │         │          │      │   w ┴ nothing
-        │         │          │   sv ┼ StandardDeviationValue
-        │         │          │      │           w ┼ nothing
-        │         │          │      │   corrected ┴ Bool: true
-        │         │   centre ┴ Bool: false
+        │       k ┼ SecondOrderDifference
+        │         │   measure ┼ StandardisedValue
+        │         │           │   mv ┼ MeanValue
+        │         │           │      │   w ┴ nothing
+        │         │           │   sv ┼ StandardDeviationValue
+        │         │           │      │           w ┼ nothing
+        │         │           │      │   corrected ┴ Bool: true
+        │         │   central ┴ Bool: false
   x_src ┴ nothing
 ```
 
@@ -1304,7 +1304,7 @@ end
 function ClustersEstimator(;
                            ce::StatsBase.CovarianceEstimator = PortfolioOptimisersCovariance(),
                            de::AbstractDistanceEstimator = Distance(;
-                                                                    alg = CanonicalDistance()),
+                                                                    transform = CanonicalDistance()),
                            alg::AbstractClustersAlgorithm = HierarchicalClusteringAlgorithm(),
                            onc::AbstractOptimalNumberClustersEstimator = OptimalNumberClusters(),
                            x_src::Option{<:AbstractReturnsSource} = nothing)::ClustersEstimator

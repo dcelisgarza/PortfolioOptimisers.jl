@@ -36,9 +36,9 @@ A subtype gets from this supertype the methods that resolve the schedules in its
 # Related
 
   - [`AbstractOptimisationEstimator`](@ref)
-  - [`OptimisationEstimator`](@ref)
+  - [`AbstractPortfolioOptimiser`](@ref)
 """
-abstract type BaseOptimisationEstimator <: AbstractOptimisationEstimator end
+abstract type AbstractBaseOptimisationEstimator <: AbstractOptimisationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -46,37 +46,37 @@ Abstract supertype for the algorithms that select a branch of a portfolio optimi
 
 # Interfaces
 
-A subtype is a tag that an optimiser dispatches on, so it declares no method of its own. To add a branch, subtype `OptimisationAlgorithm`, and add the methods of the optimiser that dispatch on the new tag.
+A subtype is a tag that an optimiser dispatches on, so it declares no method of its own. To add a branch, subtype `AbstractOptimisationAlgorithm`, and add the methods of the optimiser that dispatch on the new tag.
 
 # Related
 
   - [`AbstractAlgorithm`](@ref)
 """
-abstract type OptimisationAlgorithm <: AbstractAlgorithm end
+abstract type AbstractOptimisationAlgorithm <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the results of a portfolio optimisation.
 
-All concrete optimisation results must subtype `OptimisationResult`.
+All concrete optimisation results must subtype `AbstractOptimisationResult`.
 
 # Interfaces
 
 A subtype declares no method, but [`optimise`](@ref) and [`factory`](@ref) read three of its properties. A subtype holds them as fields, or forwards them from an embedded core, as the JuMP results and the hierarchical results do.
 
   - `w`: The portfolio weights.
-  - `retcode`: An [`OptimisationReturnCode`](@ref). [`optimise`](@ref) runs the fallback chain until it reads an [`OptimisationSuccess`](@ref). A result with a population of weight vectors can hold one code for each member, and then the chain stops at a result with one success.
+  - `retcode`: An [`AbstractOptimisationReturnCode`](@ref). [`optimise`](@ref) runs the fallback chain until it reads an [`OptimisationSuccess`](@ref). A result with a population of weight vectors can hold one code for each member, and then the chain stops at a result with one success.
   - `fb`: The record of the fallbacks that ran. It must be the last field of the struct, because [`factory`](@ref) rebuilds the result with a new last field.
 
 # Related
 
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
-  - [`OptimisationReturnCode`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractOptimisationReturnCode`](@ref)
   - [`any_solved`](@ref)
 """
-abstract type OptimisationResult <: AbstractResult end
+abstract type AbstractOptimisationResult <: AbstractResult end
 """
-    result_investable_mask(res::OptimisationResult) -> Option{BitVector}
+    result_investable_mask(res::AbstractOptimisationResult) -> Option{BitVector}
 
 Returns the Investable Mask that an optimisation result was reduced to.
 
@@ -86,7 +86,7 @@ The families hold the mask in different places. A JuMP result holds it in its re
 
 # Arguments
 
-  - `res::OptimisationResult`: The optimisation result.
+  - `res::AbstractOptimisationResult`: The optimisation result.
 
 # Returns
 
@@ -96,9 +96,9 @@ The families hold the mask in different places. A JuMP result holds it in its re
 
   - [`investable_mask`](@ref)
   - [`investable_reduction`](@ref)
-  - [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
+  - [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
 """
-function result_investable_mask(::OptimisationResult)
+function result_investable_mask(::AbstractOptimisationResult)
     return nothing
 end
 """
@@ -108,42 +108,43 @@ Abstract supertype for the results of a continuous optimisation, which gives wei
 
 # Interfaces
 
-The family adds no method to [`OptimisationResult`](@ref). It is the bound of the generic method [`factory`](@ref)`(res, fb)`, which rebuilds a result with a new fallback record. So the rule that `fb` is the last field is enforced at this level.
+The family adds no method to [`AbstractOptimisationResult`](@ref). It is the bound of the generic method [`factory`](@ref)`(res, fb)`, which rebuilds a result with a new fallback record. So the rule that `fb` is the last field is enforced at this level.
 
 # Related
 
-  - [`OptimisationResult`](@ref)
+  - [`AbstractOptimisationResult`](@ref)
   - [`NaiveOptimisationResult`](@ref)
-  - [`HierarchicalOptimisationResult`](@ref)
+  - [`AbstractHierarchicalOptimisationResult`](@ref)
   - [`MeanRiskResult`](@ref)
 """
-abstract type NonFiniteAllocationOptimisationResult <: OptimisationResult end
+abstract type AbstractNonFiniteAllocationOptimisationResult <: AbstractOptimisationResult end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the continuous optimisation results that hold no JuMP model.
 
-The naive, hierarchical and meta-optimiser results are its members. On the JuMP side, [`RiskJuMPOptimisationResult`](@ref) holds the results that carry a risk measure, and [`NonRiskJuMPOptimisationResult`](@ref) holds the results that carry none. The hierarchical members have a family of their own one level down, [`HierarchicalOptimisationResult`](@ref).
+The naive, hierarchical and meta-optimiser results are its members. On the JuMP side, [`AbstractRiskJuMPOptimisationResult`](@ref) holds the results that carry a risk measure, and [`AbstractNonRiskJuMPOptimisationResult`](@ref) holds the results that carry none. The hierarchical members have a family of their own one level down, [`AbstractHierarchicalOptimisationResult`](@ref).
 
 # Interfaces
 
-`NonJuMPOptimisationResult` adds no method to [`NonFiniteAllocationOptimisationResult`](@ref). It is a classification, so a method signature can state that a result holds no JuMP model.
+`AbstractNonJuMPOptimisationResult` adds no method to [`AbstractNonFiniteAllocationOptimisationResult`](@ref). It is a classification, so a method signature can state that a result holds no JuMP model.
 
 # Related
 
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
-  - [`RiskJuMPOptimisationResult`](@ref)
-  - [`NonRiskJuMPOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractRiskJuMPOptimisationResult`](@ref)
+  - [`AbstractNonRiskJuMPOptimisationResult`](@ref)
   - [`NaiveOptimisationResult`](@ref)
-  - [`HierarchicalOptimisationResult`](@ref)
+  - [`AbstractHierarchicalOptimisationResult`](@ref)
 """
-abstract type NonJuMPOptimisationResult <: NonFiniteAllocationOptimisationResult end
+abstract type AbstractNonJuMPOptimisationResult <:
+              AbstractNonFiniteAllocationOptimisationResult end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the core field block that two hierarchical optimisation results embed.
 
-The type is not in the tree of optimisation results, as [`BaseJuMPOptimisationResult`](@ref) is not on the JuMP side. [`optimise`](@ref) does not return a core, so a core must not match a method whose bound is the family of results, for example [`factory`](@ref)`(res::NonFiniteAllocationOptimisationResult, fb)`.
+The type is not in the tree of optimisation results, as [`AbstractBaseJuMPOptimisationResult`](@ref) is not on the JuMP side. [`optimise`](@ref) does not return a core, so a core must not match a method whose bound is the family of results, for example [`factory`](@ref)`(res::AbstractNonFiniteAllocationOptimisationResult, fb)`.
 
 Its one subtype is [`HierarchicalResult`](@ref), which each of the two results embeds as `hr`.
 
@@ -154,10 +155,10 @@ A subtype is a block of fields, not a result. It declares no method, and it must
 # Related
 
   - [`HierarchicalResult`](@ref)
-  - [`HierarchicalOptimisationResult`](@ref)
-  - [`BaseJuMPOptimisationResult`](@ref)
+  - [`AbstractHierarchicalOptimisationResult`](@ref)
+  - [`AbstractBaseJuMPOptimisationResult`](@ref)
 """
-abstract type BaseHierarchicalOptimisationResult <: AbstractResult end
+abstract type AbstractBaseHierarchicalOptimisationResult <: AbstractResult end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -165,33 +166,33 @@ Abstract supertype for the results of the estimators that hold a hierarchical op
 
 The field holds a [`HierarchicalOptimiser`](@ref). The members are exactly the results of [`HierarchicalRiskParity`](@ref), [`HierarchicalEqualRiskContribution`](@ref) and [`SchurComplementHierarchicalRiskParity`](@ref). [`NestedClustered`](@ref) holds no `HierarchicalOptimiser`, and its result is not a member.
 
-The family is not called `ClusteringOptimisationResult`. [`ClusteringOptimisationEstimator`](@ref) has four subtypes, and one of them is [`NestedClustered`](@ref), so that name states a set that this family does not hold.
+The family is not called `ClusteringOptimisationResult`. [`AbstractClusteringOptimisationEstimator`](@ref) has four subtypes, and one of them is [`NestedClustered`](@ref), so that name states a set that this family does not hold.
 
 Two of the three members embed [`HierarchicalResult`](@ref) as `hr`. [`SchurComplementHierarchicalRiskParityResult`](@ref) holds its fields directly. So each member that embeds `hr` forwards its own properties, and this family forwards none.
 
 # Interfaces
 
-The family adds no method to [`NonJuMPOptimisationResult`](@ref). A member that embeds [`HierarchicalResult`](@ref) declares its own property forwarding, so that the properties `w` and `retcode` that [`OptimisationResult`](@ref) needs resolve through `hr`.
+The family adds no method to [`AbstractNonJuMPOptimisationResult`](@ref). A member that embeds [`HierarchicalResult`](@ref) declares its own property forwarding, so that the properties `w` and `retcode` that [`AbstractOptimisationResult`](@ref) needs resolve through `hr`.
 
 # Related
 
-  - [`BaseHierarchicalOptimisationResult`](@ref)
+  - [`AbstractBaseHierarchicalOptimisationResult`](@ref)
   - [`HierarchicalRiskParityResult`](@ref)
   - [`HierarchicalEqualRiskContributionResult`](@ref)
   - [`SchurComplementHierarchicalRiskParityResult`](@ref)
 """
-abstract type HierarchicalOptimisationResult <: NonJuMPOptimisationResult end
+abstract type AbstractHierarchicalOptimisationResult <: AbstractNonJuMPOptimisationResult end
 """
-    const VecOpt = AbstractVector{<:NonFiniteAllocationOptimisationResult}
+    const VecOpt = AbstractVector{<:AbstractNonFiniteAllocationOptimisationResult}
 
 Alias for a vector of continuous optimisation results.
 
 # Related
 
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
   - [`OptE_Opt`](@ref)
 """
-const VecOpt = AbstractVector{<:NonFiniteAllocationOptimisationResult}
+const VecOpt = AbstractVector{<:AbstractNonFiniteAllocationOptimisationResult}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -207,19 +208,19 @@ A subtype declares no method. It has one field, `res`, which holds the diagnosti
   - [`OptimisationFailure`](@ref)
   - [`any_solved`](@ref)
 """
-abstract type OptimisationReturnCode <: AbstractResult end
+abstract type AbstractOptimisationReturnCode <: AbstractResult end
 """
-    const VecOptRetCode = AbstractVector{<:OptimisationReturnCode}
+    const VecOptRetCode = AbstractVector{<:AbstractOptimisationReturnCode}
 
 Alias for a vector of optimisation return codes.
 
 # Related
 
-  - [`OptimisationReturnCode`](@ref)
+  - [`AbstractOptimisationReturnCode`](@ref)
 """
-const VecOptRetCode = AbstractVector{<:OptimisationReturnCode}
+const VecOptRetCode = AbstractVector{<:AbstractOptimisationReturnCode}
 """
-    const OptRetCode_VecOptRetCode = Union{OptimisationReturnCode, VecOptRetCode}
+    const OptRetCode_VecOptRetCode = Union{AbstractOptimisationReturnCode, VecOptRetCode}
 
 Alias for one optimisation return code, or a vector of return codes.
 
@@ -227,12 +228,12 @@ A result that holds a population of weight vectors holds one return code for eac
 
 # Related
 
-  - [`OptimisationReturnCode`](@ref)
+  - [`AbstractOptimisationReturnCode`](@ref)
   - [`VecOptRetCode`](@ref)
 """
-const OptRetCode_VecOptRetCode = Union{OptimisationReturnCode, VecOptRetCode}
+const OptRetCode_VecOptRetCode = Union{AbstractOptimisationReturnCode, VecOptRetCode}
 """
-    any_solved(retcode::OptimisationReturnCode)
+    any_solved(retcode::AbstractOptimisationReturnCode)
     any_solved(retcode::VecOptRetCode)
 
 Says whether an optimisation gave an answer: its return code is an [`OptimisationSuccess`](@ref), or the code of at least one member of its population is.
@@ -254,14 +255,14 @@ The fallback chain of [`optimise`](@ref) runs when this predicate is `false`. A 
   - [`optimise`](@ref)
   - [`read_out_fallback`](@ref)
 """
-function any_solved(retcode::OptimisationReturnCode)
+function any_solved(retcode::AbstractOptimisationReturnCode)
     return isa(retcode, OptimisationSuccess)
 end
 function any_solved(retcode::VecOptRetCode)
     return any(any_solved, retcode)
 end
 """
-    member_retcode(retcode::OptimisationReturnCode, j::Integer)
+    member_retcode(retcode::AbstractOptimisationReturnCode, j::Integer)
     member_retcode(retcode::VecOptRetCode, j::Integer)
 
 Gives the return code of member `j` of a population.
@@ -275,7 +276,7 @@ A population with one return code for each member reads entry `j`. A single code
 
 # Returns
 
-  - `retcode::OptimisationReturnCode`: The return code of member `j`.
+  - `retcode::AbstractOptimisationReturnCode`: The return code of member `j`.
 
 # Related
 
@@ -284,14 +285,14 @@ A population with one return code for each member reads entry `j`. A single code
   - [`subset_resampling_finaliser`](@ref)
   - [`get_overall_retcode`](@ref)
 """
-function member_retcode(retcode::OptimisationReturnCode, ::Integer)
+function member_retcode(retcode::AbstractOptimisationReturnCode, ::Integer)
     return retcode
 end
 function member_retcode(retcode::VecOptRetCode, j::Integer)
     return retcode[j]
 end
 """
-    set_retcode(res::NonFiniteAllocationOptimisationResult, retcode::OptRetCode_VecOptRetCode)
+    set_retcode(res::AbstractNonFiniteAllocationOptimisationResult, retcode::OptRetCode_VecOptRetCode)
 
 Rebuilds an optimisation result with a different return code, and every other field unchanged.
 
@@ -310,7 +311,7 @@ Only a result that can hold a population of weight vectors needs a method, becau
 
 # Returns
 
-  - `res::NonFiniteAllocationOptimisationResult`: The result, with the new return code.
+  - `res::AbstractNonFiniteAllocationOptimisationResult`: The result, with the new return code.
 
 # Related
 
@@ -318,7 +319,8 @@ Only a result that can hold a population of weight vectors needs a method, becau
   - [`OptRetCode_VecOptRetCode`](@ref)
   - [`OptimisationFailure`](@ref)
 """
-function set_retcode(res::NonFiniteAllocationOptimisationResult, ::OptRetCode_VecOptRetCode)
+function set_retcode(res::AbstractNonFiniteAllocationOptimisationResult,
+                     ::OptRetCode_VecOptRetCode)
     return throw(ArgumentError("`set_retcode` has no method for `$(Base.typename(typeof(res)).wrapper)`, so a ruined population member of it cannot be dropped. A result that carries one return code per member needs a method of `set_retcode` that rebuilds it."))
 end
 """
@@ -326,7 +328,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the records of one solver attempt inside an optimisation.
 
-The type is not in the tree of optimisation results, as [`BaseHierarchicalOptimisationResult`](@ref) is not. [`optimise`](@ref) does not return such a record. Its one subtype is [`JuMPOptimisationSolution`](@ref), the record of what a solver returned.
+The type is not in the tree of optimisation results, as [`AbstractBaseHierarchicalOptimisationResult`](@ref) is not. [`optimise`](@ref) does not return such a record. Its one subtype is [`JuMPOptimisationSolution`](@ref), the record of what a solver returned.
 
 # Interfaces
 
@@ -334,12 +336,12 @@ A subtype declares no method. A result holds it, and an optimiser does not retur
 
 # Related
 
-  - [`OptimisationResult`](@ref)
+  - [`AbstractOptimisationResult`](@ref)
 """
-abstract type OptimisationModelResult <: AbstractResult end
+abstract type AbstractOptimisationModelResult <: AbstractResult end
 """
-    const OptE_Opt = Union{NonFiniteAllocationOptimisationEstimator,
-                           NonFiniteAllocationOptimisationResult}
+    const OptE_Opt = Union{AbstractNonFiniteAllocationOptimisationEstimator,
+                           AbstractNonFiniteAllocationOptimisationResult}
 
 Alias for a continuous optimisation estimator, or a continuous optimisation result.
 
@@ -347,14 +349,14 @@ An estimator states an optimiser. A result is a precomputed answer, which a fold
 
 # Related
 
-  - [`NonFiniteAllocationOptimisationEstimator`](@ref)
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
   - [`VecOptE_Opt`](@ref)
 """
-const OptE_Opt = Union{NonFiniteAllocationOptimisationEstimator,
-                       NonFiniteAllocationOptimisationResult}
+const OptE_Opt = Union{AbstractNonFiniteAllocationOptimisationEstimator,
+                       AbstractNonFiniteAllocationOptimisationResult}
 """
-    const FbChain = AbstractVector{<:Tuple{OptimisationEstimator, OptimisationResult}}
+    const FbChain = AbstractVector{<:Tuple{AbstractPortfolioOptimiser, AbstractOptimisationResult}}
 
 Alias for a fallback chain, the record of the attempts that failed before an optimisation gave its result.
 
@@ -368,7 +370,8 @@ A result whose `fb` is a chain was given by a fallback. Then `fb[1][1]` is the e
   - [`FOptE_FOpt_FbChain`](@ref)
   - [`optimise`](@ref)
 """
-const FbChain = AbstractVector{<:Tuple{OptimisationEstimator, OptimisationResult}}
+const FbChain = AbstractVector{<:Tuple{AbstractPortfolioOptimiser,
+                                       AbstractOptimisationResult}}
 """
     const OptE_Opt_FbChain = Union{OptE_Opt, FbChain}
 
@@ -380,11 +383,11 @@ The field holds a fallback estimator or a precomputed result ([`OptE_Opt`](@ref)
 
   - [`OptE_Opt`](@ref)
   - [`FbChain`](@ref)
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
 """
 const OptE_Opt_FbChain = Union{OptE_Opt, FbChain}
 """
-    factory(res::NonFiniteAllocationOptimisationResult, fb::Option{<:OptE_Opt_FbChain})
+    factory(res::AbstractNonFiniteAllocationOptimisationResult, fb::Option{<:OptE_Opt_FbChain})
 
 Rebuilds a continuous optimisation result with a new fallback record `fb`.
 
@@ -402,9 +405,10 @@ A concrete result can add its own method when a rebuild needs more than a new `f
 # Related
 
   - [`OptE_Opt_FbChain`](@ref)
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
 """
-function factory(res::NonFiniteAllocationOptimisationResult, fb::Option{<:OptE_Opt_FbChain})
+function factory(res::AbstractNonFiniteAllocationOptimisationResult,
+                 fb::Option{<:OptE_Opt_FbChain})
     flds = ntuple(i -> getfield(res, i), Val(fieldcount(typeof(res))))
     return (typeof(res).name.wrapper)(Base.front(flds)..., fb)
 end
@@ -494,10 +498,10 @@ OptimisationSuccess
 
 # Related
 
-  - [`OptimisationReturnCode`](@ref)
+  - [`AbstractOptimisationReturnCode`](@ref)
   - [`OptimisationFailure`](@ref)
 """
-@concrete struct OptimisationSuccess <: OptimisationReturnCode
+@concrete struct OptimisationSuccess <: AbstractOptimisationReturnCode
     """
     $(field_dict[:res_retcode])
     """
@@ -531,10 +535,10 @@ OptimisationFailure
 
 # Related
 
-  - [`OptimisationReturnCode`](@ref)
+  - [`AbstractOptimisationReturnCode`](@ref)
   - [`OptimisationSuccess`](@ref)
 """
-@concrete struct OptimisationFailure <: OptimisationReturnCode
+@concrete struct OptimisationFailure <: AbstractOptimisationReturnCode
     """
     $(field_dict[:res_retcode])
     """
@@ -802,7 +806,8 @@ function assert_data_benchmark_prior(x, pe, field::Sym_Str, holder::Sym_Str,
 end
 
 export OptimisationSuccess, OptimisationFailure
-public BaseOptimisationEstimator, OptimisationAlgorithm, OptimisationResult,
-       NonFiniteAllocationOptimisationResult, NonJuMPOptimisationResult,
-       BaseHierarchicalOptimisationResult, HierarchicalOptimisationResult,
-       OptimisationReturnCode, OptimisationModelResult, needs_previous_weights
+public AbstractBaseOptimisationEstimator, AbstractOptimisationAlgorithm,
+       AbstractOptimisationResult, AbstractNonFiniteAllocationOptimisationResult,
+       AbstractNonJuMPOptimisationResult, AbstractBaseHierarchicalOptimisationResult,
+       AbstractHierarchicalOptimisationResult, AbstractOptimisationReturnCode,
+       AbstractOptimisationModelResult, needs_previous_weights

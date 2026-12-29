@@ -99,7 +99,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Fits the relatedness of the assets to returns, and drives the product of the weights of each related pair to zero through a semidefinite relaxation.
 
-The estimator holds the source that builds the relatedness matrix, and the penalty factor `p`. [`phylogeny_constraints`](@ref) fits the source to a returns matrix and returns a [`SemiDefinitePhylogeny`](@ref), which holds the matrix and `p` for the model.
+The estimator holds the source that builds the relatedness matrix, and the penalty factor `pen`. [`phylogeny_constraints`](@ref) fits the source to a returns matrix and returns a [`SemiDefinitePhylogeny`](@ref), which holds the matrix and `pen` for the model.
 
 The [`AbstractSeparationAlgorithm`](@ref) of a network source decides which pairs are related. No field of this estimator changes that set. The row `A ⊙ W == 0` reads only which entries of `A` are non-zero, not their size. So the separation algorithm changes the number of forbidden pairs, and nothing else.
 
@@ -107,7 +107,7 @@ The [`AbstractSeparationAlgorithm`](@ref) of a network source decides which pair
 
 !!! warning
 
-    `NetworkEstimator(; sep = PathLength())` relates every pair of assets that a path joins. A bare [`PathLength`](@ref) leaves `dmax = nothing`, which resolves to the observed diameter, so no pair is outside the budget. On a tree of 20 assets it relates all 190 pairs, and the constraint then drives the product of the weights of every pair to zero. [`HopCount`](@ref) with its default `n = 1` is the other extreme, and relates only the neighbours. Set a numeric `dmax` to relate fewer pairs.
+    `NetworkEstimator(; sep = PathLength())` relates every pair of assets that a path joins. A bare [`PathLength`](@ref) leaves `max_d = nothing`, which resolves to the observed diameter, so no pair is outside the budget. On a tree of 20 assets it relates all 190 pairs, and the constraint then drives the product of the weights of every pair to zero. [`HopCount`](@ref) with its default `n = 1` is the other extreme, and relates only the neighbours. Set a numeric `max_d` to relate fewer pairs.
 
 # Fields
 
@@ -117,15 +117,15 @@ $(DocStringExtensions.FIELDS)
 
     SemiDefinitePhylogenyEstimator(;
         pl::NwE_ClE = NetworkEstimator(),
-        p::Number = 0.05,
+        pen::Number = 0.05,
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> SemiDefinitePhylogenyEstimator
 
-Keywords correspond to the struct's fields. The default `p = 0.05` is the penalty of the worked example in Section 6.2 of [graphpo1](@cite).
+Keywords correspond to the struct's fields. The default `pen = 0.05` is the penalty of the worked example in Section 6.2 of [graphpo1](@cite).
 
 ## Validation
 
-  - `p >= 0`.
+  - `pen >= 0`.
   - `x_src in ALL_RETURNS_SOURCES`, see [`assert_returns_source`](@ref). Otherwise the constructor raises an `ArgumentError`.
   - `returns_source(pl) === nothing`, see [`assert_inner_reader`](@ref). The network or clustering estimator reads the matrix that this estimator selects, so it states no source of its own. Otherwise the constructor raises an `ArgumentError`.
   - The direction of an [`ExogenousNetwork`](@ref) in `pl` is symmetric, see [`assert_symmetric_network`](@ref). Otherwise the constructor raises an `ArgumentError`.
@@ -139,25 +139,25 @@ SemiDefinitePhylogenyEstimator
      pl ┼ NetworkEstimator
         │      ce ┼ PortfolioOptimisersCovariance
         │         │   ce ┼ Covariance
-        │         │      │    me ┼ SimpleExpectedReturns
-        │         │      │       │   w ┴ nothing
-        │         │      │    ce ┼ GeneralCovariance
-        │         │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-        │         │      │       │    w ┴ nothing
-        │         │      │   alg ┼ FullMoment()
-        │         │      │     w ┴ nothing
+        │         │      │          me ┼ SimpleExpectedReturns
+        │         │      │             │   w ┴ nothing
+        │         │      │          ce ┼ GeneralCovariance
+        │         │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+        │         │      │             │    w ┴ nothing
+        │         │      │   deviation ┼ FullDeviation()
+        │         │      │           w ┴ nothing
         │         │   mp ┼ MatrixProcessing
-        │         │      │     pdm ┼ PositiveDefinite
-        │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │         │      │      dn ┼ nothing
-        │         │      │      dt ┼ nothing
-        │         │      │     alg ┼ nothing
-        │         │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+        │         │      │      pdm ┼ PositiveDefinite
+        │         │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │         │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │         │      │       dn ┼ nothing
+        │         │      │       dt ┼ nothing
+        │         │      │   custom ┼ nothing
+        │         │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
         │      de ┼ Distance
-        │         │   power ┼ nothing
-        │         │     alg ┴ CanonicalDistance()
-        │     alg ┼ KruskalTree
+        │         │       power ┼ nothing
+        │         │   transform ┴ CanonicalDistance()
+        │   graph ┼ KruskalTree
         │         │     args ┼ Tuple{}: ()
         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │     sep ┼ HopCount
@@ -165,7 +165,7 @@ SemiDefinitePhylogenyEstimator
         │         │            │   val ┴ Int64: 1
         │         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
         │   x_src ┴ nothing
-      p ┼ Float64: 0.05
+    pen ┼ Float64: 0.05
   x_src ┴ nothing
 ```
 
@@ -190,24 +190,24 @@ SemiDefinitePhylogenyEstimator
     """
     $(field_dict[:p_phylo])
     """
-    p
+    pen
     """
     $(field_dict[:x_src_graph])
     """
     x_src
-    function SemiDefinitePhylogenyEstimator(pl::NwE_ClE, p::Number,
+    function SemiDefinitePhylogenyEstimator(pl::NwE_ClE, pen::Number,
                                             x_src::Option{<:AbstractReturnsSource})::SemiDefinitePhylogenyEstimator
-        assert_nonneg(p, :p)
+        assert_nonneg(pen, :pen)
         assert_returns_source(x_src, ALL_RETURNS_SOURCES, :SemiDefinitePhylogenyEstimator)
         assert_inner_reader(pl, :pl, :SemiDefinitePhylogenyEstimator)
         assert_symmetric_network(pl)
-        return new{typeof(pl), typeof(p), typeof(x_src)}(pl, p, x_src)
+        return new{typeof(pl), typeof(pen), typeof(x_src)}(pl, pen, x_src)
     end
 end
 function SemiDefinitePhylogenyEstimator(; pl::NwE_ClE = NetworkEstimator(),
-                                        p::Number = 0.05,
+                                        pen::Number = 0.05,
                                         x_src::Option{<:AbstractReturnsSource} = nothing)::SemiDefinitePhylogenyEstimator
-    return SemiDefinitePhylogenyEstimator(pl, p, x_src)
+    return SemiDefinitePhylogenyEstimator(pl, pen, x_src)
 end
 """
     const MatNum_PhRMatNum = Union{PhylogenyResult{<:MatNum}, MatNum}
@@ -229,9 +229,9 @@ Drives the product of weights of every related pair of assets to zero through a 
 
 The source that built `A` decides which assets are related. A network source relates the assets of one neighbourhood, and a clustering source relates the assets of one cluster. [graphpo1](@citet) states the constraint over a network. Section 13.2.4.2 of [cajas2025](@cite) names [graphpo2](@cite) as the source of the same constraint over clusters. No copy of that work is available.
 
-`p` sets the size of the relaxation gap, not the strength of the constraint. The model writes `A ⊙ W == 0` for every `p`, so a larger `p` forbids no more pairs. A larger `p` only holds `W` closer to the outer product of the weights. When the gap is wide, both assets of a related pair can hold weight while their entry of `W` is zero.
+`pen` sets the size of the relaxation gap, not the strength of the constraint. The model writes `A ⊙ W == 0` for every `pen`, so a larger `pen` forbids no more pairs. A larger `pen` only holds `W` closer to the outer product of the weights. When the gap is wide, both assets of a related pair can hold weight while their entry of `W` is zero.
 
-A [`Variance`](@ref) in a model with this constraint always takes the constraint form below, whatever its `alg` field states. Under [`MaximumRatio`](@ref), the `ratio_alg` of the variance selects the degree of its objective term, and so the ratio. The default gives the Sharpe ratio, and the `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule. Under that objective, [`set_sdp_phylogeny_constraints!`](@ref) writes the rows on the lifted matrix of [`set_sdp_objective_lift!`](@ref).
+A [`Variance`](@ref) in a model with this constraint always takes the constraint form below, whatever its `formulation` field states. Under [`MaximumRatio`](@ref), the `ratio_formulation` of the variance selects the degree of its objective term, and so the ratio. The default gives the Sharpe ratio, and the `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule. Under that objective, [`set_sdp_phylogeny_constraints!`](@ref) writes the rows on the lifted matrix of [`set_sdp_objective_lift!`](@ref).
 
 # Mathematical definition
 
@@ -259,7 +259,7 @@ Where:
   - $(math_dict[:w_port])
   - ``\\mathbf{W}``: Symmetric ``N \\times N`` matrix variable that relaxes ``\\boldsymbol{w}\\boldsymbol{w}^\\intercal / k``.
   - ``\\mathbf{A}``: Relatedness matrix, the `A` field.
-  - ``p``: Penalty factor, the `p` field.
+  - ``p``: Penalty factor, the `pen` field.
   - $(math_dict[:k_budget])
   - ``\\mathbf{\\Sigma}``: Covariance matrix.
   - ``\\phi``: Risk measure of the optimiser.
@@ -275,34 +275,34 @@ $(DocStringExtensions.FIELDS)
 
     SemiDefinitePhylogeny(
         A::MatNum_PhRMatNum,
-        p::Number
+        pen::Number
     ) -> SemiDefinitePhylogeny
     SemiDefinitePhylogeny(;
         A::MatNum_PhRMatNum,
-        p::Number = 0.05
+        pen::Number = 0.05
     ) -> SemiDefinitePhylogeny
 
-Keywords correspond to the struct's fields. The default `p = 0.05` is the penalty of the worked example in Section 6.2 of [graphpo1](@cite).
+Keywords correspond to the struct's fields. The default `pen = 0.05` is the penalty of the worked example in Section 6.2 of [graphpo1](@cite).
 
 ## Validation
 
   - `LinearAlgebra.issymmetric(A)` and `all(iszero, LinearAlgebra.diag(A))`. A breach raises an `ArgumentError`.
-  - `p >= 0`. A breach raises a `DomainError`.
+  - `pen >= 0`. A breach raises a `DomainError`.
 
 # Examples
 
 ```jldoctest
 julia> SemiDefinitePhylogeny([0.0 1.0; 1.0 0.0], 0.05)
 SemiDefinitePhylogeny
-  A ┼ 2×2 Matrix{Float64}
-  p ┴ Float64: 0.05
+    A ┼ 2×2 Matrix{Float64}
+  pen ┴ Float64: 0.05
 ```
 
 # Related
 
   - [`set_sdp_constraints!`](@ref)
   - [`set_sdp_frc_constraints!`](@ref)
-  - [`set_sdp_phylogeny_constraints!`](@ref): writes `A ⊙ W == 0` for every result of this type, and adds `p * tr(W)` to the objective penalty unless the objective minimises a variance on the same weights.
+  - [`set_sdp_phylogeny_constraints!`](@ref): writes `A ⊙ W == 0` for every result of this type, and adds `pen * tr(W)` to the objective penalty unless the objective minimises a variance on the same weights.
   - [`SemiDefinitePhylogenyEstimator`](@ref)
   - [`AbstractPhylogenyConstraintResult`](@ref)
   - [`phylogeny_constraints`](@ref)
@@ -321,23 +321,23 @@ SemiDefinitePhylogeny
     """
     $(field_dict[:p_phylo])
     """
-    p
-    function SemiDefinitePhylogeny(A::MatNum, p::Number)::SemiDefinitePhylogeny
+    pen
+    function SemiDefinitePhylogeny(A::MatNum, pen::Number)::SemiDefinitePhylogeny
         @argcheck(all(iszero, LinearAlgebra.diag(A)),
                   ArgumentError("all diagonal entries of A must be zero"))
         @argcheck(LinearAlgebra.issymmetric(A),
                   ArgumentError("A must be a symmetric matrix"))
-        @argcheck(p >= zero(p), DomainError(p, "p must be >= 0"))
-        return new{typeof(A), typeof(p)}(A, p)
+        @argcheck(pen >= zero(pen), DomainError(pen, "pen must be >= 0"))
+        return new{typeof(A), typeof(pen)}(A, pen)
     end
 end
 function SemiDefinitePhylogeny(A::PhylogenyResult{<:MatNum},
-                               p::Number)::SemiDefinitePhylogeny
-    return SemiDefinitePhylogeny(A.X, p)
+                               pen::Number)::SemiDefinitePhylogeny
+    return SemiDefinitePhylogeny(A.X, pen)
 end
 function SemiDefinitePhylogeny(; A::MatNum_PhRMatNum,
-                               p::Number = 0.05)::SemiDefinitePhylogeny
-    return SemiDefinitePhylogeny(A, p)
+                               pen::Number = 0.05)::SemiDefinitePhylogeny
+    return SemiDefinitePhylogeny(A, pen)
 end
 """
     _validate_length_integer_phylogeny_constraint_B(alg::Integer, B::VecReal_CountFraction)
@@ -373,7 +373,7 @@ function _validate_length_integer_phylogeny_constraint_B(alg::Integer,
                                                          B::VecReal_CountFraction)::Nothing
     @argcheck(length(B) <= alg,
               DomainError((length(B), alg),
-                          "`B` holds $(length(B)) entries, and `alg` fixes $alg clusters. Each entry of `B` bounds one cluster, so `length(B) <= alg` must hold."))
+                          "`B` holds $(length(B)) entries, and `k` fixes $alg clusters. Each entry of `B` bounds one cluster, so `length(B) <= k` must hold."))
     return nothing
 end
 function _validate_length_integer_phylogeny_constraint_B(::Int_ONC,
@@ -396,8 +396,8 @@ Only the [`ClustersEstimator`](@ref) method checks `B`. The method on [`NwE_ClE`
 # Validation
 
   - `length(B) <= cle.onc.max_k`, when `max_k` is an `Integer`. A breach raises a `DomainError`. A `Function` in `max_k` gives the ceiling from the number of assets, which is not known here, so it sets no bound.
-  - `length(B) <= cle.onc.alg`, through [`_validate_length_integer_phylogeny_constraint_B`](@ref), when `alg` is an `Integer`.
-  - The default `OptimalNumberClusters()` sets neither bound. Its `max_k` is `nothing` and its `alg` is a [`SecondOrderDifference`](@ref), so a `B` of any length passes.
+  - `length(B) <= cle.onc.k`, through [`_validate_length_integer_phylogeny_constraint_B`](@ref), when `k` is an `Integer`.
+  - The default `OptimalNumberClusters()` sets neither bound. Its `max_k` is `nothing` and its `k` is a [`SecondOrderDifference`](@ref), so a `B` of any length passes.
 
 # Returns
 
@@ -405,7 +405,7 @@ Only the [`ClustersEstimator`](@ref) method checks `B`. The method on [`NwE_ClE`
 
 # Related
 
-  - [`_validate_length_integer_phylogeny_constraint_B`](@ref): the delegate that applies the `alg` bound.
+  - [`_validate_length_integer_phylogeny_constraint_B`](@ref): the delegate that applies the `k` bound.
   - [`IntegerPhylogenyEstimator`](@ref)
 """
 function validate_length_integer_phylogeny_constraint_B(cle::ClustersEstimator,
@@ -415,7 +415,7 @@ function validate_length_integer_phylogeny_constraint_B(cle::ClustersEstimator,
                   DomainError((length(B), cle.onc.max_k),
                               "`B` holds $(length(B)) entries, and `cle.onc.max_k` caps the clustering at $(cle.onc.max_k) clusters. Each entry of `B` bounds one cluster, so `length(B) <= cle.onc.max_k` must hold."))
     end
-    _validate_length_integer_phylogeny_constraint_B(cle.onc.alg, B)
+    _validate_length_integer_phylogeny_constraint_B(cle.onc.k, B)
     return nothing
 end
 function validate_length_integer_phylogeny_constraint_B(::NwE_ClE, ::VecReal_CountFraction)
@@ -432,7 +432,7 @@ The [`AbstractSeparationAlgorithm`](@ref) of a network source decides which pair
 
 !!! warning
 
-    `NetworkEstimator(; sep = PathLength())` relates every pair of assets that a path joins. A bare [`PathLength`](@ref) leaves `dmax = nothing`, which resolves to the observed diameter, so no pair is outside the budget. On a tree of 20 assets it relates all 190 pairs. [`HopCount`](@ref) with its default `n = 1` is the other extreme, and relates only the neighbours. Set a numeric `dmax` to relate fewer pairs.
+    `NetworkEstimator(; sep = PathLength())` relates every pair of assets that a path joins. A bare [`PathLength`](@ref) leaves `max_d = nothing`, which resolves to the observed diameter, so no pair is outside the budget. On a tree of 20 assets it relates all 190 pairs. [`HopCount`](@ref) with its default `n = 1` is the other extreme, and relates only the neighbours. Set a numeric `max_d` to relate fewer pairs.
 
 # Fields
 
@@ -472,25 +472,25 @@ IntegerPhylogenyEstimator
      pl ┼ NetworkEstimator
         │      ce ┼ PortfolioOptimisersCovariance
         │         │   ce ┼ Covariance
-        │         │      │    me ┼ SimpleExpectedReturns
-        │         │      │       │   w ┴ nothing
-        │         │      │    ce ┼ GeneralCovariance
-        │         │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-        │         │      │       │    w ┴ nothing
-        │         │      │   alg ┼ FullMoment()
-        │         │      │     w ┴ nothing
+        │         │      │          me ┼ SimpleExpectedReturns
+        │         │      │             │   w ┴ nothing
+        │         │      │          ce ┼ GeneralCovariance
+        │         │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+        │         │      │             │    w ┴ nothing
+        │         │      │   deviation ┼ FullDeviation()
+        │         │      │           w ┴ nothing
         │         │   mp ┼ MatrixProcessing
-        │         │      │     pdm ┼ PositiveDefinite
-        │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │         │      │      dn ┼ nothing
-        │         │      │      dt ┼ nothing
-        │         │      │     alg ┼ nothing
-        │         │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+        │         │      │      pdm ┼ PositiveDefinite
+        │         │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │         │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │         │      │       dn ┼ nothing
+        │         │      │       dt ┼ nothing
+        │         │      │   custom ┼ nothing
+        │         │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
         │      de ┼ Distance
-        │         │   power ┼ nothing
-        │         │     alg ┴ CanonicalDistance()
-        │     alg ┼ KruskalTree
+        │         │       power ┼ nothing
+        │         │   transform ┴ CanonicalDistance()
+        │   graph ┼ KruskalTree
         │         │     args ┼ Tuple{}: ()
         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │     sep ┼ HopCount
@@ -730,7 +730,7 @@ An estimator fits its network or clustering source to `X` with [`phylogeny_matri
 function phylogeny_constraints(plc::SemiDefinitePhylogenyEstimator, X::MatNum;
                                dims::Int = 1, kwargs...)
     return SemiDefinitePhylogeny(; A = phylogeny_matrix(plc.pl, X; dims = dims, kwargs...),
-                                 p = plc.p)
+                                 pen = plc.pen)
 end
 function phylogeny_constraints(plc::IntegerPhylogenyEstimator, X::MatNum; dims::Int = 1,
                                kwargs...)
@@ -810,7 +810,7 @@ Where:
   - ``\\phi``: Objective function of the optimiser.
   - ``\\mathcal{W}``: Rest of the feasible set.
 
-When `B` is a [`VectorToScalarMeasure`](@ref), ``\\bar{c}`` is that measure of ``\\boldsymbol{c}``, so the threshold moves with the graph. Under [`MinimumValue`](@ref) or [`MaximumValue`](@ref), ``\\bar{c}`` is an entry of ``\\boldsymbol{c}``. The portfolio fully invested in that asset then meets the constraint with equality, under every comparison operator.
+When `B` is an [`AbstractVectorToScalarMeasure`](@ref), ``\\bar{c}`` is that measure of ``\\boldsymbol{c}``, so the threshold moves with the graph. Under [`MinimumValue`](@ref) or [`MaximumValue`](@ref), ``\\bar{c}`` is an entry of ``\\boldsymbol{c}``. The portfolio fully invested in that asset then meets the constraint with equality, under every comparison operator.
 
 # Fields
 
@@ -843,25 +843,25 @@ CentralityConstraint
         │      pl ┼ NetworkEstimator
         │         │      ce ┼ PortfolioOptimisersCovariance
         │         │         │   ce ┼ Covariance
-        │         │         │      │    me ┼ SimpleExpectedReturns
-        │         │         │      │       │   w ┴ nothing
-        │         │         │      │    ce ┼ GeneralCovariance
-        │         │         │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-        │         │         │      │       │    w ┴ nothing
-        │         │         │      │   alg ┼ FullMoment()
-        │         │         │      │     w ┴ nothing
+        │         │         │      │          me ┼ SimpleExpectedReturns
+        │         │         │      │             │   w ┴ nothing
+        │         │         │      │          ce ┼ GeneralCovariance
+        │         │         │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+        │         │         │      │             │    w ┴ nothing
+        │         │         │      │   deviation ┼ FullDeviation()
+        │         │         │      │           w ┴ nothing
         │         │         │   mp ┼ MatrixProcessing
-        │         │         │      │     pdm ┼ PositiveDefinite
-        │         │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │         │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │         │         │      │      dn ┼ nothing
-        │         │         │      │      dt ┼ nothing
-        │         │         │      │     alg ┼ nothing
-        │         │         │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+        │         │         │      │      pdm ┼ PositiveDefinite
+        │         │         │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │         │         │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │         │         │      │       dn ┼ nothing
+        │         │         │      │       dt ┼ nothing
+        │         │         │      │   custom ┼ nothing
+        │         │         │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
         │         │      de ┼ Distance
-        │         │         │   power ┼ nothing
-        │         │         │     alg ┴ CanonicalDistance()
-        │         │     alg ┼ KruskalTree
+        │         │         │       power ┼ nothing
+        │         │         │   transform ┴ CanonicalDistance()
+        │         │   graph ┼ KruskalTree
         │         │         │     args ┼ Tuple{}: ()
         │         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │         │     sep ┼ HopCount
@@ -881,7 +881,7 @@ CentralityConstraint
 # Related
 
   - [`CentralityEstimator`](@ref)
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`ComparisonOperator`](@ref)
   - [`centrality_constraints`](@ref)
   - [`LinearConstraint`](@ref)
@@ -932,7 +932,7 @@ end
 
 Return the centrality constraint with the observation weights of its centrality estimator `A` cut to the observations `i`.
 
-`A` fits a phylogeny on the returns of the solve, and a covariance estimator in that phylogeny can hold fixed observation weights. A Shared Series gap drops observations from those returns, so the weights must lose the same observations, see [`shared_series_estimator`](@ref). The method cuts `A` alone. The bound `B` can be a [`VectorToScalarMeasure`](@ref) whose weights weight the assets, not the observations, so a cut of every field would cut them by the wrong axis.
+`A` fits a phylogeny on the returns of the solve, and a covariance estimator in that phylogeny can hold fixed observation weights. A Shared Series gap drops observations from those returns, so the weights must lose the same observations, see [`shared_series_estimator`](@ref). The method cuts `A` alone. The bound `B` can be an [`AbstractVectorToScalarMeasure`](@ref) whose weights weight the assets, not the observations, so a cut of every field would cut them by the wrong axis.
 
 # Arguments
 
@@ -1008,7 +1008,7 @@ The dropped row compares zero with `B`, so it does not depend on the weights. Ev
  3. For each `cc` in `ccs`, compute the centrality vector `A` with the estimator in `cc.A`, along `dims`.
  4. Report `cc` through [`strict_diagnostic`](@ref) with [`zero_centrality_msg`](@ref) and skip it when `A` is empty or all zero.
  5. Read the sign `d` and the inequality flag `flag_ineq` of `cc.comp` from [`comparison_sign_ineq_flag`](@ref).
- 6. Derive the right-hand side `B` from `cc.B` against the unscaled `A` with [`vec_to_real_measure`](@ref), and scale it by `d`.
+ 6. Derive the right-hand side `B` from `cc.B` against the unscaled `A` with [`vector_to_scalar_measure`](@ref), and scale it by `d`.
  7. Scale `A` by `d`, which negates a `>=` row so that every inequality is stored in the `A w <= B` sense.
  8. Append `A` and `B` to the inequality pair or to the equality pair, as `flag_ineq` selects.
  9. Reshape each flat accumulator into `N` columns, so that each surviving constraint gives one row. Build the [`LinearConstraint`](@ref) from the halves that hold a row. Return `nothing` when neither half does.
@@ -1071,7 +1071,7 @@ function centrality_constraints(ccs::CC_VecCC, X::MatNum; dims::Int = 1,
         # The measure reads the centrality vector, never the sign-flipped row. `d` negates the
         # row and the right-hand side together, once each; deriving the threshold from `d * A`
         # negates it a second time, which cancels the flip and swaps a min for a max.
-        B = d * vec_to_real_measure(cc.B, A)
+        B = d * vector_to_scalar_measure(cc.B, A)
         A .*= d
         if flag_ineq
             append!(A_ineq, A)

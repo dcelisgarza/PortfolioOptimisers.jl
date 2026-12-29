@@ -239,7 +239,7 @@ end
             vf = Float64.(v)
             Xc = X .- vf' * X / sum(vf)
             for alg in (Gerber0(), Gerber1(), Gerber2())
-                ce = PO.factory(GerberCovariance(; alg = alg, pdm = nothing), w)
+                ce = PO.factory(GerberCovariance(; stat = alg, pdm = nothing), w)
                 th = ce.t * std(PO.factory(GerberCovariance(), kind(vf)).ve, X; dims = 1)
                 g = cor(ce, X)
                 @test g[1, 4] < 0
@@ -254,10 +254,10 @@ end
             # reads their scale, so weights of another scale can move a threshold.
             wf = kind(Float64.(v))
             for ce in (DistanceCovariance(), SpearmanCovariance(), GerberCovariance(),
-                       GerberCovariance(; alg = Gerber0()), GerberCovariance(; alg = Gerber2()),
+                       GerberCovariance(; stat = Gerber0()), GerberCovariance(; stat = Gerber2()),
                        GerberIQCovariance(), SmythBrobyCovariance(),
-                       SmythBrobyCovariance(; alg = SmythBrobyGerber1()),
-                       SmythBrobyCovariance(; alg = SmythBrobyCount1()),
+                       SmythBrobyCovariance(; stat = SmythBrobyGerber1()),
+                       SmythBrobyCovariance(; stat = SmythBrobyCount1()),
                        LowerTailDependenceCovariance(; alpha = 0.2))
                 @test cor(PO.factory(ce, w), X) ≈ cor(PO.factory(ce, wf), X)
             end

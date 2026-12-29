@@ -90,14 +90,14 @@ These three abstract hierarchies are the base of the library. A correct design k
   - An algorithm is an internal dispatch mechanism. A user-facing API never calls it directly.
   - It changes or specialises the behaviour of the estimator that holds it.
   - It must not hold data. It holds only the parameters that tune its behaviour.
-  - Example: `FullMoment`, `SemiMoment`, `SpectralDenoise`, `Newton`.
+  - Example: `FullDeviation`, `DownsideDeviation`, `SpectralDenoise`, `Newton`.
 
 - **Results** (`<: AbstractResult`):
   - A function that reads an estimator returns a result when the output needs a type of its own, for example when it holds several arrays or metadata.
   - A result can be the input of a later computation. Where this makes sense, a function must dispatch on both the estimator type and the result type, and the method on the result returns it unchanged, as § *Multiple Dispatch* shows.
   - A user-facing function never needs a result as an argument. A result is an optional shortcut in place of an estimator.
   - § *A function returns a defined type or a plain tuple, not a named tuple* states when a function returns a result, and how the result type is named.
-  - Example: `LowOrderPrior`, `Clusters`, `OptimisationResult`.
+  - Example: `LowOrderPrior`, `Clusters`, `AbstractOptimisationResult`.
 
 ## Type Definitions
 
@@ -415,7 +415,7 @@ correction, and each one names who makes it.
 
 - **`ddof::Integer` where the library makes the correction itself.** The code subtracts the integer
   from the number of observations, `T - ddof`, and refuses a negative one. The members of
-  `NormError` and `EvenMoment` take it.
+  `AbstractNormError` and `EvenMoment` take it.
 - **`corrected::Bool` where `Statistics` or `StatsBase` makes it.** The code passes the flag on, to
   `Statistics.std`, `Statistics.var`, `StatsBase.SimpleCovariance` or `StatsBase.varcorrection`.
   `SimpleVariance`, `StandardDeviationValue` and `VarianceValue` take it. Under observation weights the flag selects a
@@ -616,9 +616,9 @@ two cases, and each case is a method. Split it by dispatch on that type:
   of the field:
 
   ```julia
-  set_sdp_variance_risk!(model, i, r, pr) = set_sdp_variance_risk!(model, i, r, pr, r.ratio_alg)
+  set_sdp_variance_risk!(model, i, r, pr) = set_sdp_variance_risk!(model, i, r, pr, r.ratio_formulation)
   function set_sdp_variance_risk!(model, i, r, pr, ::LinearRatio) ... end
-  function set_sdp_variance_risk!(model, i, r, pr, ratio_alg::RatioFormulation) ... end
+  function set_sdp_variance_risk!(model, i, r, pr, ratio_formulation::AbstractRatioFormulation) ... end
   ```
 
 Prefer the third form, a method that forwards the field as an argument, to a method that bounds a
@@ -631,7 +631,7 @@ type parameter by its position is guarded by a census* states how the census che
 When the type that the condition tests is an extension point, the method for the general case
 takes the abstract type, and the method for the known case takes the concrete type. A user's
 own subtype then reaches the general case, as it did through the branch. Above, a user's own
-`RatioFormulation` implements only `sdp_objective_lift_flag`, which the general method reads.
+`AbstractRatioFormulation` implements only `sdp_objective_lift_flag`, which the general method reads.
 
 The split changes the source, not the compiled code. The compiler knows the type of each
 argument of a method, and it removes the dead arm of a branch on that type. Under `LinearRatio`,
@@ -885,7 +885,7 @@ and every addition:
    `fold_context` that builds `TimeDependentContext` beside a method of another job under the
    same name.
 4. **A template hook is not a second name.** A hook that the `# Interfaces` section names, and
-   that does one step of a driver, is part of the driver: `_optimise` under `optimise`, as
+   that does one step of a driver, is part of the driver: `optimise_once` under `optimise`, as
    `__solve` under `solve` in SciML. A method of the verb that goes around the driver is a
    wrapper.
 5. **A self-forward that drops an ignored argument** becomes one method with an ignored or
@@ -910,7 +910,7 @@ and every addition:
    the positional call as (b) (#2101, #2103). #2110 rules the other edges of the rule:
    - **A build from another type is no rebuild.** A call that copies fields of an estimator, a
      model or a `NamedTuple` into a struct of another type is a conversion, as
-     `SmythBrobyKernel(ce.alg, mu, sd, ce.c1, …)` is.
+     `SmythBrobyKernel(ce.stat, mu, sd, ce.c1, …)` is.
    - **A type with no keyword constructor takes one.** Add the outer keyword constructor of
      § *Constructor Pattern*, as `AssetPanel(; pf, amsk, emsk)` has, and the site goes to
      `rebuild_struct`. Do not keep the site by hand for want of the constructor.
@@ -1240,14 +1240,14 @@ became out of date.
 
 ## Error Handling
 
-- Use the custom exception types, each a subtype of `PortfolioOptimisersError`:
+- Use the custom exception types, each a subtype of `AbstractPortfolioOptimisersError`:
 
   - `IsEmptyError` for empty collections.
   - `IsNothingError` for unexpected `nothing` values.
   - `IsNonFiniteError` for non-finite numbers.
 
 - Use the `Base` exception types for the other two cases. They are not subtypes of
-  `PortfolioOptimisersError`:
+  `AbstractPortfolioOptimisersError`:
 
   - `DimensionMismatch` for size mismatches.
   - `DomainError` for out-of-range values.

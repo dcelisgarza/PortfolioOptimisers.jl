@@ -603,11 +603,11 @@ $(DocStringExtensions.FIELDS)
 
     HighOrderPriorEstimator(;
         pe::Onl{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = EmpiricalPrior(),
-        kte::Option{<:CokurtosisEstimator} = Cokurtosis(;
-            alg = FullMoment()
+        kte::Option{<:AbstractCokurtosisEstimator} = Cokurtosis(;
+            deviation = FullDeviation()
         ),
-        ske::Option{<:CoskewnessEstimator} = Coskewness(;
-            alg = FullMoment()
+        ske::Option{<:AbstractCoskewnessEstimator} = Coskewness(;
+            deviation = FullDeviation()
         ),
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> HighOrderPriorEstimator
@@ -644,54 +644,54 @@ HighOrderPriorEstimator
      pe ┼ EmpiricalPrior
         │           ce ┼ PortfolioOptimisersCovariance
         │              │   ce ┼ Covariance
-        │              │      │    me ┼ SimpleExpectedReturns
-        │              │      │       │   w ┴ nothing
-        │              │      │    ce ┼ GeneralCovariance
-        │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-        │              │      │       │    w ┴ nothing
-        │              │      │   alg ┼ FullMoment()
-        │              │      │     w ┴ nothing
+        │              │      │          me ┼ SimpleExpectedReturns
+        │              │      │             │   w ┴ nothing
+        │              │      │          ce ┼ GeneralCovariance
+        │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+        │              │      │             │    w ┴ nothing
+        │              │      │   deviation ┼ FullDeviation()
+        │              │      │           w ┴ nothing
         │              │   mp ┼ MatrixProcessing
-        │              │      │     pdm ┼ PositiveDefinite
-        │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │              │      │      dn ┼ nothing
-        │              │      │      dt ┼ nothing
-        │              │      │     alg ┼ nothing
-        │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+        │              │      │      pdm ┼ PositiveDefinite
+        │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │              │      │       dn ┼ nothing
+        │              │      │       dt ┼ nothing
+        │              │      │   custom ┼ nothing
+        │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
         │           me ┼ SimpleExpectedReturns
         │              │   w ┴ nothing
         │      horizon ┼ nothing
         │   fill_limit ┼ nothing
         │        x_src ┴ nothing
     kte ┼ Cokurtosis
-        │      me ┼ SimpleExpectedReturns
-        │         │   w ┴ nothing
-        │      mp ┼ MatrixProcessing
-        │         │     pdm ┼ PositiveDefinite
-        │         │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │         │      dn ┼ nothing
-        │         │      dt ┼ nothing
-        │         │     alg ┼ nothing
-        │         │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-        │     alg ┼ FullMoment()
-        │       w ┼ nothing
-        │   cache ┴ nothing
+        │          me ┼ SimpleExpectedReturns
+        │             │   w ┴ nothing
+        │          mp ┼ MatrixProcessing
+        │             │      pdm ┼ PositiveDefinite
+        │             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │             │       dn ┼ nothing
+        │             │       dt ┼ nothing
+        │             │   custom ┼ nothing
+        │             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+        │   deviation ┼ FullDeviation()
+        │           w ┼ nothing
+        │       cache ┴ nothing
     ske ┼ Coskewness
-        │      me ┼ SimpleExpectedReturns
-        │         │   w ┴ nothing
-        │      mp ┼ MatrixProcessing
-        │         │     pdm ┼ PositiveDefinite
-        │         │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │         │      dn ┼ nothing
-        │         │      dt ┼ nothing
-        │         │     alg ┼ nothing
-        │         │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-        │     alg ┼ FullMoment()
-        │       w ┼ nothing
-        │   cache ┴ nothing
+        │          me ┼ SimpleExpectedReturns
+        │             │   w ┴ nothing
+        │          mp ┼ MatrixProcessing
+        │             │      pdm ┼ PositiveDefinite
+        │             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │             │       dn ┼ nothing
+        │             │       dt ┼ nothing
+        │             │   custom ┼ nothing
+        │             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+        │   deviation ┼ FullDeviation()
+        │           w ┼ nothing
+        │       cache ┴ nothing
   x_src ┴ nothing
 ```
 
@@ -701,8 +701,8 @@ HighOrderPriorEstimator
   - [`AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor`](@ref)
   - [`HighOrderPrior`](@ref)
   - [`EmpiricalPrior`](@ref)
-  - [`CokurtosisEstimator`](@ref)
-  - [`CoskewnessEstimator`](@ref)
+  - [`AbstractCokurtosisEstimator`](@ref)
+  - [`AbstractCoskewnessEstimator`](@ref)
   - [`Cokurtosis`](@ref)
   - [`Coskewness`](@ref)
   - [`prior`](@ref)
@@ -732,8 +732,8 @@ HighOrderPriorEstimator
     """
     x_src
     function HighOrderPriorEstimator(pe::Onl{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor},
-                                     kte::Option{<:CokurtosisEstimator},
-                                     ske::Option{<:CoskewnessEstimator},
+                                     kte::Option{<:AbstractCokurtosisEstimator},
+                                     ske::Option{<:AbstractCoskewnessEstimator},
                                      x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :HighOrderPriorEstimator)
         assert_inner_reader(pe, :pe, :HighOrderPriorEstimator)
@@ -744,10 +744,10 @@ HighOrderPriorEstimator
 end
 function HighOrderPriorEstimator(;
                                  pe::Onl{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = EmpiricalPrior(),
-                                 kte::Option{<:CokurtosisEstimator} = Cokurtosis(;
-                                                                                 alg = FullMoment()),
-                                 ske::Option{<:CoskewnessEstimator} = Coskewness(;
-                                                                                 alg = FullMoment()),
+                                 kte::Option{<:AbstractCokurtosisEstimator} = Cokurtosis(;
+                                                                                         deviation = FullDeviation()),
+                                 ske::Option{<:AbstractCoskewnessEstimator} = Coskewness(;
+                                                                                         deviation = FullDeviation()),
                                  x_src::Option{<:AbstractReturnsSource} = nothing)::HighOrderPriorEstimator
     return HighOrderPriorEstimator(pe, kte, ske, x_src)
 end
@@ -1092,7 +1092,7 @@ function scenario_keywords(w::ObsWeights, X::MatNum; kwargs...)
 end
 """
     high_order_rows_message(kte, ske, X::MatNum, pnl::Option{<:AssetPanel};
-                            active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                            amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                             kwargs...) -> Option{String}
 
 Return the first cause that stops the fit of the cokurtosis estimator `kte` or the coskewness estimator `ske` over `X`. Return `nothing` when both can fit `X`.
@@ -1120,10 +1120,10 @@ A [`Cokurtosis`](@ref) and a [`Coskewness`](@ref) fit their mean estimator `me` 
   - [`HighOrderFactorPriorEstimator`](@ref)
 """
 function high_order_rows_message(kte, ske, X::MatNum, pnl::Option{<:AssetPanel};
-                                 active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                                 amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                                  kwargs...)
-    msg = fit_rows_message(kte, X, pnl; active_mask = active_mask)
-    return isnothing(msg) ? fit_rows_message(ske, X, pnl; active_mask = active_mask) : msg
+    msg = fit_rows_message(kte, X, pnl; amsk = amsk)
+    return isnothing(msg) ? fit_rows_message(ske, X, pnl; amsk = amsk) : msg
 end
 """
     high_order_no_asset_prior(name::AbstractString, msg::AbstractString, id,
@@ -1406,7 +1406,7 @@ Fold observations into a [`HighOrderPriorEstimator`](@ref), and pass them to its
 
 The estimator keeps no buffer. It builds `HighOrderPrior(; pr = pr, ...)` around the result of its embedded prior. The rows that `prior(pe)` with no data needs are the rows that the embedded prior holds. A buffer in this estimator is a second copy of the sample.
 
-The estimator always passes the fold to `pe.pe`, because that member holds the rows. An embedded prior that cannot fold refuses here, and names the wrapper that gives it a buffer. This refusal is correct, because the estimator has no rows of its own to give it. The factor observations go with the rows, as the batch verb passes `F` to the embedded prior. The tree of the embedded prior decides what to do with them. `pe.kte` and `pe.ske` go through [`fold_comoment`](@ref), which changes no array of the two members. `pe` keeps its values when a part of the step throws. `prior(pe)` with no data has rows for them, and it refits a co-moment that did not fold. So `HighOrderPriorEstimator(; ske = Coskewness(; alg = SemiMoment()))` needs no wrapper, and it keeps one copy of the sample.
+The estimator always passes the fold to `pe.pe`, because that member holds the rows. An embedded prior that cannot fold refuses here, and names the wrapper that gives it a buffer. This refusal is correct, because the estimator has no rows of its own to give it. The factor observations go with the rows, as the batch verb passes `F` to the embedded prior. The tree of the embedded prior decides what to do with them. `pe.kte` and `pe.ske` go through [`fold_comoment`](@ref), which changes no array of the two members. `pe` keeps its values when a part of the step throws. `prior(pe)` with no data has rows for them, and it refits a co-moment that did not fold. So `HighOrderPriorEstimator(; ske = Coskewness(; deviation = DownsideDeviation()))` needs no wrapper, and it keeps one copy of the sample.
 
 # Algorithm
 
@@ -1504,8 +1504,8 @@ function fold_comoment(est, state::SampleBufferState, X; kwargs...)
     return folds_comoment(est, state) ? fold_spare(est, nothing, X; kwargs...) : est
 end
 """
-    comoment_step(x::VecNum; active_mask = nothing, kwargs...) -> Tuple{VecNum, NamedTuple}
-    comoment_step(X::MatNum; dims::Int = 1, active_mask = nothing, gaps = nothing, kwargs...)
+    comoment_step(x::VecNum; amsk = nothing, kwargs...) -> Tuple{VecNum, NamedTuple}
+    comoment_step(X::MatNum; dims::Int = 1, amsk = nothing, gaps = nothing, kwargs...)
         -> Tuple{MatNum, NamedTuple}
 
 Give the observations and the keywords that the co-moments of a [`HighOrderPriorEstimator`](@ref) fold at a matrix step.
@@ -1521,7 +1521,7 @@ The embedded prior records the implied volatilities, the estimation mask and the
 
   - `x`, `X`: The observations of the step.
   - `dims`: The dimension of `X` that holds the observations.
-  - `active_mask`: The active mask of the observations, or `nothing`.
+  - `amsk`: The active mask of the observations, or `nothing`.
   - `gaps`: One mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`.
   - `kwargs...`: The other keywords of the step, which only the embedded prior reads.
 
@@ -1535,15 +1535,15 @@ The embedded prior records the implied volatilities, the estimation mask and the
   - [`fold_comoment`](@ref)
   - [`shared_series_member_rows`](@ref)
 """
-function comoment_step(x::VecNum; active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+function comoment_step(x::VecNum; amsk::Option{<:AbstractVector{<:Bool}} = nothing,
                        kwargs...)
-    return x, isnothing(active_mask) ? (;) : (; active_mask = active_mask)
+    return x, isnothing(amsk) ? (;) : (; amsk = amsk)
 end
 function comoment_step(X::MatNum; dims::Int = 1,
-                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                       amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                        gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...)
-    X, A = dims_oriented(dims, X, active_mask)
-    kw = isnothing(A) ? (;) : (; active_mask = A)
+    X, A = dims_oriented(dims, X, amsk)
+    kw = isnothing(A) ? (;) : (; amsk = A)
     return shared_series_member_rows(X, gaps; dims = 1, kw...)
 end
 """

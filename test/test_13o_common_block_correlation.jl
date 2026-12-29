@@ -27,7 +27,7 @@ end
 function cbc_block(bcor; ce = Covariance(; cvg = CoveragePolicy()), pdm = nothing,
                    weak = nothing)
     return BlockDiagonalCovariance(; ce = ce, links = nothing, bcor = bcor, pdm = pdm,
-                                   weak = weak)
+                                   min_group_cor = weak)
 end
 # A covariance estimator that counts its fits.
 struct CBCCounted <: CBC.AbstractCovarianceEstimator
@@ -93,7 +93,7 @@ end
                       ce = Covariance())
         @test_throws DomainError cov(c, X; groups = g)
     end
-    # The check of `weak` reads the measured correlations. The pair (2, 3) has 0.08, and the mean
+    # The check of `min_group_cor` reads the measured correlations. The pair (2, 3) has 0.08, and the mean
     # is above the limit. A stated number below the limit is no evidence.
     c = cbc_block(CommonCorrelation(; bcor = rows); ce = Covariance(), weak = 0.2)
     @test_logs (:warn, r"below 0.2: 1\.") cov(c, X; groups = g)
@@ -183,9 +183,9 @@ end
     for bcor in (PairwiseRows(), JointRows(), nothing), rho in (MeanValue(), 0.4),
         g in (nothing, [0, 0, 0, 0, 3, 3, 3])
 
-        ce = BlockDiagonalCovariance(; bcor = bcor, pdm = nothing, weak = nothing,
+        ce = BlockDiagonalCovariance(; bcor = bcor, pdm = nothing, min_group_cor = nothing,
                                      ce = Covariance(; cvg = CoveragePolicy()))
-        c = BlockDiagonalCovariance(; ce = ce.ce, pdm = nothing, weak = nothing,
+        c = BlockDiagonalCovariance(; ce = ce.ce, pdm = nothing, min_group_cor = nothing,
                                     bcor = CommonCorrelation(; measure = rho, bcor = bcor))
         b = covariance_blocks(ce, X; groups = g)
         @test covariance_blocks(c, X; groups = g) == b
@@ -232,15 +232,16 @@ end
         @test gap(S[1, 2])
         a = (S[1, 3] / sqrt(S[1, 1] * S[3, 3]) + S[2, 3] / sqrt(S[2, 2] * S[3, 3])) / 2
         @test a > 0.4
-        # The check of `weak` does not read the pair.
+        # The check of `min_group_cor` does not read the pair.
         b = cbc_block(c; ce = ce, weak = 0.2)
         @test_logs @test cbc_off(cor(b, Z; groups = g)) ≈ fill(a, 3)
         # Alone in its block, the pair has the entry of the estimator, and `NaN` counts as zero.
-        # The estimate holds the zero, so the check of `weak` names the group.
+        # The estimate holds the zero, so the check of `min_group_cor` names the group.
         S = @test_logs (:warn, r"below 0.2: 1\.") cov(b, Z; groups = [1, 1, 0])
         @test iszero(S[1, 2])
         # The links are those of the entries.
-        links(bcor) = BlockDiagonalCovariance(; ce = ce, bcor = bcor, weak = nothing)
+        links(bcor) = BlockDiagonalCovariance(; ce = ce, bcor = bcor,
+                                              min_group_cor = nothing)
         @test covariance_blocks(links(c), Z) == covariance_blocks(links(nothing), Z)
     end
     # Asset 2 has one value over the rows that it shares with asset 1.
@@ -265,7 +266,8 @@ end
         b = cbc_block(CommonCorrelation(; bcor = bcor); ce = CBCGap(), weak = 0.2)
         @test_logs @test cbc_off(cor(b, X; groups = g)) ≈ fill(a, 3)
         # A stated number has the links of the rule that measures.
-        links(v) = BlockDiagonalCovariance(; ce = CBCGap(), bcor = v, weak = nothing)
+        links(v) = BlockDiagonalCovariance(; ce = CBCGap(), bcor = v,
+                                           min_group_cor = nothing)
         @test covariance_blocks(links(CommonCorrelation(; measure = 0.4, bcor = bcor)),
                                 X) == covariance_blocks(links(bcor), X)
     end

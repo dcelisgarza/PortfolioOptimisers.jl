@@ -15,7 +15,7 @@ PortfolioOptimisers.partial_fit!(opt::OnlinePortfolioSelection{<:Any, <:Any, <:A
 factory(opt::OnlinePortfolioSelection, w::VecNum)
 PortfolioOptimisers.port_opt_view(opt::OnlinePortfolioSelection, i, args...)
 Online(::OnlinePortfolioSelection, args...)
-_optimise(opt::OnlinePortfolioSelection, rd::ReturnsResult; dims::Int = 1, kwargs...)
+optimise_once(opt::OnlinePortfolioSelection, rd::ReturnsResult; dims::Int = 1, kwargs...)
 PortfolioOptimisers.rows_needed(opt::OnlinePortfolioSelection)
 PortfolioOptimisers.needs_previous_weights(opt::OnlinePortfolioSelection)
 PortfolioOptimisers.relative_mask

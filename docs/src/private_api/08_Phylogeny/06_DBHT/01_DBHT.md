@@ -1,11 +1,11 @@
 ```@meta
-Description = "DBHT, private API of PortfolioOptimisers.jl: DBHTRootMethod."
+Description = "DBHT, private API of PortfolioOptimisers.jl: AbstractDBHTRootMethod."
 ```
 
 # DBHT: private API
 
 ```@docs
-DBHTRootMethod
+AbstractDBHTRootMethod
 ```
 
 ## References

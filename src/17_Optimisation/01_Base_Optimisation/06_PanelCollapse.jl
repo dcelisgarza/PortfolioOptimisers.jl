@@ -20,20 +20,20 @@ The fee of a result is on the universe that the fit solved, and `res.w` is on th
 
   - [`calc_net_returns`](@ref)
   - [`result_investable_view`](@ref)
-  - [`OptimisationResult`](@ref)
+  - [`AbstractOptimisationResult`](@ref)
   - [`Fees`](@ref)
 """
-function extract_fees(res::OptimisationResult, fees::Option{<:Fees} = nothing)
+function extract_fees(res::AbstractOptimisationResult, fees::Option{<:Fees} = nothing)
     if isnothing(fees) && hasproperty(res, :fees)
         fees = res.fees
     end
     return fees
 end
 """
-    calc_net_returns(res::OptimisationResult, X::MatNum, fees = nothing, wd = nothing, obs = nothing)
-    calc_net_returns(res::OptimisationResult, pr::Pr_RR, fees = nothing, wd = nothing, obs = nothing)
+    calc_net_returns(res::AbstractOptimisationResult, X::MatNum, fees = nothing, wd = nothing, obs = nothing)
+    calc_net_returns(res::AbstractOptimisationResult, pr::Pr_RR, fees = nothing, wd = nothing, obs = nothing)
 
-Computes the net returns of the weights of an [`OptimisationResult`](@ref).
+Computes the net returns of the weights of an [`AbstractOptimisationResult`](@ref).
 
 The weights, the returns and the fee meet on the investable universe of `res`, through [`result_investable_view`](@ref). `res.w` is on the universe of the caller, and `res.fees` is on the universe that the fit solved. So the function views the weights and a matrix `X` of the caller at the Investable Mask of the result. A `fees` of the caller goes through [`investable_fees_view`](@ref), as a fee does at the fit. A `fees` of the caller has priority over `res.fees`.
 
@@ -50,18 +50,18 @@ The argument `wd` is the Weight Drift of the window. With `nothing`, the window 
 
   - [`calc_net_returns`](@ref)
   - [`result_investable_view`](@ref)
-  - [`OptimisationResult`](@ref)
+  - [`AbstractOptimisationResult`](@ref)
   - [`Pr_RR`](@ref)
   - [`AbstractWeightDrift`](@ref)
   - [`SelfFinancingDrift`](@ref)
 """
-function calc_net_returns(res::OptimisationResult, X::MatNum,
+function calc_net_returns(res::AbstractOptimisationResult, X::MatNum,
                           fees::Option{<:Fees} = nothing,
                           wd::Option{<:AbstractWeightDrift} = nothing, obs = nothing)
     _, w, X, fees = result_investable_view(res, X, fees)
     return calc_net_returns(w, X, fees, wd, obs)
 end
-function calc_net_returns(res::OptimisationResult, pr::Pr_RR,
+function calc_net_returns(res::AbstractOptimisationResult, pr::Pr_RR,
                           fees::Option{<:Fees} = nothing,
                           wd::Option{<:AbstractWeightDrift} = nothing, obs = nothing)
     # `pr` is paired whole, so the result's own prior handed back is known by

@@ -833,7 +833,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the keywords of a moment call with the observations of each matrix along the rows.
 
-A wrapper that orients the returns matrix with [`dims_oriented`](@ref) calls its inner estimator with `dims = 1`. The keywords that have the axes of the returns matrix must then turn with it. They are the two universe masks `active_mask` and `estimation_mask`, the implied volatilities `iv`, and the `mean`. The codes `groups` of the Known Groups turn too when they are a matrix.
+A wrapper that orients the returns matrix with [`dims_oriented`](@ref) calls its inner estimator with `dims = 1`. The keywords that have the axes of the returns matrix must then turn with it. They are the two universe masks `amsk` and `emsk`, the implied volatilities `iv`, and the `mean`. The codes `groups` of the Known Groups turn too when they are a matrix.
 
 The observed series `E` of a [`CrossSectionalFactorPrior`](@ref) turn too. An inner estimator gives its keywords to its expected returns estimator, and a [`PriorExpectedReturns`](@ref) gives them to its prior. Without this step the inner estimator reads the keywords with their axes swapped.
 
@@ -841,7 +841,7 @@ The observed series `E` of a [`CrossSectionalFactorPrior`](@ref) turn too. An in
 
  1. Check `dims` with [`assert_dims`](@ref).
  2. Return the keywords unchanged when `dims` is `1`.
- 3. When `dims` is `2`, take the `transpose` of each matrix among `active_mask`, `estimation_mask`, `iv`, `groups` and `E`. Write the `mean` as one row with [`dims_oriented_mean`](@ref). Every other keyword passes through unchanged.
+ 3. When `dims` is `2`, take the `transpose` of each matrix among `amsk`, `emsk`, `iv`, `groups` and `E`. Write the `mean` as one row with [`dims_oriented_mean`](@ref). Every other keyword passes through unchanged.
 
 # Arguments
 
@@ -869,7 +869,7 @@ function dims_oriented_keywords(dims::Integer; kwargs...)
         return kw
     end
     # The names are in the type of `kw`, so the compiler knows which keywords turn.
-    names = filter(in((:active_mask, :estimation_mask, :iv, :groups, :E)), keys(kw))
+    names = filter(in((:amsk, :emsk, :iv, :groups, :E)), keys(kw))
     turned = map(x -> isa(x, AbstractMatrix) ? transpose(x) : x, kw[names])
     centre = map(x -> dims_oriented_mean(dims, x), kw[filter(==(:mean), keys(kw))])
     return merge(kw, turned, centre)

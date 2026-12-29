@@ -102,7 +102,7 @@ $(DocStringExtensions.FIELDS)
         sigma::MatNum,
         d2::VecNum,
         w::VecNum,
-        outlier::AbstractVector{Bool},
+        outliers::AbstractVector{Bool},
         intensity::Option{<:Number} = nothing,
         hyperplane::Option{<:ExactFitHyperplane} = nothing
     ) -> RobustCovarianceResult
@@ -112,16 +112,16 @@ Keywords correspond to the struct's fields. The positional constructor takes `hy
 ## Validation
 
   - `sigma` is square, and its size is the length of `mu`.
-  - `d2`, `w` and `outlier` have one length, the number of observations.
+  - `d2`, `w` and `outliers` have one length, the number of observations.
   - The `normal` of `hyperplane` has one row for each entry of `mu`.
 
 # Examples
 
 ```jldoctest
 julia> r = RobustCovarianceResult(; mu = [0.0, 0.0], sigma = [1.0 0.0; 0.0 1.0], d2 = [0.5, 9.0],
-                                  w = [1.0, 0.0], outlier = BitVector([0, 1]));
+                                  w = [1.0, 0.0], outliers = BitVector([0, 1]));
 
-julia> r.outlier
+julia> r.outliers
 2-element BitVector:
  0
  1
@@ -154,7 +154,7 @@ julia> r.outlier
     """
     $(field_dict[:rob_outlier])
     """
-    outlier
+    outliers
     """
     $(field_dict[:rob_rho])
     """
@@ -164,25 +164,25 @@ julia> r.outlier
     """
     hyperplane
     function RobustCovarianceResult(mu::VecNum, sigma::MatNum, d2::VecNum, w::VecNum,
-                                    outlier::AbstractVector{Bool},
+                                    outliers::AbstractVector{Bool},
                                     intensity::Option{<:Number},
                                     hyperplane::Option{<:ExactFitHyperplane} = nothing)
         @argcheck(size(sigma) == (length(mu), length(mu)),
                   DimensionMismatch("sigma must be square, with the size of mu. Got size(sigma) => $(size(sigma)) and length(mu) => $(length(mu))"))
-        @argcheck(length(d2) == length(w) == length(outlier),
-                  DimensionMismatch("d2, w and outlier must have one length. Got $(length(d2)), $(length(w)) and $(length(outlier))"))
+        @argcheck(length(d2) == length(w) == length(outliers),
+                  DimensionMismatch("d2, w and outliers must have one length. Got $(length(d2)), $(length(w)) and $(length(outliers))"))
         @argcheck(isnothing(hyperplane) || size(hyperplane.normal, 1) == length(mu),
                   DimensionMismatch("the normal of hyperplane must have one row for each entry of mu. Got size(hyperplane.normal, 1) => $(size(hyperplane.normal, 1)) and length(mu) => $(length(mu))"))
-        return new{typeof(mu), typeof(sigma), typeof(d2), typeof(w), typeof(outlier),
-                   typeof(intensity), typeof(hyperplane)}(mu, sigma, d2, w, outlier,
+        return new{typeof(mu), typeof(sigma), typeof(d2), typeof(w), typeof(outliers),
+                   typeof(intensity), typeof(hyperplane)}(mu, sigma, d2, w, outliers,
                                                           intensity, hyperplane)
     end
 end
 function RobustCovarianceResult(; mu::VecNum, sigma::MatNum, d2::VecNum, w::VecNum,
-                                outlier::AbstractVector{Bool},
+                                outliers::AbstractVector{Bool},
                                 intensity::Option{<:Number} = nothing,
                                 hyperplane::Option{<:ExactFitHyperplane} = nothing)::RobustCovarianceResult
-    return RobustCovarianceResult(mu, sigma, d2, w, outlier, intensity, hyperplane)
+    return RobustCovarianceResult(mu, sigma, d2, w, outliers, intensity, hyperplane)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -321,7 +321,7 @@ end
     robust_fit_keywords(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
                                   CorrelationCovariance, GeodesicShrinkageCovariance,
                                   ImpliedVolatility, WindowedCovariance}) -> NamedTuple
-    robust_fit_keywords(ce::Union{RankCovarianceEstimator, GerberCovariance,
+    robust_fit_keywords(ce::Union{AbstractRankCovarianceEstimator, GerberCovariance,
                                   SmythBrobyCovariance, GerberIQCovariance,
                                   LowerTailDependenceCovariance,
                                   MutualInformationCovariance}) -> NamedTuple
@@ -403,7 +403,7 @@ function robust_fit_keywords(ce::Union{GeneralCovariance, PortfolioOptimisersCov
                                        ImpliedVolatility, WindowedCovariance})
     return robust_fit_keywords(ce.ce)
 end
-function robust_fit_keywords(ce::Union{RankCovarianceEstimator, GerberCovariance,
+function robust_fit_keywords(ce::Union{AbstractRankCovarianceEstimator, GerberCovariance,
                                        SmythBrobyCovariance, GerberIQCovariance,
                                        LowerTailDependenceCovariance,
                                        MutualInformationCovariance})
@@ -479,7 +479,7 @@ end
 
 Returns the fixed centre of a robust fit, or `nothing` for a joint location.
 
-The `mean` keyword wins over `me`, as for [`Covariance`](@ref). With neither, the fit estimates its own location. A number as `mean` is the centre of each asset, as `StatsBase` reads it. The [`SemiMoment`](@ref) arm of a [`Covariance`](@ref) passes its inner estimator the centre zero in that form.
+The `mean` keyword wins over `me`, as for [`Covariance`](@ref). With neither, the fit estimates its own location. A number as `mean` is the centre of each asset, as `StatsBase` reads it. The [`DownsideDeviation`](@ref) arm of a [`Covariance`](@ref) passes its inner estimator the centre zero in that form.
 
 A centre that is not finite has no fit. A `mean` keyword can hold a `NaN` entry, and so can the answer of an expected returns estimator. Such a centre is a value of the window, so the method raises a [`SingularFitError`](@ref), and a prior falls back on it. Observation weights with no entry above zero over the window raise the [`SingularFitError`](@ref) of [`fit_observation_weights`](@ref) before the centre.
 
@@ -542,7 +542,7 @@ An expected returns estimator of your own answers `false` with no method. One wh
 
 The method that Julia selects is the algorithm.
 
- 1. On a [`SimpleExpectedReturns`](@ref) with no [`CoveragePolicy`](@ref) and no weights, a `StatsBase.AbstractWeights` or a [`DynamicAbstractWeights`](@ref), return `true`. A dynamic weight gives its weights only at the fit. A weighted mean divides by the sum of its weights. It is thus an affine combination of the observations when it is finite. A policy centres each asset on its own observations and answers `false`.
+ 1. On a [`SimpleExpectedReturns`](@ref) with no [`CoveragePolicy`](@ref) and no weights, a `StatsBase.AbstractWeights` or an [`AbstractDynamicWeights`](@ref), return `true`. A dynamic weight gives its weights only at the fit. A weighted mean divides by the sum of its weights. It is thus an affine combination of the observations when it is finite. A policy centres each asset on its own observations and answers `false`.
  2. On a [`RobustExpectedReturns`](@ref) of a [`MinimumCovarianceDeterminant`](@ref) or of an [`SCovariance`](@ref), return `true` when the estimator fits its own location. The MCD location is a mean of the observations that it keeps. The search of the S estimate keeps only a start that takes an I-step. Each I-step makes the location a mean with the weights of the rho function, see [`s_isteps`](@ref). Otherwise, return the answer of its field `me`, which fixes the location.
  3. On a [`RobustExpectedReturns`](@ref) of an [`MMCovariance`](@ref), return the answer for its S estimate. The M-step starts at the S location, and each step is a mean with the bisquare weights, or keeps a fixed centre.
  4. On a [`RobustExpectedReturns`](@ref) of a [`TylerCovariance`](@ref) with no `me`, return `true` when the fit keeps its joint location, see [`keeps_joint_location`](@ref). The weights `w` do not matter, because each fixed-point iteration is a weighted mean of the observations, whether the weights are static or dynamic. Under [`FixPilotCentre`](@ref), the location can be the pilot centre, a coordinatewise median. With a `me`, return the answer of `me`.
@@ -651,7 +651,7 @@ end
 
 """
     fixed_centre_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel},
-                              active_mask::Option{<:AbstractMatrix{<:Bool}}, off_hull::Bool)
+                              amsk::Option{<:AbstractMatrix{<:Bool}}, off_hull::Bool)
         -> Option{String}
 
 Return the cause of [`fit_rows_message`](@ref) for an estimator that its caller fits with a `mean` keyword, and `nothing` when no limit stops that fit.
@@ -660,12 +660,12 @@ Two callers fit an estimator with the `mean` keyword at a centre of their own. T
 
 A fixed centre off the affine hull of the observations lowers the row limit of [`MinimumCovarianceDeterminant`](@ref) and of [`SCovariance`](@ref), and the intensity bound of [`TylerCovariance`](@ref). The method of each of these reads its limit with a fixed centre and with `off_hull`, and skips the field `me`. The flag `off_hull` is the answer of [`centre_off_hull`](@ref) for the centre of the caller. The method of [`MMCovariance`](@ref) reads the limit of its S estimate. [`GeneralCovariance`](@ref), [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref), [`GraphicalLassoCovariance`](@ref) and [`BlockDiagonalCovariance`](@ref) pass the `mean` keyword to their estimator `ce`, so their methods read the limit of `ce`. Each other estimator gives its cause of [`fit_rows_message`](@ref).
 
-A [`Covariance`](@ref) inside a caller fits its estimator `ce` at the centre of the caller. That centre wins over its `me`. The fit reads `ce` with the weights `w`, see [`library_covariance_estimator`](@ref). Under [`FullMoment`](@ref) the method reads the limit of `ce` with `off_hull`. Under [`SemiMoment`](@ref) the centre zero of the clipped returns can lie off their hull, so the method passes `off_hull = true`.
+A [`Covariance`](@ref) inside a caller fits its estimator `ce` at the centre of the caller. That centre wins over its `me`. The fit reads `ce` with the weights `w`, see [`library_covariance_estimator`](@ref). Under [`FullDeviation`](@ref) the method reads the limit of `ce` with `off_hull`. Under [`DownsideDeviation`](@ref) the centre zero of the clipped returns can lie off their hull, so the method passes `off_hull = true`.
 
 # Arguments
 
   - `est`: The estimator.
-  - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `X`, `pnl`, `amsk`: As in [`fit_rows_message`](@ref).
   - `off_hull`: Whether the centre of the caller can lie off the affine hull of the observations.
 
 # Returns
@@ -681,8 +681,8 @@ A [`Covariance`](@ref) inside a caller fits its estimator `ce` at the centre of 
   - [`assert_centre_rows`](@ref)
 """
 function fixed_centre_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel},
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}}, ::Bool)
-    return fit_rows_message(est, X, pnl; active_mask = active_mask)
+                                   amsk::Option{<:AbstractMatrix{<:Bool}}, ::Bool)
+    return fit_rows_message(est, X, pnl; amsk = amsk)
 end
 """
     assert_centre_rows(ce::AbstractRobustCovarianceEstimator, X::MatNum, dims::Int,
@@ -692,7 +692,7 @@ end
                                  ThresholdedCovariance, GraphicalLassoCovariance,
                                  BlockDiagonalCovariance},
                        X::MatNum, dims::Int, off_hull::Bool)
-    assert_centre_rows(ce::Covariance{<:Any, <:Any, <:FullMoment}, X::MatNum, dims::Int,
+    assert_centre_rows(ce::Covariance{<:Any, <:Any, <:FullDeviation}, X::MatNum, dims::Int,
                        off_hull::Bool)
     assert_centre_rows(ce, X::MatNum, dims::Int, off_hull::Bool)
 
@@ -707,7 +707,7 @@ The default sample mean lies in the hull. When the centre of `me` lies in the hu
 The method that Julia selects is the algorithm.
 
  1. On an [`AbstractRobustCovarianceEstimator`](@ref) about a centre in the hull, raise the cause of [`fixed_centre_rows_message`](@ref) as a `DomainError`. About a centre off the hull, the fit reads the same limit, so the method checks nothing.
- 2. On a [`GeneralCovariance`](@ref), a [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`ThresholdedCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) or a [`BlockDiagonalCovariance`](@ref), check `ce`. Each of them passes the `mean` keyword to it. A [`Covariance`](@ref) of [`FullMoment`](@ref) does the same, and the `mean` keyword wins over its `me`. Its fit reads `ce` with the weights `w`, see [`library_covariance_estimator`](@ref). A [`Covariance`](@ref) of [`SemiMoment`](@ref) fits `ce` at the centre zero, which can lie off the hull, so step 3 holds for it.
+ 2. On a [`GeneralCovariance`](@ref), a [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`ThresholdedCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) or a [`BlockDiagonalCovariance`](@ref), check `ce`. Each of them passes the `mean` keyword to it. A [`Covariance`](@ref) of [`FullDeviation`](@ref) does the same, and the `mean` keyword wins over its `me`. Its fit reads `ce` with the weights `w`, see [`library_covariance_estimator`](@ref). A [`Covariance`](@ref) of [`DownsideDeviation`](@ref) fits `ce` at the centre zero, which can lie off the hull, so step 3 holds for it.
  3. On every other estimator, check nothing. The compiler removes the call.
 
 # Arguments
@@ -744,7 +744,7 @@ function assert_centre_rows(ce::Union{GeneralCovariance, PortfolioOptimisersCova
                             X::MatNum, dims::Int, off_hull::Bool)
     return assert_centre_rows(ce.ce, X, dims, off_hull)
 end
-function assert_centre_rows(ce::Covariance{<:Any, <:Any, <:FullMoment}, X::MatNum,
+function assert_centre_rows(ce::Covariance{<:Any, <:Any, <:FullDeviation}, X::MatNum,
                             dims::Int, off_hull::Bool)
     return assert_centre_rows(library_covariance_estimator(ce.ce, ce.w), X, dims, off_hull)
 end
@@ -752,12 +752,12 @@ function assert_centre_rows(::Any, ::MatNum, ::Int, ::Bool)
     return nothing
 end
 """
-    covariance_centre_off_hull(ce::Covariance{<:Any, <:Any, <:FullMoment}, mean) -> Bool
+    covariance_centre_off_hull(ce::Covariance{<:Any, <:Any, <:FullDeviation}, mean) -> Bool
     covariance_centre_off_hull(ce::Covariance, mean) -> Bool
 
 Answer whether the centre at which a [`Covariance`](@ref) fits its inner estimator can lie off the affine hull of the observations.
 
-[`coverage_covariance`](@ref) passes the inner estimator the centre of [`covariance_centre_and_estimator`](@ref) as the `mean` keyword. Under [`FullMoment`](@ref) that centre is the `mean` of the caller, or the mean of `me` with the weights `w`, which replace the weights of `me`. It lies in the hull when the caller gives no `mean`, and `me` answers `true` to [`centre_in_affine_hull`](@ref). A mean with weights `w`, static or dynamic, divides by their sum. It is thus an affine combination of the observations when it is finite. Under [`SemiMoment`](@ref) the inner estimator fits the clipped returns at the centre zero, so the method of every other moment algorithm answers `true`.
+[`coverage_covariance`](@ref) passes the inner estimator the centre of [`covariance_centre_and_estimator`](@ref) as the `mean` keyword. Under [`FullDeviation`](@ref) that centre is the `mean` of the caller, or the mean of `me` with the weights `w`, which replace the weights of `me`. It lies in the hull when the caller gives no `mean`, and `me` answers `true` to [`centre_in_affine_hull`](@ref). A mean with weights `w`, static or dynamic, divides by their sum. It is thus an affine combination of the observations when it is finite. Under [`DownsideDeviation`](@ref) the inner estimator fits the clipped returns at the centre zero, so the method of every other moment algorithm answers `true`.
 
 The answer reads the types alone, so the compiler folds it.
 
@@ -776,7 +776,7 @@ The answer reads the types alone, so the compiler folds it.
   - [`centre_off_hull`](@ref)
   - [`assert_centre_rows`](@ref)
 """
-function covariance_centre_off_hull(ce::Covariance{<:Any, <:Any, <:FullMoment}, mean)
+function covariance_centre_off_hull(ce::Covariance{<:Any, <:Any, <:FullDeviation}, mean)
     return !(isnothing(mean) && centre_in_affine_hull(ce.me))
 end
 function covariance_centre_off_hull(::Covariance, ::Any)
@@ -787,12 +787,12 @@ end
 # (#2672). The weights `w` replace those of `me` and `ce`, as in the fit, see
 # `weighted_centre` and `library_covariance_estimator`. `fit_rows_message` documents every method.
 function fit_rows_message(ce::Covariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
-                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+                          amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     me = isnothing(ce.w) ? ce.me : factory(ce.me, ce.w)
-    msg = fit_rows_message(me, X, pnl; active_mask = active_mask)
+    msg = fit_rows_message(me, X, pnl; amsk = amsk)
     return if isnothing(msg)
-        fixed_centre_rows_message(library_covariance_estimator(ce.ce, ce.w), X, pnl,
-                                  active_mask, covariance_centre_off_hull(ce, nothing))
+        fixed_centre_rows_message(library_covariance_estimator(ce.ce, ce.w), X, pnl, amsk,
+                                  covariance_centre_off_hull(ce, nothing))
     else
         msg
     end
@@ -804,24 +804,22 @@ function fixed_centre_rows_message(ce::Union{GeneralCovariance,
                                              CorrelationCovariance,
                                              GeodesicShrinkageCovariance}, X::MatNum,
                                    pnl::Option{<:AssetPanel},
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
-                                   off_hull::Bool)
-    return fixed_centre_rows_message(ce.ce, X, pnl, active_mask, off_hull)
+                                   amsk::Option{<:AbstractMatrix{<:Bool}}, off_hull::Bool)
+    return fixed_centre_rows_message(ce.ce, X, pnl, amsk, off_hull)
 end
 # The `mean` keyword wins over `me`, so a `Covariance` that a caller fits at a centre fits its
-# inner estimator at that centre under `FullMoment`, and at zero under `SemiMoment`, a centre
+# inner estimator at that centre under `FullDeviation`, and at zero under `DownsideDeviation`, a centre
 # off the hull of the clipped returns (#2672). `fixed_centre_rows_message` documents every method.
-function fixed_centre_rows_message(ce::Covariance{<:Any, <:Any, <:FullMoment}, X::MatNum,
+function fixed_centre_rows_message(ce::Covariance{<:Any, <:Any, <:FullDeviation}, X::MatNum,
                                    pnl::Option{<:AssetPanel},
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
-                                   off_hull::Bool)
+                                   amsk::Option{<:AbstractMatrix{<:Bool}}, off_hull::Bool)
     return fixed_centre_rows_message(library_covariance_estimator(ce.ce, ce.w), X, pnl,
-                                     active_mask, off_hull)
+                                     amsk, off_hull)
 end
 function fixed_centre_rows_message(ce::Covariance, X::MatNum, pnl::Option{<:AssetPanel},
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}}, ::Bool)
+                                   amsk::Option{<:AbstractMatrix{<:Bool}}, ::Bool)
     return fixed_centre_rows_message(library_covariance_estimator(ce.ce, ce.w), X, pnl,
-                                     active_mask, true)
+                                     amsk, true)
 end
 """
     needs_general_position(est::AbstractRobustCovarianceEstimator) -> Bool

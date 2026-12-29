@@ -8,12 +8,12 @@ For a leaf optimiser the answer is derived entirely from its family supertype �
 type its constraint builders already dispatch on — so it cannot drift from what the optimiser
 actually accepts:
 
-  - risk-taking JuMP optimisers ([`RiskJuMPOptimisationEstimator`](@ref): `MeanRisk`,
-    `NearOptimalCentering`, `FactorRiskContribution`, `RiskBudgeting`) accept
-    [`RiskMeasure`](@ref);
-  - clustering optimisers ([`ClusteringOptimisationEstimator`](@ref): `HierarchicalRiskParity`,
+  - risk-taking JuMP optimisers ([`AbstractRiskJuMPOptimisationEstimator`](@ref): `MeanRisk`,
+    `NearOptimalCentring`, `FactorRiskContribution`, `RiskBudgeting`) accept
+    [`AbstractRiskMeasure`](@ref);
+  - clustering optimisers ([`AbstractClusteringOptimisationEstimator`](@ref): `HierarchicalRiskParity`,
     `HierarchicalEqualRiskContribution`, `SchurComplementHierarchicalRiskParity`) accept
-    [`OptimisationRiskMeasure`](@ref) (i.e. `RiskMeasure` ∪ `HierarchicalRiskMeasure`);
+    [`AbstractOptimisationRiskMeasure`](@ref) (i.e. `AbstractRiskMeasure` ∪ `AbstractHierarchicalRiskMeasure`);
   - every other leaf optimiser (naive, finite allocation) accepts no risk measure and returns
     `Union{}`.
 
@@ -37,8 +37,12 @@ and conservatively `Union{}` where a field's concrete children are erased to an 
 """
 function supported_risk_measures end
 supported_risk_measures(::Type{<:AbstractOptimisationEstimator}) = Union{}
-supported_risk_measures(::Type{<:RiskJuMPOptimisationEstimator}) = RiskMeasure
-supported_risk_measures(::Type{<:ClusteringOptimisationEstimator}) = OptimisationRiskMeasure
+function supported_risk_measures(::Type{<:AbstractRiskJuMPOptimisationEstimator})
+    return AbstractRiskMeasure
+end
+function supported_risk_measures(::Type{<:AbstractClusteringOptimisationEstimator})
+    return AbstractOptimisationRiskMeasure
+end
 function supported_risk_measures(opt::AbstractOptimisationEstimator)
     return supported_risk_measures(typeof(opt))
 end

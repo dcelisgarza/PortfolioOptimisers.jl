@@ -221,12 +221,12 @@ fr_bl = optimise(MeanRisk(; obj = MinimumRisk(),
                                                                                                     lb = Frontier(;
                                                                                                                   N = 20))))))
 
-plot_measures(fr_eq.w, pr_eq; x = Variance(), y = ExpectedReturn(; rt = fr_eq.ret),
+plot_measures(fr_eq.w, pr_eq; x = Variance(), y = ExpectedReturn(; ret = fr_eq.ret),
               title = "Efficient frontier: equilibrium prior", xlabel = "Variance",
               ylabel = "Expected return")
 
 # The frontier under the Black-Litterman posterior.
-plot_measures(fr_bl.w, pr_abs; x = Variance(), y = ExpectedReturn(; rt = fr_bl.ret),
+plot_measures(fr_bl.w, pr_abs; x = Variance(), y = ExpectedReturn(; ret = fr_bl.ret),
               title = "Efficient frontier: Black-Litterman posterior", xlabel = "Variance",
               ylabel = "Expected return")
 

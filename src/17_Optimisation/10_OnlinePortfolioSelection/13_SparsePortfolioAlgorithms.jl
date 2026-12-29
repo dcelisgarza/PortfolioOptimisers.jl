@@ -145,7 +145,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Runs the alternating direction iteration of the short-term sparse portfolio until its stopping rule holds.
 
-Take this algorithm to reproduce the loop and the stopping rule of [lai2018sspo](@cite). Its fixed point is the point that [`HuberOptimum`](@ref) finds in closed form, but the stop comes long before the iterate reaches that point. The stop reads the budget residual, which changes sign as the dual variable adapts, and the iteration meets `tol = 1e-4` at one of those sign changes. The scaled projection of the stopped iterate is usually the fixed point's projection, but it can hold other assets. A tolerance that the sign changes never meet runs all `iters` iterations.
+Take this algorithm to reproduce the loop and the stopping rule of [lai2018sspo](@cite). Its fixed point is the point that [`HuberOptimum`](@ref) finds in closed form, but the stop comes long before the iterate reaches that point. The stop reads the budget residual, which changes sign as the dual variable adapts, and the iteration meets `tol = 1e-4` at one of those sign changes. The scaled projection of the stopped iterate is usually the fixed point's projection, but it can hold other assets. A tolerance that the sign changes never meet runs all `max_iters` iterations.
 
 The tests measure these numbers from the uniform seed. On `0.02 .* randn(StableRNG(11), 40, 4)`, over the 36 windows of five rows, the stop comes after 359 to 4619 iterations and 2 to 27 sign changes. At the stop the iterate is up to about 0.67 from the fixed point in one coordinate, and it comes within ``10^{-6}`` of the fixed point after 29461 to 104386 iterations. On `0.02 .* randn(StableRNG(1), 60, 4)`, rows 2 to 6 give two assets almost equal forecasts. At `zeta = 500` the stopped iterate projects to about `[0.46, 0, 0, 0.54]`, and the fixed point projects to `[0, 0, 0, 1]`.
 
@@ -186,7 +186,7 @@ Where:
  3. Compute `b` from `rhs` with the inverse in closed form, in ``O(N)`` operations.
  4. Compute `g`, the soft threshold of `b` at `gamma`.
  5. Compute the budget residual `res = sum(b) - 1`, and add `eta * res` to `rho`.
- 6. When `abs(res) < tol`, or after `iters` iterations, return `b`. Otherwise go back to step 2.
+ 6. When `abs(res) < tol`, or after `max_iters` iterations, return `b`. Otherwise go back to step 2.
 
 # Fields
 
@@ -198,7 +198,7 @@ $(DocStringExtensions.FIELDS)
         lambda::Real = 0.5,
         gamma::Real = 0.01,
         eta::Real = 0.005,
-        iters::Integer = 10_000,
+        max_iters::Integer = 10_000,
         tol::Real = 1e-4
     ) -> AlternatingDirectionMethod
 
@@ -207,18 +207,18 @@ Keywords correspond to the struct's fields, and the defaults come from [lai2018s
 ## Validation
 
   - `lambda > 0`, `gamma > 0`, `eta > 0`, `tol > 0`. A `DomainError` is thrown otherwise.
-  - `iters >= 1`. A `DomainError` is thrown otherwise.
+  - `max_iters >= 1`. A `DomainError` is thrown otherwise.
 
 # Examples
 
 ```jldoctest
 julia> AlternatingDirectionMethod()
 AlternatingDirectionMethod
-  lambda ┼ Float64: 0.5
-   gamma ┼ Float64: 0.01
-     eta ┼ Float64: 0.005
-   iters ┼ Int64: 10000
-     tol ┴ Float64: 0.0001
+     lambda ┼ Float64: 0.5
+      gamma ┼ Float64: 0.01
+        eta ┼ Float64: 0.005
+  max_iters ┼ Int64: 10000
+        tol ┴ Float64: 0.0001
 ```
 
 # Related
@@ -247,29 +247,26 @@ AlternatingDirectionMethod
     """
     $(field_dict[:iter])
     """
-    iters
+    max_iters
     """
     The convergence tolerance on the budget residual.
     """
     tol
     function AlternatingDirectionMethod(lambda::Real, gamma::Real, eta::Real,
-                                        iters::Integer, tol::Real)
+                                        max_iters::Integer, tol::Real)
         @argcheck(lambda > zero(lambda), DomainError(lambda, "lambda must be positive"))
         @argcheck(gamma > zero(gamma), DomainError(gamma, "gamma must be positive"))
         @argcheck(eta > zero(eta), DomainError(eta, "eta must be positive"))
-        @argcheck(iters >= 1, DomainError(iters, "iters must be at least 1"))
+        @argcheck(max_iters >= 1, DomainError(max_iters, "max_iters must be at least 1"))
         @argcheck(tol > zero(tol), DomainError(tol, "tol must be positive"))
-        return new{typeof(lambda), typeof(gamma), typeof(eta), typeof(iters), typeof(tol)}(lambda,
-                                                                                           gamma,
-                                                                                           eta,
-                                                                                           iters,
-                                                                                           tol)
+        return new{typeof(lambda), typeof(gamma), typeof(eta), typeof(max_iters),
+                   typeof(tol)}(lambda, gamma, eta, max_iters, tol)
     end
 end
 function AlternatingDirectionMethod(; lambda::Real = 0.5, gamma::Real = 0.01,
-                                    eta::Real = 0.005, iters::Integer = 10_000,
+                                    eta::Real = 0.005, max_iters::Integer = 10_000,
                                     tol::Real = 1e-4)::AlternatingDirectionMethod
-    return AlternatingDirectionMethod(lambda, gamma, eta, iters, tol)
+    return AlternatingDirectionMethod(lambda, gamma, eta, max_iters, tol)
 end
 """
     sparse_portfolio_iterate(alg::L1Optimum, phi::AbstractVector, w::AbstractVector)
@@ -282,7 +279,7 @@ Finds the unscaled target of a [`ShortTermSparsePortfolio`](@ref) step for the o
 
 # Returns
 
-  - `b::AbstractVector`: The unscaled target. The two closed forms sum to one. The iteration sums to one within `tol` when it stops at `tol`, and it can be further from one when it runs all `iters` iterations.
+  - `b::AbstractVector`: The unscaled target. The two closed forms sum to one. The iteration sums to one within `tol` when it stops at `tol`, and it can be further from one when it runs all `max_iters` iterations.
 
 # Related
 
@@ -314,7 +311,7 @@ function sparse_portfolio_iterate(alg::AlternatingDirectionMethod, phi::Abstract
     rho = zero(eltype(b)) * alg.eta
     a = alg.lambda / alg.gamma
     N = length(w)
-    for _ in 1:(alg.iters)
+    for _ in 1:(alg.max_iters)
         rhs = a .* g .+ (alg.eta - rho) .- phi
         # `(a I + η 1 1ᵀ)⁻¹ v = v / a − η (1ᵀ v) / (a (a + η N)) 1` by Sherman–Morrison.
         b = rhs ./ a .- alg.eta * sum(rhs) / (a * (a + alg.eta * N))

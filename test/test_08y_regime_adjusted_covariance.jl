@@ -78,7 +78,7 @@ function oracle_estimator(; kwargs...)
     return RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 3,
                                                regime_decay = exp2(-2 / inv(log2(inv(0.9)))),
                                                regime_min_obs = 2,
-                                               regime_lohi_mult = (0.7, 1.6),
+                                               regime_mult_bounds = (0.7, 1.6),
                                                centring = PreCentred(), min_val = 1e-12,
                                                debias = nothing, kwargs...)
 end

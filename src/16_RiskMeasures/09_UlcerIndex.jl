@@ -109,7 +109,7 @@ julia> UlcerIndex(; w = pweights([1.0, 1.0, 1.0, 1.0, 4.0]))(x)
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`AverageDrawdown`](@ref)
   - [`MaximumDrawdown`](@ref)
@@ -123,7 +123,7 @@ julia> UlcerIndex(; w = pweights([1.0, 1.0, 1.0, 1.0, 4.0]))(x)
   - $(ref_dict[:ulcer])
   - $(ref_dict[:cajas2025]) Section 7.2.4.2, Equation 7.88. $(ref_dict[:no_original_source])
 """
-@propagatable @concrete struct UlcerIndex <: RiskMeasure
+@propagatable @concrete struct UlcerIndex <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -149,7 +149,7 @@ Aggregate a drawdown series into its root-mean-square drawdown.
 
 [`UlcerIndex`](@ref) and [`RelativeUlcerIndex`](@ref) both call this kernel. They differ only in the series that they give it: [`absolute_drawdown_vec`](@ref) for the first, and [`relative_drawdown_vec`](@ref) for the second. [`average_drawdown`](@ref) is the kernel of the mean drawdown.
 
-The type of the second argument selects the method. Callers resolve the observation weights with [`checked_observation_weights`](@ref) first, so the kernel sees a weight vector or `nothing`, and never a [`DynamicAbstractWeights`](@ref).
+The type of the second argument selects the method. Callers resolve the observation weights with [`checked_observation_weights`](@ref) first, so the kernel sees a weight vector or `nothing`, and never an [`AbstractDynamicWeights`](@ref).
 
 # Mathematical definition
 
@@ -200,7 +200,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the Relative Ulcer Index, the root mean square of the compounded drawdown over the sample.
 
-The drawdown series is the one of [`relative_drawdown_vec`](@ref): the wealth compounds the returns, and its running peak starts at ``C_0 = 1``. Each drawdown is thus a fraction of the peak wealth. [`UlcerIndex`](@ref) takes the same root mean square of the uncompounded series. The compounded wealth is a product of linear functions of the weights, so the library states no JuMP formulation of the measure, and it is a [`HierarchicalRiskMeasure`](@ref).
+The drawdown series is the one of [`relative_drawdown_vec`](@ref): the wealth compounds the returns, and its running peak starts at ``C_0 = 1``. Each drawdown is thus a fraction of the peak wealth. [`UlcerIndex`](@ref) takes the same root mean square of the uncompounded series. The compounded wealth is a product of linear functions of the weights, so the library states no JuMP formulation of the measure, and it is an [`AbstractHierarchicalRiskMeasure`](@ref).
 
 # Mathematical definition
 
@@ -290,7 +290,7 @@ true
 
 # Related
 
-  - [`HierarchicalRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
   - [`UlcerIndex`](@ref)
   - [`RelativeAverageDrawdown`](@ref)
@@ -303,7 +303,7 @@ true
   - $(ref_dict[:ulcer])
   - $(ref_dict[:cajas2025]) Section 7.2.4.2, Equation 7.88. $(ref_dict[:no_original_source])
 """
-@propagatable @concrete struct RelativeUlcerIndex <: HierarchicalRiskMeasure
+@propagatable @concrete struct RelativeUlcerIndex <: AbstractHierarchicalRiskMeasure
     """
     $(field_dict[:settings_rm])
     """

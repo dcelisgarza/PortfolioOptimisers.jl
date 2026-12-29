@@ -37,7 +37,7 @@ function forecast_hand_panel(fields::AbstractVector{<:Pair{String, <:AbstractMat
                              amsk::AbstractMatrix{Bool} = trues(size(fields[1][2])...),
                              emsk::AbstractMatrix{Bool} = amsk)
     inp = [NumericPanelInput(; name = f[1], vals = Matrix{Float64}(f[2]),
-                             alg = ForwardPanelFill()) for f in fields]
+                             fill = ForwardPanelFill()) for f in fields]
     pnl = asset_panel(inp; amsk = amsk, emsk = emsk)
     nx = ["A$i" for i in axes(fields[1][2], 2)]
     return ReturnsResult(; nx = nx, X = zeros(size(fields[1][2])...), pnl = pnl)
@@ -82,7 +82,7 @@ end
         # weighed in `Float32` and its Descriptor scores stay there.
         a32 = Float32[1 2 3; 4 5 6; 7 8 9; 2 1 3]
         pnl32 = asset_panel([NumericPanelInput(; name = "a", vals = a32,
-                                               alg = ForwardPanelFill())];
+                                               fill = ForwardPanelFill())];
                             amsk = trues(4, 3), emsk = [true true false; trues(3, 3)])
         rd32 = ReturnsResult(; nx = ["A1", "A2", "A3"], X = zeros(Float32, 4, 3),
                              pnl = pnl32)
@@ -241,7 +241,7 @@ end
     end
 
     @testset "A group name partitions each observation" begin
-        pf = [NumericPanelInput(; name = "a", vals = a, alg = ForwardPanelFill()),
+        pf = [NumericPanelInput(; name = "a", vals = a, fill = ForwardPanelFill()),
               CategoricalPanelInput(; name = "g", vals = ["x" "y"; "x" "y"])]
         pnl = asset_panel(pf; amsk = trues(2, 2), emsk = trues(2, 2))
         rdg = ReturnsResult(; nx = ["A1", "A2"], X = zeros(2, 2), pnl = pnl)
@@ -769,7 +769,7 @@ FOUR MORE CONVENTIONS SHAPE THESE PROBES.
 =#
 
 # A scheme of a caller that holds another one, and states its answers.
-struct HeldScheme{T} <: PortfolioOptimisers.CrossValidationEstimator
+struct HeldScheme{T} <: PortfolioOptimisers.AbstractCrossValidationEstimator
     cv::T
 end
 Base.split(h::HeldScheme, rd::ReturnsResult) = split(h.cv, rd)
@@ -783,9 +783,9 @@ function forecast_fit_panel(a::AbstractMatrix, b::AbstractMatrix, eps::AbstractM
                             vs::AbstractMatrix; emsk = trues(size(a)...))
     T, N = size(a)
     inp = [NumericPanelInput(; name = "a", vals = Matrix{Float64}(a),
-                             alg = ForwardPanelFill()),
+                             fill = ForwardPanelFill()),
            NumericPanelInput(; name = "b", vals = Matrix{Float64}(b),
-                             alg = ForwardPanelFill())]
+                             fill = ForwardPanelFill())]
     pnl = asset_panel(inp; amsk = trues(T, N), emsk = emsk)
     rd = ReturnsResult(; nx = ["A$i" for i in 1:N], X = zeros(T, N), pnl = pnl)
     csr = CrossSectionalRegression(; f = zeros(T, 1), eps = Matrix{Float64}(eps),
@@ -1299,9 +1299,9 @@ end
     @testset "The state takes the type of the data and of the hyperparameters" begin
         T, N = size(a)
         inp = [NumericPanelInput(; name = "a", vals = Float32.(a),
-                                 alg = ForwardPanelFill()),
+                                 fill = ForwardPanelFill()),
                NumericPanelInput(; name = "b", vals = Float32.(b),
-                                 alg = ForwardPanelFill())]
+                                 fill = ForwardPanelFill())]
         pnl = asset_panel(inp; amsk = trues(T, N), emsk = emsk)
         rd32 = ReturnsResult(; nx = ["A$i" for i in 1:N], X = zeros(Float32, T, N),
                              pnl = pnl)
@@ -1389,9 +1389,10 @@ end
         # fewer than ten, so no prediction is out of fold. The default is prequential since
         # #1575, and a testset below covers it.
         kw = (; scores = ds, target_outlier = nothing, decay = 0.5, min_obs = 1)
-        rf = return_forecast(TargetReturnForecast(; kw..., cv = KFold(; n = 3)), rd, csfm)
+        rf = return_forecast(TargetReturnForecast(; kw..., cv = KFold(; n_folds = 3)), rd,
+                             csfm)
         @test isfinite(rf.calib)
-        for cv in (KFold(; n = 7), KFold())
+        for cv in (KFold(; n_folds = 7), KFold())
             rf = return_forecast(TargetReturnForecast(; kw..., cv = cv), rd, csfm)
             @test isnan(rf.calib)
             @test all(isnan, rf.mu)
@@ -1399,8 +1400,9 @@ end
         Sf, yf, ok = PO.target_forecast_samples(permutedims(cat(a[1:3, :], b[1:3, :];
                                                                 dims = 3), (2, 3, 1)),
                                                 eps[2:4, :], ones(3, 3), 3)
-        p = PO.target_forecast_uncalibrated(KFold(; n = 7), TargetReturnForecast(; kw...),
-                                            nothing, Sf, yf, ok, 3, nothing)
+        p = PO.target_forecast_uncalibrated(KFold(; n_folds = 7),
+                                            TargetReturnForecast(; kw...), nothing, Sf, yf,
+                                            ok, 3, nothing)
         @test length(p) == 9
         @test all(isnan, p)
         # The in-sample calibration stays one keyword away.
@@ -1428,12 +1430,12 @@ end
                              name = "InSampleWarmup mu").ok
         # The fallback is the calibration of `cv = nothing`, and an explicit splitter takes it.
         cvn = return_forecast(TargetReturnForecast(; kw..., cv = nothing), rd, csfm)
-        xcv = return_forecast(TargetReturnForecast(; kw..., cv = KFold(; n = 5),
+        xcv = return_forecast(TargetReturnForecast(; kw..., cv = KFold(; n_folds = 5),
                                                    warmup = InSampleWarmup()), rd, csfm)
         @test ins.calib == cvn.calib == xcv.calib
         @test isequal(ins.mu, cvn.mu) && isequal(xcv.mu, cvn.mu)
         # Above the threshold the warm-up does not act.
-        k3 = (; kw..., cv = KFold(; n = 3))
+        k3 = (; kw..., cv = KFold(; n_folds = 3))
         @test return_forecast(TargetReturnForecast(; k3..., warmup = InSampleWarmup()), rd,
                               csfm).calib ==
               return_forecast(TargetReturnForecast(; k3...), rd, csfm).calib
@@ -1579,11 +1581,11 @@ end
         @test !TargetReturnForecast(; scores = ds).intercept
         rfc = return_forecast(TargetReturnForecast(; scores = ds, target_outlier = nothing,
                                                    decay = 0.5, min_obs = 1,
-                                                   cv = KFold(; n = 3), intercept = true),
-                              rd, csfm)
+                                                   cv = KFold(; n_folds = 3),
+                                                   intercept = true), rd, csfm)
         # The out-of-fold predictions of the first fold come from a model fitted on the other
         # two, and they read the constant too.
-        p = PO.target_forecast_uncalibrated(KFold(; n = 3),
+        p = PO.target_forecast_uncalibrated(KFold(; n_folds = 3),
                                             TargetReturnForecast(; scores = ds,
                                                                  intercept = true), nothing,
                                             Sf, yf, trues(9), 3, nothing)
@@ -1595,15 +1597,15 @@ end
         # the target it fits: in the fit of every sample, in the out-of-fold fits, and in the
         # prequential fits.
         big = ElasticNet(; strength = PO.FixedStrength(; gamma = 1e8))
-        ebig = TargetReturnForecast(; scores = ds, target_outlier = nothing, tgt = big,
+        ebig = TargetReturnForecast(; scores = ds, target_outlier = nothing, target = big,
                                     calibrate = false, intercept = true)
-        @test PO.target_forecast_target(ebig, Sf).ic == 3
-        @test PO.target_forecast_target(TargetReturnForecast(; scores = ds, tgt = big),
+        @test PO.target_forecast_target(ebig, Sf).intercept_col == 3
+        @test PO.target_forecast_target(TargetReturnForecast(; scores = ds, target = big),
                                         Sf) === big
         re = return_forecast(ebig, rd, csfm)
         @test PortfolioOptimisers.StatsAPI.coef(re.model) ≈ [0, 0, mean(yf)]
         @test re.mu ≈ fill(mean(yf), 3)
-        pk = PO.target_forecast_uncalibrated(KFold(; n = 3), ebig, nothing, Sf, yf,
+        pk = PO.target_forecast_uncalibrated(KFold(; n_folds = 3), ebig, nothing, Sf, yf,
                                              trues(9), 3, nothing)
         @test pk[1:3] ≈ fill(mean(yf[4:9]), 3)
         pq = PO.target_forecast_uncalibrated(PrequentialCalibration(), ebig, nothing, Sf,
@@ -1795,7 +1797,8 @@ end
                 end
                 return p
             end
-            for cv in (KFold(; n = 5), KFold(; n = 4, purged_size = 1, embargo_size = 1),
+            for cv in (KFold(; n_folds = 5),
+                       KFold(; n_folds = 4, purged_size = 1, embargo_size = 1),
                        IndexWalkForward(12, 4))
                 p = fit_uncalibrated(cv)
                 @test isa(p, Vector{Float64})
@@ -1808,10 +1811,10 @@ end
             end
             # One test fold for each split is a K-fold.
             c1 = CombinatorialCrossValidation(; n_folds = 5, n_test_folds = 1)
-            @test isequal(fit_uncalibrated(c1), fit_uncalibrated(KFold(; n = 5)))
+            @test isequal(fit_uncalibrated(c1), fit_uncalibrated(KFold(; n_folds = 5)))
             @test return_forecast(TargetReturnForecast(; kw..., cv = c1), rdp, blk).calib ==
-                  return_forecast(TargetReturnForecast(; kw..., cv = KFold(; n = 5)), rdp,
-                                  blk).calib
+                  return_forecast(TargetReturnForecast(; kw..., cv = KFold(; n_folds = 5)),
+                                  rdp, blk).calib
         end
 
         @testset "The warm-up ends when the folds of the scheme fit the samples" begin
@@ -1829,25 +1832,26 @@ end
             randomised(; w = nothing) = MultipleRandomised(IndexWalkForward(8, 4);
                                                            subset_size = 1, n_subsets = 2,
                                                            window_size = w, seed = 7)
-            for (cv, m) in ((KFold(; n = 5), 10), (KFold(; n = 10, purged_size = 1), 20),
-                            (KFold(; n = 10, purged_size = 1, embargo_size = 1), 30), (ccv, 8),
-                            (pcv, 12),
-                            # A training fold between two test folds loses the purge on both sides.
-                            (CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 3,
-                                                          purged_size = 1), 12),
-                            (IndexWalkForward(6, 1), 7), (IndexWalkForward(6, 4), 10),
-                            (IndexWalkForward(6, 4; reduce_test = true), 7),
-                            (OnlineIndexWalkForward(6, 4), 10), (HindsightSplit(; start = 5), 5),
-                            (mrc, 24), (randomised(), 12), (randomised(; w = 0.5), 23),
-                            (randomised(; w = half), 24))
+            for (cv, m) in
+                ((KFold(; n_folds = 5), 10), (KFold(; n_folds = 10, purged_size = 1), 20),
+                 (KFold(; n_folds = 10, purged_size = 1, embargo_size = 1), 30), (ccv, 8),
+                 (pcv, 12),
+                 # A training fold between two test folds loses the purge on both sides.
+                 (CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 3,
+                                               purged_size = 1), 12),
+                 (IndexWalkForward(6, 1), 7), (IndexWalkForward(6, 4), 10),
+                 (IndexWalkForward(6, 4; reduce_test = true), 7),
+                 (OnlineIndexWalkForward(6, 4), 10), (HindsightSplit(; start = 5), 5),
+                 (mrc, 24), (randomised(), 12), (randomised(; w = 0.5), 23),
+                 (randomised(; w = half), 24))
                 @test first_fit(cv) == m
                 # The scheme splits at that count, and every fold trains on a sample.
                 @test all(!isempty, split(cv, samples(m)).train_idx)
             end
             # A scheme of a caller with no method of its own needs two samples for each split.
             fallback(m) = invoke(PO.calibrates_out_of_fold,
-                                 Tuple{PO.CrossValidationEstimator, ReturnsResult},
-                                 HeldScheme(KFold(; n = 5)), samples(m))
+                                 Tuple{PO.AbstractCrossValidationEstimator, ReturnsResult},
+                                 HeldScheme(KFold(; n_folds = 5)), samples(m))
             @test !fallback(9) && fallback(10)
             # A window longer than the samples is a wait, and one too short to split is not.
             @test !PO.calibrates_out_of_fold(randomised(; w = rd -> 99), samples(40))
@@ -2265,7 +2269,7 @@ end
         # closed form of the library, and differs from the unweighted fit. A target whose
         # weights were dropped would give the unweighted fit.
         f_inf = cross_sectional_regression(CrossSectionalTargetRegression(;
-                                                                          tgt = HuberTestTarget(Inf)),
+                                                                          target = HuberTestTarget(Inf)),
                                            Z, X, W).f
         f_wls = cross_sectional_regression(CrossSectionalLinearRegression(), Z, X, W).f
         f_ols = cross_sectional_regression(CrossSectionalLinearRegression(), Z, X,
@@ -2277,7 +2281,7 @@ end
         # observation, sum_i w_ti psi(eps_ti) z_ti = 0, and not the unweighted one.
         delta = 0.02
         csr = cross_sectional_regression(CrossSectionalTargetRegression(;
-                                                                        tgt = HuberTestTarget(delta)),
+                                                                        target = HuberTestTarget(delta)),
                                          Z, X, W)
         @test isa(csr, CrossSectionalRegression)
         for t in 1:T
@@ -2295,7 +2299,7 @@ end
     end
 
     @testset "A target with no weight method is refused where weights reach it" begin
-        cre = CrossSectionalTargetRegression(; tgt = UnweightedTestTarget())
+        cre = CrossSectionalTargetRegression(; target = UnweightedTestTarget())
         @test_throws ArgumentError cross_sectional_regression(cre, Z, X, W)
         # The message names the method the target lacks.
         missing_method = "factory(::UnweightedTestTarget, ::AnalyticWeights)"
@@ -2320,7 +2324,7 @@ end
         # The forecast needs no weight method: the unweighted target runs, and so does the
         # Huber target at an infinite threshold, and both equal least squares.
         for tgt in (UnweightedTestTarget(), HuberTestTarget(Inf))
-            rf = return_forecast(TargetReturnForecast(; kw..., tgt = tgt), rd, csfm)
+            rf = return_forecast(TargetReturnForecast(; kw..., target = tgt), rd, csfm)
             @test isa(rf.model, HuberTestFit)
             # Measured: 4.0e-16.
             @test rf.mu ≈ mu_ols rtol = 1e-12
@@ -2328,7 +2332,7 @@ end
         # A finite threshold: the coefficients solve the unweighted Huber score equation of
         # the pooled samples, and the forecast is the target's own predict on the latest row.
         delta = 0.015
-        rf = return_forecast(TargetReturnForecast(; kw..., tgt = HuberTestTarget(delta)),
+        rf = return_forecast(TargetReturnForecast(; kw..., target = HuberTestTarget(delta)),
                              rd, csfm)
         Sf = [vec(transpose(a[1:3, :])) vec(transpose(b[1:3, :]))]
         yf = vec(transpose(eps[2:4, :]))
@@ -2423,7 +2427,7 @@ end
     @testset "The out of fold calibrated forecast matches the stored case" begin
         rf = return_forecast(TargetReturnForecast(; scores = ds1, horizon = 2, lag = 1,
                                                   half_life = 10.0, min_obs = 1,
-                                                  cv = KFold(; n = 3)), rd, csfm)
+                                                  cv = KFold(; n_folds = 3)), rd, csfm)
         E = vec(stored("TargetReturnForecast2"))
         @test isequal(isnan.(rf.mu), isnan.(E))
         # Measured maxrel 1.8e-13 at most over the four stored cases, cell by cell (#1386).
@@ -2692,8 +2696,8 @@ THREE MORE CONVENTIONS SHAPE THESE PROBES.
     @testset "The calibration reads the variance at the signal row" begin
         rf = return_forecast(TargetReturnForecast(; scores = ds, horizon = 2, lag = 1,
                                                   calibrate = true, half_life = 10.0,
-                                                  min_obs = 1, cv = KFold(; n = 5)), rd,
-                             csfm)
+                                                  min_obs = 1, cv = KFold(; n_folds = 5)),
+                             rd, csfm)
         E = vec(Matrix(CSV.read(joinpath(@__DIR__, "assets/TargetReturnForecast4.csv.gz"),
                                 DataFrame)))
         # The oracle's own coefficient, which the padded rows never enter.

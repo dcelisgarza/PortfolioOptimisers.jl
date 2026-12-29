@@ -124,7 +124,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -146,7 +146,7 @@ end
     function near(x, b; tol = 1e-12)
         return all(((p, q),) -> close_to(p, q; tol = tol),
                    ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
+                    (x.f_pr.X, b.f_pr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
                     (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
@@ -183,8 +183,9 @@ end
                          ((; ofit = un, lag = 2, rfe = tf(; horizon = 2, lag = 4)), 3),
                          ((; ofit = un, rfe = tf(; lag = 3)), 2), ((; rfe = tf(; horizon = 5)), 4))
             pe = CrossSectionalFactorPrior(; lambda = 1, factors = momentum,
-                                           families = ["industry" => nothing], minra = 5,
-                                           pe = GRID_PE, ve = GRID_VE, cfg...)
+                                           families = ["industry" => nothing],
+                                           min_assets = 5, pe = GRID_PE, ve = GRID_VE,
+                                           cfg...)
             @test po.folds_forecast_rows(pe.rfe)
             @test po.cross_sectional_forecast_lead(pe.rfe, pe.lag) == a
             s = stream(pe, syn, e)
@@ -237,8 +238,8 @@ end
         pscore = DescriptorScores(; descriptors = [Passthrough(; field = "s")])
         function fit_rf(ofit, k; kw...)
             pe = CrossSectionalFactorPrior(; lambda = 1, factors = momentum,
-                                           families = ["industry" => nothing], minra = 5,
-                                           ofit = ofit,
+                                           families = ["industry" => nothing],
+                                           min_assets = 5, ofit = ofit,
                                            rfe = TargetReturnForecast(; scores = pscore,
                                                                       half_life = 10.0,
                                                                       kw...))
@@ -248,12 +249,12 @@ end
             gap = l + h - 1
             rr = fit_rf(un, 0; horizon = h, lag = l)
             b0 = Ts - size(rr.csr.eps, 1) + 1
-            keep = fit_rf(un, b0 - gap - 1; horizon = h, lag = l).rf
-            cut = fit_rf(un, b0 - gap; horizon = h, lag = l).rf
-            @test isequal(keep.mu, rr.rf.mu) && keep.model.n == rr.rf.model.n
-            @test rr.rf.model.n - cut.model.n == 49
-            neutral = fit_rf(ScoreNeutralisation(), 0; horizon = h, lag = l).rf
-            blank = fit_rf(ScoreNeutralisation(), b0 - 1; horizon = h, lag = l).rf
+            keep = fit_rf(un, b0 - gap - 1; horizon = h, lag = l).forecast
+            cut = fit_rf(un, b0 - gap; horizon = h, lag = l).forecast
+            @test isequal(keep.mu, rr.forecast.mu) && keep.model.n == rr.forecast.model.n
+            @test rr.forecast.model.n - cut.model.n == 49
+            neutral = fit_rf(ScoreNeutralisation(), 0; horizon = h, lag = l).forecast
+            blank = fit_rf(ScoreNeutralisation(), b0 - 1; horizon = h, lag = l).forecast
             @test isequal(blank.mu, neutral.mu) && blank.model.n == neutral.model.n
         end
         # The strict carry rule accepts the member, because it folds.

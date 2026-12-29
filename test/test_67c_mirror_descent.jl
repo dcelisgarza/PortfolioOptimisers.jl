@@ -78,8 +78,8 @@ end
     simplex = resolve(BoundedAllocationSet(), N)
 
     # The library's path after t rows is the allocation held during period t + 1.
-    function libpath(alg; kw...)
-        opt = OPS(; alg = alg, kw...)
+    function libpath(rule; kw...)
+        opt = OPS(; rule = rule, kw...)
         W = zeros(T, N)
         W[1, :] .= 1 / N
         for t in 1:(T - 1)
@@ -128,7 +128,7 @@ end
         @test_throws DomainError InverseSquareRootRate(; c = 0)
         @test_throws DomainError DoublingTrickRate(; N = 1)
         @test_throws UndefKeywordError DoublingTrickRate()
-        @test_throws DomainError SelfConfidentRate(; eta_max = 0)
+        @test_throws DomainError SelfConfidentRate(; max_eta = 0)
         @test_throws DomainError GradientMomentum(; gamma1 = 1)
         @test_throws DomainError RootMeanSquareGradient(; gamma2 = -0.1)
         @test_throws DomainError RootMeanSquareGradient(; eps = 0)
@@ -143,13 +143,13 @@ end
         # A negative lower bound is refused under both barriers where the rule and the
         # set meet, as under the entropic map.
         for proj in (TsallisProjection(), LogBarrierProjection())
-            @test_throws DomainError OPS(; alg = MirrorDescent(; proj = proj),
+            @test_throws DomainError OPS(; rule = MirrorDescent(; proj = proj),
                                          set = BoundedAllocationSet(;
                                                                     wb = WeightBounds(;
                                                                                       lb = -0.1,
                                                                                       ub = 1)))
         end
-        @test_nowarn OPS(; alg = GradientProjection(),
+        @test_nowarn OPS(; rule = GradientProjection(),
                          set = BoundedAllocationSet(;
                                                     wb = WeightBounds(; lb = -0.1, ub = 1)))
     end
@@ -163,7 +163,7 @@ end
         c = handpath((w, x, t) -> (q = w .* exp.(0.05 .* x ./ dot(w, x)); q ./ sum(q)))
         @test maxerr(a, c) < 1e-14
         # At alpha = 0 the carrier is the played allocation.
-        o = po.partial_fit!(OPS(; alg = ExponentiatedGradient()), rows(rd, 1:7))
+        o = po.partial_fit!(OPS(; rule = ExponentiatedGradient()), rows(rd, 1:7))
         @test o.cache.st.u == o.cache.w
         @test o.cache.st.n == 7
         @test isnothing(o.cache.st.s) && isnothing(o.cache.st.gs)
@@ -196,7 +196,7 @@ end
         qr = w .* exp.(0.05 .* xr ./ dot(w, xr))
         @test maxerr(st.u, qr ./ sum(qr)) > 1e-5
         # The carrier holds the unmixed iterate over the run, and the head plays the mix.
-        o = po.partial_fit!(OPS(; alg = alg), rows(rd, 1:5))
+        o = po.partial_fit!(OPS(; rule = alg), rows(rd, 1:5))
         @test isapprox(o.cache.w, 0.8 .* o.cache.st.u .+ 0.2 / N; atol = 1e-15)
         # The mix is admitted under every geometry, and every entry is at least alpha / N.
         for proj in (EuclideanProjection(), TsallisProjection(), LogBarrierProjection())
@@ -297,7 +297,7 @@ end
                                                  po.mirror_step(proj, w,
                                                                 -0.05 .* x ./ dot(w, x)), w))
             @test maxerr(W, H) < 1e-13
-            z = optimise(OPS(; alg = MirrorDescent(; proj = proj),
+            z = optimise(OPS(; rule = MirrorDescent(; proj = proj),
                              w0 = [0.5, 0.5, 0.0, 0.0]), rows(rd, 1:6)).w
             @test z[3] == 0 && z[4] == 0 && isapprox(sum(z), 1; atol = 1e-12)
         end
@@ -311,7 +311,7 @@ end
                     EGA(; gamma1 = 0.9, gamma2 = 0.999, debias = ZeroStartDebias()),
                     EGE(; eta = DoublingTrickRate(; N = 2), debias = ZeroStartDebias()),
                     EGR(; gamma2 = 0.9, debias = ZeroStartDebias()))
-            opt = OPS(; alg = alg)
+            opt = OPS(; rule = alg)
             o = po.partial_fit!(opt, rows(rd, 1:10))
             o = po.partial_fit!(o, rows(rd, 11:17))
             o = po.partial_fit!(o, rows(rd, 18:18))
@@ -348,7 +348,7 @@ end
         @test po.mixing_share(sched, 3, 0.4) == alpha0
         @test po.learning_rate(sched, 3, nothing) == sqrt(8 * alpha0^2 * log(2) / (4 * 6))
         rd2 = ReturnsResult(; nx = nx[1:2], X = R[:, 1:2], ts = ts)
-        opt = OPS(; alg = ExponentiatedGradient(; eta = sched, alpha = 0.4))
+        opt = OPS(; rule = ExponentiatedGradient(; eta = sched, alpha = 0.4))
         # The rule's own alpha yields to the stage's.
         o5 = po.partial_fit!(opt, rows(rd2, 1:5))
         @test isapprox(o5.cache.w, (1 - alpha0) .* o5.cache.st.u .+ alpha0 / 2;
@@ -358,16 +358,16 @@ end
         @test o6.cache.w == [0.5, 0.5]
         @test o6.cache.st.u == [0.5, 0.5] && o6.cache.st.n == 6
         # A given start is what the restart returns to, projected.
-        os = po.partial_fit!(OPS(; alg = ExponentiatedGradient(; eta = sched),
+        os = po.partial_fit!(OPS(; rule = ExponentiatedGradient(; eta = sched),
                                  w0 = [0.7, 0.3]), rows(rd2, 1:6))
         @test os.cache.w == [0.7, 0.3]
         # The restart carries the momentum's averages and their count back to zero.
-        oe = po.partial_fit!(OPS(; alg = EGE(; eta = sched)), rows(rd2, 1:6))
+        oe = po.partial_fit!(OPS(; rule = EGE(; eta = sched)), rows(rd2, 1:6))
         @test oe.cache.st.gs.v == zeros(2) && oe.cache.st.gs.k == 0
 
         # The self-confident rate reads the running excess the carrier keeps.
-        sc = SelfConfidentRate(; eta_max = 0.8)
-        opt = OPS(; alg = ExponentiatedGradient(; eta = sc))
+        sc = SelfConfidentRate(; max_eta = 0.8)
+        opt = OPS(; rule = ExponentiatedGradient(; eta = sc))
         o = po.partial_fit!(opt, rows(rd, 1:9))
         Wl = libpath(ExponentiatedGradient(; eta = sc))
         C = sum(maximum(X[t, :] ./ dot(Wl[t, :], X[t, :])) - 1 for t in 1:9)
@@ -389,15 +389,15 @@ end
         @test maxerr(Wl, H) < 1e-13
         # As a mixture's weighting the schedule counts the weighting's own updates.
         mix = ExpertMixture(; experts = [BuyAndHold(), GradientProjection()],
-                            alg = ExponentiatedGradient(; eta = sc))
-        om = po.partial_fit!(OPS(; alg = mix), rows(rd, 1:5))
+                            weighting = ExponentiatedGradient(; eta = sc))
+        om = po.partial_fit!(OPS(; rule = mix), rows(rd, 1:5))
         @test om.cache.st.pst.n == 5 && om.cache.st.pst.s[1] > 0
 
         # The slot on `ExpectationMaximisation`: the online form reads eta_t before the row
         # and eta_{t+1} after it, on the carrier the row wrote, so the pull follows the
         # self-confident rate's fall, capped at √(t / (t + 1)) under this rate; at a constant
         # rate it is the plain step.
-        em = ExpectationMaximisation(; eta = SelfConfidentRate(; eta_max = 0.5))
+        em = ExpectationMaximisation(; eta = SelfConfidentRate(; max_eta = 0.5))
         w = fill(0.25, N)
         st = po.rule_state_seed(em, w)
         @test st.s == [0.0, log(N)]
@@ -418,12 +418,12 @@ end
         @test isa(ExpectationMaximisation(; eta = DoublingTrickRate(; N = 2)).eta,
                   DoublingTrickRate)
         # The doubling trick restarts the expectation-maximisation step too, count kept.
-        oem = po.partial_fit!(OPS(; alg = ExpectationMaximisation(; eta = sched)),
+        oem = po.partial_fit!(OPS(; rule = ExpectationMaximisation(; eta = sched)),
                               rows(rd2, 1:6))
         @test oem.cache.w == [0.5, 0.5] && oem.cache.st.n == 6
         for alg in (ExpectationMaximisation(; eta = SelfConfidentRate()),
                     ExpectationMaximisation(; eta = InverseSquareRootRate(; c = 0.3)))
-            opt = OPS(; alg = alg)
+            opt = OPS(; rule = alg)
             o = po.partial_fit!(po.partial_fit!(opt, rows(rd, 1:10)), rows(rd, 11:18))
             @test optimise(o).w == optimise(opt, rows(rd, 1:18)).w
         end
@@ -498,7 +498,7 @@ end
         # The carrier: the experts are on the simplex, the ring holds the last `window` log
         # returns of each expert, and the rate read after the fold is the one just used.
         sched = WindowedBestRate(; etas = H, window = 3)
-        opt = OPS(; alg = ExponentiatedGradient(; eta = sched))
+        opt = OPS(; rule = ExponentiatedGradient(; eta = sched))
         o = po.partial_fit!(opt, rows(rd, 1:7))
         s = o.cache.st.s
         @test s.n == 7 && size(s.B) == (N, 3) && size(s.L) == (3, 3)
@@ -517,7 +517,7 @@ end
         @test po.learning_rate(sched, 8, o.cache.st) ==
               H[argmax(vec(sum(Lh[5:7, :]; dims = 1)))]
         # The whole history keeps one running sum per expert.
-        oa = po.partial_fit!(OPS(; alg = AEG(; etas = H)), rows(rd, 1:7))
+        oa = po.partial_fit!(OPS(; rule = AEG(; etas = H)), rows(rd, 1:7))
         @test size(oa.cache.st.s.L) == (1, 3)
         @test isapprox(vec(oa.cache.st.s.L), vec(sum(Lh; dims = 1)); atol = 1e-14)
         # Before the first row the seed is the start allocation at every rate, and the
@@ -539,33 +539,34 @@ end
         # Under a cap the rule's own step is projected while the experts stay the paper's
         # unconstrained runs; the chosen rate is theirs.
         cap = WeightBounds(; lb = 0, ub = 0.3)
-        oc = po.partial_fit!(OPS(; alg = MAEG(; etas = H, window = 3),
+        oc = po.partial_fit!(OPS(; rule = MAEG(; etas = H, window = 3),
                                  set = BoundedAllocationSet(; wb = cap)), rows(rd, 1:12))
         @test all(oc.cache.w .<= 0.3 + 1e-12) && isapprox(sum(oc.cache.w), 1; atol = 1e-12)
         @test isapprox(oc.cache.st.s.B,
-                       po.partial_fit!(OPS(; alg = MAEG(; etas = H, window = 3)),
+                       po.partial_fit!(OPS(; rule = MAEG(; etas = H, window = 3)),
                                        rows(rd, 1:12)).cache.st.s.B; atol = 1e-14)
         # The optimistic step and a mixture's weighting carry the schedule too.
         oo = po.partial_fit!(OPS(;
-                                 alg = ExponentiatedGradient(;
-                                                             eta = WindowedBestRate(;
-                                                                                    etas = H,
-                                                                                    window = 3),
-                                                             predictor = LastGradient())),
+                                 rule = ExponentiatedGradient(;
+                                                              eta = WindowedBestRate(;
+                                                                                     etas = H,
+                                                                                     window = 3),
+                                                              predictor = LastGradient())),
                              rows(rd, 1:6))
         @test oo.cache.st.s.n == 6 && isapprox(sum(oo.cache.w), 1; atol = 1e-12)
         vo = po.port_opt_view(oo.cache.st, [2, 4])
         @test size(vo.s.B) == (2, 3)
         mix = ExpertMixture(; experts = [BuyAndHold(), GradientProjection()],
-                            alg = ExponentiatedGradient(; eta = sched))
-        om = po.partial_fit!(OPS(; alg = mix), rows(rd, 1:5))
+                            weighting = ExponentiatedGradient(; eta = sched))
+        om = po.partial_fit!(OPS(; rule = mix), rows(rd, 1:5))
         @test om.cache.st.pst.n == 5 &&
               om.cache.st.pst.s.n == 5 &&
               size(om.cache.st.pst.s.B) == (2, 3)
         # The other schedules are untouched by the write point: the self-confident rate
         # still reads the excess through the previous row.
-        sc = SelfConfidentRate(; eta_max = 0.8)
-        osc = po.partial_fit!(OPS(; alg = ExponentiatedGradient(; eta = sc)), rows(rd, 1:9))
+        sc = SelfConfidentRate(; max_eta = 0.8)
+        osc = po.partial_fit!(OPS(; rule = ExponentiatedGradient(; eta = sc)),
+                              rows(rd, 1:9))
         Wsc = libpath(ExponentiatedGradient(; eta = sc))
         @test isapprox(osc.cache.st.s[1],
                        sum(maximum(X[t, :] ./ dot(Wsc[t, :], X[t, :])) - 1 for t in 1:9);
@@ -602,7 +603,7 @@ end
         # by the state's view.
         for (alg, hasv, hasm) in
             ((EGE(), true, false), (EGR(), false, true), (EGA(), true, true))
-            o = po.partial_fit!(OPS(; alg = alg), rows(rd, 1:3))
+            o = po.partial_fit!(OPS(; rule = alg), rows(rd, 1:3))
             gs = o.cache.st.gs
             @test isa(gs, po.GradientAverageState) && gs.k == 3
             @test isnothing(gs.v) == !hasv && isnothing(gs.m) == !hasm
@@ -642,7 +643,7 @@ end
         # The head slices and copies the vector and the pair shapes of a user's transform.
         for (grad, parts) in ((VectorMomentum(0.9), gs -> (gs,)),
                               (PairAdaptiveMoment(0.9, 0.5, 1e-8), identity))
-            o = po.partial_fit!(OPS(; alg = ExponentiatedGradient(; grad = grad)),
+            o = po.partial_fit!(OPS(; rule = ExponentiatedGradient(; grad = grad)),
                                 rows(rd, 1:3))
             @test all(length(a) == 2
                       for a in parts(po.port_opt_view(o.cache.st, [1, 3]).gs))
@@ -653,8 +654,8 @@ end
         # A transform that returns the gradient alone fails at its first step, and does not
         # step on the first two entries of its gradient.
         @test_throws TypeError optimise(OPS(;
-                                            alg = ExponentiatedGradient(;
-                                                                        grad = GradientOnlyMomentum())),
+                                            rule = ExponentiatedGradient(;
+                                                                         grad = GradientOnlyMomentum())),
                                         rows(rd, 1:2))
         # Algorithm 1 of the Adam paper, by hand on a short stream, at two pairs of rates.
         G = 0.3 .* randn(StableRNG(11), 6, 3) .- 1
@@ -692,7 +693,7 @@ end
         # A restart of the schedule seeds the count again with the averages, so the first
         # step after it reads the count one.
         rd2 = ReturnsResult(; nx = nx[1:2], X = R[:, 1:2], ts = ts)
-        o = po.partial_fit!(OPS(; alg = EGE(; eta = sched, debias = zs)), rows(rd2, 1:5))
+        o = po.partial_fit!(OPS(; rule = EGE(; eta = sched, debias = zs)), rows(rd2, 1:5))
         @test o.cache.st.gs.k == 5
         o = po.partial_fit!(o, rows(rd2, 6:6))
         @test o.cache.st.gs.k == 0 && o.cache.st.gs.v == zeros(2)
@@ -771,7 +772,7 @@ end
         # A run of the barrier rule on a programme set with a turnover ceiling.
         tset = ProgrammeAllocationSet(; slv = slv,
                                       tn = Turnover(; w = zeros(4), val = 0.02))
-        r = optimise(OPS(; alg = MirrorDescent(; proj = LogBarrierProjection(), eta = 2),
+        r = optimise(OPS(; rule = MirrorDescent(; proj = LogBarrierProjection(), eta = 2),
                          set = tset), rows(rd, 1:5))
         @test isapprox(sum(r.w), 1; atol = 1e-8) && all(r.w .> 0)
     end
@@ -792,7 +793,7 @@ end
         err = try
             RiskLoss(;
                      r = [Variance(),
-                          TrackingRiskMeasure(; tr = ReturnsTracking(; w = zeros(5)))])
+                          TrackingRiskMeasure(; tr = ReturnsTracking(; B = zeros(5)))])
         catch e
             e
         end
@@ -805,19 +806,19 @@ end
         @test po.rows_needed(MirrorDescent()) == 0
         @test po.rows_needed(MirrorDescent(; obj = RiskLoss(; window = 7))) == 7
         @test po.rows_needed(OPS(;
-                                 alg = GradientProjection(; obj = RiskLoss(; window = 7)))) ==
+                                 rule = GradientProjection(; obj = RiskLoss(; window = 7)))) ==
               7
         # A first-order rule on a Risk Loss reads rows, so it is refused as a mixture's
         # weighting, which is applied to the expert-return vector.
         @test_throws ArgumentError ExpertMixture(; experts = [BuyAndHold(), BuyAndHold()],
-                                                 alg = GradientProjection(;
-                                                                          obj = RiskLoss()))
+                                                 weighting = GradientProjection(;
+                                                                                obj = RiskLoss()))
 
         # One Euclidean step on `Variance()` over a 20-row window after 20 rows: the
         # buffer holds rows 2:21 at the update of row 21, so the step is
         # `Proj_Δ(w − η · 2 Σ w)` with `Σ` the sample covariance of those rows.
         alg = GradientProjection(; eta = 0.3, obj = RiskLoss(; r = Variance(), window = 20))
-        o = po.partial_fit!(OPS(; alg = alg), rows(rd, 1:20))
+        o = po.partial_fit!(OPS(; rule = alg), rows(rd, 1:20))
         u20 = copy(o.cache.st.u)
         o = po.partial_fit!(o, rows(rd, 21:21))
         Σ = cov(R[2:21, :]; corrected = true)
@@ -889,8 +890,8 @@ end
 
         # The batch-online identity holds with a rows buffer: the Causal Pass and the
         # block steps agree.
-        full = optimise(OPS(; alg = alg), rd).w
-        o = po.partial_fit!(OPS(; alg = alg), rows(rd, 1:13))
+        full = optimise(OPS(; rule = alg), rd).w
+        o = po.partial_fit!(OPS(; rule = alg), rows(rd, 1:13))
         o = po.partial_fit!(o, rows(rd, 14:40))
         @test maxerr(full, o.cache.w) < 1e-14
         @test maxerr(full, optimise(o).w) < 1e-14
@@ -916,7 +917,7 @@ end
             @test isapprox(grad(usv), 2 .* ub * u; atol = 1e-9)
             @test isapprox(grad([usv, Variance()]), 2 .* (ub + pr20.sigma) * u; atol = 1e-9)
             @test maxerr(grad(usv), grad(Variance())) > 1e-5
-            ar(x) = ExpectedReturn(; rt = ArithmeticReturn(; ucs = x))
+            ar(x) = ExpectedReturn(; ret = ArithmeticReturn(; ucs = x))
             @test grad(ar(ue)) == grad(ar(mu_ucs(ue, w20, pr20)))
             @test maxerr(grad(ar(ue)), grad(ar(nothing))) > 1e-5
             # An asset that the window does not cover gets `NaN`, the mark of an asset that
@@ -942,7 +943,7 @@ end
         trset = ProgrammeAllocationSet(; slv = slv,
                                        tr = TrackingError(; tr = tw, err = 1.0))
         alg5 = GradientProjection(; eta = 50, obj = rl5)
-        @test isnothing(po.rows_needed(OPS(; alg = alg5, set = trset)))
+        @test isnothing(po.rows_needed(OPS(; rule = alg5, set = trset)))
         @test po.rows_needed(alg5) == 5
         function heldpath(win)
             W = zeros(T, N)
@@ -979,7 +980,7 @@ end
                    o -> AdaptiveSubgradient(; obj = o),
                    o -> GradientProjection(; eta = 50, obj = o,
                                            predictor = LastGradient(; at_played = false)))
-            walk(o) = optimise(OPS(; alg = mk(o)), rows(rd, 1:2)).w
+            walk(o) = optimise(OPS(; rule = mk(o)), rows(rd, 1:2)).w
             w_book = walk(trl(wq; fixed = false))
             @test maxerr(w_book, walk(trl(wh2; fixed = true))) < 1e-14
             @test maxerr(w_book, walk(trl(wq; fixed = true))) > 1e-3
@@ -1003,7 +1004,7 @@ end
                    o -> AdaptiveSubgradient(; delta = 0.1, obj = o),
                    o -> GradientProjection(; eta = 5, obj = o,
                                            predictor = LastGradient(; at_played = false)))
-            walk(o) = optimise(OPS(; alg = mk(o)), rdn2).w
+            walk(o) = optimise(OPS(; rule = mk(o)), rdn2).w
             w_book = walk(trl(wq; fixed = false))
             @test iszero(w_book[4])
             @test maxerr(w_book, walk(trl(whm; fixed = true))) < 1e-11
@@ -1019,11 +1020,11 @@ end
         rdv = ReturnsResult(; nx = nx, X = R, nb = ["BM"], B = R * wb, ts = ts)
         rdm = ReturnsResult(; nx = nx, X = R, nb = nx, B = 0.5 .* R, ts = ts)
         gp(tr) = OPS(;
-                     alg = GradientProjection(; eta = 50,
-                                              obj = RiskLoss(;
-                                                             r = TrackingRiskMeasure(;
-                                                                                     tr = tr),
-                                                             window = 5)))
+                     rule = GradientProjection(; eta = 50,
+                                               obj = RiskLoss(;
+                                                              r = TrackingRiskMeasure(;
+                                                                                      tr = tr),
+                                                              window = 5)))
         wd = optimise(gp(DataBenchmarkTracking()), rdv).w
         @test isapprox(wd, optimise(gp(WeightsTracking(; w = wb, fixed = true)), rdv).w;
                        atol = 1e-8)
@@ -1043,22 +1044,22 @@ end
         pnl = AssetPanel(; amsk = am, emsk = copy(am))
         rdn = ReturnsResult(; nx = nx, X = Rn, nb = ["BM"],
                             B = R[:, 1:(N - 1)] * wb[1:(N - 1)], ts = ts, pnl = pnl)
-        for mk in (t -> RiskRatio(; r1 = t, r2 = StandardDeviation()),
-                   t -> NonOptimisationRiskRatio(; r1 = [t, Variance()], r2 = StandardDeviation()),
-                   t -> MeanReturnRiskRatio(; rk = t),
-                   t -> ExpectedReturnRiskRatio(; rk = [t, StandardDeviation()]))
+        for mk in (t -> RiskRatio(; num = t, den = StandardDeviation()),
+                   t -> NonOptimisationRiskRatio(; num = [t, Variance()], den = StandardDeviation()),
+                   t -> MeanReturnRiskRatio(; r = t),
+                   t -> ExpectedReturnRiskRatio(; r = [t, StandardDeviation()]))
             go(tr) = OPS(;
-                         alg = GradientProjection(; eta = 0.05,
-                                                  obj = RiskLoss(;
-                                                                 r = mk(TrackingRiskMeasure(;
-                                                                                            tr = tr)),
-                                                                 window = 5)))
+                         rule = GradientProjection(; eta = 0.05,
+                                                   obj = RiskLoss(;
+                                                                  r = mk(TrackingRiskMeasure(;
+                                                                                             tr = tr)),
+                                                                  window = 5)))
             for r in (rdv, rdn)
                 wd = optimise(go(DataBenchmarkTracking()), r).w
                 @test isapprox(wd,
                                optimise(go(WeightsTracking(; w = wb, fixed = true)), r).w;
                                atol = 1e-6)
-                @test !isapprox(wd, optimise(OPS(; alg = BuyAndHold()), r).w; atol = 1e-4)
+                @test !isapprox(wd, optimise(OPS(; rule = BuyAndHold()), r).w; atol = 1e-4)
             end
         end
     end
@@ -1088,7 +1089,7 @@ end
                            mixpath([1.5 1.0 1.0 1.0], raw)); sigdigits = 2) == 7.0e-5
         # The library plays the scaled mix.
         rd60 = ReturnsResult(; nx = nx, X = X60 .- 1, ts = Date(2020, 1, 1) .+ Day.(0:59))
-        o60 = po.partial_fit!(OPS(; alg = ExponentiatedGradient(; alpha = 0.2)),
+        o60 = po.partial_fit!(OPS(; rule = ExponentiatedGradient(; alpha = 0.2)),
                               rows(rd60, 1:59))
         @test maxerr(o60.cache.w, mixpath(X60, scaled)[60, :]) < 1e-14
 
@@ -1103,9 +1104,9 @@ end
         iv = 1 ./ [0.01, 0.02, 0.03, 0.04] .^ 2
         wmv = iv ./ sum(iv)
         @test round(maxerr(wmv, u4); digits = 2) == 0.45
-        w05 = optimise(OPS(; alg = ExponentiatedGradient(; obj = RiskLoss())), rdV).w
+        w05 = optimise(OPS(; rule = ExponentiatedGradient(; obj = RiskLoss())), rdV).w
         @test round(maxerr(w05, u4); digits = 3) == 0.005
-        w100 = optimise(OPS(; alg = ExponentiatedGradient(; eta = 100, obj = RiskLoss())),
+        w100 = optimise(OPS(; rule = ExponentiatedGradient(; eta = 100, obj = RiskLoss())),
                         rdV).w
         @test maxerr(w100, wmv) < 0.06
 
@@ -1154,7 +1155,7 @@ end
                                   resolve(BoundedAllocationSet(; wb = cap), 4), q, wh);
                        atol = 1e-8)
         # A run with a positive alpha on that set plays inside the cap.
-        wp = optimise(OPS(; alg = GradientProjection(; alpha = 0.2),
+        wp = optimise(OPS(; rule = GradientProjection(; alpha = 0.2),
                           set = ProgrammeAllocationSet(; slv = slv, wb = cap)),
                       rows(rd, 1:6)).w
         @test wp[1] <= 0.1 + 1e-8 && isapprox(sum(wp), 1; atol = 1e-8)
@@ -1191,8 +1192,8 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
     simplex = resolve(BoundedAllocationSet(), N)
 
     # The library's path after t rows is the allocation held during period t + 1.
-    function libpath(alg; kw...)
-        opt = OPS(; alg = alg, kw...)
+    function libpath(rule; kw...)
+        opt = OPS(; rule = rule, kw...)
         W = zeros(T, N)
         W[1, :] .= 1 / N
         for t in 1:(T - 1)
@@ -1214,7 +1215,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         @test isa(ExpertMixture(; experts = [BuyAndHold()]).grad, OwnPoint)
         @test isnothing(ExpertMixture(; experts = [BuyAndHold()]).p0)
         mix = ExpertMixture(; experts = [GradientProjection(), BuyAndHold()],
-                            alg = ExponentiatedGradient(), grad = BlendPoint(),
+                            weighting = ExponentiatedGradient(), grad = BlendPoint(),
                             p0 = [2.0, 1.0])
         # A start over the experts is projected once at the seed in the weighting's
         # geometry: the entropic one normalises.
@@ -1235,7 +1236,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
                              eset = BoundedAllocationSet(;
                                                          wb = WeightBounds([0.6, 0.0], 1)))
         @test po.rule_state_seed(mixu, fill(1 / N, N)).p ≈ [0.6, 0.4]
-        ou = po.partial_fit!(OPS(; alg = mixu), rows(rd, 1:1))
+        ou = po.partial_fit!(OPS(; rule = mixu), rows(rd, 1:1))
         @test ou.cache.st.p[1] >= 0.6 - 1e-12
         # The bare default is untouched: exactly uniform.
         @test po.rule_state_seed(ExpertMixture(; experts = mixu.experts), fill(1 / N, N)).p ==
@@ -1257,8 +1258,9 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         two = ExpertMixture(;
                             experts = [GradientProjection(; eta = 0.1),
                                        GradientProjection(; eta = 0.4)],
-                            alg = ExponentiatedGradient(; eta = 0.2), grad = BlendPoint())
-        o = po.partial_fit!(OPS(; alg = two, w0 = [0.5, 0.5]), rows(rd2, 1:1))
+                            weighting = ExponentiatedGradient(; eta = 0.2),
+                            grad = BlendPoint())
+        o = po.partial_fit!(OPS(; rule = two, w0 = [0.5, 0.5]), rows(rd2, 1:1))
         @test o.cache.st.h[1] ≈ [0.52, 0.48] atol = 1e-15
         @test o.cache.st.h[2] ≈ [0.58, 0.42] atol = 1e-15
         @test o.cache.st.p == [0.5, 0.5]
@@ -1266,15 +1268,15 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         # Under the own point the same row moves each expert on its own gradient, which
         # here is the same vector, so the first row agrees; the second row is where the
         # points part, and the own-point expert equals its own head bit for bit.
-        own = ExpertMixture(; experts = two.experts, alg = two.alg)
-        oo = po.partial_fit!(OPS(; alg = own, w0 = [0.5, 0.5]), rows(rd2, 1:1))
+        own = ExpertMixture(; experts = two.experts, weighting = two.weighting)
+        oo = po.partial_fit!(OPS(; rule = own, w0 = [0.5, 0.5]), rows(rd2, 1:1))
         @test oo.cache.st.h[1] == o.cache.st.h[1] && oo.cache.st.h[2] == o.cache.st.h[2]
         oo2 = po.partial_fit!(oo, rows(rd2, 2:2))
         o2 = po.partial_fit!(o, rows(rd2, 2:2))
         @test oo2.cache.st.h[1] != o2.cache.st.h[1]
         for (k, e) in enumerate(two.experts)
             @test oo2.cache.st.h[k] ==
-                  optimise(OPS(; alg = e, w0 = [0.5, 0.5]), rows(rd2, 1:2)).w
+                  optimise(OPS(; rule = e, w0 = [0.5, 0.5]), rows(rd2, 1:2)).w
         end
 
         # The blend-point mixture by hand over the rows: the shared gradient at the played
@@ -1300,7 +1302,8 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         end
         etas = [0.05, 0.1, 0.2, 0.4]
         grid = ExpertMixture(; experts = [GradientProjection(; eta = e) for e in etas],
-                             alg = ExponentiatedGradient(; eta = 0.3), grad = BlendPoint())
+                             weighting = ExponentiatedGradient(; eta = 0.3),
+                             grad = BlendPoint())
         @test maxerr(libpath(grid), blendpath(etas, 0.3)) < 1e-13
         # The sibling first-order rules read the point too: under the own point each equals
         # its own head to the ulp, and under the blend point the paths part after the
@@ -1310,9 +1313,9 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
             mo = ExpertMixture(; experts = [e, GradientProjection(; eta = 0.4)])
             mb = ExpertMixture(; experts = [e, GradientProjection(; eta = 0.4)],
                                grad = BlendPoint())
-            oo = po.partial_fit!(OPS(; alg = mo), rows(rd, 1:6))
-            ob = po.partial_fit!(OPS(; alg = mb), rows(rd, 1:6))
-            @test isapprox(oo.cache.st.h[1], optimise(OPS(; alg = e), rows(rd, 1:6)).w;
+            oo = po.partial_fit!(OPS(; rule = mo), rows(rd, 1:6))
+            ob = po.partial_fit!(OPS(; rule = mb), rows(rd, 1:6))
+            @test isapprox(oo.cache.st.h[1], optimise(OPS(; rule = e), rows(rd, 1:6)).w;
                            atol = 1e-15)
             @test maxerr(oo.cache.st.h[1], ob.cache.st.h[1]) > 1e-6
             @test isapprox(sum(ob.cache.st.h[1]), 1; atol = 1e-12)
@@ -1321,8 +1324,8 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         # blend-point mixture holds its own path.
         mixb = ExpertMixture(; experts = [BuyAndHold(), GradientProjection()],
                              grad = BlendPoint())
-        ob = po.partial_fit!(OPS(; alg = mixb), rows(rd, 1:9))
-        @test ob.cache.st.h[1] == optimise(OPS(; alg = BuyAndHold()), rows(rd, 1:9)).w
+        ob = po.partial_fit!(OPS(; rule = mixb), rows(rd, 1:9))
+        @test ob.cache.st.h[1] == optimise(OPS(; rule = BuyAndHold()), rows(rd, 1:9)).w
         # The eight-argument update's generic method drops the point, and a `nothing` point
         # is the six-argument update.
         @test isnothing(po.gradient_point(OwnPoint(), [0.5, 0.5]))
@@ -1331,7 +1334,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
                                     po.rule_state_seed(GradientProjection(),
                                                        fill(1 / N, N)), fill(1 / N, N),
                                     X[1, :], nothing, simplex, nothing, nothing)
-        @test w0 == optimise(OPS(; alg = GradientProjection()), rows(rd, 1:1)).w
+        @test w0 == optimise(OPS(; rule = GradientProjection()), rows(rd, 1:1)).w
         ub = fill(1 / N, N)
         # The update writes the state in place, so each call takes a seed of its own.
         st1, w1 = po.online_update!(BuyAndHold(), po.rule_state_seed(BuyAndHold(), ub), ub,
@@ -1342,32 +1345,32 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
     end
 
     @testset "Ader and Sword" begin
-        ader = Ader(; eta_min = 0.05, K = 4, eps = 0.3)
+        ader = Ader(; min_eta = 0.05, K = 4, eps = 0.3)
         @test [e.eta for e in ader.experts] == [0.05, 0.1, 0.2, 0.4]
         @test all(e -> isa(e.proj, EuclideanProjection), ader.experts)
-        @test isa(ader.alg, MirrorDescent) &&
-              ader.alg.eta == 0.3 &&
-              isa(ader.alg.proj, EntropicProjection)
+        @test isa(ader.weighting, MirrorDescent) &&
+              ader.weighting.eta == 0.3 &&
+              isa(ader.weighting.proj, EntropicProjection)
         @test isa(ader.grad, BlendPoint)
         # The paper's start: C / (i (i + 1)) with C = 1 + 1/K sums to one.
         C = 1 + 1 / 4
         @test ader.p0 ≈ [C / (i * (i + 1)) for i in 1:4]
         @test sum(ader.p0) ≈ 1
-        sword = Sword(; eta_min = 0.05, K = 4, eps = 0.3)
+        sword = Sword(; min_eta = 0.05, K = 4, eps = 0.3)
         @test [e.eta for e in sword.experts] == [0.05, 0.1, 0.2, 0.4]
         @test isnothing(sword.p0) && isa(sword.grad, BlendPoint)
-        @test_throws DomainError Ader(; eta_min = 0, K = 4, eps = 0.3)
-        @test_throws DomainError Ader(; eta_min = 0.05, K = 0, eps = 0.3)
-        @test_throws DomainError Sword(; eta_min = 0.05, K = 4, eps = 0)
+        @test_throws DomainError Ader(; min_eta = 0, K = 4, eps = 0.3)
+        @test_throws DomainError Ader(; min_eta = 0.05, K = 0, eps = 0.3)
+        @test_throws DomainError Sword(; min_eta = 0.05, K = 4, eps = 0)
         # The grid's type is the rate's.
-        @test eltype([e.eta for e in Ader(; eta_min = 0.05f0, K = 3, eps = 0.3).experts]) ==
+        @test eltype([e.eta for e in Ader(; min_eta = 0.05f0, K = 3, eps = 0.3).experts]) ==
               Float32
 
         # Ader's Algorithms 3 and 4 by hand: the surrogate loss ℓ_t(w) = ⟨∇f_t(w_t), w - w_t⟩,
         # the experts' step on ∇f_t(w_t), the meta weights ∝ w_i exp(-α ℓ_t(h_i)) from the
         # paper's start.
-        function aderpath(eta_min, K, alpha)
-            etas = [eta_min * 2^(i - 1) for i in 1:K]
+        function aderpath(min_eta, K, alpha)
+            etas = [min_eta * 2^(i - 1) for i in 1:K]
             h = [fill(1 / N, N) for _ in 1:K]
             p = [(1 + 1 / K) / (i * (i + 1)) for i in 1:K]
             W = zeros(T, N)
@@ -1386,8 +1389,8 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         end
         @test maxerr(libpath(ader), aderpath(0.05, 4, 0.3)) < 1e-13
         # Sword's small-loss form differs from Ader by the uniform start alone.
-        function swordpath(eta_min, K, eps)
-            etas = [eta_min * 2^(i - 1) for i in 1:K]
+        function swordpath(min_eta, K, eps)
+            etas = [min_eta * 2^(i - 1) for i in 1:K]
             h = [fill(1 / N, N) for _ in 1:K]
             p = fill(1 / K, K)
             W = zeros(T, N)
@@ -1406,22 +1409,22 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         end
         @test maxerr(libpath(sword), swordpath(0.05, 4, 0.3)) < 1e-13
         # The batch pass and the fold agree at every block size.
-        for opt in (OPS(; alg = ader), OPS(; alg = sword))
+        for opt in (OPS(; rule = ader), OPS(; rule = sword))
             o = po.partial_fit!(opt, rows(rd, 1:10))
             o = po.partial_fit!(o, rows(rd, 11:17))
             o = po.partial_fit!(o, rows(rd, 18:18))
             @test optimise(o).w == optimise(opt, rows(rd, 1:18)).w
         end
         # On a Risk Loss the experts read the loss's rows and the blend point alike.
-        ar = Ader(; eta_min = 0.05, K = 3, eps = 0.3, obj = RiskLoss(; window = 5))
+        ar = Ader(; min_eta = 0.05, K = 3, eps = 0.3, obj = RiskLoss(; window = 5))
         @test po.rows_needed(ar) == 5
-        orr = po.partial_fit!(OPS(; alg = ar), rows(rd, 1:12))
+        orr = po.partial_fit!(OPS(; rule = ar), rows(rd, 1:12))
         @test isapprox(sum(orr.cache.w), 1; atol = 1e-12) && all(>=(0), orr.cache.w)
         # Under a cap on the Expert Set the start is projected onto it and the weights stay
         # within it.
-        ac = Ader(; eta_min = 0.05, K = 4, eps = 0.3,
+        ac = Ader(; min_eta = 0.05, K = 4, eps = 0.3,
                   eset = BoundedAllocationSet(; wb = WeightBounds(0.1, 0.5)))
-        oc = po.partial_fit!(OPS(; alg = ac), rows(rd, 1:8))
+        oc = po.partial_fit!(OPS(; rule = ac), rows(rd, 1:8))
         @test all(0.1 - 1e-12 .<= oc.cache.st.p .<= 0.5 + 1e-12)
         @test po.rule_state_seed(ac, fill(1 / N, N)).p[1] ≈ 0.5
     end
@@ -1434,7 +1437,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         @test po.rows_needed(sw) == 0 && po.rule_state_seed(sw, fill(1 / N, N)).n == 0
         @test_throws DomainError SwitchingPortfolio(; N = 0)
         sp = SwitchingPortfolio(; N = N, gamma = 0.25)
-        @test length(sp.experts) == N && sp.alg.gamma == 0.25
+        @test length(sp.experts) == N && sp.weighting.gamma == 0.25
         @test [e.w for e in sp.experts] == [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
 
         # Singer's equations 4 to 6 on the price-adjusted holding, by hand.
@@ -1466,11 +1469,11 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         # A cap on the Expert Set clips the share after the mix.
         spc = SwitchingPortfolio(; N = N,
                                  eset = BoundedAllocationSet(; wb = WeightBounds(0.2, 0.5)))
-        oc = po.partial_fit!(OPS(; alg = spc), rows(rd, 1:6))
+        oc = po.partial_fit!(OPS(; rule = spc), rows(rd, 1:6))
         @test all(0.2 - 1e-12 .<= oc.cache.st.p .<= 0.5 + 1e-12) &&
               isapprox(sum(oc.cache.st.p), 1; atol = 1e-12)
         # The batch pass and the fold agree at every block size.
-        opt = OPS(; alg = sp)
+        opt = OPS(; rule = sp)
         o = po.partial_fit!(opt, rows(rd, 1:10))
         o = po.partial_fit!(o, rows(rd, 11:17))
         o = po.partial_fit!(o, rows(rd, 18:18))
@@ -1478,8 +1481,8 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         # A view onto a subset of the assets drops no expert, so the unit expert of an
         # excluded asset has nothing to hold on the view: its constant rebalanced portfolio
         # is the uniform allocation over the kept assets, and the view runs.
-        v = po.port_opt_view(OPS(; alg = sp), [1, 3])
-        @test v.alg.experts[2].w == [0.5, 0.5] && v.alg.experts[1].w == [1.0, 0.0]
+        v = po.port_opt_view(OPS(; rule = sp), [1, 3])
+        @test v.rule.experts[2].w == [0.5, 0.5] && v.rule.experts[1].w == [1.0, 0.0]
         @test length(optimise(v, po.port_opt_view(rd, 1:5, [1, 3])).w) == 2
     end
 
@@ -1492,7 +1495,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         cap = BoundedAllocationSet(; wb = WeightBounds(0, 0.5))
         capr = resolve(cap, N)
         u = fill(1 / N, N)
-        mix = ExpertMixture(; experts = onehot, alg = ExponentiatedGradient())
+        mix = ExpertMixture(; experts = onehot, weighting = ExponentiatedGradient())
         st = po.rule_state_seed(mix, u, capr)
         @test st.h[1] ≈ [0.5, 0.25, 0.25] && st.h[3] ≈ [0.25, 0.25, 0.5]
         @test all(h -> all(<=(0.5 + 1e-12), h) && isapprox(sum(h), 1; atol = 1e-12), st.h)
@@ -1524,26 +1527,29 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         # first row, and the two mixtures agree row for row.
         feasible = [ConstantRebalancedPortfolio(; w = h) for h in st.h]
         for alg in (ExponentiatedGradient(), BuyAndHold())
-            a = po.partial_fit!(OPS(; alg = ExpertMixture(; experts = onehot, alg = alg),
-                                    set = cap), rows(rd, 1:1))
-            b = po.partial_fit!(OPS(; alg = ExpertMixture(; experts = feasible, alg = alg),
-                                    set = cap), rows(rd, 1:1))
+            a = po.partial_fit!(OPS(;
+                                    rule = ExpertMixture(; experts = onehot,
+                                                         weighting = alg), set = cap),
+                                rows(rd, 1:1))
+            b = po.partial_fit!(OPS(;
+                                    rule = ExpertMixture(; experts = feasible,
+                                                         weighting = alg), set = cap),
+                                rows(rd, 1:1))
             @test a.cache.st.p ≈ b.cache.st.p
-            @test a.cache.st.p ≉
-                  po.partial_fit!(OPS(; alg = ExpertMixture(; experts = onehot, alg = alg)),
-                                  rows(rd, 1:1)).cache.st.p
-            wa = optimise(OPS(; alg = ExpertMixture(; experts = onehot, alg = alg),
+            @test a.cache.st.p ≉ po.partial_fit!(OPS(;
+                                  rule = ExpertMixture(; experts = onehot, weighting = alg)), rows(rd, 1:1)).cache.st.p
+            wa = optimise(OPS(; rule = ExpertMixture(; experts = onehot, weighting = alg),
                               set = cap), rows(rd, 1:8)).w
-            wb = optimise(OPS(; alg = ExpertMixture(; experts = feasible, alg = alg),
+            wb = optimise(OPS(; rule = ExpertMixture(; experts = feasible, weighting = alg),
                               set = cap), rows(rd, 1:8)).w
             @test wa ≈ wb
         end
         # FollowTheLeadingHistory seeds its first expert on the set, and a newcomer of a
         # constant rebalanced base starts at the projection of its own allocation.
-        ftl = FollowTheLeadingHistory(; alg = ConstantRebalancedPortfolio(; w = [1, 0, 0]))
+        ftl = FollowTheLeadingHistory(; rule = ConstantRebalancedPortfolio(; w = [1, 0, 0]))
         @test po.rule_state_seed(ftl, u, capr).h[1] ≈ [0.5, 0.25, 0.25]
         @test po.rule_state_seed(ftl, u).h[1] == [1, 0, 0]
-        of = po.partial_fit!(OPS(; alg = ftl, set = cap), rows(rd, 1:3))
+        of = po.partial_fit!(OPS(; rule = ftl, set = cap), rows(rd, 1:3))
         @test all(h -> h ≈ [0.5, 0.25, 0.25], of.cache.st.h)
     end
 
@@ -1616,8 +1622,8 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         for obj in (LogWealth(), RiskLoss(; window = 5))
             eps = 0.3
             o = po.partial_fit!(OPS(;
-                                    alg = Ader(; eta_min = 0.05, K = 3, eps = eps,
-                                               obj = obj)), rows(rd, 1:12))
+                                    rule = Ader(; min_eta = 0.05, K = 3, eps = eps,
+                                                obj = obj)), rows(rd, 1:12))
             h = deepcopy(o.cache.st.h)
             p = copy(o.cache.st.p)
             r = [dot(hk, X[13, :]) for hk in h]
@@ -1627,7 +1633,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
             @test maxerr(o.cache.st.p, pn) < 1e-14
         end
 
-        # Every rate of the grid takes the numeric type of eta_min.
+        # Every rate of the grid takes the numeric type of min_eta.
         @test [e.eta for e in po.rate_grid_experts(1 // 20, 3, LogWealth())] ==
               [1 // 20, 1 // 10, 1 // 5]
         @test [e.eta for e in po.rate_grid_experts(1, 3, LogWealth())] == [1, 2, 4]

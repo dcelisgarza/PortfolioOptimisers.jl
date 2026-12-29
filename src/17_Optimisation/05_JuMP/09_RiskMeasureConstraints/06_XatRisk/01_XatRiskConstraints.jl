@@ -69,7 +69,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                r::ValueatRisk{<:Any, <:Any, <:Any, <:MIPValueatRisk},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
-    b, s = mip_var_bounds(r.alg.b, r.alg.s)
+    b, s = mip_var_bounds(r.formulation.big_m, r.formulation.s)
     b = mip_big_m(model, b, s, NetReturnsRiskSeries(), pr; prefix = prefix)
     series, T = risk_series(model, NetReturnsRiskSeries(), pr; loss = loss, prefix = prefix)
     return set_mip_quantile_risk_constraints!(model, i, r, opt, pr, series, T, b, s,
@@ -121,7 +121,7 @@ does not exempt the last observation.
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::RiskMeasure`: The quantile risk measure, read for `alpha`, `w` and `settings`.
+  - `r::AbstractRiskMeasure`: The quantile risk measure, read for `alpha`, `w` and `settings`.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
   - `series`: The per-observation return series from [`risk_series`](@ref).
@@ -152,7 +152,8 @@ the binaries and the cardinality constraint are written once.
   - [`positive_weight_rows`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
-function set_mip_quantile_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,
+function set_mip_quantile_risk_constraints!(model::JuMP.Model, i::Any,
+                                            r::AbstractRiskMeasure,
                                             opt::RiskConstraintOwner,
                                             pr::AbstractPriorResult, series, T::Int,
                                             b::Number, s::Number, keys::NamedTuple;
@@ -225,7 +226,7 @@ sides.
   - `loss::Bool`: If `true` (default), the measure is applied to the portfolio `w`; if
     `false`, to the negated portfolio `-w`. The method of `set_risk_constraints!` for a
     [`GenericValueatRiskRange`](@ref) of two `DistributionValueatRisk` tails sets it to
-    `false` to build the gain tail. The method for a [`RangeRiskMeasure`](@ref) does so when
+    `false` to build the gain tail. The method for an [`AbstractRangeRiskMeasure`](@ref) does so when
     only one tail is a `DistributionValueatRisk`.
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
   - `g_var::Option{<:JuMP.AbstractVariableRef}`: The standard deviation variable of a cone
@@ -252,7 +253,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                loss::Bool = true, prefix::Symbol = Symbol(""),
                                g_var::Option{<:JuMP.AbstractVariableRef} = nothing,
                                kwargs...)
-    alg = r.alg
+    alg = r.formulation
     mu = nothing_scalar_array_selector(alg.mu, pr.mu)
     w = get_w(model, prefix)
     g_var = set_distribution_var_cone!(model, i, g_var, alg, pr, w; prefix = prefix)
@@ -260,7 +261,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     # `w`, so the sign of the mean term changes, and the standardised loss of `-w` is the
     # negated standardised loss, whose law `gain_tail_distribution` gives (#1822). The bound
     # and the returned expression are the value of the tail, as `range_tail_risk` reports it.
-    dist = loss ? r.alg.dist : gain_tail_distribution(r.alg.dist)
+    dist = loss ? r.formulation.dist : gain_tail_distribution(r.formulation.dist)
     z = compute_value_at_risk_z(dist, r.alpha)
     mu_w = loss ? -LinearAlgebra.dot(mu, w) : LinearAlgebra.dot(mu, w)
     var_risk = state_set!(model, prefix, :var_risk_, i,
@@ -390,7 +391,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                                    <:DistributionValueatRisk},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
-    alg = r.alg
+    alg = r.formulation
     mu = nothing_scalar_array_selector(alg.mu, pr.mu)
     mu = loss ? mu : -mu
     w = get_w(model, prefix)
@@ -440,7 +441,7 @@ the empirical drawdown quantile at significance level `r.alpha`.
 function set_risk_constraints!(model::JuMP.Model, i::Any, r::DrawdownatRisk,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                prefix::Symbol = Symbol(""), kwargs...)
-    b, s = mip_var_bounds(r.b, r.s)
+    b, s = mip_var_bounds(r.big_m, r.s)
     b = mip_big_m(model, b, s, DrawdownRiskSeries(), pr; prefix = prefix)
     series, T = risk_series(model, DrawdownRiskSeries(), pr; prefix = prefix)
     return set_mip_quantile_risk_constraints!(model, i, r, opt, pr, series, T, b, s,

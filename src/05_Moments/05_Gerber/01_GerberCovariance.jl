@@ -3,9 +3,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all Gerber covariance estimators.
 
-Every concrete or abstract type that implements a Gerber covariance estimator must subtype `BaseGerberCovariance`.
+Every concrete or abstract type that implements a Gerber covariance estimator must subtype `AbstractBaseGerberCovariance`.
 
-Section 2 of [gerber](@cite) defines the statistic. Section 2 of [gerber_analysis](@cite) compares its three denominators, and each [`GerberCovarianceAlgorithm`](@ref) subtype selects one of them.
+Section 2 of [gerber](@cite) defines the statistic. Section 2 of [gerber_analysis](@cite) compares its three denominators, and each [`AbstractGerberCovarianceAlgorithm`](@ref) subtype selects one of them.
 
 # Interfaces
 
@@ -14,22 +14,22 @@ A new subtype must follow the interface of [`AbstractCovarianceEstimator`](@ref)
 # Related
 
   - [`GerberCovariance`](@ref)
-  - [`GerberCovarianceAlgorithm`](@ref)
-  - [`BaseSmythBrobyCovariance`](@ref): A subtype that gives each crossing a weight instead of a count of one.
-  - [`BaseGerberIQCovariance`](@ref): A subtype that scales the threshold for each pair and gives older observations less weight.
+  - [`AbstractGerberCovarianceAlgorithm`](@ref)
+  - [`AbstractBaseSmythBrobyCovariance`](@ref): A subtype that gives each crossing a weight instead of a count of one.
+  - [`AbstractBaseGerberIQCovariance`](@ref): A subtype that scales the threshold for each pair and gives older observations less weight.
 
 # References
 
   - $(ref_dict[:gerber]) Section 2.
   - $(ref_dict[:gerber_analysis]) Section 2.
 """
-abstract type BaseGerberCovariance <: AbstractCovarianceEstimator end
+abstract type AbstractBaseGerberCovariance <: AbstractCovarianceEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all Gerber covariance algorithm types.
 
-Every concrete or abstract type that implements a Gerber covariance algorithm must subtype `GerberCovarianceAlgorithm`. A subtype goes in the `alg` field of a [`GerberCovariance`](@ref) estimator. It selects the denominator that [`comovement_ratio`](@ref) puts under the net co-movement count. Each method of [`gerber`](@ref) dispatches on one subtype, so a new subtype needs a new method of `gerber`.
+Every concrete or abstract type that implements a Gerber covariance algorithm must subtype `AbstractGerberCovarianceAlgorithm`. A subtype goes in the `stat` field of a [`GerberCovariance`](@ref) estimator. It selects the denominator that [`comovement_ratio`](@ref) puts under the net co-movement count. Each method of [`gerber`](@ref) dispatches on one subtype, so a new subtype needs a new method of `gerber`.
 
 [gerber](@cite) states the three denominators:
 
@@ -45,7 +45,7 @@ The estimator that holds a new subtype must follow the interface of [`AbstractCo
 
 # Related
 
-  - [`BaseGerberCovariance`](@ref)
+  - [`AbstractBaseGerberCovariance`](@ref)
   - [`GerberCovariance`](@ref)
   - [`Gerber0`](@ref)
   - [`Gerber1`](@ref)
@@ -57,7 +57,7 @@ The estimator that holds a new subtype must follow the interface of [`AbstractCo
   - $(ref_dict[:gerber]) Footnote 1, Section 2.1, Equation 4, Section 2.2, Equation 11, and footnote 3.
   - $(ref_dict[:gerber_analysis]) Section 2.
 """
-abstract type GerberCovarianceAlgorithm <: AbstractAlgorithm end
+abstract type AbstractGerberCovarianceAlgorithm <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -102,7 +102,7 @@ Gerber0()
 
 # Related
 
-  - [`GerberCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberCovarianceAlgorithm`](@ref)
   - [`GerberCovariance`](@ref)
   - [`Gerber1`](@ref)
   - [`Gerber2`](@ref)
@@ -113,7 +113,7 @@ Gerber0()
   - $(ref_dict[:gerber]) Section 2.1, Equations 3 and 4, and footnote 1.
   - $(ref_dict[:gerber_analysis]) Section 2.
 """
-struct Gerber0 <: GerberCovarianceAlgorithm end
+struct Gerber0 <: AbstractGerberCovarianceAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -159,7 +159,7 @@ Gerber1()
 
 # Related
 
-  - [`GerberCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberCovarianceAlgorithm`](@ref)
   - [`GerberCovariance`](@ref)
   - [`Gerber0`](@ref)
   - [`Gerber2`](@ref)
@@ -170,7 +170,7 @@ Gerber1()
   - $(ref_dict[:gerber]) Section 2.2, Equation 11.
   - $(ref_dict[:gerber_analysis]) Section 2, Equation 2.
 """
-struct Gerber1 <: GerberCovarianceAlgorithm end
+struct Gerber1 <: AbstractGerberCovarianceAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -216,7 +216,7 @@ Gerber2()
 
 # Related
 
-  - [`GerberCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberCovarianceAlgorithm`](@ref)
   - [`GerberCovariance`](@ref)
   - [`Gerber0`](@ref)
   - [`Gerber1`](@ref)
@@ -228,7 +228,7 @@ Gerber2()
   - $(ref_dict[:gerber]) Section 2.2, footnote 3, and footnote 1.
   - $(ref_dict[:gerber_analysis]) Section 2, Equation 1.
 """
-struct Gerber2 <: GerberCovarianceAlgorithm end
+struct Gerber2 <: AbstractGerberCovarianceAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -253,7 +253,7 @@ $(DocStringExtensions.FIELDS)
         me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
         t::Number = 0.5,
-        alg::GerberCovarianceAlgorithm = Gerber1(),
+        stat::AbstractGerberCovarianceAlgorithm = Gerber1(),
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> GerberCovariance
 
@@ -269,7 +269,7 @@ Keywords correspond to the struct's fields.
 
   - `ve`: Recursively updated through [`factory`](@ref).
   - `me`: Recursively updated through [`factory`](@ref).
-  - `alg`: Recursively updated through [`factory`](@ref).
+  - `stat`: Recursively updated through [`factory`](@ref).
   - `cache`: Carried unchanged through [`factory`](@ref).
 
 ## View parameters
@@ -285,24 +285,24 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> GerberCovariance()
 GerberCovariance
-   ve ┼ SimpleVariance
-      │          me ┼ SimpleExpectedReturns
-      │             │   w ┴ nothing
-      │           w ┼ nothing
-      │   corrected ┴ Bool: true
-   me ┼ SimpleExpectedReturns
-      │   w ┴ nothing
-  pdm ┼ PositiveDefinite
-      │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-      │   kwargs ┴ @NamedTuple{}: NamedTuple()
-    t ┼ Float64: 0.5
-  alg ┴ Gerber1()
+    ve ┼ SimpleVariance
+       │          me ┼ SimpleExpectedReturns
+       │             │   w ┴ nothing
+       │           w ┼ nothing
+       │   corrected ┴ Bool: true
+    me ┼ SimpleExpectedReturns
+       │   w ┴ nothing
+   pdm ┼ PositiveDefinite
+       │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+       │   kwargs ┴ @NamedTuple{}: NamedTuple()
+     t ┼ Float64: 0.5
+  stat ┴ Gerber1()
 ```
 
 # Related
 
-  - [`BaseGerberCovariance`](@ref)
-  - [`GerberCovarianceAlgorithm`](@ref)
+  - [`AbstractBaseGerberCovariance`](@ref)
+  - [`AbstractGerberCovarianceAlgorithm`](@ref)
   - [`StatsBase.CovarianceEstimator`](https://juliastats.org/StatsBase.jl/stable/cov/#StatsBase.CovarianceEstimator)
   - [`SimpleVariance`](@ref)
   - [`PositiveDefinite`](@ref)
@@ -317,7 +317,7 @@ GerberCovariance
   - $(ref_dict[:gerber]) Section 2, Equations 1, 2 and 9.
   - $(ref_dict[:gerber_analysis]) Footnote 4.
 """
-@propagatable @concrete struct GerberCovariance <: BaseGerberCovariance
+@propagatable @concrete struct GerberCovariance <: AbstractBaseGerberCovariance
     """
     $(field_dict[:ve])
     """
@@ -337,7 +337,7 @@ GerberCovariance
     """
     $(field_dict[:gerbalg])
     """
-    @fprop alg
+    @fprop stat
     """
     $(field_dict[:pfcache])
     """
@@ -345,19 +345,20 @@ GerberCovariance
     function GerberCovariance(ve::StatsBase.CovarianceEstimator,
                               me::AbstractExpectedReturnsEstimator,
                               pdm::Option{<:AbstractPositiveDefiniteEstimator}, t::Number,
-                              alg::GerberCovarianceAlgorithm,
+                              stat::AbstractGerberCovarianceAlgorithm,
                               cache::Option{<:AbstractPartialFitState})
         assert_nonempty_nonneg_finite_val(t, :t)
-        return new{typeof(ve), typeof(me), typeof(pdm), typeof(t), typeof(alg),
-                   typeof(cache)}(ve, me, pdm, t, alg, cache)
+        return new{typeof(ve), typeof(me), typeof(pdm), typeof(t), typeof(stat),
+                   typeof(cache)}(ve, me, pdm, t, stat, cache)
     end
 end
 function GerberCovariance(; ve::StatsBase.CovarianceEstimator = SimpleVariance(),
                           me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
                           pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
-                          t::Number = 0.5, alg::GerberCovarianceAlgorithm = Gerber1(),
+                          t::Number = 0.5,
+                          stat::AbstractGerberCovarianceAlgorithm = Gerber1(),
                           cache::Option{<:AbstractPartialFitState} = nothing)::GerberCovariance
-    return GerberCovariance(ve, me, pdm, t, alg, cache)
+    return GerberCovariance(ve, me, pdm, t, stat, cache)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -372,7 +373,7 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:ve, :me, :pdm, :t, :alg)`.
+  - `fields::Tuple`: The field names to render, which is `(:ve, :me, :pdm, :t, :stat)`.
 
 # Related
 
@@ -380,7 +381,7 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
   - [`show_fields`](@ref)
   - [`set_show_nothing_fields!`](@ref)
 """
-show_fields(::GerberCovariance) = (:ve, :me, :pdm, :t, :alg)
+show_fields(::GerberCovariance) = (:ve, :me, :pdm, :t, :stat)
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -577,7 +578,7 @@ The entry of ``\\mathbf{H}^\\intercal \\mathbf{W} \\mathbf{H}`` is ``n_{c} - n_{
 
 # Arguments
 
-  - $(arg_dict[:gerbce]) Its `alg` field is a `Gerber0`.
+  - $(arg_dict[:gerbce]) Its `stat` field is a `Gerber0`.
   - $(arg_dict[:X])
   - $(arg_dict[:stdarr])
   - $(arg_dict[:dep_w])
@@ -606,7 +607,7 @@ function gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber0}, X::
     UmD = U - D
     UpD = U + D
     nconc, ndisc = concordance_counts(comovement_gram(UmD, w), comovement_gram(UpD, w))
-    rho = comovement_ratio.(Ref(ce.alg), nconc, ndisc, 0, eltype(nconc))
+    rho = comovement_ratio.(Ref(ce.stat), nconc, ndisc, 0, eltype(nconc))
     comovement_unit_diagonal!(rho)
     posdef!(ce.pdm, rho)
     return rho
@@ -661,7 +662,7 @@ The entry of ``\\mathbf{N}^\\intercal \\mathbf{W} \\mathbf{N}`` counts the obser
 
 # Arguments
 
-  - $(arg_dict[:gerbce]) Its `alg` field is a `Gerber1`.
+  - $(arg_dict[:gerbce]) Its `stat` field is a `Gerber1`.
   - $(arg_dict[:X])
   - $(arg_dict[:stdarr])
   - $(arg_dict[:dep_w])
@@ -701,7 +702,7 @@ function gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber1}, X::
     nconc, ndisc = concordance_counts(comovement_gram(UmD, w),
                                       s .- nneutral .- transpose(nneutral) .+ NtN)
     nneut = nneutral .+ transpose(nneutral) .- 2 .* NtN
-    rho = comovement_ratio.(Ref(ce.alg), nconc, ndisc, nneut, eltype(nconc))
+    rho = comovement_ratio.(Ref(ce.stat), nconc, ndisc, nneut, eltype(nconc))
     comovement_unit_diagonal!(rho)
     posdef!(ce.pdm, rho)
     return rho
@@ -752,7 +753,7 @@ The diagonal of ``\\mathbf{G}`` counts the crossings of each asset, so the diago
 
 # Arguments
 
-  - $(arg_dict[:gerbce]) Its `alg` field is a `Gerber2`.
+  - $(arg_dict[:gerbce]) Its `stat` field is a `Gerber2`.
   - $(arg_dict[:X])
   - $(arg_dict[:stdarr])
   - $(arg_dict[:dep_w])
@@ -780,7 +781,7 @@ function gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber2}, X::
     U, D = gerber_updown(ce, X, sd)
     UmD = U - D
     rho = Matrix{eltype(X)}(comovement_gram(UmD, w))
-    standardise_comovement!(ce.alg, rho)
+    standardise_comovement!(ce.stat, rho)
     comovement_unit_diagonal!(rho)
     posdef!(ce.pdm, rho)
     return rho
@@ -823,7 +824,7 @@ end
         kwargs...
     ) -> MatNum
 
-Compute the Gerber correlation matrix with the algorithm in `ce.alg`.
+Compute the Gerber correlation matrix with the algorithm in `ce.stat`.
 
 # Algorithm
 
@@ -831,7 +832,7 @@ Compute the Gerber correlation matrix with the algorithm in `ce.alg`.
  2. Compute the standard deviation vector `sd` with `ce.ve`.
  3. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref). The counts of the statistic and the scale of `ce.ve` then use the same weights.
  4. Centre the returns with `ce.me` through [`demean_returns`](@ref).
- 5. Return the Gerber correlation matrix from [`gerber`](@ref), through the branch that `ce.alg` selects, with the weights `w`. The thresholds read the deviations of [`threshold_deviation`](@ref), so a constant column marks no crossing.
+ 5. Return the Gerber correlation matrix from [`gerber`](@ref), through the branch that `ce.stat` selects, with the weights `w`. The thresholds read the deviations of [`threshold_deviation`](@ref), so a constant column marks no crossing.
 
 # Arguments
 
@@ -879,7 +880,7 @@ end
         kwargs...
     ) -> MatNum
 
-Compute the Gerber covariance matrix with the algorithm in `ce.alg`.
+Compute the Gerber covariance matrix with the algorithm in `ce.stat`.
 
 # Mathematical definition
 
@@ -903,7 +904,7 @@ The Gerber statistic gives only the correlations. The variances come from `ce.ve
  2. Compute the standard deviation vector `sd` with `ce.ve`.
  3. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref).
  4. Centre the returns with `ce.me` through [`demean_returns`](@ref).
- 5. Compute the Gerber correlation matrix `sigma` with [`gerber`](@ref), through the branch that `ce.alg` selects, with the weights `w`. The thresholds read the deviations of [`threshold_deviation`](@ref), so a constant column marks no crossing.
+ 5. Compute the Gerber correlation matrix `sigma` with [`gerber`](@ref), through the branch that `ce.stat` selects, with the weights `w`. The thresholds read the deviations of [`threshold_deviation`](@ref), so a constant column marks no crossing.
  6. Rescale `sigma` in place to a covariance matrix with `StatsBase.cor2cov!` and `sd`, the deviations of step 2.
 
 # Arguments
@@ -952,4 +953,4 @@ function effective_observation_count(ce::GerberCovariance, X::MatNum; kwargs...)
                                     size(X, 1))
 end
 export GerberCovariance, Gerber0, Gerber1, Gerber2
-public BaseGerberCovariance, GerberCovarianceAlgorithm
+public AbstractBaseGerberCovariance, AbstractGerberCovarianceAlgorithm

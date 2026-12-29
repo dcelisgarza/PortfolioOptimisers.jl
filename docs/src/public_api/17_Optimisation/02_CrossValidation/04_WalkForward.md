@@ -1,5 +1,5 @@
 ```@meta
-Description = "WalkForward, public API of PortfolioOptimisers.jl: WalkForwardResult, IndexWalkForward, DateWalkForward, DateAdjusterEstimator, HindsightSplit, …"
+Description = "WalkForward, public API of PortfolioOptimisers.jl: WalkForwardResult, IndexWalkForward, DateWalkForward, AbstractDateAdjusterEstimator, HindsightSplit, …"
 ```
 
 # WalkForward
@@ -8,7 +8,7 @@ Description = "WalkForward, public API of PortfolioOptimisers.jl: WalkForwardRes
 WalkForwardResult
 IndexWalkForward
 DateWalkForward
-PortfolioOptimisers.DateAdjusterEstimator
+PortfolioOptimisers.AbstractDateAdjusterEstimator
 HindsightSplit
 OnlineIndexWalkForward
 OnlineDateWalkForward
@@ -18,7 +18,7 @@ Base.split(dwf::DateWalkForward, rd::Prices_RR)
 Base.split(hs::HindsightSplit, rd::Prices_RR)
 n_splits
 n_splits(dwf::DateWalkForward, rd::Prices_RR)
-Base.split(o::Online{<:WalkForwardEstimator}, rd::Prices_RR)
+Base.split(o::Online{<:AbstractWalkForwardEstimator}, rd::Prices_RR)
 ```
 
 ## References

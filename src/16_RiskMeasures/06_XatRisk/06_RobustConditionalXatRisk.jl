@@ -233,7 +233,8 @@ The method is exact. Each step of [`convex_line_minimum`](@ref) ends at the mini
   - $(ref_dict[:cvar]) Theorem 1.
   - $(ref_dict[:drcvar]) Section 7.1, Equation 27.
 """
-function robust_tail_risk(r::RiskMeasure, y::VecNum, w::VecNum, M::MatNum, s::Number)
+function robust_tail_risk(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatNum,
+                          s::Number)
     T = promote_type(eltype(y), eltype(w), eltype(M), typeof(r.alpha), typeof(r.l),
                      typeof(r.r))
     n = length(y)
@@ -258,7 +259,7 @@ Compute the value of the robust tail programme of the measure `r` on a sample in
 
 # Arguments
 
-  - `r::RiskMeasure`: The robust measure, read for `alpha` and `l`.
+  - `r::AbstractRiskMeasure`: The robust measure, read for `alpha` and `l`.
   - `y::VecNum`: Series that the rows read, ``T \\times 1``.
   - `w::VecNum`: Portfolio weights, ``N \\times 1``.
   - `M::MatNum`: Matrix of the transport cost, ``T \\times N``.
@@ -279,8 +280,8 @@ Compute the value of the robust tail programme of the measure `r` on a sample in
   - [`robust_tail_minimum`](@ref)
   - [`robust_tail_dual`](@ref)
 """
-function robust_tail_value(r::RiskMeasure, y::VecNum, w::VecNum, M::MatNum, s::Number,
-                           c::Number, radius::Number, p::VecNum)
+function robust_tail_value(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatNum,
+                           s::Number, c::Number, radius::Number, p::VecNum)
     if isone(r.alpha)
         return (one(r.l) + r.l) * robust_mean_loss(y, w, M, s, c, radius, p)
     end
@@ -563,8 +564,8 @@ Build the [`RobustTailDual`](@ref) of the measure `r` on the series `y`, the wei
   - [`RobustTailDual`](@ref)
   - [`robust_tail_risk`](@ref)
 """
-function robust_tail_dual(r::RiskMeasure, y::VecNum, w::VecNum, M::MatNum, s::Number,
-                          c::Number, radius::Number, p::VecNum)
+function robust_tail_dual(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatNum,
+                          s::Number, c::Number, radius::Number, p::VecNum)
     T = eltype(p)
     n = length(y)
     return RobustTailDual(r.alpha, r.l, radius, y, w, M, s, c, p, zeros(T, n, 4),
@@ -595,17 +596,17 @@ function robust_tail_minimum(d::RobustTailDual)
     c2 = one(d.alpha) + d.l / d.alpha
     lo = max(zero(eltype(d.p)), -c2 * minimum(d.w))
     hi = max(lo, c2 * maximum(d.w))
-    glo, slo = d(lo)
-    if slo >= 0
-        return glo
+    g_lo, s_lo = d(lo)
+    if s_lo >= 0
+        return g_lo
     end
     # Past `hi` the slope is the radius, which is not negative, so a slope of zero there
     # makes `hi` a minimiser.
-    ghi, shi = d(hi)
-    if iszero(shi)
-        return ghi
+    g_hi, s_hi = d(hi)
+    if iszero(s_hi)
+        return g_hi
     end
-    return convex_line_minimum(d, lo, glo, slo, hi, ghi, shi,
+    return convex_line_minimum(d, lo, g_lo, s_lo, hi, g_hi, s_hi,
                                robust_tail_piece_bound(length(d.y), length(d.w)))
 end
 """
@@ -652,20 +653,20 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Minimise a convex piecewise-linear function of one variable over a bracket, with a cutting plane.
 
-`f(x)` returns the value of the function and one of its slopes at `x`. The slope `slo` at `lo` is below zero and the slope `shi` at `hi` is above zero, so the minimiser lies in the bracket.
+`f(x)` returns the value of the function and one of its slopes at `x`. The slope `s_lo` at `lo` is below zero and the slope `s_hi` at `hi` is above zero, so the minimiser lies in the bracket.
 
 Each step evaluates `f` where the two lines of support of the ends cross. If the value there equals the line of support, the point is the minimiser. Otherwise the point replaces the end whose slope has its sign. In one dimension, the line at a later end lies above the lines at the earlier ends. The two lines of the ends hold all that the steps learned.
 
-The steps are finite on a piecewise-linear function. A step that does not end gives a slope that neither end had, and `f` has a finite number of pieces. A bound on the count of pieces, `maxiter`, thus bounds the steps. [`robust_tail_piece_bound`](@ref) gives it for the dual of [`robust_tail_risk`](@ref).
+The steps are finite on a piecewise-linear function. A step that does not end gives a slope that neither end had, and `f` has a finite number of pieces. A bound on the count of pieces, `max_iters`, thus bounds the steps. [`robust_tail_piece_bound`](@ref) gives it for the dual of [`robust_tail_risk`](@ref).
 
-The loop also ends when the crossing point is not strictly inside the bracket. The rounding of the arithmetic can cause that case. The value returned is the least value that `f` took. A loop that takes `maxiter` steps and does not end warns once. The function then has more pieces than `maxiter` states, and the value can be above the minimum.
+The loop also ends when the crossing point is not strictly inside the bracket. The rounding of the arithmetic can cause that case. The value returned is the least value that `f` took. A loop that takes `max_iters` steps and does not end warns once. The function then has more pieces than `max_iters` states, and the value can be above the minimum.
 
 # Arguments
 
   - `f`: The function, which returns the plain tuple of its value and a slope.
-  - `lo`, `glo`, `slo`: The lower end of the bracket, the value and the slope there.
-  - `hi`, `ghi`, `shi`: The upper end of the bracket, the value and the slope there.
-  - `maxiter::Integer`: The most steps, a bound on the count of the pieces of `f`.
+  - `lo`, `g_lo`, `s_lo`: The lower end of the bracket, the value and the slope there.
+  - `hi`, `g_hi`, `s_hi`: The upper end of the bracket, the value and the slope there.
+  - `max_iters::Integer`: The most steps, a bound on the count of the pieces of `f`.
 
 # Returns
 
@@ -677,26 +678,26 @@ The loop also ends when the crossing point is not strictly inside the bracket. T
   - [`robust_tail_piece_bound`](@ref)
   - [`RobustTailDual`](@ref)
 """
-function convex_line_minimum(f, lo::Number, glo::Number, slo::Number, hi::Number,
-                             ghi::Number, shi::Number, maxiter::Integer)
-    best = min(glo, ghi)
-    for i in 1:maxiter
-        x = (ghi - glo + slo * lo - shi * hi) / (slo - shi)
+function convex_line_minimum(f, lo::Number, g_lo::Number, s_lo::Number, hi::Number,
+                             g_hi::Number, s_hi::Number, max_iters::Integer)
+    best = min(g_lo, g_hi)
+    for i in 1:max_iters
+        x = (g_hi - g_lo + s_lo * lo - s_hi * hi) / (s_lo - s_hi)
         if !(lo < x < hi)
             break
         end
-        m = glo + slo * (x - lo)
+        m = g_lo + s_lo * (x - lo)
         gx, sx = f(x)
         best = min(best, gx)
         if gx - m <= 8 * eps(typeof(gx)) * max(abs(gx), abs(m)) || iszero(sx)
             break
-        elseif i == maxiter
-            @warn("The cutting plane took $maxiter steps and did not end, so the function has more pieces than the bound states, and the value can be above its minimum.",
+        elseif i == max_iters
+            @warn("The cutting plane took $max_iters steps and did not end, so the function has more pieces than the bound states, and the value can be above its minimum.",
                   maxlog = log_limit(:warn), _id = @log_id())
         elseif sx < 0
-            lo, glo, slo = x, gx, sx
+            lo, g_lo, s_lo = x, gx, sx
         else
-            hi, ghi, shi = x, gx, sx
+            hi, g_hi, s_hi = x, gx, sx
         end
     end
     return best

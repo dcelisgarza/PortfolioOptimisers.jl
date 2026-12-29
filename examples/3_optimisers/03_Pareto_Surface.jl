@@ -1,12 +1,12 @@
 #=
 ```@meta
-Description = "Sweep a Pareto surface in PortfolioOptimisers.jl: trade off return against two risk measures at once with NearOptimalCentering."
+Description = "Sweep a Pareto surface in PortfolioOptimisers.jl: trade off return against two risk measures at once with NearOptimalCentring."
 ```
 
 # [Pareto surface](@id example-pareto-surface)
 
 This page extends the efficient frontier to two risk measures and the return. We compute the
-surface with [`NearOptimalCentering`](@ref), which the
+surface with [`NearOptimalCentring`](@ref), which the
 [efficient-frontier](@ref example-efficient-frontier) page introduced.
 
 !!! tip "When to reach for this"
@@ -88,7 +88,7 @@ noise explains. The coskewness gives a matrix that is not positive definite, and
 denoised form puts a negative number under a square root, so we leave it as it is.
 =#
 
-dn = Denoise(; alg = SpectralDenoise(;))
+dn = Denoise(; noise = SpectralDenoise(;))
 mp = MatrixProcessing(; dn = dn)
 pe = HighOrderPriorEstimator(;
                              pe = EmpiricalPrior(;
@@ -127,7 +127,7 @@ are:
 We maximise the risk-return ratio under each risk measure alone, with no other constraints. This
 does not give the whole surface, but it gives a useful range of values.
 
-`NearOptimalCentering` does not return the optimal `MeanRisk` portfolio. It returns the portfolio
+`NearOptimalCentring` does not return the optimal `MeanRisk` portfolio. It returns the portfolio
 at the analytic centre of a region around the optimum. The size of the region comes from splitting
 the efficient frontier into bins. We keep the default number of bins, the number of observations
 divided by the number of assets, and you can set it with the `bins` field.
@@ -136,12 +136,12 @@ divided by the number of assets, and you can set it with the `bins` field.
 rf = 4.2 / 100 / 252
 opt = JuMPOptimiser(; pe = pr, slv = slv)
 obj = MaximumRatio(; rf = rf)
-opt1 = NearOptimalCentering(; r = r1, obj = obj, opt = opt)
-opt2 = NearOptimalCentering(; r = r2, obj = obj, opt = opt)
+opt1 = NearOptimalCentring(; r = r1, obj = obj, opt = opt)
+opt2 = NearOptimalCentring(; r = r2, obj = obj, opt = opt)
 
 #=
-The printout lists the fields of the estimator. Its `alg` field is
-`UnconstrainedNearOptimalCentering()`, so the centring step applies only the weight bounds and the
+The printout lists the fields of the estimator. Its `constraints` field is
+`UnconstrainedNearOptimalCentring()`, so the centring step applies only the weight bounds and the
 budgets of the optimiser.
 
 We optimise the two portfolios.
@@ -196,14 +196,14 @@ r2 = factory(Kurtosis(;
 #=
 We maximise the return under both risk measures. The optimisation builds the mesh as the product
 of the ranges, in the order in which you give the risk measures. `MeanRisk` builds the mesh the
-same way, and `NearOptimalCentering` solves `MeanRisk` problems to find its region.
+same way, and `NearOptimalCentring` solves `MeanRisk` problems to find its region.
 
-Our `NearOptimalCentering` is the unconstrained variant, so its portfolios need not stay inside
-the risk bounds. To keep them inside, set `alg` to [`ConstrainedNearOptimalCentering`](@ref).
+Our `NearOptimalCentring` is the unconstrained variant, so its portfolios need not stay inside
+the risk bounds. To keep them inside, set `constraints` to [`ConstrainedNearOptimalCentring`](@ref).
 The optimisations are then harder, and some of them can fail.
 =#
 
-opt3 = NearOptimalCentering(; r = [r1, r2], obj = MaximumReturn(), opt = opt)
+opt3 = NearOptimalCentring(; r = [r1, r2], obj = MaximumReturn(), opt = opt)
 
 #=
 In the printout, `r` is a vector of two risk measures, each with its bounds and its moment
@@ -237,10 +237,10 @@ optimised measures. We use it to compare the portfolios on a third risk.
 =#
 
 plot_measures(res3.w, pr; x = r1, y = r2,
-              z = ExpectedReturnRiskRatio(; rk = ConditionalDrawdownatRisk(),
-                                          rt = ArithmeticReturn(), rf = rf),
-              c = ExpectedReturnRiskRatio(; rk = ConditionalDrawdownatRisk(),
-                                          rt = ArithmeticReturn(), rf = rf),
+              z = ExpectedReturnRiskRatio(; r = ConditionalDrawdownatRisk(),
+                                          ret = ArithmeticReturn(), rf = rf),
+              c = ExpectedReturnRiskRatio(; r = ConditionalDrawdownatRisk(),
+                                          ret = ArithmeticReturn(), rf = rf),
               title = "Pareto surface", xlabel = "Square root of negative skewness",
               ylabel = "Square root of kurtosis", zlabel = "Return/CDaR")
 
@@ -249,8 +249,8 @@ We plot the same surface in 2D, with the ratio as the colour.
 =#
 
 plot_measures(res3.w, pr; x = r1, y = r2,
-              c = ExpectedReturnRiskRatio(; rk = ConditionalDrawdownatRisk(),
-                                          rt = ArithmeticReturn(), rf = rf),
+              c = ExpectedReturnRiskRatio(; r = ConditionalDrawdownatRisk(),
+                                          ret = ArithmeticReturn(), rf = rf),
               title = "Pareto front", xlabel = "Square root of negative skewness",
               ylabel = "Square root of kurtosis", colorbar_title = "\n\nReturn/CDaR",
               right_margin = 8Plots.mm)
@@ -260,7 +260,7 @@ plot_measures(res3.w, pr; x = r1, y = r2,
 #src   coskewness), the two single-measure NOC bound optimisations, and the 5×5 = 25-point
 #src   NegativeSkewness×Kurtosis NOC surface all solve, with res3.retcode an
 #src   OptimisationSuccess. Both 3D surface and 2D front render. No findings.
-#src - NOTE (cross-ref, not a defect): this page already exercises NearOptimalCentering as a
+#src - NOTE (cross-ref, not a defect): this page already exercises NearOptimalCentring as a
 #src   frontier/surface engine; the dedicated 15_Near_Optimal_Centering page should focus on
 #src   NOC's *neighbourhood-centering* behaviour vs plain MeanRisk rather than re-deriving a
 #src   surface, to avoid overlap. Group rollup: issue #125.

@@ -1,28 +1,28 @@
 ```@meta
-Description = "JuMP optimisation types, private API of PortfolioOptimisers.jl: BaseJuMPOptimisationEstimator, JuMPOptimisationEstimator, ProgrammeBlockOwner, …"
+Description = "JuMP optimisation types, private API of PortfolioOptimisers.jl: AbstractBaseJuMPOptimisationEstimator, AbstractJuMPOptimisationEstimator, …"
 ```
 
 # JuMP optimisation types: private API
 
 ```@docs
-BaseJuMPOptimisationEstimator
-JuMPOptimisationEstimator
+AbstractBaseJuMPOptimisationEstimator
+AbstractJuMPOptimisationEstimator
 ProgrammeBlockOwner
-RiskJuMPOptimisationEstimator
-ObjectiveFunction
-JuMPReturnsEstimator
-JuMPConstraintEstimator
+AbstractRiskJuMPOptimisationEstimator
+AbstractObjectiveFunction
+AbstractJuMPReturnsEstimator
+AbstractJuMPConstraintEstimator
 JuMPConstr_VecJuMPConstr
 JuMPObj_VecJuMPObj
 VecJuMPOptSol
 JuMPOptSol_VecJuMPOptSol
 ScaleCeiling
-BaseJuMPOptimisationResult
-RiskJuMPOptimisationResult
-NonRiskJuMPOptimisationResult
+AbstractBaseJuMPOptimisationResult
+AbstractRiskJuMPOptimisationResult
+AbstractNonRiskJuMPOptimisationResult
 RJR_NRJR
-is_time_dependent(opt::JuMPOptimisationEstimator)
-reset_time_dependent_estimator(opt::JuMPOptimisationEstimator)
+is_time_dependent(opt::AbstractJuMPOptimisationEstimator)
+reset_time_dependent_estimator(opt::AbstractJuMPOptimisationEstimator)
 ```
 
 ## References

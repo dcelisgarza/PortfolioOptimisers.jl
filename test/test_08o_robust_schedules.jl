@@ -25,8 +25,8 @@ end
 const RS_X = rs_sample(200, 4)
 const RS_RD = ReturnsResult(; nx = ["a", "b", "c", "d"], X = RS_X)
 function rs_ctx(i)
-    return TimeDependentContext(; i = i, n = 2, rd = RS_RD, train_idx = [1:100, 1:150],
-                                test_idx = [101:150, 151:200])
+    return TimeDependentContext(; i = i, n_folds = 2, rd = RS_RD,
+                                train_idx = [1:100, 1:150], test_idx = [101:150, 151:200])
 end
 # The optimiser reaches a robust covariance estimator through the prior and its covariance
 # estimator, and a `RobustExpectedReturns` through the expected returns of the prior.
@@ -52,7 +52,8 @@ const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothin
                    FastMCD(; seed = 1)),
                   ("MCD exact_fit", v -> MinimumCovarianceDeterminant(; exact_fit = v),
                    DropExactFit(), nothing),
-                  ("MCD iters", v -> MinimumCovarianceDeterminant(; iters = v), 200, 50),
+                  ("MCD max_iters", v -> MinimumCovarianceDeterminant(; max_iters = v), 200,
+                   50),
                   ("MCD alpha", v -> MinimumCovarianceDeterminant(; alpha = v), 0.5, 0.75),
                   ("MCD shr", v -> MinimumCovarianceDeterminant(; shr = v, ssc = nothing),
                    nothing, MinimumCovarianceDeterminantShrinkage()),
@@ -78,10 +79,10 @@ const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothin
                                                      rw = MinimumCovarianceDeterminantReweighting(;
                                                                                                   q = v)),
                    0.975, 0.95),
-                  ("MinimumCovarianceDeterminantShrinkage tgt",
+                  ("MinimumCovarianceDeterminantShrinkage target",
                    v -> MinimumCovarianceDeterminant(;
                                                      shr = MinimumCovarianceDeterminantShrinkage(;
-                                                                                                 tgt = v),
+                                                                                                 target = v),
                                                      ssc = nothing), DiagonalTarget(),
                    RS_TGT),
                   ("MinimumCovarianceDeterminantShrinkage intensity",
@@ -109,13 +110,13 @@ const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothin
                   ("Tyler shr", v -> TylerCovariance(; shr = v), nothing, TylerShrinkage()),
                   ("Tyler share_test", v -> TylerCovariance(; share_test = v), nothing,
                    SubspaceShareTest()),
-                  ("Tyler iters", v -> TylerCovariance(; iters = v), 1000, 500),
+                  ("Tyler max_iters", v -> TylerCovariance(; max_iters = v), 1000, 500),
                   ("Tyler q", v -> TylerCovariance(; q = v), 0.975, 0.9),
-                  ("TylerShrinkage alg",
-                   v -> TylerCovariance(; shr = TylerShrinkage(; alg = v)),
+                  ("TylerShrinkage form",
+                   v -> TylerCovariance(; shr = TylerShrinkage(; form = v)),
                    TraceNormalisedShrinkage(), PenalisedShrinkage()),
-                  ("TylerShrinkage tgt",
-                   v -> TylerCovariance(; shr = TylerShrinkage(; tgt = v)),
+                  ("TylerShrinkage target",
+                   v -> TylerCovariance(; shr = TylerShrinkage(; target = v)),
                    DiagonalTarget(), RS_TGT),
                   ("TylerShrinkage intensity",
                    v -> TylerCovariance(; shr = TylerShrinkage(; intensity = v)),
@@ -134,8 +135,8 @@ const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothin
                   ("S alg", v -> SCovariance(; alg = v), DetS(), FastS(; seed = 1)),
                   ("S degenerate", v -> SCovariance(; degenerate = v),
                    DropDegenerateStart(), nothing),
-                  ("S iters", v -> SCovariance(; iters = v), 1000, 500),
-                  ("S scale_iters", v -> SCovariance(; scale_iters = v), 1000, 500),
+                  ("S max_iters", v -> SCovariance(; max_iters = v), 1000, 500),
+                  ("S max_scale_iters", v -> SCovariance(; max_scale_iters = v), 1000, 500),
                   ("S q", v -> SCovariance(; q = v), 0.975, 0.9),
                   ("FastS n_starts",
                    v -> SCovariance(; alg = FastS(; n_starts = v, seed = 1)), 20, 10),
@@ -159,8 +160,9 @@ const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothin
                   ("BisquareReweighting target",
                    v -> MMCovariance(; rw = BisquareReweighting(; target = v)),
                    ShapeEfficiency(), LocationEfficiency()),
-                  ("BisquareReweighting iters",
-                   v -> MMCovariance(; rw = BisquareReweighting(; iters = v)), 1000, 500),
+                  ("BisquareReweighting max_iters",
+                   v -> MMCovariance(; rw = BisquareReweighting(; max_iters = v)), 1000,
+                   500),
                   ("RobustExpectedReturns ce", v -> RobustExpectedReturns(; ce = v),
                    MinimumCovarianceDeterminant(), TylerCovariance())]
 
@@ -189,18 +191,18 @@ const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothin
             ((MinimumCovarianceDeterminant(; alpha = TimeDependent([0.75, 0.6])),
               MinimumCovarianceDeterminant()),
              (TylerCovariance(; q = TimeDependent([0.9])), TylerCovariance()),
-             (TylerCovariance(; iters = TimeDependent([1]),
-                              shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+             (TylerCovariance(; max_iters = TimeDependent([1]),
+                              shr = TylerShrinkage(; form = PenalisedShrinkage(),
                                                    intensity = SphericityIntensity(),
                                                    n_steps = TimeDependent([1]))),
               TylerCovariance(;
-                              shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                              shr = TylerShrinkage(; form = PenalisedShrinkage(),
                                                    intensity = SphericityIntensity()))),
              (SCovariance(; bdp = TimeDependent([0.25])), SCovariance()),
-             (MinimumCovarianceDeterminant(; iters = TimeDependent([1])),
+             (MinimumCovarianceDeterminant(; max_iters = TimeDependent([1])),
               MinimumCovarianceDeterminant()),
-             (MMCovariance(; s = SCovariance(; iters = TimeDependent([1])),
-                           rw = BisquareReweighting(; iters = TimeDependent([1]))),
+             (MMCovariance(; s = SCovariance(; max_iters = TimeDependent([1])),
+                           rw = BisquareReweighting(; max_iters = TimeDependent([1]))),
               MMCovariance()),
              (MMCovariance(; rw = TimeDependent([BisquareReweighting(; eff = 0.9)])),
               MMCovariance()))
@@ -444,7 +446,7 @@ const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothin
         @test RSP.resolve_schedule_slot(plain.pes, rs_ctx(1), true) === plain.pes
         @test RSP.reset_schedule_slot(plain.pes, (;), :x, nothing) === plain.pes
         # A vector of optimisers keeps its own family.
-        @test !RSP.schedule_reachable(Vector{RSP.OptimisationEstimator})
+        @test !RSP.schedule_reachable(Vector{RSP.AbstractPortfolioOptimiser})
         # So does a vector of optimisers and schedules of optimisers. The `:nearest` entry
         # of the `opti` of a `Stacking` stays for its inner cross-validation, through the
         # reset of a solve and under an outer loop of another fold count.
@@ -452,7 +454,7 @@ const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothin
         st = Stacking(;
                       opti = [TimeDependent([ew, iv]; default = ew),
                               TimeDependent([iv, ew, iv], :nearest; default = ew), iv],
-                      opto = iv, cv = KFold(; n = 3), ex = RSP.FLoops.SequentialEx())
+                      opto = iv, cv = KFold(; n_folds = 3), ex = RSP.FLoops.SequentialEx())
         @test !isconcretetype(eltype(st.opti))
         @test !RSP.schedule_reachable(typeof(st.opti))
         @test RSP.time_dependent_fields(st) === ()
@@ -599,10 +601,10 @@ const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothin
         @test_throws DomainError SCovariance(; bdp = TimeDependent([0.6]))
         @test_throws DomainError RockeRho(; arp = TimeDependent([1.0]))
         @test_throws DomainError MinimumCovarianceDeterminant(;
-                                                              iters = TimeDependent([100,
-                                                                                     0]))
-        @test_throws DomainError SCovariance(; iters = TimeDependent([0]))
-        @test_throws DomainError BisquareReweighting(; iters = TimeDependent([0]))
+                                                              max_iters = TimeDependent([100,
+                                                                                         0]))
+        @test_throws DomainError SCovariance(; max_iters = TimeDependent([0]))
+        @test_throws DomainError BisquareReweighting(; max_iters = TimeDependent([0]))
         @test_throws DomainError BisquareReweighting(; eff = TimeDependent([1.0]))
         @test_throws DomainError ConditionNumberIntensity(; max_cond = TimeDependent([1]))
         @test_throws DomainError MinimumCovarianceDeterminantShrinkage(;
@@ -610,8 +612,8 @@ const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothin
         @test_throws DomainError TylerCovariance(; q = TimeDependent([0.0]))
         @test_throws DomainError MMCovariance(; q = TimeDependent([0.0]))
         @test_throws DimensionMismatch MinimumCovarianceDeterminantShrinkage(;
-                                                                             tgt = TimeDependent([ones(2,
-                                                                                                       3)]))
+                                                                             target = TimeDependent([ones(2,
+                                                                                                          3)]))
         @test_throws TypeError MinimumCovarianceDeterminant(;
                                                             alpha = TimeDependent([DetMCD()]))
         @test_throws TypeError RobustExpectedReturns(; ce = TimeDependent([0.5]))
@@ -663,18 +665,19 @@ const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothin
     @testset "A view slices each matrix of a target schedule" begin
         tgt = Matrix(Diagonal([1.0, 2.0, 3.0, 4.0]))
         for shr in (MinimumCovarianceDeterminantShrinkage(;
-                                                          tgt = TimeDependent([DiagonalTarget(), tgt];
-                                                                              default = tgt)),
-                    TylerShrinkage(; tgt = TimeDependent([DiagonalTarget(), tgt])))
+                                                          target = TimeDependent([DiagonalTarget(),
+                                                                                  tgt];
+                                                                                 default = tgt)),
+                    TylerShrinkage(; target = TimeDependent([DiagonalTarget(), tgt])))
             v = RSP.port_opt_view(shr, [2, 4])
-            @test v.tgt.val[1] isa DiagonalTarget
-            @test v.tgt.val[2] == [2.0 0.0; 0.0 4.0]
+            @test v.target.val[1] isa DiagonalTarget
+            @test v.target.val[2] == [2.0 0.0; 0.0 4.0]
         end
         v = RSP.port_opt_view(MinimumCovarianceDeterminantShrinkage(;
-                                                                    tgt = TimeDependent([tgt];
-                                                                                        default = tgt)),
+                                                                    target = TimeDependent([tgt];
+                                                                                           default = tgt)),
                               [1, 3])
-        @test v.tgt.default == [1.0 0.0; 0.0 3.0]
+        @test v.target.default == [1.0 0.0; 0.0 3.0]
     end
     @testset "An estimator with no schedule pays nothing" begin
         for ce in (MinimumCovarianceDeterminant(), TylerCovariance(), SCovariance(),

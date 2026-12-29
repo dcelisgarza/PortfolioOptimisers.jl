@@ -22,7 +22,7 @@ l1_view(f, val; kw...) = f(; views = l1_lc(val), alpha = 1, kw...)
 function l1_ep(f, key, val; sets = l1_sets, opt = OptimEntropyPooling(), alg = nothing,
                kw...)
     return EntropyPoolingPrior(; sets = sets, opt = opt, kw...,
-                               NamedTuple{(key,)}((l1_view(f, val; alg = alg),))...)
+                               NamedTuple{(key,)}((l1_view(f, val; formulation = alg),))...)
 end
 function l1_meucci(val; kw...)
     return MeucciEntropyPoolingPrior(; sets = l1_sets,
@@ -89,7 +89,7 @@ end
         loss = l1_X[:, 2] - l1_X[:, 1]
         sc = norm(loss)
         for ((f, _), as) in zip(l1_fields, algs), alg in as
-            epc, tvs = rows(l1_view(f, val; alg = alg))
+            epc, tvs = rows(l1_view(f, val; formulation = alg))
             @test isempty(tvs)
             @test collect(keys(epc)) == [key]
             @test isapprox(vec(epc[key][1]), s * loss / sc)
@@ -160,7 +160,7 @@ end
     for alg in (H0_EntropyPooling(), H1_EntropyPooling(), H2_EntropyPooling()),
         EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
 
-        kw = (; sets = l1_sets, opt = l1_opts[2], alg = alg,
+        kw = (; sets = l1_sets, opt = l1_opts[2], stages = alg,
               sigma_views = l1_lc("B == 1.1*prior(B)"), kt_views = l1_lc("B == 3.2"))
         pr = prior(EP(; cvar_views = v1, kw...), rd)
         mu = prior(EP(; mu_views = l1_lc("A == $(-t1)"), kw...), rd)
@@ -180,10 +180,10 @@ end
     for EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
         alg in (H0_EntropyPooling(), H1_EntropyPooling())
 
-        pe = EP(; sets = l1_sets, alg = alg, diagnose = l1_slv, cvar_views = v1,
+        pe = EP(; sets = l1_sets, stages = alg, diagnose = l1_slv, cvar_views = v1,
                 mu_views = l1_lc("A == $(t1)"))
         @test_throws "`mu_views` and `cvar_views`" prior(pe, rd)
-        pe = EP(; sets = l1_sets, alg = alg, diagnose = l1_slv, cvar_views = v1)
+        pe = EP(; sets = l1_sets, stages = alg, diagnose = l1_slv, cvar_views = v1)
         @test isapprox(l1_loss(prior(pe, rd).w, 1, X), t1; atol = 1e-6)
     end
 end
@@ -213,6 +213,6 @@ end
     @test_throws ArgumentError prior(MeucciEntropyPoolingPrior(; sets = l1_sets,
                                                                cvar_views = l1_view(ConditionalValueatRiskView,
                                                                                     "A == 0.01";
-                                                                                    alg = LinearConditionalValueatRiskView())),
+                                                                                    formulation = LinearConditionalValueatRiskView())),
                                      l1_rd)
 end

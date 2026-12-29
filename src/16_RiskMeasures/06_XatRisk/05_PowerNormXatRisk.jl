@@ -536,7 +536,7 @@ PowerNormValueatRisk
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`ConditionalValueatRisk`](@ref): the value of the measure at ``p = 1``.
   - [`EntropicValueatRisk`](@ref)
@@ -553,7 +553,7 @@ PowerNormValueatRisk
   - $(ref_dict[:pnvar]) Section 3, Equations 4, 5 and 32.
   - $(ref_dict[:chares2009]) Section 4.1, Equations 4.4 and 4.5.
 """
-@propagatable @concrete struct PowerNormValueatRisk <: RiskMeasure
+@propagatable @concrete struct PowerNormValueatRisk <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -595,7 +595,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the spread of the returns as the sum of the Power Norm Value-at-Risk of the losses and that of the gains.
 
-The loss tail has the level `alpha` and the order `pa`, and the gain tail has the level `beta` and the order `pb`. Each tail equals its largest loss under the condition that [`PowerNormValueatRisk`](@ref) states.
+The loss tail has the level `alpha` and the order `p_a`, and the gain tail has the level `beta` and the order `p_b`. Each tail equals its largest loss under the condition that [`PowerNormValueatRisk`](@ref) states.
 
 # Mathematical definition
 
@@ -626,8 +626,8 @@ $(DocStringExtensions.FIELDS)
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         alpha::Num_SigCal = 0.05,
         beta::Num_SigCal = alpha,
-        pa::Number = 2.0,
-        pb::Number = pa,
+        p_a::Number = 2.0,
+        p_b::Number = pa,
         w::Option{<:ObsWeights} = nothing
     ) -> PowerNormValueatRiskRange
 
@@ -636,7 +636,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - $(val_dict[:alpha_beta_tail0])
-  - `pa > 1`, `pb > 1`.
+  - `p_a > 1`, `p_b > 1`.
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -672,14 +672,14 @@ PowerNormValueatRiskRange
            │     rke ┴ Bool: true
      alpha ┼ Float64: 0.05
       beta ┼ Float64: 0.05
-        pa ┼ Float64: 2.0
-        pb ┼ Float64: 2.0
+       p_a ┼ Float64: 2.0
+       p_b ┼ Float64: 2.0
          w ┴ nothing
 ```
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`PowerNormValueatRisk`](@ref)
   - [`EntropicValueatRiskRange`](@ref)
@@ -693,7 +693,7 @@ PowerNormValueatRiskRange
 
   - $(ref_dict[:pnvar]) Equation 4.
 """
-@propagatable @concrete struct PowerNormValueatRiskRange <: RangeRiskMeasure
+@propagatable @concrete struct PowerNormValueatRiskRange <: AbstractRangeRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -709,47 +709,47 @@ PowerNormValueatRiskRange
     """
     $(field_dict[:pa_rm])
     """
-    pa
+    p_a
     """
     $(field_dict[:pb_rm])
     """
-    pb
+    p_b
     """
     $(field_dict[:oow])
     """
     @pprop @wprop w
     function PowerNormValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
-                                       beta::Num_SigCal, pa::Number, pb::Number,
+                                       beta::Num_SigCal, p_a::Number, p_b::Number,
                                        w::Option{<:ObsWeights})
         assert_closed_unit_interval(alpha, :alpha)
         assert_closed_unit_interval(beta, :beta)
-        @argcheck(pa > one(pa), DomainError(pa, "pa must be > 1"))
-        @argcheck(pb > one(pb), DomainError(pb, "pb must be > 1"))
+        @argcheck(p_a > one(p_a), DomainError(p_a, "p_a must be > 1"))
+        @argcheck(p_b > one(p_b), DomainError(p_b, "p_b must be > 1"))
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(alpha), typeof(beta), typeof(pa), typeof(pb),
-                   typeof(w)}(settings, alpha, beta, pa, pb, w)
+        return new{typeof(settings), typeof(alpha), typeof(beta), typeof(p_a), typeof(p_b),
+                   typeof(w)}(settings, alpha, beta, p_a, p_b, w)
     end
 end
 function PowerNormValueatRiskRange(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                                    alpha::Num_SigCal = 0.05, beta::Num_SigCal = alpha,
-                                   pa::Number = 2.0, pb::Number = pa,
+                                   p_a::Number = 2.0, p_b::Number = p_a,
                                    w::Option{<:ObsWeights} = nothing)::PowerNormValueatRiskRange
-    return PowerNormValueatRiskRange(settings, alpha, beta, pa, pb, w)
+    return PowerNormValueatRiskRange(settings, alpha, beta, p_a, p_b, w)
 end
 # Calibration slots — see `calibration_slots`. One slot per tail, each with its own role.
 calibration_slots(x::PowerNormValueatRiskRange) = (; alpha = x.alpha, beta = x.beta)
-# Tail decomposition — see `range_tails`. Each tail carries its own norm order: `pa` shapes
-# the loss side, `pb` the gain side. The functor below is the value-level twin, and it is
+# Tail decomposition — see `range_tails`. Each tail carries its own norm order: `p_a` shapes
+# the loss side, `p_b` the gain side. The functor below is the value-level twin, and it is
 # what pins that pairing.
 function range_tails(r::PowerNormValueatRiskRange)
     settings = RiskMeasureSettings(; rke = false)
-    return RangeTails(PowerNormValueatRisk(; settings = settings, alpha = r.alpha, p = r.pa,
-                                           w = r.w),
-                      PowerNormValueatRisk(; settings = settings, alpha = r.beta, p = r.pb,
+    return RangeTails(PowerNormValueatRisk(; settings = settings, alpha = r.alpha,
+                                           p = r.p_a, w = r.w),
+                      PowerNormValueatRisk(; settings = settings, alpha = r.beta, p = r.p_b,
                                            w = r.w))
 end
 function (r::PowerNormValueatRiskRange)(x::VecNum)
-    return PRM(x, r.alpha, r.pa, r.w) + PRM(-x, r.beta, r.pb, r.w)
+    return PRM(x, r.alpha, r.p_a, r.w) + PRM(-x, r.beta, r.p_b, r.w)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -865,7 +865,7 @@ PowerNormDrawdownatRisk
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`PowerNormValueatRisk`](@ref)
   - [`RelativisticDrawdownatRisk`](@ref)
@@ -883,7 +883,7 @@ PowerNormDrawdownatRisk
   - $(ref_dict[:cdar]) Section 3, Equation 3.2.
   - $(ref_dict[:pnvar]) Equations 4 and 5.
 """
-@propagatable @concrete struct PowerNormDrawdownatRisk <: RiskMeasure
+@propagatable @concrete struct PowerNormDrawdownatRisk <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -1019,7 +1019,7 @@ RelativePowerNormDrawdownatRisk
 
 # Related
 
-  - [`HierarchicalRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
   - [`PowerNormDrawdownatRisk`](@ref)
   - [`RelativeRelativisticDrawdownatRisk`](@ref)
@@ -1034,7 +1034,8 @@ RelativePowerNormDrawdownatRisk
   - $(ref_dict[:cdar]) Section 3, Equation 3.2.
   - $(ref_dict[:pnvar]) Equation 4.
 """
-@propagatable @concrete struct RelativePowerNormDrawdownatRisk <: HierarchicalRiskMeasure
+@propagatable @concrete struct RelativePowerNormDrawdownatRisk <:
+                               AbstractHierarchicalRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -1083,8 +1084,8 @@ function worst_case_distribution(r::PowerNormValueatRisk, x::VecNum)
     return PRM_worst_case(x, r.alpha, r.p, r.w)
 end
 function worst_case_distribution(r::PowerNormValueatRiskRange, x::VecNum)
-    return worst_case_pair(PRM_worst_case(x, r.alpha, r.pa, r.w),
-                           PRM_worst_case(-x, r.beta, r.pb, r.w))
+    return worst_case_pair(PRM_worst_case(x, r.alpha, r.p_a, r.w),
+                           PRM_worst_case(-x, r.beta, r.p_b, r.w))
 end
 function worst_case_distribution(r::PowerNormDrawdownatRisk, x::VecNum)
     return PRM_worst_case(absolute_drawdown_vec(x), r.alpha, r.p, r.w)

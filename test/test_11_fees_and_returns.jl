@@ -1491,7 +1491,7 @@ end
         # forced exit, and the folds that lose nothing charge none.
         #
         # **What can and cannot be compared.** The oracle reaches a delisting only
-        # through its exponentially weighted moments with `active_mask` routing, because its
+        # through its exponentially weighted moments with `amsk` routing, because its
         # plain prior refuses a `NaN`. This library's plain prior handles the gap natively.
         # The two therefore fit different moments and solve to different weights, so the
         # series cannot be compared. What can be compared exactly is the **charge**, which
@@ -1528,7 +1528,7 @@ end
             # The comparison is driven from the **oracle's own per fold weights**. That
             # is not a shortcut, it is the only way the cells are comparable: the oracle
             # reaches a delisting solely through its exponentially weighted moments with
-            # `active_mask` routing, because its plain prior refuses a `NaN`, while this
+            # `amsk` routing, because its plain prior refuses a `NaN`, while this
             # library's plain prior handles the gap natively. The two therefore fit
             # different moments and solve to different weights. Holding the weights fixed
             # removes that difference and leaves exactly what is being verified: the fee

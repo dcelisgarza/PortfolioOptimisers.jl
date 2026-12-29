@@ -118,7 +118,7 @@ refuses it and asks for the estimator. The
 [`MeanRisk` objectives](@ref example-meanrisk-objectives) page covers that distinction.
 =#
 
-kfold = KFold(; n = 5)
+kfold = KFold(; n_folds = 5)
 cv_bench = cross_val_predict(MeanRisk(; opt = JuMPOptimiser(; slv = slv)), rd, kfold)
 cv_ssr = cross_val_predict(SubsetResampling(;
                                             opt = MeanRisk(;
@@ -126,19 +126,19 @@ cv_ssr = cross_val_predict(SubsetResampling(;
                                             subset_size = 0.7, n_subsets = 8,
                                             rng = StableRNG(123), seed = 42), rd, kfold)
 
-scorer = NearestQuantilePrediction(; r = LowOrderMoment(; alg = SecondMoment()))
+scorer = NearestQuantilePrediction(; r = LowOrderMoment(; moment = SecondMoment()))
 pp_bench = PopulationPredictionResult(; pred = [cv_bench])
 pp_ssr = PopulationPredictionResult(; pred = [cv_ssr])
 median_bench = scorer(pp_bench)
 median_ssr = scorer(pp_ssr)
 
-println("MeanRisk cross-validated variance = $(expected_risk(LowOrderMoment(; alg = SecondMoment()), cv_bench))")
-println("SubsetResampling cross-validated variance = $(expected_risk(LowOrderMoment(; alg = SecondMoment()), cv_ssr))")
+println("MeanRisk cross-validated variance = $(expected_risk(LowOrderMoment(; moment = SecondMoment()), cv_bench))")
+println("SubsetResampling cross-validated variance = $(expected_risk(LowOrderMoment(; moment = SecondMoment()), cv_ssr))")
 
 # Each bar of the first plot is the variance of one test fold of the benchmark.
-plot_cv_scores(LowOrderMoment(; alg = SecondMoment()), cv_bench)
+plot_cv_scores(LowOrderMoment(; moment = SecondMoment()), cv_bench)
 # Each bar of the second plot is the variance of one test fold of the resampled optimiser.
-plot_cv_scores(LowOrderMoment(; alg = SecondMoment()), cv_ssr)
+plot_cv_scores(LowOrderMoment(; moment = SecondMoment()), cv_ssr)
 
 #=
 The two printed lines give the variance of the out-of-sample returns of each optimiser, with
@@ -216,7 +216,7 @@ eigenvalues. So the 14-asset block of a 20-asset fit is not a 14-asset fit.
 ce_dn = PortfolioOptimisersCovariance(;
                                       mp = MatrixProcessing(;
                                                             dn = Denoise(;
-                                                                         alg = FixedDenoise())))
+                                                                         noise = FixedDenoise())))
 sigma_full = cov(ce_dn, pr.X)
 
 idx = 1:14
@@ -268,7 +268,7 @@ cv_deferred = cross_val_predict(MeanRisk(; obj = MinimumRisk(),
                                          r = Variance(; sigma = ce_dn),
                                          opt = JuMPOptimiser(; slv = slv)), rd, kfold)
 
-sm = LowOrderMoment(; alg = SecondMoment())
+sm = LowOrderMoment(; moment = SecondMoment())
 println("Pasted-matrix cross-validated variance      = $(expected_risk(sm, cv_pasted))")
 println("Deferred-estimator cross-validated variance = $(expected_risk(sm, cv_deferred))")
 

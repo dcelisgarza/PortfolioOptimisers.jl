@@ -43,7 +43,7 @@ RobustExpectedReturns
      │           ve ┼ nothing
      │          shr ┼ nothing
      │   share_test ┼ nothing
-     │        iters ┼ Int64: 1000
+     │    max_iters ┼ Int64: 1000
      │            w ┼ nothing
      │            q ┴ Float64: 0.975
 ```
@@ -154,7 +154,7 @@ function centre_in_affine_hull(me::RobustExpectedReturns{<:MinimumCovarianceDete
     return isnothing(me.ce.me) || centre_in_affine_hull(me.ce.me)
 end
 # The joint location of a Tyler fit is a weighted mean of the observations at its fixed point,
-# unless the pilot centre stands for it. The weights `w`, static or a `DynamicAbstractWeights`,
+# unless the pilot centre stands for it. The weights `w`, static or an `AbstractDynamicWeights`,
 # make it a weighted mean whose weights sum to a nonzero value, as for `SimpleExpectedReturns`; a
 # given `me` fixes the location (#2672, ruling J-R3 j4).
 function centre_in_affine_hull(me::RobustExpectedReturns{<:TylerCovariance{Nothing}})
@@ -181,8 +181,8 @@ end
 # documents every method.
 function fit_rows_message(me::RobustExpectedReturns, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
-                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fields_rows_message(reset_time_dependent_fit(me), X, pnl, active_mask)
+                          amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return fields_rows_message(reset_time_dependent_fit(me), X, pnl, amsk)
 end
 
 export RobustExpectedReturns

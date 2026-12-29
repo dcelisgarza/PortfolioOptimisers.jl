@@ -1,6 +1,6 @@
 """
     cross_val_predict(opt, rd::ReturnsResult, cv::CVER = KFold(); cols = :, ex = FLoops.ThreadedEx())
-    cross_val_predict(opt, rd::ReturnsResult, cv::CVER, cv_res::CrossValidationResult; ex = FLoops.ThreadedEx())
+    cross_val_predict(opt, rd::ReturnsResult, cv::CVER, cv_res::AbstractCrossValidationResult; ex = FLoops.ThreadedEx())
 
 Run cross-validated portfolio optimisation and return predictions over all folds.
 
@@ -32,13 +32,13 @@ The form with `cv_res` runs the folds of a split that the caller made already. A
 # Related
 
   - [`KFold`](@ref)
-  - [`WalkForwardEstimator`](@ref)
+  - [`AbstractWalkForwardEstimator`](@ref)
   - [`fit_and_predict`](@ref)
   - [`Online`](@ref)
   - [`Resume`](@ref)
 """
 function cross_val_predict(opt::Union{OptE_TD,
-                                      Online{<:NonFiniteAllocationOptimisationEstimator}},
+                                      Online{<:AbstractNonFiniteAllocationOptimisationEstimator}},
                            rd::ReturnsResult, cv::CVER = KFold(); cols = :,
                            ex::FLoops.Transducers.Executor = FLoops.ThreadedEx())
     assert_internal_optimiser(opt)
@@ -52,8 +52,9 @@ function cross_val_predict(opt::Union{OptE_TD,
     return fit_and_predict(opt, rd, cv; ex = ex)
 end
 function cross_val_predict(opt::Union{OptE_TD,
-                                      Online{<:NonFiniteAllocationOptimisationEstimator}},
-                           rd::ReturnsResult, cv::CVER, cv_res::CrossValidationResult;
+                                      Online{<:AbstractNonFiniteAllocationOptimisationEstimator}},
+                           rd::ReturnsResult, cv::CVER,
+                           cv_res::AbstractCrossValidationResult;
                            ex::FLoops.Transducers.Executor = FLoops.ThreadedEx())
     assert_internal_optimiser(opt)
     assert_external_optimiser(opt)
@@ -62,7 +63,7 @@ function cross_val_predict(opt::Union{OptE_TD,
 end
 """
     assert_online_optimiser_entry(opt, cv)
-    assert_online_optimiser_entry(o::Online{<:NonFiniteAllocationOptimisationEstimator}, cv)
+    assert_online_optimiser_entry(o::Online{<:AbstractNonFiniteAllocationOptimisationEstimator}, cv)
 
 Refuse the declaration `Online(opt)` of an optimiser at the entry of [`cross_val_predict`](@ref), under a scheme that is not an Online Scheme.
 
@@ -98,15 +99,15 @@ The method that Julia selects is the algorithm.
 function assert_online_optimiser_entry(::Any, ::Any)::Nothing
     return nothing
 end
-function assert_online_optimiser_entry(o::Online{<:NonFiniteAllocationOptimisationEstimator},
+function assert_online_optimiser_entry(o::Online{<:AbstractNonFiniteAllocationOptimisationEstimator},
                                        cv)::Nothing
     @argcheck(folds_are_stepped(cv),
               ArgumentError("`Online($(typeof(o.est).name.name))` declares a state that the online arm of the fold loop seeds at its warm-up, and this scheme is not an Online Scheme, so no fold resolves it, and every fold refits from its training window already. Build the scheme with `OnlineIndexWalkForward` or `OnlineDateWalkForward`, or hand `cross_val_predict` the plain optimiser."))
     return nothing
 end
-function cross_val_predict(opt::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
-                           cv::CVER = KFold(),
-                           cv_res::CrossValidationResult = split(cv, rd);
+function cross_val_predict(opt::AbstractNonFiniteAllocationOptimisationResult,
+                           rd::ReturnsResult, cv::CVER = KFold(),
+                           cv_res::AbstractCrossValidationResult = split(cv, rd);
                            ex::FLoops.Transducers.Executor = FLoops.ThreadedEx())
     return fit_and_predict(opt, rd, cv, cv_res; ex = ex)
 end

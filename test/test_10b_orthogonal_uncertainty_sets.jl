@@ -43,8 +43,8 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
     T777 = 12
     N777 = size(B, 1)
 
-    # `rr` and `fpr` travel together on a `LowOrderPrior`, so the factor block comes with a
-    # factor-axis prior. Neither the fit nor the sets read `fpr`, and the factor covariance
+    # `rr` and `f_pr` travel together on a `LowOrderPrior`, so the factor block comes with a
+    # factor-axis prior. Neither the fit nor the sets read `f_pr`, and the factor covariance
     # is the one the oracle's case used.
     function prior777(Bm, dv; rw = nothing, bw = nothing, esigma = dv)
         K = size(Bm, 2)
@@ -60,25 +60,25 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
                                        end)
         sigma = Bm * Matrix(0.01I, K, K) * transpose(Bm) + Diagonal(dv)
         sigma = (sigma + transpose(sigma)) / 2
-        fpr = LowOrderPrior(; X = zeros(T777, K), mu = zeros(K),
-                            sigma = Matrix(0.01I, K, K))
+        f_pr = LowOrderPrior(; X = zeros(T777, K), mu = zeros(K),
+                             sigma = Matrix(0.01I, K, K))
         return LowOrderPrior(; X = zeros(T777, size(Bm, 1)), mu = collect(dv),
-                             sigma = sigma, rr = rr, fpr = fpr)
+                             sigma = sigma, rr = rr, f_pr = f_pr)
     end
     pr777 = prior777(B, D; rw = RW, bw = BW)
 
     @testset "The constructor states its defaults and checks its two numbers" begin
         ue = OrthogonalUncertaintySet()
-        @test ue.q == 0.05
-        @test isa(ue.method, ChiSquaredKUncertaintyAlgorithm)
+        @test ue.alpha == 0.05
+        @test isa(ue.mu_radius, ChiSquaredKUncertaintyAlgorithm)
         @test isnothing(ue.scaling)
         @test ue.kappa == 1.0
-        @test isa(ue.metric, InverseIdiosyncraticVarianceMetric)
+        @test isa(ue.weighting, InverseIdiosyncraticVarianceMetric)
         @test isa(ue, PortfolioOptimisers.AbstractPriorUncertaintySetEstimator)
         @test isa(ue, PortfolioOptimisers.AbstractUncertaintySetEstimator)
-        @test_throws DomainError OrthogonalUncertaintySet(; q = 0.0)
-        @test_throws DomainError OrthogonalUncertaintySet(; q = 1.0)
-        @test_throws DomainError OrthogonalUncertaintySet(; q = -0.1)
+        @test_throws DomainError OrthogonalUncertaintySet(; alpha = 0.0)
+        @test_throws DomainError OrthogonalUncertaintySet(; alpha = 1.0)
+        @test_throws DomainError OrthogonalUncertaintySet(; alpha = -0.1)
         @test_throws DomainError OrthogonalUncertaintySet(; kappa = -1.0)
         @test_throws DomainError OrthogonalUncertaintySet(; kappa = Inf)
         # The two roots are unexported, as every marker family in this directory is.
@@ -144,7 +144,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
               QQt_regression_identity, C_regression_identity),
              (InverseIdiosyncraticVarianceMetric(), IdiosyncraticVarianceScaling(),
               LLt_inv_idio_idiovar, QQt_inv_idio_identity, C_inv_idio_identity))
-            ue = OrthogonalUncertaintySet(; metric = metric, scaling = scaling)
+            ue = OrthogonalUncertaintySet(; weighting = metric, scaling = scaling)
             mu_set, sigma_set = ucs(ue, pr777)
             @test isa(mu_set, NormBallUncertaintySet)
             @test isa(sigma_set, CompactCovarianceUncertaintySet)
@@ -171,17 +171,17 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         end
 
         # The identity metric leaves the compact set's metric a vector of ones.
-        ident = sigma_ucs(OrthogonalUncertaintySet(; metric = nothing), pr777)
+        ident = sigma_ucs(OrthogonalUncertaintySet(; weighting = nothing), pr777)
         @test isapprox(collect(ident.C), ones(N777))
         # The benchmark metric reads the other history, and it is a third geometry.
-        bench = sigma_ucs(OrthogonalUncertaintySet(; metric = BenchmarkWeightMetric()),
+        bench = sigma_ucs(OrthogonalUncertaintySet(; weighting = BenchmarkWeightMetric()),
                           pr777)
         @test isapprox(collect(bench.C), inv.(sqrt.(BW)); rtol = 1e-12)
 
         # The centre and the nominal covariance are the prior's own, copied at the fit.
         m777, s777 = ucs(OrthogonalUncertaintySet(), pr777)
-        @test isapprox(m777.val, pr777.mu)
-        @test isapprox(s777.val, pr777.sigma)
+        @test isapprox(m777.centre, pr777.mu)
+        @test isapprox(s777.centre, pr777.sigma)
         @test s777.kappa == 1.0
     end
 
@@ -192,7 +192,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         for (metric, w) in ((InverseIdiosyncraticVarianceMetric(), inv.(D)),
                             (RegressionWeightMetric(), RW), (BenchmarkWeightMetric(), BW),
                             (nothing, ones(N777)))
-            ue = OrthogonalUncertaintySet(; metric = metric)
+            ue = OrthogonalUncertaintySet(; weighting = metric)
             mu_set, sigma_set = ucs(ue, pr777)
             W = Diagonal(w)
             # The mean set lives in the `W`-orthogonal complement of the loadings.
@@ -234,7 +234,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         for (pr, w_span) in ((pr777, 2), (prd, 1))
             for metric in (InverseIdiosyncraticVarianceMetric(), RegressionWeightMetric(),
                            BenchmarkWeightMetric(), nothing)
-                mu_set, sigma_set = ucs(OrthogonalUncertaintySet(; metric = metric), pr)
+                mu_set, sigma_set = ucs(OrthogonalUncertaintySet(; weighting = metric), pr)
                 @test size(sigma_set.Q, 2) == w_span
                 @test size(mu_set.L, 2) == N777 - w_span
                 @test size(mu_set.L, 2) + size(sigma_set.Q, 2) == N777
@@ -248,7 +248,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
     @testset "A factor-aligned portfolio pays nothing on either axis" begin
         for (metric, w) in ((InverseIdiosyncraticVarianceMetric(), inv.(D)),
                             (RegressionWeightMetric(), RW), (nothing, ones(N777)))
-            ue = OrthogonalUncertaintySet(; metric = metric)
+            ue = OrthogonalUncertaintySet(; weighting = metric)
             mu_set, sigma_set = ucs(ue, pr777)
             # `W B e_1` is inside the span the metric spares.
             wp = Diagonal(w) * view(B, :, 1)
@@ -275,7 +275,8 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
 
     @testset "The metric and the scaling each change the geometry" begin
         base = mu_ucs(OrthogonalUncertaintySet(), pr777)
-        reg = mu_ucs(OrthogonalUncertaintySet(; metric = RegressionWeightMetric()), pr777)
+        reg = mu_ucs(OrthogonalUncertaintySet(; weighting = RegressionWeightMetric()),
+                     pr777)
         idv = mu_ucs(OrthogonalUncertaintySet(; scaling = IdiosyncraticVarianceScaling()),
                      pr777)
         @test !isapprox(base.L * transpose(base.L), reg.L * transpose(reg.L))
@@ -304,7 +305,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             E = sqrt.(D) .* rho .* transpose(sqrt.(D))
             prE = prior777(B, D; rw = RW, bw = BW, esigma = E)
             ue = OrthogonalUncertaintySet(; scaling = IdiosyncraticVarianceScaling(),
-                                          metric = nothing)
+                                          weighting = nothing)
             mu_set, sigma_set = ucs(ue, prE)
             # Under the identity metric `G * G'` is the projector `I - Q * Q'`, so the shape
             # matrix `L * L'` is the covariance projected onto the subspace from both sides.
@@ -322,7 +323,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             # give an indefinite scaling, and the set refuses it as a value with no square
             # root, so a solve falls back (#2739).
             ue(alg) = OrthogonalUncertaintySet(; scaling = IdiosyncraticVarianceScaling(),
-                                               metric = nothing, mtx_sqrt = alg)
+                                               weighting = nothing, mtx_sqrt = alg)
             @test OrthogonalUncertaintySet().mtx_sqrt === EigenFallbackSquareRoot()
             E = Matrix(Diagonal(D))
             E[1, 1] = E[3, 3] = -0.05
@@ -347,7 +348,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             # keeps it, and the fit drops it.
             Bt = [1.0 0.0; 0.0 8e-16; 0.0 0.0; 0.0 0.0; 0.0 0.0; 0.0 0.0]
             @test LinearAlgebra.rank(Bt) == 2
-            mu_set, sigma_set = ucs(OrthogonalUncertaintySet(; metric = nothing),
+            mu_set, sigma_set = ucs(OrthogonalUncertaintySet(; weighting = nothing),
                                     prior777(Bt, D; rw = RW, bw = BW))
             @test size(sigma_set.Q, 2) == 1
             @test size(mu_set.L, 2) == N777 - 1
@@ -355,7 +356,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         @testset "The spared portfolios are the column space of W B, not of B" begin
             # Under a metric other than the identity, a portfolio along a loading column pays
             # on both axes, and the same column scaled by the metric pays on neither.
-            ue = OrthogonalUncertaintySet(; metric = RegressionWeightMetric())
+            ue = OrthogonalUncertaintySet(; weighting = RegressionWeightMetric())
             mu_set, sigma_set = ucs(ue, pr777)
             function pays(wp)
                 wp = wp / norm(wp)
@@ -383,26 +384,26 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         @test all(iszero, mu_set.L)
         @test size(sigma_set.Q) == (3, 3)
         # A rank-zero map leaves the nominal mean, which is what a zero radius means.
-        @test isapprox(mu_set.val, prf.mu)
+        @test isapprox(mu_set.centre, prf.mu)
     end
 
     @testset "The radius is the chi-square quantile at the rank" begin
         for q in (0.5, 0.1, 0.05, 0.01)
-            ue = OrthogonalUncertaintySet(; q = q)
+            ue = OrthogonalUncertaintySet(; alpha = q)
             mu_set = mu_ucs(ue, pr777)
             r = size(mu_set.L, 2)
             @test r == 4
             @test isapprox(mu_set.kappa, sqrt(cquantile(Chisq(r), q)); rtol = 1e-12)
         end
         # A smaller `q` is the more demanding one, so the radius rises as `q` falls.
-        ks = [mu_ucs(OrthogonalUncertaintySet(; q = q), pr777).kappa
+        ks = [mu_ucs(OrthogonalUncertaintySet(; alpha = q), pr777).kappa
               for q in (0.5, 0.1, 0.05, 0.01)]
         @test issorted(ks)
         # The two algorithms that read no sample, and a stated number, all come free.
-        @test isapprox(mu_ucs(OrthogonalUncertaintySet(; q = 0.05,
-                                                       method = GeneralKUncertaintyAlgorithm()),
+        @test isapprox(mu_ucs(OrthogonalUncertaintySet(; alpha = 0.05,
+                                                       mu_radius = GeneralKUncertaintyAlgorithm()),
                               pr777).kappa, sqrt(0.95 / 0.05); rtol = 1e-12)
-        @test mu_ucs(OrthogonalUncertaintySet(; method = 2.5), pr777).kappa == 2.5
+        @test mu_ucs(OrthogonalUncertaintySet(; mu_radius = 2.5), pr777).kappa == 2.5
     end
 
     @testset "kappa scales the compact penalty and zero leaves the nominal variance" begin
@@ -419,7 +420,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         @test penalty(0.0) == 0.0
         # A zero radius leaves the worst-case variance at the nominal one.
         s0 = sigma_ucs(OrthogonalUncertaintySet(; kappa = 0.0), pr777)
-        @test isapprox(s0.val, pr777.sigma)
+        @test isapprox(s0.centre, pr777.sigma)
         @test s0.kappa == 0.0
     end
 
@@ -445,11 +446,11 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
                              sigma = Matrix(0.01I, 2, 2))
         pr_ts = LowOrderPrior(; X = zeros(T777, N777), mu = zeros(N777),
                               sigma = Matrix(1.0I, N777, N777),
-                              rr = Regression(; M = B, b = zeros(N777)), fpr = fpr2)
+                              rr = Regression(; M = B, b = zeros(N777)), f_pr = fpr2)
         for (metric, field) in
             ((BenchmarkWeightMetric(), "bw"), (RegressionWeightMetric(), "rw"))
             err = try
-                ucs(OrthogonalUncertaintySet(; metric = metric), pr_ts)
+                ucs(OrthogonalUncertaintySet(; weighting = metric), pr_ts)
                 nothing
             catch e
                 e
@@ -465,7 +466,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         # A cross-sectional block whose history is unset names the field it lacks.
         pr_nobw = prior777(B, D; rw = RW)
         err = try
-            ucs(OrthogonalUncertaintySet(; metric = BenchmarkWeightMetric()), pr_nobw)
+            ucs(OrthogonalUncertaintySet(; weighting = BenchmarkWeightMetric()), pr_nobw)
             nothing
         catch e
             e
@@ -479,7 +480,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         rw0[2] = 0.0
         pr_zero = prior777(B, D; rw = rw0)
         @test_throws DomainError ucs(OrthogonalUncertaintySet(;
-                                                              metric = RegressionWeightMetric()),
+                                                              weighting = RegressionWeightMetric()),
                                      pr_zero)
         # And so does a non-positive idiosyncratic variance.
         d0 = copy(D)
@@ -489,7 +490,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
 
         # The sampled radius has no sample to read, so it refuses by name.
         err = try
-            mu_ucs(OrthogonalUncertaintySet(; method = NormalKUncertaintyAlgorithm()),
+            mu_ucs(OrthogonalUncertaintySet(; mu_radius = NormalKUncertaintyAlgorithm()),
                    pr777)
             nothing
         catch e
@@ -500,7 +501,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         @test occursin("ChiSquaredKUncertaintyAlgorithm", err.msg)
         # The covariance axis reads no radius algorithm, so it answers.
         @test isa(sigma_ucs(OrthogonalUncertaintySet(;
-                                                     method = NormalKUncertaintyAlgorithm()),
+                                                     mu_radius = NormalKUncertaintyAlgorithm()),
                             pr777), CompactCovarianceUncertaintySet)
     end
 
@@ -595,14 +596,15 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
                                         rw = repeat(transpose(inv.(collect(PortfolioOptimisers.idiosyncratic_variances(prm.rr)))),
                                                     size(Xm, 1), 1))
         prcs = LowOrderPrior(; X = prm.X, mu = prm.mu, sigma = prm.sigma, rr = csm,
-                             fpr = prm.fpr)
+                             f_pr = prm.f_pr)
         rescs = solve777(prcs, ue777, UncertaintySetVariance(; ucs = ue777))
         @test isa(rescs.retcode, PortfolioOptimisers.OptimisationSuccess)
         @test isapprox(sum(rescs.w), 1.0; rtol = 1e-6)
         # The history above was built as the inverse idiosyncratic variances, so the
         # regression metric and the default read one vector and give one geometry. The two
         # members differ by which field they read, and by nothing else.
-        uereg = OrthogonalUncertaintySet(; kappa = 4.0, metric = RegressionWeightMetric())
+        uereg = OrthogonalUncertaintySet(; kappa = 4.0,
+                                         weighting = RegressionWeightMetric())
         @test isapprox(collect(sigma_ucs(uereg, prcs).C), collect(sigma_ucs(ue777, prcs).C);
                        rtol = 1e-10)
     end
@@ -610,7 +612,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
     #=
     Issue #928 gives the covariance radius a family of rules, so that the one radius of this
     estimator that was a bare number can be sized from the sample and the span. The mean
-    radius was already sized this way, through `method::Num_UcSK` and `k_norm_ball`; this is
+    radius was already sized this way, through `mu_radius::Num_UcSK` and `k_norm_ball`; this is
     the covariance axis's counterpart, through `kappa::Num_CptRad` and `k_compact`.
 
     The probes below re-derive each rule's number in plain Julia from the formula in its own
@@ -635,7 +637,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         fpr928 = LowOrderPrior(; X = F928, mu = vec(mean(F928; dims = 1)),
                                sigma = cov(F928))
         pr928 = LowOrderPrior(; X = X928, mu = vec(mean(X928; dims = 1)), sigma = cov(X928),
-                              rr = rr928, fpr = fpr928)
+                              rr = rr928, f_pr = fpr928)
         # The relative inflation the rule is built on, stated here from the formula alone.
         rho928(q, dof) = dof / quantile(Chisq(dof), q) - 1
 
@@ -657,7 +659,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             so the metric-generic formula collapses to `rho` itself. This is the identity the
             rule's docstring claims, and it is why the number is dimensionless there.
             =#
-            ue = OrthogonalUncertaintySet(; kappa = ResidualInflation(), q = 0.05)
+            ue = OrthogonalUncertaintySet(; kappa = ResidualInflation(), alpha = 0.05)
             k = sigma_ucs(ue, pr928).kappa
             @test isapprox(k, rho928(0.05, T928 - K928 - 1); rtol = 1e-12)
             # A recorded divisor enters the numerator in place of the degrees of freedom:
@@ -666,7 +668,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
                              edof = fill(T928 - K928 - 1, N928),
                              ediv = fill(T928 - 1, N928))
             prm = LowOrderPrior(; X = X928, mu = vec(mean(X928; dims = 1)),
-                                sigma = cov(X928), rr = rrm, fpr = fpr928)
+                                sigma = cov(X928), rr = rrm, f_pr = fpr928)
             km = sigma_ucs(ue, prm).kappa
             nu = T928 - K928 - 1
             @test isapprox(km, (T928 - 1) / quantile(Chisq(nu), 0.05) - 1; rtol = 1e-12)
@@ -675,12 +677,12 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
 
         @testset "ResidualInflation carries variance units where the metric needs them" begin
             #=
-            Under `metric = nothing` the penalty matrix is dimensionless, so the radius must
+            Under `weighting = nothing` the penalty matrix is dimensionless, so the radius must
             carry the variance itself. The generic formula does that without a method of its
             own: the same operator norm is `lambda_max(P D P)` there.
             =#
-            ue = OrthogonalUncertaintySet(; kappa = ResidualInflation(), q = 0.05,
-                                          metric = nothing)
+            ue = OrthogonalUncertaintySet(; kappa = ResidualInflation(), alpha = 0.05,
+                                          weighting = nothing)
             _, w_sqrt, Q = orthogonal_factor_span(ue, pr928)
             @test isnothing(w_sqrt)
             P = I - Q * transpose(Q)
@@ -696,19 +698,19 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
 
         @testset "The rule's own q overrides the estimator's, and a tighter q widens it" begin
             base = sigma_ucs(OrthogonalUncertaintySet(; kappa = ResidualInflation(),
-                                                      q = 0.05), pr928).kappa
+                                                      alpha = 0.05), pr928).kappa
             tight = sigma_ucs(OrthogonalUncertaintySet(;
                                                        kappa = ResidualInflation(;
-                                                                                 q = 0.01),
-                                                       q = 0.05), pr928).kappa
+                                                                                 alpha = 0.01),
+                                                       alpha = 0.05), pr928).kappa
             @test tight > base
             @test isapprox(tight, rho928(0.01, T928 - K928 - 1); rtol = 1e-12)
             # Stating the owner's own level on the rule is the same number as reading it.
             @test isapprox(sigma_ucs(OrthogonalUncertaintySet(;
                                                               kappa = ResidualInflation(;
-                                                                                        q = 0.05),
-                                                              q = 0.20), pr928).kappa, base;
-                           rtol = 1e-12)
+                                                                                        alpha = 0.05),
+                                                              alpha = 0.20), pr928).kappa,
+                           base; rtol = 1e-12)
         end
 
         @testset "A stated dof overrides the block, and a block with no count refuses" begin
@@ -740,10 +742,10 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             # field and the fit that left it unset.
             bare = Regression(; M = B928, b = zeros(N928))
             prbare = LowOrderPrior(; X = X928, mu = vec(mean(X928; dims = 1)),
-                                   sigma = cov(X928), rr = bare, fpr = fpr928)
+                                   sigma = cov(X928), rr = bare, f_pr = fpr928)
             @test_throws PortfolioOptimisers.IsNothingError sigma_ucs(OrthogonalUncertaintySet(;
                                                                                                kappa = ResidualInflation(),
-                                                                                               metric = nothing),
+                                                                                               weighting = nothing),
                                                                       prbare)
         end
 
@@ -756,7 +758,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
                 edof[3] = bad
                 rrs = Regression(; M = B928, b = zeros(N928), esigma = d928, edof = edof)
                 short = LowOrderPrior(; X = X928, mu = vec(mean(X928; dims = 1)),
-                                      sigma = cov(X928), rr = rrs, fpr = fpr928)
+                                      sigma = cov(X928), rr = rrs, f_pr = fpr928)
                 err = try
                     sigma_ucs(OrthogonalUncertaintySet(; kappa = ResidualInflation()),
                               short)
@@ -896,7 +898,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             fprfull = LowOrderPrior(; X = randn(StableRNG(7), T928, N928), mu = zeros(N928),
                                     sigma = Matrix(0.01I, N928, N928))
             prfull = LowOrderPrior(; X = X928, mu = vec(mean(X928; dims = 1)),
-                                   sigma = cov(X928), rr = rrfull, fpr = fprfull)
+                                   sigma = cov(X928), rr = rrfull, f_pr = fprfull)
             _, _, Qf = orthogonal_factor_span(OrthogonalUncertaintySet(), prfull)
             @test size(Qf, 2) == N928
             @test iszero(sigma_ucs(OrthogonalUncertaintySet(; kappa = ResidualInflation()),
@@ -916,14 +918,14 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             enormous. Either way the set is useless, and the probe pins the divergence rather
             than a refusal that only the exact case reaches.
             =#
-            ue = OrthogonalUncertaintySet(; kappa = VarianceFraction(), metric = nothing)
+            ue = OrthogonalUncertaintySet(; kappa = VarianceFraction(), weighting = nothing)
             _, _, Q = orthogonal_factor_span(ue, pr928)
             generic = sigma_ucs(ue, pr928).kappa
             inside = sigma_ucs(OrthogonalUncertaintySet(;
                                                         kappa = VarianceFraction(;
                                                                                  w0 = Q[:,
                                                                                         1]),
-                                                        metric = nothing), pr928).kappa
+                                                        weighting = nothing), pr928).kappa
             @test inside > 1e10 * generic
             # An exactly vanishing penalty is the case the set's constructor refuses, and it
             # refuses on the number rather than on the rule that produced it.
@@ -933,8 +935,8 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         end
 
         @testset "The rules refuse a value outside their own range, at construction" begin
-            @test_throws DomainError ResidualInflation(; q = 0.0)
-            @test_throws DomainError ResidualInflation(; q = 1.0)
+            @test_throws DomainError ResidualInflation(; alpha = 0.0)
+            @test_throws DomainError ResidualInflation(; alpha = 1.0)
             @test_throws DomainError ResidualInflation(; dof = 0)
             @test_throws DomainError ResidualInflation(; dof = Inf)
             @test_throws DomainError VarianceFraction(; f = 0.0)
@@ -970,8 +972,8 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             # holds the set. `parse_lens` builds the same chain from the dotted string.
             nested = parse_lens("ucs.kappa")
             r = UncertaintySetVariance(; ucs = OrthogonalUncertaintySet())
-            r2 = Accessors.set(r, nested, ResidualInflation(; q = 0.01))
-            @test r2.ucs.kappa == ResidualInflation(; q = 0.01)
+            r2 = Accessors.set(r, nested, ResidualInflation(; alpha = 0.01))
+            @test r2.ucs.kappa == ResidualInflation(; alpha = 0.01)
             @test isapprox(sigma_ucs(r2.ucs, pr928).kappa, rho928(0.01, T928 - K928 - 1);
                            rtol = 1e-12)
         end
@@ -998,15 +1000,15 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
                                 edof = collect(range(200.0, 250.0; length = N928)),
                                 ediv = collect(range(203.0, 259.0; length = N928)))
             prh946 = LowOrderPrior(; X = X928, mu = vec(mean(X928; dims = 1)),
-                                   sigma = cov(X928), rr = rrh946, fpr = fpr928)
+                                   sigma = cov(X928), rr = rrh946, f_pr = fpr928)
             rhoh946 = rrh946.ediv ./ quantile.(Chisq.(rrh946.edof), 0.05) .- 1
             for (pr946, rho946) in
                 ((pr928, fill(rho928(0.05, T928 - K928 - 1), N928)), (prh946, rhoh946)),
                 metric946 in
                 (PortfolioOptimisers.InverseIdiosyncraticVarianceMetric(), nothing)
 
-                ue946 = OrthogonalUncertaintySet(; kappa = ResidualInflation(), q = 0.05,
-                                                 metric = metric946)
+                ue946 = OrthogonalUncertaintySet(; kappa = ResidualInflation(),
+                                                 alpha = 0.05, weighting = metric946)
                 s946 = sigma_ucs(ue946, pr946)
                 C946 = collect(s946.C)
                 P946 = I - s946.Q * transpose(s946.Q)
@@ -1055,9 +1057,9 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
                     rrl946 = Regression(; M = Bl946, b = zeros(Nl946), esigma = dhat946,
                                         edof = fill(nu946, Nl946), ediv = ediv946)
                     prl946 = LowOrderPrior(; X = Xl946, mu = vec(mean(Xl946; dims = 1)),
-                                           sigma = cov(Xl946), rr = rrl946, fpr = fprl946)
+                                           sigma = cov(Xl946), rr = rrl946, f_pr = fprl946)
                     k946 = sigma_ucs(OrthogonalUncertaintySet(; kappa = ResidualInflation(),
-                                                              q = q946), prl946).kappa
+                                                              alpha = q946), prl946).kappa
                     h946 = count(dtrue946 .<= dhat946 .* (1 + k946))
                     if isnothing(ediv946)
                         hits_nodiv946 += h946
@@ -1137,7 +1139,8 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             @test isnothing(invoke(PO.variance_count,
                                    Tuple{PO.AbstractCovarianceEstimator, PO.MatNum,
                                          Nothing}, SimpleVariance(), X1334, nothing))
-            @test isnothing(PO.variance_count(Covariance(; alg = SemiMoment()), X1334))
+            @test isnothing(PO.variance_count(Covariance(; deviation = DownsideDeviation()),
+                                              X1334))
         end
 
         #=
@@ -1195,7 +1198,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
                                               X1334))
             @test isnothing(PO.variance_count(PortfolioOptimisersCovariance(;
                                                                             mp = MatrixProcessing(;
-                                                                                                  alg = ProbeMatrixProcessing1955())),
+                                                                                                  custom = ProbeMatrixProcessing1955())),
                                               X1334))
         end
 
@@ -1335,7 +1338,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             dl = findall(j -> !am[end, j], axes(am, 2))
             on = findall(j -> am[end, j], axes(am, 2))
             @test !isempty(dl)
-            pe = CrossSectionalFactorPrior(; lambda = 1, minra = 10,
+            pe = CrossSectionalFactorPrior(; lambda = 1, min_assets = 10,
                                            factors = ["market" => ConstantExposure(),
                                                       "industry" => OneHotExposure(;
                                                                                    field = "industry",
@@ -1422,9 +1425,9 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         @test all(iszero, view(sg_f.C, .!msk))
         @test all(isfinite, mu_f.L)
         @test all(isfinite, sg_f.Q)
-        @test mu_f.val === prp.mu
-        @test sg_f.val === prp.sigma
-        @test !all(isfinite, mu_f.val)
+        @test mu_f.centre === prp.mu
+        @test sg_f.centre === prp.sigma
+        @test !all(isfinite, mu_f.centre)
         @test mu_ucs(ue, prp).L == mu_f.L
         @test sigma_ucs(ue, prp).Q == sg_f.Q
         # The reduced prior is what an optimiser hands the fit, and the expanded set viewed
@@ -1437,10 +1440,10 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         sg_v = PO.port_opt_view(sg_f, idx)
         @test mu_v.L == mu_r.L
         @test mu_v.kappa == mu_r.kappa
-        @test mu_v.val == mu_r.val
+        @test mu_v.centre == mu_r.centre
         @test sg_v.C == sg_r.C
         @test sg_v.kappa == sg_r.kappa
-        @test sg_v.val == sg_r.val
+        @test sg_v.centre == sg_r.centre
         @test sg_v.Q == sg_r.Q
         @test size(sg_v.R, 1) == 0
         # A non-finite loading inside the mask is a defect of the prior, and the span still
@@ -1500,11 +1503,12 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             csr = CrossSectionalRegression(; f = zeros(T, 4), eps = eps, n = fill(N, T),
                                            h1 = h1)
             rr = CrossSectionalFactorModel(; M = M, b = zeros(N), esigma = dv, csr = csr,
-                                           amr = amr, vs = vs, variance_l1mask = rule)
-            fpr = LowOrderPrior(; X = zeros(T, 4), mu = zeros(4),
-                                sigma = Matrix(1e-2I, 4, 4))
+                                           amr = amr, vs = vs,
+                                           variance_leverage_one_mask = rule)
+            f_pr = LowOrderPrior(; X = zeros(T, 4), mu = zeros(4),
+                                 sigma = Matrix(1e-2I, 4, 4))
             return LowOrderPrior(; X = zeros(T, N), mu = zeros(N), sigma = sg, rr = rr,
-                                 fpr = fpr)
+                                 f_pr = f_pr)
         end
         with3(v) = [i == 3 ? v : d[i] for i in 1:N]
         metric = InverseIdiosyncraticVarianceMetric()
@@ -1604,7 +1608,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         scalings = (nothing, IdiosyncraticVarianceScaling())
         for scaling in scalings, kappa in radii, m in (metric, nothing)
             um, uz = (OrthogonalUncertaintySet(; scaling = scaling, kappa = kappa,
-                                               metric = m, leverage_one_variance = rule)
+                                               weighting = m, leverage_one_variance = rule)
                       for rule in rules)
             # The metric, the scaling and the radius all read the mean variance of the others,
             # and not the variance that decayed.
@@ -1633,7 +1637,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
                 G = proj(w .* big.(B))
                 LL = isnothing(ue.scaling) ? G : G * Diagonal(inv.(w)) * G
                 C = inv.(sqrt.(w))
-                rho = 100 / quantile(Chisq(100), ue.q) - 1
+                rho = 100 / quantile(Chisq(100), ue.alpha) - 1
                 return Float64.(LL), Float64.(C .* P .* transpose(C)),
                        rho * opnorm(Float64.(P))^2
             end
@@ -1667,7 +1671,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         # Every variance is zero, so every weight is the same and the covariance set is free.
         LLn, penn, _, _ = both(uz, none)
         @test all(iszero, penn)
-        @test isapprox(LLn, both(OrthogonalUncertaintySet(; metric = nothing), none)[1];
+        @test isapprox(LLn, both(OrthogonalUncertaintySet(; weighting = nothing), none)[1];
                        rtol = 1e-10)
         # A marked asset with no loading adds no direction to the span.
         Qz = PO.weighted_factor_basis([0.0 0; 1 0; 0 1; 1 1], [Inf, 1, 2, 3])

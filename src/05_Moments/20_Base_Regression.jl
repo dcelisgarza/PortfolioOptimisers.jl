@@ -41,7 +41,7 @@ To add a time-series regression estimator, subtype `AbstractTimeSeriesRegression
 
 ### Gaps and the active mask
 
-[`regression(re::AbstractTimeSeriesRegressionEstimator, rd::ReturnsResult)`](@ref) passes the keyword `active_mask`, of the shape of `X`, when the Asset Panel of `rd` carries an active mask and [`reads_active_mask`](@ref) of the estimator is `true`, and no keyword otherwise. The fallback answers `false`, so a method with no keyword fits every returns data as before. To fit a panel with a mask, take the keyword, read [`asset_fit_rows`](@ref) for the rows of each asset, and add a method of `PortfolioOptimisers.reads_active_mask` that returns `true`, as [`StepwiseRegression`](@ref) and [`DimensionReductionRegression`](@ref) do.
+[`regression(re::AbstractTimeSeriesRegressionEstimator, rd::ReturnsResult)`](@ref) passes the keyword `amsk`, of the shape of `X`, when the Asset Panel of `rd` carries an active mask and [`reads_active_mask`](@ref) of the estimator is `true`, and no keyword otherwise. The fallback answers `false`, so a method with no keyword fits every returns data as before. To fit a panel with a mask, take the keyword, read [`asset_fit_rows`](@ref) for the rows of each asset, and add a method of `PortfolioOptimisers.reads_active_mask` that returns `true`, as [`StepwiseRegression`](@ref) and [`DimensionReductionRegression`](@ref) do.
 
 # Examples
 
@@ -217,7 +217,7 @@ Abstract supertype of the cross-sectional weightings that name a weight source o
 
 A member of this family selects a weight vector that a fitted loadings block already carries. It computes no weights. The library uses such a family of marker types for a fixed choice among stored quantities, as the `class` field of `NormBallUncertaintySet` does. The sibling family [`AbstractCrossSectionalWeightsAlgorithm`](@ref) computes the cross-sectional weights in the fit of the prior. This family names the output of that fit that a reader reads.
 
-Two readers resolve a member to two different shapes, both from the same field of the block. `orthogonality_weights` reads the weights of the latest observation, one entry per asset. An uncertainty set reads them, because it applies to the next decision. `cs_diagnostic_weights` reads the whole observation history, one row per observation, for a diagnostic that scores every observation and not only the latest.
+Two readers resolve a member to two different shapes, both from the same field of the block. `orthogonality_weights` reads the weights of the latest observation, one entry per asset. An uncertainty set reads them, because it applies to the next decision. `cross_sectional_diagnostic_weights` reads the whole observation history, one row per observation, for a diagnostic that scores every observation and not only the latest.
 
 `nothing` in the place of a member names no weight source, so every asset carries the same weight. It reads nothing from the loadings block, so it serves a block that carries neither a weight history nor an idiosyncratic variance. Both readers return `nothing` for it, and their caller takes `nothing` as a vector of ones.
 
@@ -227,9 +227,9 @@ Two readers resolve a member to two different shapes, both from the same field o
 
   - `orthogonality_weights(metric::AbstractOrthogonalityMetric, rr::AbstractLoadingsRegressionResult) -> VecNum`: Returns the weights of the latest observation.
 
-## `cs_diagnostic_weights`
+## `cross_sectional_diagnostic_weights`
 
-  - `cs_diagnostic_weights(metric::AbstractOrthogonalityMetric, csfm::CrossSectionalFactorModel) -> MatNum`: Returns the whole observation history the member names.
+  - `cross_sectional_diagnostic_weights(metric::AbstractOrthogonalityMetric, csfm::CrossSectionalFactorModel) -> MatNum`: Returns the whole observation history the member names.
 
 # Related
 
@@ -295,7 +295,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Names the inverse of the idiosyncratic variances as the cross-sectional weight source.
 
-It is the default `metric` of [`OrthogonalUncertaintySet`](@ref). An asset whose returns the factors explain well has a small idiosyncratic variance, and so a large weight. `idiosyncratic_variances` reads the variances from the `esigma` field of the loadings block. `orthogonality_weights` refuses a variance that is not finite or not positive. The variance of a Leverage-One Pair of a cross-sectional fit states nothing about the asset. An [`OrthogonalUncertaintySet`](@ref) takes the mean variance of the other assets in its place, and `cs_diagnostic_weights` gives the asset no weight.
+It is the default `weighting` of [`OrthogonalUncertaintySet`](@ref). An asset whose returns the factors explain well has a small idiosyncratic variance, and so a large weight. `idiosyncratic_variances` reads the variances from the `esigma` field of the loadings block. `orthogonality_weights` refuses a variance that is not finite or not positive. The variance of a Leverage-One Pair of a cross-sectional fit states nothing about the asset. An [`OrthogonalUncertaintySet`](@ref) takes the mean variance of the other assets in its place, and `cross_sectional_diagnostic_weights` gives the asset no weight.
 
 # Examples
 
@@ -435,7 +435,7 @@ The time-series estimators carry their target through [`factory`](@ref), so each
 
   - `factory(tgt::MyRegressionTarget, w::StatsBase.AbstractWeights) -> MyRegressionTarget`: Return a target that carries the observation weights `w` into its fit.
 
-The cross-sectional regression fits every observation under its cross-sectional weights, so it calls this method on each observation. [`factory(::AbstractRegressionTarget, ::ObsWeights)`](@ref) refuses a target with no such method. Without the refusal, the fit of the target ignores the weights. A target that must also accept a [`DynamicAbstractWeights`](@ref) resolves it against the design with [`get_observation_weights`](@ref) at the fit, as [`LinearModel`](@ref) does.
+The cross-sectional regression fits every observation under its cross-sectional weights, so it calls this method on each observation. [`factory(::AbstractRegressionTarget, ::ObsWeights)`](@ref) refuses a target with no such method. Without the refusal, the fit of the target ignores the weights. A target that must also accept an [`AbstractDynamicWeights`](@ref) resolves it against the design with [`get_observation_weights`](@ref) at the fit, as [`LinearModel`](@ref) does.
 
 ### Arguments
 
@@ -828,7 +828,7 @@ end
 
 Return the keyword arguments that a library regression target passes to `GLM`.
 
-[`LinearModel`](@ref) and [`GeneralisedLinearModel`](@ref) keep their observation weights under the `weights` key of their `kwargs`, where [`factory`](@ref) puts them. Both targets resolve and scale the entry here, before the fit. A [`DynamicAbstractWeights`](@ref) holds no values before the method resolves it against the design, and `GLM` reads every weight vector as a count.
+[`LinearModel`](@ref) and [`GeneralisedLinearModel`](@ref) keep their observation weights under the `weights` key of their `kwargs`, where [`factory`](@ref) puts them. Both targets resolve and scale the entry here, before the fit. An [`AbstractDynamicWeights`](@ref) holds no values before the method resolves it against the design, and `GLM` reads every weight vector as a count.
 
 # Algorithm
 
@@ -1154,7 +1154,7 @@ end
 
 Return the observation weights that a library target carries into its fit, or `nothing`.
 
-Both targets keep the weights under the `weights` key of `tgt.kwargs`, where [`factory`](@ref) puts them. The method returns the entry as it is, so it does not resolve a [`DynamicAbstractWeights`](@ref) against a design.
+Both targets keep the weights under the `weights` key of `tgt.kwargs`, where [`factory`](@ref) puts them. The method returns the entry as it is, so it does not resolve an [`AbstractDynamicWeights`](@ref) against a design.
 
 # Arguments
 
@@ -1204,7 +1204,7 @@ The constructors of [`StepwiseRegression`](@ref) and [`TargetRegression`](@ref) 
 function assert_target_kwargs_weights(tgt::AbstractRegressionTarget)::Nothing
     if isa(tgt, Union{LinearModel, GeneralisedLinearModel}) && haskey(tgt.kwargs, :weights)
         @argcheck(isa(tgt.kwargs.weights, ObsWeights),
-                  ArgumentError("tgt.kwargs.weights must be a vector of observation weights, one element per observation, of type ObsWeights = Union{DynamicAbstractWeights, StatsBase.AbstractWeights}. Got\ntgt.kwargs.weights => $(typeof(tgt.kwargs.weights))"))
+                  ArgumentError("target.kwargs.weights must be a vector of observation weights, one element per observation, of type ObsWeights = Union{AbstractDynamicWeights, StatsBase.AbstractWeights}. Got\ntarget.kwargs.weights => $(typeof(tgt.kwargs.weights))"))
         if isa(tgt.kwargs.weights, AbstractVector)
             @argcheck(!isempty(tgt.kwargs.weights), IsEmptyError)
         end
@@ -1378,7 +1378,7 @@ The coefficients of the fit are then known without a fit: the constant as the in
 # Algorithm
 
  1. Return `nothing` when [`is_constant_preserving`](@ref) is `false` for `tgt`.
- 2. Read the weights of `tgt` with [`regression_target_weights`](@ref). Resolve a [`DynamicAbstractWeights`](@ref) against `x` as a matrix of one column with [`get_observation_weights`](@ref), because the fit resolves it against a matrix. An observation of weight zero does not count.
+ 2. Read the weights of `tgt` with [`regression_target_weights`](@ref). Resolve an [`AbstractDynamicWeights`](@ref) against `x` as a matrix of one column with [`get_observation_weights`](@ref), because the fit resolves it against a matrix. An observation of weight zero does not count.
  3. Return the result of [`constant_row`](@ref) for `x` under those weights.
 
 # Arguments
@@ -1402,7 +1402,7 @@ function constant_response_row(tgt::AbstractRegressionTarget, x::VecNum)::Option
         return nothing
     end
     w = regression_target_weights(tgt)
-    if isa(w, DynamicAbstractWeights)
+    if isa(w, AbstractDynamicWeights)
         w = get_observation_weights(w, reshape(x, :, 1))
     end
     return constant_row(x, w)
@@ -2168,7 +2168,7 @@ The method calls `regression(re, X, rd.F)` on the observations that it keeps. A 
  3. With [`shared_series_fit`](@ref), drop the observations at which a factor return is not finite. Under `x_src = ExcessSource()`, also drop the observations of a gap of a vector benchmark. A regression on such an observation has no regressor for any asset. Each fixed observation weight in the tree of `re` loses the same observations.
  4. Read the asset returns with [`benchmark_relative_returns`](@ref) under `x_src`, and call them `X`. `X` is `rd.X`, or `rd.X - rd.B` under `ExcessSource()`.
  5. Read the active mask of `rd.pnl` with [`panel_moment_masks`](@ref).
- 6. Call `regression(re, X, rd.F)` on the kept observations, and return its result. When the panel carries a mask and [`reads_active_mask`](@ref) of `re` is `true`, the call takes the keyword `active_mask`. Such a regression fits each asset on its cells that are finite and active, as [`asset_fit_rows`](@ref) states, so a cell that the mask turns off is a gap of that asset alone. A regression that does not read the mask gets `X` alone, as before.
+ 6. Call `regression(re, X, rd.F)` on the kept observations, and return its result. When the panel carries a mask and [`reads_active_mask`](@ref) of `re` is `true`, the call takes the keyword `amsk`. Such a regression fits each asset on its cells that are finite and active, as [`asset_fit_rows`](@ref) states, so a cell that the mask turns off is a gap of that asset alone. A regression that does not read the mask gets `X` alone, as before.
 
 # Arguments
 
@@ -2194,7 +2194,7 @@ function regression(re::AbstractTimeSeriesRegressionEstimator, rd::ReturnsResult
     re, X, F, amsk = regression_sample(re, rd)
     # The keyword goes only to an estimator that reads the mask, as a mask-aware variance does,
     # so an estimator of a caller whose method takes no keyword fits every returns data.
-    return isnothing(amsk) ? regression(re, X, F) : regression(re, X, F; active_mask = amsk)
+    return isnothing(amsk) ? regression(re, X, F) : regression(re, X, F; amsk = amsk)
 end
 function reads_active_mask(::AbstractTimeSeriesRegressionEstimator)
     return false
@@ -2314,7 +2314,7 @@ function assert_finite_factor_rows(F::MatNum)::Nothing
     return throw(IsNonFiniteError("a factor return is a regressor of every asset, and the factor returns are not finite at observation(s) $(first(rows, 5)) of $(size(F, 1)), so no asset has a regressor there. Fit through a ReturnsResult, which drops those observations, or drop them from X and F before the call."))
 end
 """
-    asset_fit_rows(X::MatNum, active_mask::Option{<:AbstractMatrix{<:Bool}})
+    asset_fit_rows(X::MatNum, amsk::Option{<:AbstractMatrix{<:Bool}})
         -> Vector{Option{Vector{Int}}}
     asset_fit_rows(x::VecNum, a::Option{<:AbstractVector{<:Bool}}, i::Integer)
         -> Option{Vector{Int}}
@@ -2332,14 +2332,14 @@ Each fit has an intercept, so an asset needs two cells in the fit: one for the i
 # Arguments
 
   - $(arg_dict[:X])
-  - `active_mask`: The active mask of `X`, of the shape of `X`, or `nothing`.
+  - `amsk`: The active mask of `X`, of the shape of `X`, or `nothing`.
   - `x`: Returns of asset `i`, `observations × 1`.
   - `a`: The column of the active mask of asset `i`, or `nothing`.
   - `i`: Index of the asset, which names it in the message.
 
 # Validation
 
-  - `active_mask`, when it is not `nothing`, has the size of `X`. Otherwise, the function throws a `DimensionMismatch`.
+  - `amsk`, when it is not `nothing`, has the size of `X`. Otherwise, the function throws a `DimensionMismatch`.
   - Each asset has at least two cells in the fit. Otherwise, the function throws an [`IsNonFiniteError`](@ref) that names the asset and its count, or an `ArgumentError` when the sample holds fewer than two observations and no gap.
 
 # Returns
@@ -2353,12 +2353,12 @@ Each fit has an intercept, so an asset needs two cells in the fit: one for the i
   - [`shared_series_estimator`](@ref)
   - [`regression`](@ref)
 """
-function asset_fit_rows(X::MatNum, active_mask::Option{<:AbstractMatrix{<:Bool}})
-    @argcheck(isnothing(active_mask) || size(active_mask) == size(X),
-              DimensionMismatch("the active mask names one cell of the sample at each entry, so it must have the size of X, got $(size(active_mask)) for the active mask against $(size(X)) for X"))
+function asset_fit_rows(X::MatNum, amsk::Option{<:AbstractMatrix{<:Bool}})
+    @argcheck(isnothing(amsk) || size(amsk) == size(X),
+              DimensionMismatch("the active mask names one cell of the sample at each entry, so it must have the size of X, got $(size(amsk)) for the active mask against $(size(X)) for X"))
     rows = Vector{Option{Vector{Int}}}(undef, size(X, 2))
     for i in axes(X, 2)
-        a = isnothing(active_mask) ? nothing : view(active_mask, :, i)
+        a = isnothing(amsk) ? nothing : view(amsk, :, i)
         rows[i] = asset_fit_rows(view(X, :, i), a, i)
     end
     return rows
@@ -2527,12 +2527,13 @@ export regression, Regression, LinearModel, GeneralisedLinearModel, BenchmarkWei
        RegressionWeightMetric, InverseIdiosyncraticVarianceMetric
 public AbstractTimeSeriesRegressionEstimator, AbstractCrossSectionalRegressionEstimator
 # The `# Interfaces` section of AbstractTimeSeriesRegressionEstimator tells an estimator that
-# takes the `active_mask` keyword to call `asset_fit_rows` for the rows of each asset (#2370).
+# takes the `amsk` keyword to call `asset_fit_rows` for the rows of each asset (#2370).
 public asset_fit_rows
 # The `# Interfaces`-marked type of #1145 (ADR 0154): AbstractOrthogonalityMetric names the two
 # verbs an extension must implement, whose concrete methods live under
 # src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl -- the same split #1137 already used.
-public AbstractOrthogonalityMetric, orthogonality_weights, cs_diagnostic_weights
+public AbstractOrthogonalityMetric, orthogonality_weights,
+       cross_sectional_diagnostic_weights
 # The `# Interfaces`-marked type of #1397 (ADR 0154): a caller's own regression target. The
 # verbs its section names are `factory`, which is exported, `StatsAPI` verbs, and
 # `regression_target_weights`, which #1441 added for the time-series estimators, and

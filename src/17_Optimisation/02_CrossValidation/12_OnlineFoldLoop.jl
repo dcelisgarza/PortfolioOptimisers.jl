@@ -1,6 +1,6 @@
 """
-    fit_fold_result(opt::NonFiniteAllocationOptimisationEstimator, rd::ReturnsResult, train_idx::VecInt, cols)
-    fit_fold_result(opt::NonFiniteAllocationOptimisationEstimator, rd::ReturnsResult, ::Nothing, cols)
+    fit_fold_result(opt::AbstractNonFiniteAllocationOptimisationEstimator, rd::ReturnsResult, train_idx::VecInt, cols)
+    fit_fold_result(opt::AbstractNonFiniteAllocationOptimisationEstimator, rd::ReturnsResult, ::Nothing, cols)
 
 Fits the estimator of one fold. Dispatch on `train_idx` selects the arm.
 
@@ -19,7 +19,7 @@ These are the two arms of the estimator form of [`fit_and_predict`](@ref). A tra
 
 # Returns
 
-  - `res::OptimisationResult`: The fitted result of the fold.
+  - `res::AbstractOptimisationResult`: The fitted result of the fold.
 
 # Related
 
@@ -28,17 +28,17 @@ These are the two arms of the estimator form of [`fit_and_predict`](@ref). A tra
   - [`optimise`](@ref)
   - [`Fold`](@ref)
 """
-function fit_fold_result(opt::NonFiniteAllocationOptimisationEstimator, rd::ReturnsResult,
-                         train_idx::VecInt, cols)
+function fit_fold_result(opt::AbstractNonFiniteAllocationOptimisationEstimator,
+                         rd::ReturnsResult, train_idx::VecInt, cols)
     return optimise(opt, port_opt_view(rd, train_idx, cols))
 end
-function fit_fold_result(opt::NonFiniteAllocationOptimisationEstimator, ::ReturnsResult,
-                         ::Nothing, ::Any)
+function fit_fold_result(opt::AbstractNonFiniteAllocationOptimisationEstimator,
+                         ::ReturnsResult, ::Nothing, ::Any)
     return optimise(opt)
 end
-function fit_and_predict(opt::NonFiniteAllocationOptimisationEstimator, rd::ReturnsResult,
-                         train_idx::Option{<:VecInt}, test_idx::VecInt_VecVecInt, cols = :;
-                         kwargs...)
+function fit_and_predict(opt::AbstractNonFiniteAllocationOptimisationEstimator,
+                         rd::ReturnsResult, train_idx::Option{<:VecInt},
+                         test_idx::VecInt_VecVecInt, cols = :; kwargs...)
     if !isa(cols, Colon)
         opt = port_opt_view(opt, cols, rd.X)
     end
@@ -49,7 +49,7 @@ end
 """
     online_step_fold(est, rd::Prices_RR)
     online_step_fold(est::ScheduledOnlineEstimator, rd::Prices_RR)
-    online_step_fold(res::OptimisationResult, rd::Prices_RR)
+    online_step_fold(res::AbstractOptimisationResult, rd::Prices_RR)
 
 Folds the rows that a fold gained into the estimator that the online arm threads.
 
@@ -243,7 +243,7 @@ A Step Schedule is a [`TimeDependent`](@ref) in a slot that carries a state from
 Each family of estimators whose step has a slot that takes a schedule gives its own method:
 
   - An optimiser that holds a prior, in `pe`. A JuMP head and a hierarchical head pass the walk on to the optimiser in `opt`.
-  - An [`OnlinePortfolioSelection`](@ref), in every field that its recursion reads and at any depth below it, see [`step_schedule_fields`](@ref). These are its Allocation Set `set` and its rule `alg`, with the leaders of the rule. Its allocation at each row depends on them, so its state describes a run under them.
+  - An [`OnlinePortfolioSelection`](@ref), in every field that its recursion reads and at any depth below it, see [`step_schedule_fields`](@ref). These are its Allocation Set `set` and its rule `rule`, with the leaders of the rule. Its allocation at each row depends on them, so its state describes a run under them.
   - A [`PreviousWeights`](@ref), in its fallback `fb`, which steps with it.
   - A [`Blend`](@ref), in its field `members`, in one member, and in each slot of a member.
   - A [`Pipeline`](@ref), in the step that owns the rows, see [`pipeline_row_owner`](@ref).
@@ -543,7 +543,7 @@ end
 function online_step_fold(est::ScheduledOnlineEstimator, rd::Prices_RR)
     return rebuild_struct(est, (; step = online_step_fold(est.step, rd)))
 end
-function online_step_fold(res::OptimisationResult, ::Prices_RR)
+function online_step_fold(res::AbstractOptimisationResult, ::Prices_RR)
     # A schedule of optimisers can predict from a precomputed result at a fold.
     return res
 end

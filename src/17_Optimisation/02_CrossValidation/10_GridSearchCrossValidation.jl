@@ -95,7 +95,7 @@ function lens_val_grid(estvals::AbstractVector{<:Union{AbstractVector{<:Pair{<:A
     return lenses, vals
 end
 """
-    search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator,
+    search_cross_validation(opt::AbstractNonFiniteAllocationOptimisationEstimator,
                             gscv::GridSearchCrossValidation, rd::ReturnsResult)
 
 Score every candidate of the grid of `gscv` on every fold of `gscv.cv`, and return the winner.
@@ -146,7 +146,7 @@ A candidate that failed one fold is never selected, whatever the scorer computes
 # Arguments
 
   - `opt`: The estimator to tune. The search reads it as configuration alone.
-  - `gscv`: The grid search. It gives the grid `p`, the scheme `cv`, the risk measures `r` and their reduction `r_sca`, the `scorer`, the executor `ex`, the `train_score` flag and the keyword arguments `kwargs` of [`oriented_score`](@ref).
+  - `gscv`: The grid search. It gives the grid `grid`, the scheme `cv`, the risk measures `r` and their reduction `r_sca`, the `scorer`, the executor `ex`, the `train_score` flag and the keyword arguments `r_kwargs` of [`oriented_score`](@ref).
   - $(arg_dict[:rd])
 
 # Validation
@@ -170,13 +170,13 @@ A candidate that failed one fold is never selected, whatever the scorer computes
   - [`score_rows`](@ref)
   - [`assert_search_entry`](@ref)
   - [`assert_search_candidates`](@ref)
-  - [`NonFiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationEstimator`](@ref)
   - [`ReturnsResult`](@ref)
 """
-function search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator,
+function search_cross_validation(opt::AbstractNonFiniteAllocationOptimisationEstimator,
                                  gscv::GridSearchCrossValidation, rd::ReturnsResult)
     assert_search_entry(opt, gscv.cv)
-    lens_grid, val_grid = lens_val_grid(gscv.p)
+    lens_grid, val_grid = lens_val_grid(gscv.grid)
     assert_search_candidates(opt, lens_grid, val_grid)
     cv = reader_split(gscv.cv, rd, opt, lens_grid, val_grid)
     rows = score_rows(cv)
@@ -206,7 +206,7 @@ function search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator,
             local predictions = fit_and_predict(opti, rd, gscv.cv, cv;
                                                 ex = FLoops.SequentialEx())
             write_candidate_scores!(test_scores, train_scores, i, predictions, rows,
-                                    train_X, gscv.r_sca, gscv.r, gscv.kwargs)
+                                    train_X, gscv.r_sca, gscv.r, gscv.r_kwargs)
             store_search_prediction!(store, i, predictions)
         end
     end
@@ -214,7 +214,7 @@ function search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator,
                          score_path_ids(cv), store)
 end
 """
-    search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator,
+    search_cross_validation(opt::AbstractNonFiniteAllocationOptimisationEstimator,
                             gscv::GridSearchCrossValidation{<:Any, <:CombinatorialCrossValidation},
                             rd::ReturnsResult)
 
@@ -260,13 +260,13 @@ A candidate that failed one path is never selected, whatever the scorer computes
  8. For each candidate `i`, in sequence, do steps 9 to 11.
  9. Build `opti` through [`search_candidate`](@ref).
 10. Fit and predict `opti` over the folds of `cv` through [`fit_and_predict`](@ref), with the executor `gscv.ex`, giving `predictions`, one path per member.
-11. Write column `i` through [`write_candidate_scores!`](@ref), with row `p` for path `p`. The test score of each path is ``\\mathcal{O}`` of the path. When `gscv.train_score` is `true`, the train score of each fold of each path goes into column `i` of the matrix of that path, through [`candidate_train_score`](@ref) with the view of `path_X`. Store `predictions` at entry `i` of the store of [`allocate_search_predictions`](@ref) through [`store_search_prediction!`](@ref), which stores nothing when `gscv.rank_prediction` is `false`.
-12. Order the finished candidates, keep the best `gscv.n_best`, build each from `opt`, and return the [`SearchCrossValidationResult`](@ref) through [`search_result`](@ref), with the predictions of the kept candidates. Row `p` is path `p`, so the path of each row is `1:M`.
+11. Write column `i` through [`write_candidate_scores!`](@ref), with row `grid` for path `grid`. The test score of each path is ``\\mathcal{O}`` of the path. When `gscv.train_score` is `true`, the train score of each fold of each path goes into column `i` of the matrix of that path, through [`candidate_train_score`](@ref) with the view of `path_X`. Store `predictions` at entry `i` of the store of [`allocate_search_predictions`](@ref) through [`store_search_prediction!`](@ref), which stores nothing when `gscv.rank_prediction` is `false`.
+12. Order the finished candidates, keep the best `gscv.n_best`, build each from `opt`, and return the [`SearchCrossValidationResult`](@ref) through [`search_result`](@ref), with the predictions of the kept candidates. Row `grid` is path `grid`, so the path of each row is `1:M`.
 
 # Arguments
 
   - `opt`: The estimator to tune. The search reads it as configuration alone.
-  - `gscv`: The grid search over a [`CombinatorialCrossValidation`](@ref). It gives the grid `p`, the scheme `cv`, the risk measures `r` and their reduction `r_sca`, the `scorer`, the executor `ex`, the `train_score` flag and the keyword arguments `kwargs` of [`oriented_score`](@ref).
+  - `gscv`: The grid search over a [`CombinatorialCrossValidation`](@ref). It gives the grid `grid`, the scheme `cv`, the risk measures `r` and their reduction `r_sca`, the `scorer`, the executor `ex`, the `train_score` flag and the keyword arguments `r_kwargs` of [`oriented_score`](@ref).
   - $(arg_dict[:rd])
 
 # Validation
@@ -292,12 +292,12 @@ A candidate that failed one path is never selected, whatever the scorer computes
   - [`candidate_train_score`](@ref)
   - [`fold_train_returns`](@ref)
 """
-function search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator,
+function search_cross_validation(opt::AbstractNonFiniteAllocationOptimisationEstimator,
                                  gscv::GridSearchCrossValidation{<:Any,
                                                                  <:CombinatorialCrossValidation},
                                  rd::ReturnsResult)
     assert_search_entry(opt, gscv.cv)
-    lens_grid, val_grid = lens_val_grid(gscv.p)
+    lens_grid, val_grid = lens_val_grid(gscv.grid)
     assert_search_candidates(opt, lens_grid, val_grid)
     cv = split(gscv.cv, rd)
     N = length(val_grid)
@@ -322,9 +322,9 @@ function search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator,
         # Fold-level parallelism happens inside fit_and_predict; the candidate loop is
         # sequential to avoid nested threading.
         predictions = fit_and_predict(opti, rd, gscv.cv, cv; ex = gscv.ex)
-        # Row `p` is path `p`, so each path writes one test score at its own row.
+        # Row `grid` is path `grid`, so each path writes one test score at its own row.
         write_candidate_scores!(test_scores, train_scores, i, predictions, 1:M, path_X,
-                                gscv.r_sca, gscv.r, gscv.kwargs)
+                                gscv.r_sca, gscv.r, gscv.r_kwargs)
         store_search_prediction!(store, i, predictions)
     end
     return search_result(opt, gscv, test_scores, train_scores, lens_grid, val_grid, 1:M,

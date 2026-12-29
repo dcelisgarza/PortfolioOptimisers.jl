@@ -9,7 +9,7 @@ PredictionReturnsResult
 PredictionResult
 MultiPeriodPredictionResult
 PopulationPredictionResult
-Base.split(res::CrossValidationResult, args...)
+Base.split(res::AbstractCrossValidationResult, args...)
 sort_by_measure
 previous_weights
 ```

@@ -138,7 +138,7 @@ count. The factors of the law alone, [`LawDebias`](@ref), are 0.2 % to 1.4 % hig
 
 # Arguments
 
-  - `method::RegimeAdjustedMethod`: Regime adjustment method, which names the moment.
+  - `method::AbstractRegimeAdjustedMethod`: Regime adjustment method, which names the moment.
   - `decay::Number`: Decay of the weights.
   - `Ks::AbstractVector{<:Integer}`: Counts of observations, each above `n + 1`.
   - `n::Integer`: Count of assets that contribute to the statistic, at least two.
@@ -155,8 +155,9 @@ count. The factors of the law alone, [`LawDebias`](@ref), are 0.2 % to 1.4 % hig
   - [`estimated_mahalanobis_factor`](@ref)
   - [`mahalanobis_level_sum!`](@ref)
 """
-function estimated_mahalanobis_level_bias(method::RegimeAdjustedMethod, decay::Number,
-                                          Ks::AbstractVector{<:Integer}, n::Integer,
+function estimated_mahalanobis_level_bias(method::AbstractRegimeAdjustedMethod,
+                                          decay::Number, Ks::AbstractVector{<:Integer},
+                                          n::Integer,
                                           debias::Option{<:AbstractRegimeDebias})
     T = typeof(log(decay))
     x0 = log(eps(T)) + log1p(-decay)
@@ -203,7 +204,7 @@ columns of [`estimated_mahalanobis_columns!`](@ref).
 
 # Arguments
 
-  - `method::RegimeAdjustedMethod`: Regime adjustment method, which names the moment.
+  - `method::AbstractRegimeAdjustedMethod`: Regime adjustment method, which names the moment.
   - `ctx::NamedTuple`: The grid, the columns, the buffers of the recursion, the count of assets
     `n`, and the debias rule.
   - `decay::Number`: Decay of the weights.
@@ -218,7 +219,7 @@ columns of [`estimated_mahalanobis_columns!`](@ref).
   - [`estimated_mahalanobis_level_bias`](@ref)
   - [`estimated_mahalanobis_dependence`](@ref)
 """
-function estimated_mahalanobis_factor(method::RegimeAdjustedMethod, ctx::NamedTuple,
+function estimated_mahalanobis_factor(method::AbstractRegimeAdjustedMethod, ctx::NamedTuple,
                                       decay::Number, K::Integer)
     (; grid, cols, bufs, n) = ctx
     hf = step(grid.xf)
@@ -276,11 +277,11 @@ function estimated_perp_run(ctx::NamedTuple, shift::Tuple, f::Number)
     sig = exp.(grid.xf)
     V = one(f) .+ cols.vt ./ sig
     gp = cols.g .+ log.(V ./ f)
-    rp = cols.r .+ (cols.rt ./ sig .- cols.vt ./ sig .^ 2) ./ V
+    rp = cols.r .+ (cols.ret ./ sig .- cols.vt ./ sig .^ 2) ./ V
     return mahalanobis_level_sum!(grid, gp, rp, shift, n, bufs)
 end
 """
-    estimated_mahalanobis_dependence(::RegimeAdjustedMethod, b::Number, ctx, law, shift, decay, K)
+    estimated_mahalanobis_dependence(::AbstractRegimeAdjustedMethod, b::Number, ctx, law, shift, decay, K)
     estimated_mahalanobis_dependence(::RootMeanSquaredAdjusted, b::Number, ctx, law, shift, decay, K)
     estimated_mahalanobis_dependence(::FirstMomentRegimeAdjusted, b::Number, ctx, law, shift, decay, K)
     estimated_mahalanobis_dependence(::LogRegimeAdjusted, b::Number, ctx, law, shift, decay, K)
@@ -325,7 +326,7 @@ sums run over the output grid of the last level.
 
 # Arguments
 
-  - `method::RegimeAdjustedMethod`: Regime adjustment method.
+  - `method::AbstractRegimeAdjustedMethod`: Regime adjustment method.
   - `b::Number`: The factor of the law.
   - `ctx::NamedTuple`: The context of [`estimated_mahalanobis_factor`](@ref).
   - `law::Tuple`: The run of [`mahalanobis_level_sum!`](@ref) of the law: the transform of the
@@ -344,8 +345,9 @@ sums run over the output grid of the last level.
   - [`estimated_perp_run`](@ref)
   - [`mahalanobis_level_sum!`](@ref)
 """
-function estimated_mahalanobis_dependence(::RegimeAdjustedMethod, b::Number, ::NamedTuple,
-                                          ::Tuple, ::Tuple, ::Number, ::Integer)
+function estimated_mahalanobis_dependence(::AbstractRegimeAdjustedMethod, b::Number,
+                                          ::NamedTuple, ::Tuple, ::Tuple, ::Number,
+                                          ::Integer)
     return b
 end
 function estimated_mahalanobis_dependence(::RootMeanSquaredAdjusted, b::Number,
@@ -354,14 +356,14 @@ function estimated_mahalanobis_dependence(::RootMeanSquaredAdjusted, b::Number,
     (; grid, cols, bufs, n) = ctx
     T = typeof(b)
     # `vt` reaches 1e21 at the top of the lattice of a small block, so the step is scaled to it.
-    sc = max(maximum(abs, cols.vt; init = one(T)), maximum(abs, cols.rt; init = one(T)))
+    sc = max(maximum(abs, cols.vt; init = one(T)), maximum(abs, cols.ret; init = one(T)))
     ep = sqrt(eps(T)) / sc
     C = Complex{T}
     cbufs = (; dg = zeros(C, size(bufs.dg)), dr = zeros(C, size(bufs.dr)),
              v = zeros(C, length(bufs.v)), e = zeros(C, length(bufs.e)),
              lv = map(x -> zeros(C, length(x)), bufs.lv))
     J = mahalanobis_level_sum!(grid, complex.(cols.g, ep .* cols.vt),
-                               complex.(cols.r, ep .* cols.rt), shift, n, cbufs)[2]
+                               complex.(cols.r, ep .* cols.ret), shift, n, cbufs)[2]
     c = (one(decay) - decay) / (one(decay) - decay^K)
     return (b - imag(J) / ep / (n * c)) / centring_factor(EstimatedCentring(), decay, K + 1)
 end
@@ -410,7 +412,7 @@ this verb with `centring` bound to its own type. Without that method this method
 
 # Arguments
 
-  - `method::RegimeAdjustedMethod`: Regime adjustment method, which names the moment.
+  - `method::AbstractRegimeAdjustedMethod`: Regime adjustment method, which names the moment.
   - `decay::Number`: Decay of the weights.
   - `Ks::AbstractVector{<:Integer}`: Counts of observations, each above `n + 1`.
   - `n::Integer`: Count of assets that contribute to the statistic, at least two.
@@ -427,7 +429,7 @@ this verb with `centring` bound to its own type. Without that method this method
   - [`AbstractCentring`](@ref)
   - [`regime_bias_table`](@ref)
 """
-function mahalanobis_level_bias(method::RegimeAdjustedMethod, decay::Number,
+function mahalanobis_level_bias(method::AbstractRegimeAdjustedMethod, decay::Number,
                                 Ks::AbstractVector{<:Integer}, n::Integer,
                                 centring::AbstractCentring,
                                 debias::Option{<:AbstractRegimeDebias} = ExactDebias())
@@ -452,7 +454,7 @@ so a count takes the pre-centred factor times the ratio of the two at ``K_{h}``,
 
 # Arguments
 
-  - `method::RegimeAdjustedMethod`: Regime adjustment method, which names the moment.
+  - `method::AbstractRegimeAdjustedMethod`: Regime adjustment method, which names the moment.
   - `decay::Number`: Decay of the weights.
   - `Ks::AbstractVector{<:Integer}`: Counts of observations, each above `n + 1`.
   - `n::Integer`: Count of assets that contribute to the statistic, at least two.
@@ -469,7 +471,7 @@ so a count takes the pre-centred factor times the ratio of the two at ``K_{h}``,
   - [`estimated_mahalanobis_level_bias`](@ref)
   - [`mahalanobis_bias_nodes`](@ref)
 """
-function mahalanobis_level_bias(method::RegimeAdjustedMethod, decay::Number,
+function mahalanobis_level_bias(method::AbstractRegimeAdjustedMethod, decay::Number,
                                 Ks::AbstractVector{<:Integer}, n::Integer,
                                 ::EstimatedCentring,
                                 debias::Option{<:AbstractRegimeDebias} = ExactDebias())

@@ -3,25 +3,25 @@ $(DocStringExtensions.TYPEDEF)
 
 Fits an uncertainty set from resamples of the return series, so that the set assumes no distribution for the returns.
 
-All concrete subtypes must subtype `BootstrapUncertaintySetEstimator`. A subtype reads its bounds from the resamples, and not from a closed-form expression.
+All concrete subtypes must subtype `AbstractBootstrapUncertaintySetEstimator`. A subtype reads its bounds from the resamples, and not from a closed-form expression.
 
 # Interfaces
 
-A subtype implements the three methods of [`AbstractUncertaintySetEstimator`](@ref). It holds an [`ARCHBootstrapSet`](@ref), which selects how the estimator draws the resamples.
+A subtype implements the three methods of [`AbstractUncertaintySetEstimator`](@ref). It holds an [`AbstractARCHBootstrapSet`](@ref), which selects how the estimator draws the resamples.
 
 # Related
 
   - [`ARCHUncertaintySet`](@ref)
   - [`AbstractUncertaintySetEstimator`](@ref)
-  - [`ARCHBootstrapSet`](@ref)
+  - [`AbstractARCHBootstrapSet`](@ref)
 """
-abstract type BootstrapUncertaintySetEstimator <: AbstractUncertaintySetEstimator end
+abstract type AbstractBootstrapUncertaintySetEstimator <: AbstractUncertaintySetEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Selects how a block bootstrap draws its blocks of consecutive rows, which keep the serial dependence of the return series in the resample.
 
-All concrete subtypes must subtype `ARCHBootstrapSet`. The library has three subtypes. They differ in the block length, in the wrap past the end of the series, and in the range of the start index. The table gives each scheme on these three axes.
+All concrete subtypes must subtype `AbstractARCHBootstrapSet`. The library has three subtypes. They differ in the block length, in the wrap past the end of the series, and in the range of the start index. The table gives each scheme on these three axes.
 
 | Scheme                        | Block length                                    | Wraps past the end | Start range              |
 |:----------------------------- |:----------------------------------------------- |:------------------ |:------------------------ |
@@ -33,11 +33,11 @@ The wrap column decides if the scheme draws every observation equally often. The
 
 # Interfaces
 
-To add a new scheme, subtype `ARCHBootstrapSet` and implement this method:
+To add a new scheme, subtype `AbstractARCHBootstrapSet` and implement this method:
 
 ## `bootstrap_indices`
 
-  - `bootstrap_indices(alg::ARCHBootstrapSet, rng::Random.AbstractRNG, T::Integer, block_size::Integer) -> Vector{Int}`: Returns the row indices of one resample.
+  - `bootstrap_indices(alg::AbstractARCHBootstrapSet, rng::Random.AbstractRNG, T::Integer, block_size::Integer) -> Vector{Int}`: Returns the row indices of one resample.
 
 ### Arguments
 
@@ -57,7 +57,7 @@ To add a new scheme, subtype `ARCHBootstrapSet` and implement this method:
   - [`MovingBootstrap`](@ref)
   - [`bootstrap_indices`](@ref)
 """
-abstract type ARCHBootstrapSet <: AbstractAlgorithm end
+abstract type AbstractARCHBootstrapSet <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -71,7 +71,7 @@ A block wraps, so the scheme draws every observation equally often. `block_size`
 
 # Related
 
-  - [`ARCHBootstrapSet`](@ref)
+  - [`AbstractARCHBootstrapSet`](@ref)
   - [`CircularBootstrap`](@ref)
   - [`MovingBootstrap`](@ref)
 
@@ -79,7 +79,7 @@ A block wraps, so the scheme draws every observation equally often. `block_size`
 
   - $(ref_dict[:politis1994stationary]) Section 2.
 """
-struct StationaryBootstrap <: ARCHBootstrapSet end
+struct StationaryBootstrap <: AbstractARCHBootstrapSet end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -91,7 +91,7 @@ A block starts anywhere in `1:T` and holds the next `block_size` indices, each t
 
 # Related
 
-  - [`ARCHBootstrapSet`](@ref)
+  - [`AbstractARCHBootstrapSet`](@ref)
   - [`StationaryBootstrap`](@ref)
   - [`MovingBootstrap`](@ref)
 
@@ -99,7 +99,7 @@ A block starts anywhere in `1:T` and holds the next `block_size` indices, each t
 
   - $(ref_dict[:politis1992circular]) Section 2.
 """
-struct CircularBootstrap <: ARCHBootstrapSet end
+struct CircularBootstrap <: AbstractARCHBootstrapSet end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -113,7 +113,7 @@ Section 2.3 of [kunsch1989](@cite) assumes that `block_size` divides `T`. This s
 
 # Related
 
-  - [`ARCHBootstrapSet`](@ref)
+  - [`AbstractARCHBootstrapSet`](@ref)
   - [`StationaryBootstrap`](@ref)
   - [`CircularBootstrap`](@ref)
 
@@ -121,14 +121,14 @@ Section 2.3 of [kunsch1989](@cite) assumes that `block_size` divides `T`. This s
 
   - $(ref_dict[:kunsch1989]) Section 2.3, Equation 2.7.
 """
-struct MovingBootstrap <: ARCHBootstrapSet end
+struct MovingBootstrap <: AbstractARCHBootstrapSet end
 """
-    bootstrap_indices(alg::ARCHBootstrapSet, rng::Random.AbstractRNG, T::Integer,
+    bootstrap_indices(alg::AbstractARCHBootstrapSet, rng::Random.AbstractRNG, T::Integer,
                       block_size::Integer)
 
 Makes the vector of `T` observation indices for one resample of a block bootstrap.
 
-The three methods put blocks of consecutive indices one after the other until the vector holds `T` indices. They differ only in the block length, in the wrap past the end of the series, and in the range of the start index. [`ARCHBootstrapSet`](@ref) gives the three axes in a table.
+The three methods put blocks of consecutive indices one after the other until the vector holds `T` indices. They differ only in the block length, in the wrap past the end of the series, and in the range of the start index. [`AbstractARCHBootstrapSet`](@ref) gives the three axes in a table.
 
 # Algorithm
 
@@ -178,7 +178,7 @@ Julia selects the method on the type of `alg`. Each procedure below is one of th
   - [`StationaryBootstrap`](@ref)
   - [`CircularBootstrap`](@ref)
   - [`MovingBootstrap`](@ref)
-  - [`ARCHBootstrapSet`](@ref)
+  - [`AbstractARCHBootstrapSet`](@ref)
 
 # References
 
@@ -252,14 +252,14 @@ $(DocStringExtensions.FIELDS)
         pe::Option{<:AbstractLowOrderPriorEstimator} = EmpiricalPrior(),
         ce::StatsBase.CovarianceEstimator = PortfolioOptimisersCovariance(),
         me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
-        alg::AbstractUncertaintySetAlgorithm = BoxUncertaintySetAlgorithm(),
+        shape::AbstractUncertaintySetAlgorithm = BoxUncertaintySetAlgorithm(),
         n_sim::Integer = 3_000,
         block_size::Integer = 3,
-        q::Number = 0.05,
+        alpha::Number = 0.05,
         rng::Random.AbstractRNG = Random.default_rng(),
         seed::Option{<:Integer} = nothing,
-        bootstrap::ARCHBootstrapSet = StationaryBootstrap(),
-        kwargs::NamedTuple = (;),
+        bootstrap::AbstractARCHBootstrapSet = StationaryBootstrap(),
+        q_kwargs::NamedTuple = (;),
     ) -> ARCHUncertaintySet
 
 The keywords are the fields of the struct.
@@ -268,9 +268,9 @@ The keywords are the fields of the struct.
 
   - $(val_dict[:ce_cov])
   - `n_sim > 0`.
-  - `n_sim > 1` if `alg` is an [`EllipsoidalUncertaintySetAlgorithm`](@ref) or a [`NormBallUncertaintySetAlgorithm`](@ref). Both shapes read the covariance of the bootstrap deviations, and one resample has no covariance. [`BoxUncertaintySetAlgorithm`](@ref) reads quantiles, so it accepts one resample.
+  - `n_sim > 1` if `shape` is an [`EllipsoidalUncertaintySetAlgorithm`](@ref) or a [`NormBallUncertaintySetAlgorithm`](@ref). Both shapes read the covariance of the bootstrap deviations, and one resample has no covariance. [`BoxUncertaintySetAlgorithm`](@ref) reads quantiles, so it accepts one resample.
   - `block_size > 0`.
-  - `0 < q < 1`.
+  - `0 < alpha < 1`.
 
 # Examples
 
@@ -280,21 +280,21 @@ ARCHUncertaintySet
           pe ┼ EmpiricalPrior
              │           ce ┼ PortfolioOptimisersCovariance
              │              │   ce ┼ Covariance
-             │              │      │    me ┼ SimpleExpectedReturns
-             │              │      │       │   w ┴ nothing
-             │              │      │    ce ┼ GeneralCovariance
-             │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │              │      │       │    w ┴ nothing
-             │              │      │   alg ┼ FullMoment()
-             │              │      │     w ┴ nothing
+             │              │      │          me ┼ SimpleExpectedReturns
+             │              │      │             │   w ┴ nothing
+             │              │      │          ce ┼ GeneralCovariance
+             │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+             │              │      │             │    w ┴ nothing
+             │              │      │   deviation ┼ FullDeviation()
+             │              │      │           w ┴ nothing
              │              │   mp ┼ MatrixProcessing
-             │              │      │     pdm ┼ PositiveDefinite
-             │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │              │      │      dn ┼ nothing
-             │              │      │      dt ┼ nothing
-             │              │      │     alg ┼ nothing
-             │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+             │              │      │      pdm ┼ PositiveDefinite
+             │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+             │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+             │              │      │       dn ┼ nothing
+             │              │      │       dt ┼ nothing
+             │              │      │   custom ┼ nothing
+             │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
              │           me ┼ SimpleExpectedReturns
              │              │   w ┴ nothing
              │      horizon ┼ nothing
@@ -302,37 +302,37 @@ ARCHUncertaintySet
              │        x_src ┴ nothing
           ce ┼ PortfolioOptimisersCovariance
              │   ce ┼ Covariance
-             │      │    me ┼ SimpleExpectedReturns
-             │      │       │   w ┴ nothing
-             │      │    ce ┼ GeneralCovariance
-             │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │      │       │    w ┴ nothing
-             │      │   alg ┼ FullMoment()
-             │      │     w ┴ nothing
+             │      │          me ┼ SimpleExpectedReturns
+             │      │             │   w ┴ nothing
+             │      │          ce ┼ GeneralCovariance
+             │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+             │      │             │    w ┴ nothing
+             │      │   deviation ┼ FullDeviation()
+             │      │           w ┴ nothing
              │   mp ┼ MatrixProcessing
-             │      │     pdm ┼ PositiveDefinite
-             │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │      │      dn ┼ nothing
-             │      │      dt ┼ nothing
-             │      │     alg ┼ nothing
-             │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+             │      │      pdm ┼ PositiveDefinite
+             │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+             │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+             │      │       dn ┼ nothing
+             │      │       dt ┼ nothing
+             │      │   custom ┼ nothing
+             │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
           me ┼ SimpleExpectedReturns
              │   w ┴ nothing
-         alg ┼ BoxUncertaintySetAlgorithm()
+       shape ┼ BoxUncertaintySetAlgorithm()
        n_sim ┼ Int64: 3000
   block_size ┼ Int64: 3
-           q ┼ Float64: 0.05
+       alpha ┼ Float64: 0.05
          rng ┼ Random.TaskLocalRNG: Random.TaskLocalRNG()
         seed ┼ nothing
    bootstrap ┼ StationaryBootstrap()
-      kwargs ┴ @NamedTuple{}: NamedTuple()
+    q_kwargs ┴ @NamedTuple{}: NamedTuple()
 ```
 
 # Related
 
-  - [`BootstrapUncertaintySetEstimator`](@ref)
-  - [`ARCHBootstrapSet`](@ref)
+  - [`AbstractBootstrapUncertaintySetEstimator`](@ref)
+  - [`AbstractARCHBootstrapSet`](@ref)
   - [`StationaryBootstrap`](@ref)
   - [`CircularBootstrap`](@ref)
   - [`MovingBootstrap`](@ref)
@@ -344,7 +344,7 @@ ARCHUncertaintySet
   - $(ref_dict[:tutuncu2004]) Sections 2.1 and 4, Equations 4 and 5.
   - $(ref_dict[:cajas2025]) Equation 11.18 and Listing 11.11. $(ref_dict[:no_original_source])
 """
-@concrete struct ARCHUncertaintySet <: BootstrapUncertaintySetEstimator
+@concrete struct ARCHUncertaintySet <: AbstractBootstrapUncertaintySetEstimator
     """
     $(field_dict[:pe_ucs])
     """
@@ -360,7 +360,7 @@ ARCHUncertaintySet
     """
     $(field_dict[:ucsa])
     """
-    alg
+    shape
     """
     $(field_dict[:n_sim])
     """
@@ -372,7 +372,7 @@ ARCHUncertaintySet
     """
     $(field_dict[:q_bs])
     """
-    q
+    alpha
     """
     $(field_dict[:rng])
     """
@@ -388,17 +388,17 @@ ARCHUncertaintySet
     """
     $(field_dict[:q_kwargs])
     """
-    kwargs
+    q_kwargs
     function ARCHUncertaintySet(pe::Option{<:AbstractLowOrderPriorEstimator},
                                 ce::StatsBase.CovarianceEstimator,
                                 me::AbstractExpectedReturnsEstimator,
-                                alg::AbstractUncertaintySetAlgorithm, n_sim::Integer,
-                                block_size::Integer, q::Number, rng::Random.AbstractRNG,
-                                seed::Option{<:Integer}, bootstrap::ARCHBootstrapSet,
-                                kwargs::NamedTuple)
+                                shape::AbstractUncertaintySetAlgorithm, n_sim::Integer,
+                                block_size::Integer, alpha::Number, rng::Random.AbstractRNG,
+                                seed::Option{<:Integer},
+                                bootstrap::AbstractARCHBootstrapSet, q_kwargs::NamedTuple)
         assert_covariance_estimator(ce, :ce)
         @argcheck(n_sim > zero(n_sim), DomainError(n_sim, "n_sim must be > 0"))
-        if alg isa
+        if shape isa
            Union{EllipsoidalUncertaintySetAlgorithm, NormBallUncertaintySetAlgorithm}
             @argcheck(n_sim > one(n_sim),
                       DomainError(n_sim,
@@ -407,26 +407,27 @@ ARCHUncertaintySet
         assert_resource_cap(n_sim, RESOURCE_LIMITS[].max_n_sim, :n_sim, :max_n_sim)
         @argcheck(block_size > zero(block_size),
                   DomainError(block_size, "block_size must be > 0"))
-        assert_unit_interval(q, :q)
-        return new{typeof(pe), typeof(ce), typeof(me), typeof(alg), typeof(n_sim),
-                   typeof(block_size), typeof(q), typeof(rng), typeof(seed),
-                   typeof(bootstrap), typeof(kwargs)}(pe, ce, me, alg, n_sim, block_size, q,
-                                                      rng, seed, bootstrap, kwargs)
+        assert_unit_interval(alpha, :alpha)
+        return new{typeof(pe), typeof(ce), typeof(me), typeof(shape), typeof(n_sim),
+                   typeof(block_size), typeof(alpha), typeof(rng), typeof(seed),
+                   typeof(bootstrap), typeof(q_kwargs)}(pe, ce, me, shape, n_sim,
+                                                        block_size, alpha, rng, seed,
+                                                        bootstrap, q_kwargs)
     end
 end
 function ARCHUncertaintySet(;
                             pe::Option{<:AbstractLowOrderPriorEstimator} = EmpiricalPrior(),
                             ce::StatsBase.CovarianceEstimator = PortfolioOptimisersCovariance(),
                             me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
-                            alg::AbstractUncertaintySetAlgorithm = BoxUncertaintySetAlgorithm(),
+                            shape::AbstractUncertaintySetAlgorithm = BoxUncertaintySetAlgorithm(),
                             n_sim::Integer = 3_000, block_size::Integer = 3,
-                            q::Number = 0.05,
+                            alpha::Number = 0.05,
                             rng::Random.AbstractRNG = Random.default_rng(),
                             seed::Option{<:Integer} = nothing,
-                            bootstrap::ARCHBootstrapSet = StationaryBootstrap(),
-                            kwargs::NamedTuple = (;))::ARCHUncertaintySet
-    return ARCHUncertaintySet(pe, ce, me, alg, n_sim, block_size, q, rng, seed, bootstrap,
-                              kwargs)
+                            bootstrap::AbstractARCHBootstrapSet = StationaryBootstrap(),
+                            q_kwargs::NamedTuple = (;))::ARCHUncertaintySet
+    return ARCHUncertaintySet(pe, ce, me, shape, n_sim, block_size, alpha, rng, seed,
+                              bootstrap, q_kwargs)
 end
 """
     bootstrap_generator(ue::ARCHUncertaintySet, X::MatNum; kwargs...)
@@ -575,14 +576,14 @@ end
 
 Fits the sets of an [`ARCHUncertaintySet`](@ref) from returns data, through a fit of the prior of the set.
 
-These are the returns-data methods of the three verbs. Each verb has one such method for all three shapes, because the next call selects the shape. Each method fits `ue.pe` once through [`ucs_prior`](@ref). It then gives the Prior Result to the prior-result method of the same verb, on the same set with `pe = nothing`. That method selects the box, the ellipsoid or the norm ball on the type of `ue.alg`.
+These are the returns-data methods of the three verbs. Each verb has one such method for all three shapes, because the next call selects the shape. Each method fits `ue.pe` once through [`ucs_prior`](@ref). It then gives the Prior Result to the prior-result method of the same verb, on the same set with `pe = nothing`. That method selects the box, the ellipsoid or the norm ball on the type of `ue.shape`.
 
 The method resamples the `X` of that Prior Result. So a set with a prior of its own fits on that prior, and the prior fits on the returns that the caller gives. The keyword arguments go to the prior fit and to the estimators of the resamples.
 
 # Algorithm
 
  1. Fit the prior with [`ucs_prior`](@ref) on `ue.pe`, `X` and `F` to get `pr`.
- 2. Give `pr` to the prior-result method of the verb, on the set with `pe = nothing`. That method builds the set of the shape that `ue.alg` names.
+ 2. Give `pr` to the prior-result method of the verb, on the set with `pe = nothing`. That method builds the set of the shape that `ue.shape` names.
 
 # Arguments
 
@@ -668,15 +669,15 @@ Where:
  1. Reduce the Prior Result to the Investable Mask with [`investable_ucs_reduction`](@ref). Inside an optimiser, the result is already reduced, and the step changes nothing. Outside an optimiser, on a prior fitted on a point-in-time Asset Panel, the step makes the reduction that an optimiser makes.
  2. Take `X` from the reduced Prior Result. The method resamples this `X`, so under a Scenario Cap it resamples only the rows that the prior keeps.
  3. Draw the resampled statistics with [`bootstrap_generator`](@ref) to get `mus` and `sigmas` from one index stream.
- 4. Halve `ue.q` to get the tail mass `q` of each side of a bound.
+ 4. Halve `ue.alpha` to get the tail mass `alpha` of each side of a bound.
  5. Take the quantiles of each entry of `mus` with `vec_quantile_bounds` to get `mu_l` and `mu_u`.
  6. Take the quantiles of each entry of `sigmas` with `box_quantile_bounds` to get `sigma_l` and `sigma_u`.
- 7. Build the two [`BoxUncertaintySet`](@ref) values. The bounds come from steps 5 and 6. The centres `val` are the `mu` and the `sigma` of the reduced Prior Result. So a set does not always contain its own centre.
+ 7. Build the two [`BoxUncertaintySet`](@ref) values. The bounds come from steps 5 and 6. The centres `centre` are the `mu` and the `sigma` of the reduced Prior Result. So a set does not always contain its own centre.
  8. Write both sets back onto the full universe with [`expand_investable_ucs`](@ref), and return them. A set fitted outside an optimiser then covers the same assets as the prior. A view of the set at the mask gives the reduced fit again.
 
 # Arguments
 
-  - `ue`: ARCH uncertainty set estimator. The centres `val` come from `pr`, and `ue.me` and `ue.ce` fit the bounds on the resamples. So the centres and the bounds can disagree.
+  - `ue`: ARCH uncertainty set estimator. The centres `centre` come from `pr`, and `ue.me` and `ue.ce` fit the bounds on the resamples. So the centres and the bounds can disagree.
   - `pr`: Prior Result that the set fits on. The method resamples `pr.X`.
   - `rd`: Returns Result that the three-argument form gives beside the prior. The reduction takes a view of it, and the method does not use the view.
   - `kwargs...`: More keyword arguments, which the method gives to `ue.me` and `ue.ce`.
@@ -701,12 +702,12 @@ function ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any, <:BoxUncertaintySetAl
     X = prr.X
     N = size(X, 2)
     mus, sigmas = bootstrap_generator(ue, X; kwargs...)
-    q = ue.q * 0.5
-    mu_l, mu_u = vec_quantile_bounds(mus, q, ue.kwargs)
+    q = ue.alpha * 0.5
+    mu_l, mu_u = vec_quantile_bounds(mus, q, ue.q_kwargs)
     sigma_l, sigma_u = box_quantile_bounds(eltype(X), (i, j) -> sigmas[i, j, :], N, q,
-                                           ue.kwargs)
-    mu_set, sigma_set = BoxUncertaintySet(; lb = mu_l, ub = mu_u, val = prr.mu),
-                        BoxUncertaintySet(; lb = sigma_l, ub = sigma_u, val = prr.sigma)
+                                           ue.q_kwargs)
+    mu_set, sigma_set = BoxUncertaintySet(; lb = mu_l, ub = mu_u, centre = prr.mu),
+                        BoxUncertaintySet(; lb = sigma_l, ub = sigma_u, centre = prr.sigma)
     return expand_investable_ucs(mu_set, imsk, pr),
            expand_investable_ucs(sigma_set, imsk, pr)
 end
@@ -741,14 +742,14 @@ Where:
  1. Reduce the Prior Result to the Investable Mask with [`investable_ucs_reduction`](@ref). Inside an optimiser, the result is already reduced, and the step changes nothing. Outside an optimiser, on a prior fitted on a point-in-time Asset Panel, the step makes the reduction that an optimiser makes.
  2. Take `X` from the reduced Prior Result. The method resamples this `X`, so under a Scenario Cap it resamples only the rows that the prior keeps.
  3. Draw the resampled means with [`mu_bootstrap_generator`](@ref) to get `mus`. This method fits no covariance, so it does not read `ue.ce`.
- 4. Halve `ue.q` to get the tail mass `q` of each side of a bound.
+ 4. Halve `ue.alpha` to get the tail mass `alpha` of each side of a bound.
  5. Take the quantiles of each entry of `mus` with `vec_quantile_bounds` to get `mu_l` and `mu_u`.
- 6. Build the [`BoxUncertaintySet`](@ref). The bounds come from step 5, and the centre `val` is the `mu` of the reduced Prior Result. So the set does not always contain its own centre.
+ 6. Build the [`BoxUncertaintySet`](@ref). The bounds come from step 5, and the centre `centre` is the `mu` of the reduced Prior Result. So the set does not always contain its own centre.
  7. Write the set back onto the full universe with [`expand_investable_ucs`](@ref), and return it. A set fitted outside an optimiser then covers the same assets as the prior. A view of the set at the mask gives the reduced fit again.
 
 # Arguments
 
-  - `ue`: ARCH uncertainty set estimator. The centre `val` comes from `pr`, and `ue.me` fits the bounds on the resamples. So the centre and the bounds can disagree.
+  - `ue`: ARCH uncertainty set estimator. The centre `centre` comes from `pr`, and `ue.me` fits the bounds on the resamples. So the centre and the bounds can disagree.
   - `pr`: Prior Result that the set fits on. The method resamples `pr.X`.
   - `rd`: Returns Result that the three-argument form gives beside the prior. The reduction takes a view of it, and the method does not use the view.
   - `kwargs...`: More keyword arguments, which the method gives to `ue.me`.
@@ -771,9 +772,9 @@ function mu_ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any, <:BoxUncertaintySe
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     X = prr.X
     mus = mu_bootstrap_generator(ue, X; kwargs...)
-    q = ue.q * 0.5
-    mu_l, mu_u = vec_quantile_bounds(mus, q, ue.kwargs)
-    set = BoxUncertaintySet(; lb = mu_l, ub = mu_u, val = prr.mu)
+    q = ue.alpha * 0.5
+    mu_l, mu_u = vec_quantile_bounds(mus, q, ue.q_kwargs)
+    set = BoxUncertaintySet(; lb = mu_l, ub = mu_u, centre = prr.mu)
     return expand_investable_ucs(set, imsk, pr)
 end
 """
@@ -807,14 +808,14 @@ Where:
  1. Reduce the Prior Result to the Investable Mask with [`investable_ucs_reduction`](@ref). Inside an optimiser, the result is already reduced, and the step changes nothing. Outside an optimiser, on a prior fitted on a point-in-time Asset Panel, the step makes the reduction that an optimiser makes.
  2. Take `X` from the reduced Prior Result. The method resamples this `X`, so under a Scenario Cap it resamples only the rows that the prior keeps.
  3. Draw the resampled covariances with [`sigma_bootstrap_generator`](@ref) to get `sigmas`. This method fits no mean, so it does not read `ue.me`.
- 4. Halve `ue.q` to get the tail mass `q` of each side of a bound.
+ 4. Halve `ue.alpha` to get the tail mass `alpha` of each side of a bound.
  5. Take the quantiles of each entry of `sigmas` with `box_quantile_bounds` to get `sigma_l` and `sigma_u`.
- 6. Build the [`BoxUncertaintySet`](@ref). The bounds come from step 5, and the centre `val` is the `sigma` of the reduced Prior Result. So the set does not always contain its own centre.
+ 6. Build the [`BoxUncertaintySet`](@ref). The bounds come from step 5, and the centre `centre` is the `sigma` of the reduced Prior Result. So the set does not always contain its own centre.
  7. Write the set back onto the full universe with [`expand_investable_ucs`](@ref), and return it. A set fitted outside an optimiser then covers the same assets as the prior. A view of the set at the mask gives the reduced fit again.
 
 # Arguments
 
-  - `ue`: ARCH uncertainty set estimator. The centre `val` comes from `pr`, and `ue.ce` fits the bounds on the resamples. So the centre and the bounds can disagree.
+  - `ue`: ARCH uncertainty set estimator. The centre `centre` comes from `pr`, and `ue.ce` fits the bounds on the resamples. So the centre and the bounds can disagree.
   - `pr`: Prior Result that the set fits on. The method resamples `pr.X`.
   - `rd`: Returns Result that the three-argument form gives beside the prior. The reduction takes a view of it, and the method does not use the view.
   - `kwargs...`: More keyword arguments, which the method gives to `ue.ce`.
@@ -839,10 +840,10 @@ function sigma_ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any,
     X = prr.X
     N = size(X, 2)
     sigmas = sigma_bootstrap_generator(ue, X; kwargs...)
-    q = ue.q * 0.5
+    q = ue.alpha * 0.5
     sigma_l, sigma_u = box_quantile_bounds(eltype(X), (i, j) -> sigmas[i, j, :], N, q,
-                                           ue.kwargs)
-    set = BoxUncertaintySet(; lb = sigma_l, ub = sigma_u, val = prr.sigma)
+                                           ue.q_kwargs)
+    set = BoxUncertaintySet(; lb = sigma_l, ub = sigma_u, centre = prr.sigma)
     return expand_investable_ucs(set, imsk, pr)
 end
 """
@@ -854,8 +855,8 @@ The shape is the sample covariance of the ``M`` rows of `X`, so its rank is at m
 
 # Algorithm
 
- 1. Calculate `df = ucs_dimension(class, ue.alg.diagonal, cov, size(X, 1))`. This is the dimension of the set, capped at the number of rows of `X` minus one. It leaves out each variance of zero in `cov`.
- 2. Build the set with [`ellipsoidal_set`](@ref) on `ue.alg`, `ue.q`, `X`, `cov`, `class`, `val` and `df`.
+ 1. Calculate `df = ucs_dimension(class, ue.shape.diagonal, cov, size(X, 1))`. This is the dimension of the set, capped at the number of rows of `X` minus one. It leaves out each variance of zero in `cov`.
+ 2. Build the set with [`ellipsoidal_set`](@ref) on `ue.shape`, `ue.alpha`, `X`, `cov`, `class`, `val` and `df`.
 
 # Arguments
 
@@ -878,8 +879,8 @@ The shape is the sample covariance of the ``M`` rows of `X`, so its rank is at m
 """
 function bootstrap_ellipsoidal_set(ue::ARCHUncertaintySet, X::MatNum, cov::MatNum,
                                    class::AbstractUncertaintySetClass, val::ArrNum)
-    df = ucs_dimension(class, ue.alg.diagonal, cov, size(X, 1))
-    return ellipsoidal_set(ue.alg, ue.q, X, cov, class, val; df = df)
+    df = ucs_dimension(class, ue.shape.diagonal, cov, size(X, 1))
+    return ellipsoidal_set(ue.shape, ue.alpha, X, cov, class, val; df = df)
 end
 """
     ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any, <:EllipsoidalUncertaintySetAlgorithm, <:Any, <:Any,
@@ -926,7 +927,7 @@ Where:
   - ``\\boldsymbol{\\delta}_{\\mu}^{(m)}``, ``\\boldsymbol{\\delta}_{\\Sigma}^{(m)}``: Bootstrap deviations of the mean and of the covariance.
   - ``\\mathcal{E}_{\\mu}``: Ellipsoidal uncertainty set of the expected returns.
   - ``\\mathcal{E}_{\\Sigma}``: Ellipsoidal uncertainty set of the covariance.
-  - ``k_{\\mu}``, ``k_{\\Sigma}``: Radii of the two sets. [`k_ucs`](@ref) fits each radius from `ue.alg.method` at the level `ue.q`.
+  - ``k_{\\mu}``, ``k_{\\Sigma}``: Radii of the two sets. [`k_ucs`](@ref) fits each radius from `ue.shape.radius` at the level `ue.alpha`.
 
 # Algorithm
 
@@ -936,7 +937,7 @@ Where:
  4. Subtract the `mu` of the reduced Prior Result from each column of `mus` to get `X_mu`. Subtract its vectorised `sigma` from each slice of `sigmas` to get `X_sigma`. Transpose both, so that each row is one simulation. The subtraction writes into `mus` and `sigmas`, so the method holds no second copy of the resamples.
  5. Fit `ue.ce` on `X_mu` to get the shape matrix `sigma_mu`. This is the only fit of `ue.ce` on the mean axis. The shape is empirical, and no asymptotic formula enters.
  6. Fit `ue.ce` on `X_sigma` to get the shape matrix `sigma_sigma`. This is the second fit of `ue.ce` on the covariance axis.
- 7. Build both sets with [`bootstrap_ellipsoidal_set`](@ref). It fits each radius `k` at the level `ue.q`, with the degrees of freedom capped at `ue.n_sim - 1`.
+ 7. Build both sets with [`bootstrap_ellipsoidal_set`](@ref). It fits each radius `k` at the level `ue.alpha`, with the degrees of freedom capped at `ue.n_sim - 1`.
  8. Write both sets back onto the full universe with [`expand_investable_ucs`](@ref), and return them. A set fitted outside an optimiser then covers the same assets as the prior. A view of the set at the mask gives the reduced fit again.
 
 # Arguments
@@ -1006,7 +1007,7 @@ Where:
   - ``\\mathbf{\\Sigma}_{\\mu}``: Empirical covariance of the bootstrap deviations of the mean.
   - ``\\hat{\\boldsymbol{\\mu}}``: Estimated mean vector.
   - ``\\mathcal{E}_{\\mu}``: Ellipsoidal uncertainty set of the expected returns.
-  - ``k_{\\mu}``: Radius of the set. [`k_ucs`](@ref) fits it from `ue.alg.method` at the level `ue.q`.
+  - ``k_{\\mu}``: Radius of the set. [`k_ucs`](@ref) fits it from `ue.shape.radius` at the level `ue.alpha`.
 
 # Algorithm
 
@@ -1015,7 +1016,7 @@ Where:
  3. Draw the resampled means with [`mu_bootstrap_generator`](@ref) to get `mus`.
  4. Subtract the `mu` of the reduced Prior Result from each column of `mus` to get the deviation matrix `X_mu`. Transpose it, so that each row is one simulation. The subtraction writes into `mus`, so the method holds no second copy of the resamples.
  5. Fit `ue.ce` on `X_mu` to get the shape matrix `sigma_mu`. The shape is empirical, and no asymptotic formula enters.
- 6. Build the set with [`bootstrap_ellipsoidal_set`](@ref). It fits the radius `k` at the level `ue.q`, with the degrees of freedom capped at `ue.n_sim - 1`.
+ 6. Build the set with [`bootstrap_ellipsoidal_set`](@ref). It fits the radius `k` at the level `ue.alpha`, with the degrees of freedom capped at `ue.n_sim - 1`.
  7. Write the set back onto the full universe with [`expand_investable_ucs`](@ref), and return it. A set fitted outside an optimiser then covers the same assets as the prior. A view of the set at the mask gives the reduced fit again.
 
 # Arguments
@@ -1075,7 +1076,7 @@ Where:
   - ``\\mathbf{\\Sigma}_{\\Sigma}``: Empirical covariance of the vectorised bootstrap deviations of the covariance.
   - $(math_dict[:Sigma_hat])
   - ``\\mathcal{E}_{\\Sigma}``: Ellipsoidal uncertainty set of the covariance.
-  - ``k_{\\Sigma}``: Radius of the set. [`k_ucs`](@ref) fits it from `ue.alg.method` at the level `ue.q`.
+  - ``k_{\\Sigma}``: Radius of the set. [`k_ucs`](@ref) fits it from `ue.shape.radius` at the level `ue.alpha`.
 
 # Algorithm
 
@@ -1084,7 +1085,7 @@ Where:
  3. Draw the resampled covariances with [`sigma_bootstrap_generator`](@ref) to get `sigmas`. This is the first fit of `ue.ce`.
  4. Subtract the vectorised `sigma` of the reduced Prior Result from each slice of `sigmas` to get the deviation matrix `X_sigma`. Transpose it, so that each row is one simulation. The subtraction writes into `sigmas`, so the method holds no second copy of the resamples.
  5. Fit `ue.ce` on `X_sigma` to get the shape matrix `sigma_sigma`. This is the second fit of `ue.ce`. The shape is empirical, and no asymptotic formula enters.
- 6. Build the set with [`bootstrap_ellipsoidal_set`](@ref). It fits the radius `k` at the level `ue.q`, with the degrees of freedom capped at `ue.n_sim - 1`.
+ 6. Build the set with [`bootstrap_ellipsoidal_set`](@ref). It fits the radius `k` at the level `ue.alpha`, with the degrees of freedom capped at `ue.n_sim - 1`.
  7. Write the set back onto the full universe with [`expand_investable_ucs`](@ref), and return it. A set fitted outside an optimiser then covers the same assets as the prior. A view of the set at the mask gives the reduced fit again.
 
 # Arguments
@@ -1203,9 +1204,9 @@ function ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any,
     mus .-= prr.mu
     sigmas .-= prr.sigma
     X_sigma = reshape(sigmas, N^2, :)
-    mu_set, sigma_set = norm_ball_deviation_set(ue.alg, ue.q, transpose(mus),
+    mu_set, sigma_set = norm_ball_deviation_set(ue.shape, ue.alpha, transpose(mus),
                                                 MuUncertaintySetClass(), prr.mu),
-                        norm_ball_deviation_set(ue.alg, ue.q, transpose(X_sigma),
+                        norm_ball_deviation_set(ue.shape, ue.alpha, transpose(X_sigma),
                                                 SigmaUncertaintySetClass(), prr.sigma)
     return expand_investable_ucs(mu_set, imsk, pr),
            expand_investable_ucs(sigma_set, imsk, pr)
@@ -1266,8 +1267,8 @@ function mu_ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any,
     mus = mu_bootstrap_generator(ue, X; kwargs...)
     # In place: the deviations reuse the memory of the resamples.
     mus .-= prr.mu
-    set = norm_ball_deviation_set(ue.alg, ue.q, transpose(mus), MuUncertaintySetClass(),
-                                  prr.mu)
+    set = norm_ball_deviation_set(ue.shape, ue.alpha, transpose(mus),
+                                  MuUncertaintySetClass(), prr.mu)
     return expand_investable_ucs(set, imsk, pr)
 end
 """
@@ -1330,10 +1331,10 @@ function sigma_ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any,
     # In place: the deviations reuse the memory of the resamples. The reshape shares that
     # memory, and it keeps the column-major order of `vec`.
     sigmas .-= prr.sigma
-    set = norm_ball_deviation_set(ue.alg, ue.q, transpose(reshape(sigmas, N^2, :)),
+    set = norm_ball_deviation_set(ue.shape, ue.alpha, transpose(reshape(sigmas, N^2, :)),
                                   SigmaUncertaintySetClass(), prr.sigma)
     return expand_investable_ucs(set, imsk, pr)
 end
 
 export StationaryBootstrap, CircularBootstrap, MovingBootstrap, ARCHUncertaintySet
-public BootstrapUncertaintySetEstimator, ARCHBootstrapSet, bootstrap_indices
+public AbstractBootstrapUncertaintySetEstimator, AbstractARCHBootstrapSet, bootstrap_indices

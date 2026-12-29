@@ -10,21 +10,21 @@
     WindowedCovariance
           ce ┼ PortfolioOptimisersCovariance
              │   ce ┼ Covariance
-             │      │    me ┼ SimpleExpectedReturns
-             │      │       │   w ┴ nothing
-             │      │    ce ┼ GeneralCovariance
-             │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │      │       │    w ┴ nothing
-             │      │   alg ┼ FullMoment()
-             │      │     w ┴ nothing
+             │      │          me ┼ SimpleExpectedReturns
+             │      │             │   w ┴ nothing
+             │      │          ce ┼ GeneralCovariance
+             │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+             │      │             │    w ┴ nothing
+             │      │   deviation ┼ FullDeviation()
+             │      │           w ┴ nothing
              │   mp ┼ MatrixProcessing
-             │      │     pdm ┼ PositiveDefinite
-             │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │      │      dn ┼ nothing
-             │      │      dt ┼ nothing
-             │      │     alg ┼ nothing
-             │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+             │      │      pdm ┼ PositiveDefinite
+             │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+             │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+             │      │       dn ┼ nothing
+             │      │       dt ┼ nothing
+             │      │   custom ┼ nothing
+             │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
            w ┼ nothing
       window ┼ nothing
         rule ┴ RollingWindow()
@@ -37,7 +37,7 @@ Compute the point-in-time variance series of a windowed covariance estimator.
 
 Row `t` is the fit of the estimator on the observations `1` to `t`. The estimator keeps the last observations of its window among them, so the window rolls with `t`, and the last row equals the batch fit. Before the window is full, row `t` keeps every observation from `1` to `t`. [`variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})`](@ref) states the rule.
 
-A prior calls this method with the `active_mask` and `estimation_mask` keywords, and each fit cuts them to its own rows.
+A prior calls this method with the `amsk` and `emsk` keywords, and each fit cuts them to its own rows.
 
 # Arguments
 

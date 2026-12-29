@@ -1499,7 +1499,7 @@ $(DocStringExtensions.FIELDS)
 
     ExpertMixture(;
         experts::AbstractVector{<:AbstractOnlinePortfolioSelectionAlgorithm},
-        alg::AbstractOnlinePortfolioSelectionAlgorithm = BuyAndHold(),
+        weighting::AbstractOnlinePortfolioSelectionAlgorithm = BuyAndHold(),
         eset::Option{<:BoundedAllocationSet} = nothing,
         proj::EuclideanProjection = EuclideanProjection(),
         grad::Union{OwnPoint, BlendPoint} = OwnPoint(),
@@ -1511,7 +1511,7 @@ Keywords correspond to the struct's fields. A `nothing` `p0` starts the weightin
 ## Validation
 
   - `experts` is non-empty. An `IsEmptyError` is thrown otherwise.
-  - `rows_needed(alg) == 0`, because the weighting reads the expert-return vector, and the head holds no rows of it. An `ArgumentError` is thrown otherwise.
+  - `rows_needed(weighting) == 0`, because the weighting reads the expert-return vector, and the head holds no rows of it. An `ArgumentError` is thrown otherwise.
   - `p0`, when given, is non-empty. An `IsEmptyError` is thrown otherwise.
   - Every element of `p0` is finite, when `p0` is given. A `DomainError` is thrown otherwise.
   - `p0`, when given, has one entry per expert. A `DimensionMismatch` is thrown otherwise. The seed projects the start onto the Expert Set, so the start need not lie in it.
@@ -1529,16 +1529,16 @@ Keywords correspond to the struct's fields. A `nothing` `p0` starts the weightin
 ```jldoctest
 julia> ExpertMixture(; experts = [ExponentiatedGradient(), NewtonStep()])
 ExpertMixture
-  experts ┼ 2-element Vector{PortfolioOptimisers.AbstractOnlinePortfolioSelectionAlgorithm}
-          │ MirrorDescent ⋯
-          │ NewtonStep ⋯
-      alg ┼ BuyAndHold
-          │     proj ┼ EuclideanProjection()
-          │   relist ┴ nothing
-     eset ┼ nothing
-     proj ┼ EuclideanProjection()
-     grad ┼ OwnPoint()
-       p0 ┴ nothing
+    experts ┼ 2-element Vector{PortfolioOptimisers.AbstractOnlinePortfolioSelectionAlgorithm}
+            │ MirrorDescent ⋯
+            │ NewtonStep ⋯
+  weighting ┼ BuyAndHold
+            │     proj ┼ EuclideanProjection()
+            │   relist ┴ nothing
+       eset ┼ nothing
+       proj ┼ EuclideanProjection()
+       grad ┼ OwnPoint()
+         p0 ┴ nothing
 ```
 
 # Related
@@ -1571,7 +1571,7 @@ ExpertMixture
     """
     The weighting, a rule of the family that reads the expert-return vector in place of the price relative.
     """
-    alg
+    weighting
     """
     The Expert Set that the weighting projects onto, over the experts, or `nothing` for the bare simplex over them.
     """
@@ -1589,12 +1589,12 @@ ExpertMixture
     """
     p0
     function ExpertMixture(experts::AbstractVector{<:AbstractOnlinePortfolioSelectionAlgorithm},
-                           alg::AbstractOnlinePortfolioSelectionAlgorithm,
+                           weighting::AbstractOnlinePortfolioSelectionAlgorithm,
                            eset::Option{<:BoundedAllocationSet}, proj::EuclideanProjection,
                            grad::Union{OwnPoint, BlendPoint}, p0::Option{<:AbstractVector})
         @argcheck(!isempty(experts), IsEmptyError("experts cannot be empty"))
-        @argcheck(rows_needed(alg) == 0,
-                  ArgumentError("the weighting of an ExpertMixture is applied to the expert-return vector, for which no rows are held, so it must read none: `rows_needed(alg)` is $(rows_needed(alg)) for a `$(typeof(alg).name.name)`"))
+        @argcheck(rows_needed(weighting) == 0,
+                  ArgumentError("the weighting of an ExpertMixture is applied to the expert-return vector, for which no rows are held, so it must read none: `rows_needed(weighting)` is $(rows_needed(weighting)) for a `$(typeof(weighting).name.name)`"))
         if !isnothing(p0)
             assert_nonempty(p0, :p0)
             assert_finite(p0, :p0)
@@ -1605,18 +1605,18 @@ ExpertMixture
             @argcheck(isa(eset.wb, WeightBounds) && isnothing(eset.sets),
                       ArgumentError("the Expert Set is stated over the experts, which have no names: it holds a `WeightBounds` and no `sets`"))
         end
-        return new{typeof(experts), typeof(alg), typeof(eset), typeof(proj), typeof(grad),
-                   typeof(p0)}(experts, alg, eset, proj, grad, p0)
+        return new{typeof(experts), typeof(weighting), typeof(eset), typeof(proj),
+                   typeof(grad), typeof(p0)}(experts, weighting, eset, proj, grad, p0)
     end
 end
 function ExpertMixture(;
                        experts::AbstractVector{<:AbstractOnlinePortfolioSelectionAlgorithm},
-                       alg::AbstractOnlinePortfolioSelectionAlgorithm = BuyAndHold(),
+                       weighting::AbstractOnlinePortfolioSelectionAlgorithm = BuyAndHold(),
                        eset::Option{<:BoundedAllocationSet} = nothing,
                        proj::EuclideanProjection = EuclideanProjection(),
                        grad::Union{OwnPoint, BlendPoint} = OwnPoint(),
                        p0::Option{<:AbstractVector} = nothing)::ExpertMixture
-    return ExpertMixture(experts, alg, eset, proj, grad, p0)
+    return ExpertMixture(experts, weighting, eset, proj, grad, p0)
 end
 function port_opt_view(alg::ExpertMixture, i, args...)
     return rebuild_struct(alg,
@@ -1629,7 +1629,7 @@ function assert_rule_admits_set(alg::ExpertMixture, set::AbstractAllocationSet):
     return nothing
 end
 function rows_needed(alg::ExpertMixture)
-    need = rows_needed(alg.alg)
+    need = rows_needed(alg.weighting)
     for e in alg.experts
         need = rows_needed_max(need, rows_needed(e))
     end
@@ -1648,7 +1648,8 @@ function rule_state_seed(alg::ExpertMixture, w::AbstractVector,
     p = expert_start_weights(alg, K, eltype(w), pstep)
     return ExpertMixtureState(0,
                               map(k -> rule_state_seed(alg.experts[k], h[k], set, step),
-                                  1:K), h, rule_state_seed(alg.alg, p, nothing, pstep), p)
+                                  1:K), h,
+                              rule_state_seed(alg.weighting, p, nothing, pstep), p)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1661,7 +1662,7 @@ The start is `p0`, or the uniform weights when `p0` is `nothing`. The projection
 
  1. Set `p0` to `alg.p0`, or to the uniform vector of length `K` in `datatype` when `alg.p0` is `nothing`.
  2. When `alg.p0` and `alg.eset` are both `nothing`, return `p0`.
- 3. Otherwise, resolve the Expert Set with [`resolve_allocation_set`](@ref). Project `p0` onto it in the geometry of `alg.alg`, from `p0`, and return the projection.
+ 3. Otherwise, resolve the Expert Set with [`resolve_allocation_set`](@ref). Project `p0` onto it in the geometry of `alg.weighting`, from `p0`, and return the projection.
 
 # Arguments
 
@@ -1683,7 +1684,7 @@ The start is `p0`, or the uniform weights when `p0` is `nothing`. The projection
 function expert_start_weights(alg::ExpertMixture, K::Integer, datatype::DataType,
                               step::Option{<:ProjectionStep})
     p0 = something(alg.p0, fill(one(datatype) / K, K))
-    return project(projection_geometry(alg.alg),
+    return project(projection_geometry(alg.weighting),
                    resolve_allocation_set(alg.eset, K, false, datatype), p0, p0, nothing,
                    step)
 end
@@ -1761,7 +1762,7 @@ function online_update!(alg::ExpertMixture, st::ExpertMixtureState, w::AbstractV
     end
     # The weighting moves on the Expert Set, the bare simplex over the experts by default.
     # Its step holds no rows of assets, and it writes its holds into the log of the row.
-    pst, p = online_update!(alg.alg, st.pst, st.p, r, nothing,
+    pst, p = online_update!(alg.weighting, st.pst, st.p, r, nothing,
                             resolve_allocation_set(alg.eset, length(r), false, eltype(w)),
                             expert_weighting_step(step))
     q = zeros(eltype(w), length(w))
@@ -1807,7 +1808,7 @@ end
         alpha::Num_VecNum = 1,
         rng::Random.AbstractRNG = Random.default_rng(),
         seed::Option{<:Integer} = nothing,
-        alg::AbstractOnlinePortfolioSelectionAlgorithm = BuyAndHold(),
+        weighting::AbstractOnlinePortfolioSelectionAlgorithm = BuyAndHold(),
         eset::Option{<:BoundedAllocationSet} = nothing,
         proj::EuclideanProjection = EuclideanProjection()
     ) -> ExpertMixture
@@ -1856,7 +1857,7 @@ Under the default weighting on the bare Expert Set, the mixture's allocation is 
  3. Resolve the generator from `rng` and `seed` with [`resolve_rng`](@ref).
  4. Draw `B`, `N × n_experts`, one target per column.
  5. Build one [`ConstantRebalancedPortfolio`](@ref) for each column of `B`, each with `proj`.
- 6. Return the [`ExpertMixture`](@ref) over them, with the weighting `alg` and the Expert Set `eset`.
+ 6. Return the [`ExpertMixture`](@ref) over them, with the weighting `weighting` and the Expert Set `eset`.
 
 # Arguments
 
@@ -1864,7 +1865,7 @@ Under the default weighting on the bare Expert Set, the mixture's allocation is 
   - `n_experts`: The number ``K`` of constant rebalanced experts.
   - `alpha`: The Dirichlet concentration, a scalar for the symmetric prior or one entry per asset.
   - `rng`, `seed`: The generator that draws the experts, resolved through [`resolve_rng`](@ref).
-  - `alg`: The weighting over the experts.
+  - `weighting`: The weighting over the experts.
   - `eset`: The Expert Set that the weighting projects onto, or `nothing` for the bare simplex.
   - `proj`: The geometry of every expert.
 
@@ -1901,7 +1902,7 @@ julia> length(up.experts)
 function UniversalPortfolio(; N::Integer, n_experts::Integer = 2000, alpha::Num_VecNum = 1,
                             rng::Random.AbstractRNG = Random.default_rng(),
                             seed::Option{<:Integer} = nothing,
-                            alg::AbstractOnlinePortfolioSelectionAlgorithm = BuyAndHold(),
+                            weighting::AbstractOnlinePortfolioSelectionAlgorithm = BuyAndHold(),
                             eset::Option{<:BoundedAllocationSet} = nothing,
                             proj::EuclideanProjection = EuclideanProjection())::ExpertMixture
     @argcheck(N >= 1, DomainError(N, "N must be at least 1"))
@@ -1917,7 +1918,7 @@ function UniversalPortfolio(; N::Integer, n_experts::Integer = 2000, alpha::Num_
     rng = resolve_rng(rng, seed)
     B = rand(rng, dist, n_experts)
     experts = [ConstantRebalancedPortfolio(; w = B[:, k], proj = proj) for k in 1:n_experts]
-    return ExpertMixture(; experts = experts, alg = alg, eset = eset)
+    return ExpertMixture(; experts = experts, weighting = weighting, eset = eset)
 end
 export ResumeRelisting, ResetRelisting, ZeroRelisting, UniformRestart,
        StartAllocationRestart, DropUnpricedAsset, HoldWholeStep, BuyAndHold,

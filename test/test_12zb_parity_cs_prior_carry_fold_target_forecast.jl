@@ -124,7 +124,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -146,7 +146,7 @@ end
     function near(x, b; tol = 1e-12)
         return all(((p, q),) -> close_to(p, q; tol = tol),
                    ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
+                    (x.f_pr.X, b.f_pr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
                     (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
@@ -168,7 +168,7 @@ end
                                              GrowthRate(; field = "sales_ttm", lag = 5)],
                               group = "industry")
         tf(; kw...) = TargetReturnForecast(; scores = ds, half_life = 10.0, kw...)
-        fk = (; lambda = 0.4, c = 0.6, minra = 5, pe = GRID_PE, ve = GRID_VE)
+        fk = (; lambda = 0.4, c = 0.6, min_assets = 5, pe = GRID_PE, ve = GRID_VE)
         wv = WindowedVariance(;
                               ve = ExpWeightedVariance(; decay = 2.0^(-1 / 20),
                                                        min_obs = 5), window = 60)
@@ -234,13 +234,13 @@ end
         # A target with a keyword argument does not fold under the prequential default, so the
         # carry fits the member again over every row, which is exact.
         gk = LinearModel(; kwargs = (; dropcollinear = true))
-        pe = CrossSectionalFactorPrior(; fk..., factors = ind, rfe = tf(; tgt = gk))
+        pe = CrossSectionalFactorPrior(; fk..., factors = ind, rfe = tf(; target = gk))
         @test !po.folds_forecast_rows(pe.rfe)
         for (k, x) in enumerate(stream(pe, rd, e))
             b = batch(pe, k, rd, e)
             @test relerr(x.pr.mu, b.mu) < 1e-13 && relerr(x.pr.sigma, b.sigma) < 1e-13
-            @test relerr(x.pr.rr.rf.mu, b.rr.rf.mu) < 1e-13 &&
-                  isequal(isnan.(x.pr.rr.rf.mu), isnan.(b.rr.rf.mu))
+            @test relerr(x.pr.rr.forecast.mu, b.rr.forecast.mu) < 1e-13 &&
+                  isequal(isnan.(x.pr.rr.forecast.mu), isnan.(b.rr.forecast.mu))
         end
         # Under `whole_history` a row before the block trains the fit when its forward window
         # reaches into the block. With a gap of four rows the first row before the block
@@ -279,7 +279,8 @@ end
                               group = "industry")
         ts = collect(Date(2024, 1, 1):Day(1):(Date(2024, 1, 1) + Day(size(rd.X, 1) - 1)))
         rdt = po.rebuild_struct(rd, (; ts = ts))
-        fk = (; factors = ind, lambda = 0.4, c = 0.6, minra = 5, pe = GRID_PE, ve = GRID_VE)
+        fk = (; factors = ind, lambda = 0.4, c = 0.6, min_assets = 5, pe = GRID_PE,
+              ve = GRID_VE)
         prior_of(cv; kw...) = CrossSectionalFactorPrior(; fk...,
                                                         rfe = TargetReturnForecast(;
                                                                                    scores = ds,
@@ -294,8 +295,8 @@ end
                    prior_of(weekly; whole_history = false))
             for (k, x) in enumerate(stream(pe, rdt, e))
                 b = batch(pe, k, rdt, e)
-                @test isfinite(b.rr.rf.calib)
-                @test isapprox(x.pr.rr.rf.calib, b.rr.rf.calib; rtol = 1e-12)
+                @test isfinite(b.rr.forecast.calib)
+                @test isapprox(x.pr.rr.forecast.calib, b.rr.forecast.calib; rtol = 1e-12)
                 @test near(x.pr, b)
             end
         end

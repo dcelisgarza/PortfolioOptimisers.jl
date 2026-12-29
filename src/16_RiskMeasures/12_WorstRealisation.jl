@@ -66,7 +66,7 @@ julia> WorstRealisation()([0.1, 0.2])
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`Range`](@ref)
   - [`ValueatRisk`](@ref)
@@ -79,7 +79,7 @@ julia> WorstRealisation()([0.1, 0.2])
   - $(ref_dict[:minimax])
   - $(ref_dict[:cajas2025]) Section 7.2.2.8, Equation 7.71. $(ref_dict[:no_original_source])
 """
-@concrete struct WorstRealisation <: RiskMeasure
+@concrete struct WorstRealisation <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """

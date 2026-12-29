@@ -16,7 +16,7 @@ factory(res::RiskBudgetingResult, fb::Option{<:OptE_Opt_FbChain})
 port_opt_view(alg::LogRiskBudgeting{<:VecInt}, i, args...)
 factory(rb::RiskBudgeting, w::AbstractVector)
 port_opt_view(rb::RiskBudgeting, i, X::MatNum, args...)
-_optimise(rb::RiskBudgeting, rd::Option{<:ReturnsResult} = nothing)
+optimise_once(rb::RiskBudgeting, rd::Option{<:ReturnsResult} = nothing)
 needs_previous_weights(opt::RiskBudgeting)
 ```
 

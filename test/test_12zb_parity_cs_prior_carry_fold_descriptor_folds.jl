@@ -124,7 +124,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -146,7 +146,7 @@ end
     function near(x, b; tol = 1e-12)
         return all(((p, q),) -> close_to(p, q; tol = tol),
                    ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
+                    (x.f_pr.X, b.f_pr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
                     (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
@@ -194,7 +194,7 @@ end
                                                                    BookToPrice()]),
                     "industry" => OneHotExposure(; field = "industry", family = "industry")]
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = momentum,
-                                       families = ["industry" => nothing], minra = 5,
+                                       families = ["industry" => nothing], min_assets = 5,
                                        pe = GRID_PE, ve = GRID_VE)
         @test po.lookback(pe) == 46
         @test po.cross_sectional_carry_rows(pe) == 2
@@ -285,7 +285,7 @@ end
                                                               DaysToCover(; half_life = 4)]),
               "industry" => OneHotExposure(; field = "industry", family = "industry")]
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = ew,
-                                       families = ["industry" => nothing], minra = 5,
+                                       families = ["industry" => nothing], min_assets = 5,
                                        pe = GRID_PE, ve = GRID_VE)
         @test isnothing(po.lookback(pe))
         @test po.cross_sectional_carry_rows(pe) == 2
@@ -384,7 +384,7 @@ end
                                                                 BookToPrice()]),
                 "industry" => OneHotExposure(; field = "industry", family = "industry")]
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = lagf,
-                                       families = ["industry" => nothing], minra = 5,
+                                       families = ["industry" => nothing], min_assets = 5,
                                        pe = GRID_PE, ve = GRID_VE)
         @test po.lookback(pe) == 27
         @test po.cross_sectional_carry_rows(pe) == 2
@@ -508,9 +508,9 @@ end
                                                                                       cache = vol),
                                                         rows(syn, 6:7))))
         @test po.ExpWeightedVolatilityState(; ve = vol.ve).ve === vol.ve
-        @test po.show_fields(ExpWeightedVolatility()) == (:ce, :alg, :mar)
+        @test po.show_fields(ExpWeightedVolatility()) == (:ce, :deviation, :mar)
         @test po.show_fields(ExpWeightedResidualVolatility()) ==
-              (:mcap, :ce, :beta_decay, :beta_min_obs, :alg, :mar)
+              (:mcap, :ce, :beta_decay, :beta_min_obs, :deviation, :mar)
         # A `ce` with no fold has no state: the Descriptor answers no step, and its batch
         # call is the variance series of `ce`.
         wv = ExpWeightedVolatility(; ce = WindowedVariance(; window = 20))
@@ -538,7 +538,7 @@ end
                                                              BookToPrice()]),
               "industry" => OneHotExposure(; field = "industry", family = "industry")]
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = vf,
-                                       families = ["industry" => nothing], minra = 5,
+                                       families = ["industry" => nothing], min_assets = 5,
                                        pe = GRID_PE, ve = GRID_VE)
         @test isnothing(po.lookback(pe))
         @test po.cross_sectional_carry_rows(pe) == 2
@@ -587,9 +587,10 @@ end
               "volatility" => CompositeExposure(; descriptors = [wv])]
         @test isnothing(po.cross_sectional_carry_rows(CrossSectionalFactorPrior(;
                                                                                 factors = wf,
-                                                                                minra = 5)))
+                                                                                min_assets = 5)))
         @test occursin("the factor \"volatility\" (CompositeExposure) has no finite look-back",
-                       message(() -> CrossSectionalFactorPrior(; factors = wf, minra = 5,
+                       message(() -> CrossSectionalFactorPrior(; factors = wf,
+                                                               min_assets = 5,
                                                                carry = FoldOnly())))
     end
 
@@ -736,7 +737,7 @@ end
                                                            BookToPrice()]),
                "industry" => OneHotExposure(; field = "industry", family = "industry")]
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = ewb,
-                                       families = ["industry" => nothing], minra = 5,
+                                       families = ["industry" => nothing], min_assets = 5,
                                        pe = GRID_PE, ve = GRID_VE)
         @test isnothing(po.lookback(pe))
         @test po.cross_sectional_carry_rows(pe) == 2

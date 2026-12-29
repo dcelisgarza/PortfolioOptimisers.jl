@@ -495,8 +495,8 @@ function observation_count(state::AbstractPartialFitState)
 end
 """
     shared_series_member_rows(X::MatNum, gaps::Nothing; kwargs...)
-    shared_series_member_rows(X::MatNum, gaps::AbstractVector{Bool}; active_mask = nothing,
-                              estimation_mask = nothing, kwargs...)
+    shared_series_member_rows(X::MatNum, gaps::AbstractVector{Bool}; amsk = nothing,
+                              emsk = nothing, kwargs...)
 
 Returns the observations of a carry step that its members fold, and the keyword arguments of their fold.
 
@@ -531,21 +531,21 @@ function shared_series_member_rows(X::MatNum, ::Nothing; kwargs...)
     return X, (; kwargs...)
 end
 function shared_series_member_rows(X::MatNum, gaps::AbstractVector{Bool};
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                                   estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                                   amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                                   emsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                                    kwargs...)
     rows = findall(!, gaps)
-    active = isnothing(active_mask) ? (;) : (; active_mask = view(active_mask, rows, :))
-    estimation = if isnothing(estimation_mask)
+    active = isnothing(amsk) ? (;) : (; amsk = view(amsk, rows, :))
+    estimation = if isnothing(emsk)
         (;)
     else
-        (; estimation_mask = view(estimation_mask, rows, :))
+        (; emsk = view(emsk, rows, :))
     end
     return view(X, rows, :), (; active..., estimation..., kwargs...)
 end
 """
     fold_rows(first_fold, est, X::MatNum, dims::Integer,
-              active_mask::Option{<:AbstractMatrix{<:Bool}})
+              amsk::Option{<:AbstractMatrix{<:Bool}})
 
 Folds every row of a block into an estimator, one observation at a time, together with its row of the active mask.
 
@@ -555,22 +555,22 @@ A fold in place gives [`partial_fit!`](@ref) as the fold of the first row. [`fol
 
 # Algorithm
 
- 1. Orient `X` and `active_mask` to `observations × assets` with [`dims_oriented`](@ref), and check that their sizes agree. Take no mask when `active_mask` excludes no cell, by [`excluding_mask`](@ref).
+ 1. Orient `X` and `amsk` to `observations × assets` with [`dims_oriented`](@ref), and check that their sizes agree. Take no mask when `amsk` excludes no cell, by [`excluding_mask`](@ref).
  2. Fold the first row with `first_fold`. Rebind the estimator.
  3. Fold each later row in order with the single-observation arm of [`partial_fit!`](@ref). Rebind the estimator after each row.
 
 # Arguments
 
-  - `first_fold`: The fold of the first row, called as `first_fold(est, x; active_mask)`.
+  - `first_fold`: The fold of the first row, called as `first_fold(est, x; amsk)`.
   - `est`: The estimator whose state the function folds.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: The active mask of the Asset Panel, with the same size as `X`, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel, with the same size as `X`, or `nothing`.
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, its size is the size of `X`. A `DimensionMismatch` is thrown otherwise.
+  - If `amsk` is not `nothing`, its size is the size of `X`. A `DimensionMismatch` is thrown otherwise.
 
 # Returns
 
@@ -582,21 +582,21 @@ A fold in place gives [`partial_fit!`](@ref) as the fold of the first row. [`fol
   - [`fold_spare`](@ref)
 """
 function fold_rows(first_fold, est, X::MatNum, dims::Integer,
-                   active_mask::Option{<:AbstractMatrix{<:Bool}})
-    X, active_mask = dims_oriented(dims, X, active_mask)
-    if !isnothing(active_mask)
-        @argcheck(size(active_mask) == size(X),
-                  DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
+                   amsk::Option{<:AbstractMatrix{<:Bool}})
+    X, amsk = dims_oriented(dims, X, amsk)
+    if !isnothing(amsk)
+        @argcheck(size(amsk) == size(X),
+                  DimensionMismatch("size(X) ($(size(X))) must match size(amsk) ($(size(amsk)))"))
     end
-    msk = excluding_mask(active_mask)
+    msk = excluding_mask(amsk)
     row(i) = isnothing(msk) ? nothing : view(msk, i, :)
     rows = axes(X, 1)
     if isempty(rows)
         return est
     end
-    est = first_fold(est, view(X, first(rows), :); active_mask = row(first(rows)))
+    est = first_fold(est, view(X, first(rows), :); amsk = row(first(rows)))
     for i in Iterators.drop(rows, 1)
-        est = partial_fit!(est, view(X, i, :); active_mask = row(i))
+        est = partial_fit!(est, view(X, i, :); amsk = row(i))
     end
     return est
 end

@@ -253,7 +253,7 @@ Keywords correspond to the struct's fields.
 
 ## Composition: what this estimator forwards
 
-The views update the **assets**. The estimator forwards the full result of the wrapped prior, with three changes. `mu` and `sigma` become the posterior. The estimator **drops** `chol`, because the posterior covariance replaces the covariance that `chol` factorises. Black-Litterman does not change the observation axis, so `w`, `ens`, `kld` and `ow` still describe the axis that the wrapped prior fitted them over. `rr` and the factor block `fpr` are structural: they come from data that the views do not change.
+The views update the **assets**. The estimator forwards the full result of the wrapped prior, with three changes. `mu` and `sigma` become the posterior. The estimator **drops** `chol`, because the posterior covariance replaces the covariance that `chol` factorises. Black-Litterman does not change the observation axis, so `w`, `ens`, `kld` and `ow` still describe the axis that the wrapped prior fitted them over. `rr` and the factor block `f_pr` are structural: they come from data that the views do not change.
 
 !!! warning
 
@@ -261,9 +261,9 @@ The views update the **assets**. The estimator forwards the full result of the w
 
 !!! warning
 
-    When the wrapped prior has a factor block, `pr.fpr` describes the **prior** factor distribution, but `pr.mu` is a **posterior** asset mean, so `pr.mu != pr.rr.M * pr.fpr.mu + pr.rr.b`. The block is still true as a *structure*, because the regression uses data that Black-Litterman does not change. But as a *distribution* it does not agree with the asset block. The estimator has no better block to report: the views update the assets, so the estimator does not compute a posterior factor distribution.
+    When the wrapped prior has a factor block, `pr.f_pr` describes the **prior** factor distribution, but `pr.mu` is a **posterior** asset mean, so `pr.mu != pr.rr.M * pr.f_pr.mu + pr.rr.b`. The block is still true as a *structure*, because the regression uses data that Black-Litterman does not change. But as a *distribution* it does not agree with the asset block. The estimator has no better block to report: the views update the assets, so the estimator does not compute a posterior factor distribution.
 
-    The other members are different. [`FactorBlackLittermanPrior`](@ref) and [`BayesianBlackLittermanPrior`](@ref) apply their views to the factors and report the posterior factor block, so `mu == rr.M * fpr.mu + rr.b` holds exactly for both. [`AugmentedBlackLittermanPrior`](@ref) also reports a posterior factor block, but its blocks do not agree, for a different reason that its own warning states.
+    The other members are different. [`FactorBlackLittermanPrior`](@ref) and [`BayesianBlackLittermanPrior`](@ref) apply their views to the factors and report the posterior factor block, so `mu == rr.M * f_pr.mu + rr.b` holds exactly for both. [`AugmentedBlackLittermanPrior`](@ref) also reports a posterior factor block, but its blocks do not agree, for a different reason that its own warning states.
 
 ## Validation
 
@@ -301,52 +301,52 @@ BlackLittermanPrior
           pe ┼ EmpiricalPrior
              │           ce ┼ PortfolioOptimisersCovariance
              │              │   ce ┼ Covariance
-             │              │      │    me ┼ SimpleExpectedReturns
-             │              │      │       │   w ┴ nothing
-             │              │      │    ce ┼ GeneralCovariance
-             │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │              │      │       │    w ┴ nothing
-             │              │      │   alg ┼ FullMoment()
-             │              │      │     w ┴ nothing
+             │              │      │          me ┼ SimpleExpectedReturns
+             │              │      │             │   w ┴ nothing
+             │              │      │          ce ┼ GeneralCovariance
+             │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+             │              │      │             │    w ┴ nothing
+             │              │      │   deviation ┼ FullDeviation()
+             │              │      │           w ┴ nothing
              │              │   mp ┼ MatrixProcessing
-             │              │      │     pdm ┼ PositiveDefinite
-             │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │              │      │      dn ┼ nothing
-             │              │      │      dt ┼ nothing
-             │              │      │     alg ┼ nothing
-             │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+             │              │      │      pdm ┼ PositiveDefinite
+             │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+             │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+             │              │      │       dn ┼ nothing
+             │              │      │       dt ┼ nothing
+             │              │      │   custom ┼ nothing
+             │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
              │           me ┼ EquilibriumExpectedReturns
              │              │   ce ┼ PortfolioOptimisersCovariance
              │              │      │   ce ┼ Covariance
-             │              │      │      │    me ┼ SimpleExpectedReturns
-             │              │      │      │       │   w ┴ nothing
-             │              │      │      │    ce ┼ GeneralCovariance
-             │              │      │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │              │      │      │       │    w ┴ nothing
-             │              │      │      │   alg ┼ FullMoment()
-             │              │      │      │     w ┴ nothing
+             │              │      │      │          me ┼ SimpleExpectedReturns
+             │              │      │      │             │   w ┴ nothing
+             │              │      │      │          ce ┼ GeneralCovariance
+             │              │      │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+             │              │      │      │             │    w ┴ nothing
+             │              │      │      │   deviation ┼ FullDeviation()
+             │              │      │      │           w ┴ nothing
              │              │      │   mp ┼ MatrixProcessing
-             │              │      │      │     pdm ┼ PositiveDefinite
-             │              │      │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │              │      │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │              │      │      │      dn ┼ nothing
-             │              │      │      │      dt ┼ nothing
-             │              │      │      │     alg ┼ nothing
-             │              │      │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+             │              │      │      │      pdm ┼ PositiveDefinite
+             │              │      │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+             │              │      │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+             │              │      │      │       dn ┼ nothing
+             │              │      │      │       dt ┼ nothing
+             │              │      │      │   custom ┼ nothing
+             │              │      │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
              │              │    w ┼ nothing
              │              │    l ┴ Int64: 1
              │      horizon ┼ nothing
              │   fill_limit ┼ nothing
              │        x_src ┴ nothing
           mp ┼ MatrixProcessing
-             │     pdm ┼ PositiveDefinite
-             │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │      dn ┼ nothing
-             │      dt ┼ nothing
-             │     alg ┼ nothing
-             │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+             │      pdm ┼ PositiveDefinite
+             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+             │       dn ┼ nothing
+             │       dt ┼ nothing
+             │   custom ┼ nothing
+             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
        views ┼ LinearConstraintEstimator
              │   val ┼ Vector{String}: ["A == 0.03", "B + C == 0.04"]
              │   key ┴ nothing
@@ -1607,7 +1607,7 @@ function bl_posterior(pe::BlackLittermanPrior, prior_model::AbstractPriorResult,
     # the wrapped `w` still describes exactly the rows of the returned `X`, and its
     # `ens`/`kld`/`ow` still describe that `w`.
     # `rr` is structural — the regression of `X` on `F`, over data Black-Litterman does not
-    # modify — and the factor block `fpr` travels with it.
+    # modify — and the factor block `f_pr` travels with it.
     return forward_prior(prior_model; mu = posterior_mu, sigma = posterior_sigma,
                          chol = nothing)
 end

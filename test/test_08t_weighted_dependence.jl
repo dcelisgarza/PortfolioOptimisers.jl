@@ -35,11 +35,11 @@ function wdep_estimators()
           SmythBrobyCount2())
     ests = Pair{String, Any}[]
     for a in (Gerber0(), Gerber1(), Gerber2())
-        push!(ests, "Gerber $(nameof(typeof(a)))" => GerberCovariance(; alg = a))
-        push!(ests, "GerberIQ $(nameof(typeof(a)))" => GerberIQCovariance(; alg = a))
+        push!(ests, "Gerber $(nameof(typeof(a)))" => GerberCovariance(; stat = a))
+        push!(ests, "GerberIQ $(nameof(typeof(a)))" => GerberIQCovariance(; stat = a))
     end
     for a in sb
-        push!(ests, "SB $(nameof(typeof(a)))" => SmythBrobyCovariance(; alg = a))
+        push!(ests, "SB $(nameof(typeof(a)))" => SmythBrobyCovariance(; stat = a))
     end
     push!(ests, "LTD" => LowerTailDependenceCovariance(; alpha = 0.1))
     push!(ests, "Kendall" => KendallCovariance())
@@ -83,8 +83,8 @@ function PortfolioOptimisers.calc_num_bins(::WdepFourBins, xj::PortfolioOptimise
                                            i::Integer, T::Integer)
     return 4
 end
-# A bin width rule of a user, with the one method that the interface of `BinWidthBins` asks.
-struct WdepQuarterWidth <: PortfolioOptimisers.BinWidthBins end
+# A bin width rule of a user, with the one method that the interface of `AbstractBinWidthBins` asks.
+struct WdepQuarterWidth <: PortfolioOptimisers.AbstractBinWidthBins end
 function PortfolioOptimisers.bin_width(::WdepQuarterWidth, x::PortfolioOptimisers.VecNum)
     return (maximum(x) - minimum(x)) / 4
 end
@@ -208,7 +208,7 @@ end
         # Gerber IQ admits the check with no decay. The decay reads the position of an
         # observation, and the repeated sample moves the positions.
         for a in (Gerber0(), Gerber1(), Gerber2())
-            e = GerberIQCovariance(; alg = a, decay = ExpGerberIQDecay(; e = 0.0, y = 0.0))
+            e = GerberIQCovariance(; stat = a, decay = ExpGerberIQDecay(; e = 0.0, y = 0.0))
             @test isapprox(cor(factory(e, fweights(wi)), X), cor(e, Xr); atol = 1e-12)
         end
         # The lower tail dependence admits the check when the repeated sample has no tie at

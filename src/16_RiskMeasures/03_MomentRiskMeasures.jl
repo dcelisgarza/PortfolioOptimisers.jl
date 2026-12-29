@@ -3,15 +3,15 @@ $(DocStringExtensions.TYPEDEF)
 
 Selects the reduction that turns the moment deviations of a portfolio into one risk value.
 
-A [`LowOrderMoment`](@ref) holds a [`LowOrderMomentMeasureAlgorithm`](@ref), and a [`HighOrderMoment`](@ref) holds a [`HighOrderMomentMeasureAlgorithm`](@ref). The measure computes the deviations of the net portfolio returns from its Moment Target, and the algorithm states how [`moment_risk`](@ref) reduces them. Each concrete algorithm states its reduction under `# Mathematical definition`.
+A [`LowOrderMoment`](@ref) holds an [`AbstractLowOrderMomentMeasureAlgorithm`](@ref), and a [`HighOrderMoment`](@ref) holds an [`AbstractHighOrderMomentMeasureAlgorithm`](@ref). The measure computes the deviations of the net portfolio returns from its Moment Target, and the algorithm states how [`moment_risk`](@ref) reduces them. Each concrete algorithm states its reduction under `# Mathematical definition`.
 
 # Related
 
-  - [`LowOrderMomentMeasureAlgorithm`](@ref)
-  - [`HighOrderMomentMeasureAlgorithm`](@ref)
+  - [`AbstractLowOrderMomentMeasureAlgorithm`](@ref)
+  - [`AbstractHighOrderMomentMeasureAlgorithm`](@ref)
   - [`moment_risk`](@ref)
 """
-abstract type MomentMeasureAlgorithm <: AbstractAlgorithm end
+abstract type AbstractMomentMeasureAlgorithm <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -27,7 +27,7 @@ Selects a moment of order one or two, or the root of an even moment, for a low-o
   - [`EvenMoment`](@ref)
   - [`LowOrderMoment`](@ref)
 """
-abstract type LowOrderMomentMeasureAlgorithm <: MomentMeasureAlgorithm end
+abstract type AbstractLowOrderMomentMeasureAlgorithm <: AbstractMomentMeasureAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -53,7 +53,7 @@ Where:
 
 # Related
 
-  - [`LowOrderMomentMeasureAlgorithm`](@ref)
+  - [`AbstractLowOrderMomentMeasureAlgorithm`](@ref)
   - [`MeanAbsoluteDeviation`](@ref): the two-sided deviation from the same target.
   - [`LowOrderMoment`](@ref)
 
@@ -62,7 +62,7 @@ Where:
   - $(ref_dict[:cajas2025]) Section 7.2.2.2, Equation 7.45 with ``q = 1``. $(ref_dict[:no_original_source])
   - $(ref_dict[:lpm])
 """
-struct FirstLowerMoment <: LowOrderMomentMeasureAlgorithm end
+struct FirstLowerMoment <: AbstractLowOrderMomentMeasureAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -90,7 +90,7 @@ The second form follows from ``\\lvert d \\rvert = 2 \\max(-d, 0) + d``. When ``
 
 # Related
 
-  - [`LowOrderMomentMeasureAlgorithm`](@ref)
+  - [`AbstractLowOrderMomentMeasureAlgorithm`](@ref)
   - [`FirstLowerMoment`](@ref): the one-sided deviation from the same target.
   - [`LowOrderMoment`](@ref)
   - [`MedianAbsoluteDeviation`](@ref): a different risk measure, which centres at the median.
@@ -100,13 +100,13 @@ The second form follows from ``\\lvert d \\rvert = 2 \\max(-d, 0) + d``. When ``
   - $(ref_dict[:cajas2025]) Section 7.2.1.3, Equation 7.31. $(ref_dict[:no_original_source])
   - $(ref_dict[:mad])
 """
-struct MeanAbsoluteDeviation <: LowOrderMomentMeasureAlgorithm end
+struct MeanAbsoluteDeviation <: AbstractLowOrderMomentMeasureAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Measures the second moment of the net portfolio returns about the Moment Target, or its square root.
 
-`alg1` selects the deviations. [`FullMoment`](@ref) reads all of them, and [`SemiMoment`](@ref) reads the deviations below the target alone. `alg2` selects the units. [`SOCRiskExpression`](@ref) reports the square root, a standard deviation, and the three other formulations report the second moment itself.
+`deviation` selects the deviations. [`FullDeviation`](@ref) reads all of them, and [`DownsideDeviation`](@ref) reads the deviations below the target alone. `formulation` selects the units. [`SOCRiskExpression`](@ref) reports the square root, a standard deviation, and the three other formulations report the second moment itself.
 
 With `mu = nothing` the measure is the variance or the semi-variance of the net portfolio returns. Against a stated target it is the second moment about that target, not a variance. `ve` reads the deviations at a mean of zero. So it supplies only its divisor and its observation weights, and its `me` has no effect. Page 81 of [markowitz1952](@cite) states the variance. Pages 188 and 189 of [markowitz1959](@cite) state the semi-variance about a target ``b`` and about the mean ``E``, with the divisor ``T``.
 
@@ -140,8 +140,8 @@ $(DocStringExtensions.FIELDS)
 
     SecondMoment(;
         ve::AbstractVarianceEstimator = SimpleVariance(; me = nothing),
-        alg1::AbstractMomentAlgorithm = FullMoment(),
-        alg2::SecondMomentFormulation = SquaredSOCRiskExpression(),
+        deviation::AbstractDeviationForm = FullDeviation(),
+        formulation::AbstractSecondMomentFormulation = SquaredSOCRiskExpression(),
     ) -> SecondMoment
 
 Keywords correspond to the struct's fields.
@@ -157,20 +157,20 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> SecondMoment()
 SecondMoment
-    ve ┼ SimpleVariance
-       │          me ┼ nothing
-       │           w ┼ nothing
-       │   corrected ┴ Bool: true
-  alg1 ┼ FullMoment()
-  alg2 ┴ SquaredSOCRiskExpression()
+           ve ┼ SimpleVariance
+              │          me ┼ nothing
+              │           w ┼ nothing
+              │   corrected ┴ Bool: true
+    deviation ┼ FullDeviation()
+  formulation ┴ SquaredSOCRiskExpression()
 ```
 
 # Related
 
-  - [`LowOrderMomentMeasureAlgorithm`](@ref)
+  - [`AbstractLowOrderMomentMeasureAlgorithm`](@ref)
   - [`AbstractVarianceEstimator`](@ref)
-  - [`AbstractMomentAlgorithm`](@ref)
-  - [`SecondMomentFormulation`](@ref): each formulation states the cone or the quadratic form that the model builds on the deviations.
+  - [`AbstractDeviationForm`](@ref)
+  - [`AbstractSecondMomentFormulation`](@ref): each formulation states the cone or the quadratic form that the model builds on the deviations.
   - [`factory`](@ref)
 
 # References
@@ -178,7 +178,7 @@ SecondMoment
   - $(ref_dict[:markowitz1952]) Page 81.
   - $(ref_dict[:markowitz1959]) Chapter IX, pages 188 and 189.
 """
-@propagatable @concrete struct SecondMoment <: LowOrderMomentMeasureAlgorithm
+@propagatable @concrete struct SecondMoment <: AbstractLowOrderMomentMeasureAlgorithm
     """
     $(field_dict[:ve]) A covariance estimator has no variance of one vector of returns, so the slot takes an [`AbstractVarianceEstimator`](@ref) alone.
     """
@@ -186,27 +186,28 @@ SecondMoment
     """
     $(field_dict[:deviation_alg])
     """
-    alg1
+    deviation
     """
     $(field_dict[:alg])
     """
-    alg2
-    function SecondMoment(ve::AbstractVarianceEstimator, alg1::AbstractMomentAlgorithm,
-                          alg2::SecondMomentFormulation)
-        return new{typeof(ve), typeof(alg1), typeof(alg2)}(ve, alg1, alg2)
+    formulation
+    function SecondMoment(ve::AbstractVarianceEstimator, deviation::AbstractDeviationForm,
+                          formulation::AbstractSecondMomentFormulation)
+        return new{typeof(ve), typeof(deviation), typeof(formulation)}(ve, deviation,
+                                                                       formulation)
     end
 end
 function SecondMoment(; ve::AbstractVarianceEstimator = SimpleVariance(; me = nothing),
-                      alg1::AbstractMomentAlgorithm = FullMoment(),
-                      alg2::SecondMomentFormulation = SquaredSOCRiskExpression())::SecondMoment
-    return SecondMoment(ve, alg1, alg2)
+                      deviation::AbstractDeviationForm = FullDeviation(),
+                      formulation::AbstractSecondMomentFormulation = SquaredSOCRiskExpression())::SecondMoment
+    return SecondMoment(ve, deviation, formulation)
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Measures the ``p``-th root of the even moment of order ``2p`` of the net portfolio returns about the Moment Target.
 
-The order is ``2p``, and `p` is an integer of at least ``2``, so the order is always even and at least ``4``. An odd order cannot be stated. `alg` selects all the deviations, [`FullMoment`](@ref), or the deviations below the target alone, [`SemiMoment`](@ref). The ``p``-th root is homogeneous of degree two in the weights, the degree of a variance. Equations 3 and 4 of [emom](@cite) state the full and the lower moment about the mean, with the divisor ``T``, and Formulations 5 and 8 state their power cone programmes. The divisor ``T_d``, the observation weights and the other targets are the library's own.
+The order is ``2p``, and `p` is an integer of at least ``2``, so the order is always even and at least ``4``. An odd order cannot be stated. `deviation` selects all the deviations, [`FullDeviation`](@ref), or the deviations below the target alone, [`DownsideDeviation`](@ref). The ``p``-th root is homogeneous of degree two in the weights, the degree of a variance. Equations 3 and 4 of [emom](@cite) state the full and the lower moment about the mean, with the divisor ``T``, and Formulations 5 and 8 state their power cone programmes. The divisor ``T_d``, the observation weights and the other targets are the library's own.
 
 # Mathematical definition
 
@@ -243,7 +244,7 @@ $(DocStringExtensions.FIELDS)
     EvenMoment(;
         p::Integer = 2,
         ddof::Integer = 0,
-        alg::AbstractMomentAlgorithm = FullMoment(),
+        deviation::AbstractDeviationForm = FullDeviation(),
     ) -> EvenMoment
 
 Keywords correspond to the struct's fields.
@@ -258,24 +259,24 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> EvenMoment()
 EvenMoment
-     p ┼ Int64: 2
-  ddof ┼ Int64: 0
-   alg ┴ FullMoment()
+          p ┼ Int64: 2
+       ddof ┼ Int64: 0
+  deviation ┴ FullDeviation()
 ```
 
 # Related
 
-  - [`LowOrderMomentMeasureAlgorithm`](@ref)
+  - [`AbstractLowOrderMomentMeasureAlgorithm`](@ref)
   - [`LowOrderMoment`](@ref)
-  - [`FullMoment`](@ref)
-  - [`SemiMoment`](@ref)
+  - [`FullDeviation`](@ref)
+  - [`DownsideDeviation`](@ref)
   - [`FourthMoment`](@ref): the fourth moment itself, with no root, on a hierarchical measure.
 
 # References
 
   - $(ref_dict[:emom]) Equations 3 and 4, Formulations 5 and 8.
 """
-@concrete struct EvenMoment <: LowOrderMomentMeasureAlgorithm
+@concrete struct EvenMoment <: AbstractLowOrderMomentMeasureAlgorithm
     """
     $(field_dict[:p_rm])
     """
@@ -287,18 +288,18 @@ EvenMoment
     """
     $(field_dict[:deviation_alg])
     """
-    alg
-    function EvenMoment(p::Integer, ddof::Integer, alg::AbstractMomentAlgorithm)
+    deviation
+    function EvenMoment(p::Integer, ddof::Integer, deviation::AbstractDeviationForm)
         @argcheck(p >= 2,
                   DomainError(p,
                               "`EvenMoment.p` is $p, and the measure raises the deviations to the power `2p`, so the order `2p` must be at least `4`. State an integer greater than or equal to `2`."))
         assert_nonempty_nonneg_finite_val(ddof, :ddof)
-        return new{typeof(p), typeof(ddof), typeof(alg)}(p, ddof, alg)
+        return new{typeof(p), typeof(ddof), typeof(deviation)}(p, ddof, deviation)
     end
 end
 function EvenMoment(; p::Integer = 2, ddof::Integer = 0,
-                    alg::AbstractMomentAlgorithm = FullMoment())::EvenMoment
-    return EvenMoment(p, ddof, alg)
+                    deviation::AbstractDeviationForm = FullDeviation())::EvenMoment
+    return EvenMoment(p, ddof, deviation)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -313,7 +314,7 @@ Selects a moment of order three or four for a high-order moment risk measure.
   - [`FourthMoment`](@ref)
   - [`HighOrderMoment`](@ref)
 """
-abstract type HighOrderMomentMeasureAlgorithm <: MomentMeasureAlgorithm end
+abstract type AbstractHighOrderMomentMeasureAlgorithm <: AbstractMomentMeasureAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -339,7 +340,7 @@ Where:
 
 # Related
 
-  - [`HighOrderMomentMeasureAlgorithm`](@ref)
+  - [`AbstractHighOrderMomentMeasureAlgorithm`](@ref)
   - [`HighOrderMoment`](@ref): a variance estimator in its `ve` divides the measure by the cube of the lower standard deviation.
 
 # References
@@ -347,13 +348,13 @@ Where:
   - $(ref_dict[:cajas2025]) Section 7.2.2.2, Equation 7.45 with ``q = 3``. $(ref_dict[:no_original_source])
   - $(ref_dict[:lpm])
 """
-struct ThirdLowerMoment <: HighOrderMomentMeasureAlgorithm end
+struct ThirdLowerMoment <: AbstractHighOrderMomentMeasureAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Measures the fourth moment of the net portfolio returns about the Moment Target.
 
-`alg` selects all the deviations, [`FullMoment`](@ref), or the deviations below the target alone, [`SemiMoment`](@ref). The value has no root and no division by a variance, so it is in the units of a return to the fourth power. The semi moment is the lower partial moment of order four. Equation 7.45 of [cajas2025](@cite) states the lower partial moment, and it names [lpm](@cite) as the source. No copy of that work was found.
+`deviation` selects all the deviations, [`FullDeviation`](@ref), or the deviations below the target alone, [`DownsideDeviation`](@ref). The value has no root and no division by a variance, so it is in the units of a return to the fourth power. The semi moment is the lower partial moment of order four. Equation 7.45 of [cajas2025](@cite) states the lower partial moment, and it names [lpm](@cite) as the source. No copy of that work was found.
 
 # Mathematical definition
 
@@ -380,7 +381,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     FourthMoment(;
-        alg::AbstractMomentAlgorithm = FullMoment(),
+        deviation::AbstractDeviationForm = FullDeviation(),
     ) -> FourthMoment
 
 Keywords correspond to the struct's fields.
@@ -390,14 +391,14 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> FourthMoment()
 FourthMoment
-  alg ┴ FullMoment()
+  deviation ┴ FullDeviation()
 ```
 
 # Related
 
-  - [`HighOrderMomentMeasureAlgorithm`](@ref)
+  - [`AbstractHighOrderMomentMeasureAlgorithm`](@ref)
   - [`HighOrderMoment`](@ref): a variance estimator in its `ve` divides the measure by the square of the second moment of the same deviations.
-  - [`AbstractMomentAlgorithm`](@ref)
+  - [`AbstractDeviationForm`](@ref)
   - [`EvenMoment`](@ref): at `p = 2` and `ddof = 0`, the square root of the same moment, on a measure that the optimiser can model.
   - [`Kurtosis`](@ref): the same moment read from a cokurtosis matrix.
 
@@ -406,24 +407,24 @@ FourthMoment
   - $(ref_dict[:cajas2025]) Section 7.2.2.2, Equation 7.45 with ``q = 4``. $(ref_dict[:no_original_source])
   - $(ref_dict[:lpm])
 """
-@concrete struct FourthMoment <: HighOrderMomentMeasureAlgorithm
+@concrete struct FourthMoment <: AbstractHighOrderMomentMeasureAlgorithm
     """
     $(field_dict[:deviation_alg])
     """
-    alg
-    function FourthMoment(alg::AbstractMomentAlgorithm)
-        return new{typeof(alg)}(alg)
+    deviation
+    function FourthMoment(deviation::AbstractDeviationForm)
+        return new{typeof(deviation)}(deviation)
     end
 end
-function FourthMoment(; alg::AbstractMomentAlgorithm = FullMoment())::FourthMoment
-    return FourthMoment(alg)
+function FourthMoment(; deviation::AbstractDeviationForm = FullDeviation())::FourthMoment
+    return FourthMoment(deviation)
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Measures a low-order moment of the deviations of the net portfolio returns from the Moment Target.
 
-`alg` selects the moment: [`FirstLowerMoment`](@ref), the default, [`MeanAbsoluteDeviation`](@ref), [`SecondMoment`](@ref) or [`EvenMoment`](@ref). Each states its closed form. `mu` selects the target, and the target alone. A stated target shifts every deviation by one constant, and `alg` reduces the shifted deviations with the same formula. The measure is an optimisation risk measure, and [`set_risk_constraints!`](@ref) builds its model. Pages 188 and 189 of [markowitz1959](@cite) measure a downside deviation from a target ``b`` or from the mean ``E``.
+`moment` selects the moment: [`FirstLowerMoment`](@ref), the default, [`MeanAbsoluteDeviation`](@ref), [`SecondMoment`](@ref) or [`EvenMoment`](@ref). Each states its closed form. `mu` selects the target, and the target alone. A stated target shifts every deviation by one constant, and `moment` reduces the shifted deviations with the same formula. The measure is an optimisation risk measure, and [`set_risk_constraints!`](@ref) builds its model. Pages 188 and 189 of [markowitz1959](@cite) measure a downside deviation from a target ``b`` or from the mean ``E``.
 
 # Mathematical definition
 
@@ -443,7 +444,7 @@ Where:
   - $(math_dict[:E_obs_mean])
   - $(math_dict[:T])
   - $(math_dict[:R_w])
-  - ``\\rho``: The reduction that `alg` states.
+  - ``\\rho``: The reduction that `moment` states.
 
 A number in `mu` is a threshold on the net series, so it takes no fee. A per-asset target is net of the mean fee per period, so a fee that every period pays in full cancels from every deviation.
 
@@ -457,10 +458,10 @@ $(DocStringExtensions.FIELDS)
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         w::Option{<:ObsWeights} = nothing,
         mu::Option{<:MuSlot} = nothing,
-        alg::LowOrderMomentMeasureAlgorithm = FirstLowerMoment(),
+        moment::AbstractLowOrderMomentMeasureAlgorithm = FirstLowerMoment(),
     ) -> LowOrderMoment
 
-Keywords correspond to the struct's fields. The keyword constructor passes a `w` that is not `nothing` to `alg` with [`factory`](@ref), so a variance estimator inside `alg` reads the same weights as the measure.
+Keywords correspond to the struct's fields. The keyword constructor passes a `w` that is not `nothing` to `moment` with [`factory`](@ref), so a variance estimator inside `moment` reads the same weights as the measure.
 
 ## Validation
 
@@ -477,7 +478,7 @@ Keywords correspond to the struct's fields. The keyword constructor passes a `w`
     (r::LowOrderMoment)(w::VecNum, X::MatNum, fees::Option{<:Fees} = nothing)
     (r::LowOrderMoment)(x::VecNum)
 
-Computes the risk of the portfolio `w` on the returns `X` net of `fees`, or the risk of the net portfolio returns `x`. A [`DynamicAbstractWeights`](@ref) in `w` first resolves against the data with [`resolve_observation_weights`](@ref). [`calc_deviations_vec`](@ref) then gives the deviations from the Moment Target, and [`moment_risk`](@ref) reduces them. The second form reads `x` as a net series and charges no fee. It needs a target that does not read the asset weights, which [`supports_precomputed_returns`](@ref) reports. A `mu` that is `nothing` reads the observation mean of the series. So a measure that [`factory`](@ref) did not build against a prior measures the deviations from the mean of the data, not from the expected returns of a prior.
+Computes the risk of the portfolio `w` on the returns `X` net of `fees`, or the risk of the net portfolio returns `x`. An [`AbstractDynamicWeights`](@ref) in `w` first resolves against the data with [`resolve_observation_weights`](@ref). [`calc_deviations_vec`](@ref) then gives the deviations from the Moment Target, and [`moment_risk`](@ref) reduces them. The second form reads `x` as a net series and charges no fee. It needs a target that does not read the asset weights, which [`supports_precomputed_returns`](@ref) reports. A `mu` that is `nothing` reads the observation mean of the series. So a measure that [`factory`](@ref) did not build against a prior measures the deviations from the mean of the data, not from the expected returns of a prior.
 
 ## Arguments
 
@@ -497,17 +498,17 @@ LowOrderMoment
            │     rke ┴ Bool: true
          w ┼ nothing
         mu ┼ nothing
-       alg ┴ FirstLowerMoment()
+    moment ┴ FirstLowerMoment()
 
 julia> x = [0.02, -0.01, 0.03, -0.04, 0.01];
 
-julia> LowOrderMoment(; alg = FirstLowerMoment())(x)
+julia> LowOrderMoment(; moment = FirstLowerMoment())(x)
 0.0108
 
-julia> LowOrderMoment(; alg = MeanAbsoluteDeviation())(x)
+julia> LowOrderMoment(; moment = MeanAbsoluteDeviation())(x)
 0.0216
 
-julia> LowOrderMoment(; mu = 0.0, alg = MeanAbsoluteDeviation())(x)
+julia> LowOrderMoment(; mu = 0.0, moment = MeanAbsoluteDeviation())(x)
 0.022
 ```
 
@@ -516,21 +517,21 @@ The mean of `x` is `0.002`. Against the mean, the mean absolute deviation is twi
 # Related
 
   - [`RiskMeasureSettings`](@ref)
-  - [`LowOrderMomentMeasureAlgorithm`](@ref)
+  - [`AbstractLowOrderMomentMeasureAlgorithm`](@ref)
   - [`FirstLowerMoment`](@ref)
   - [`MeanAbsoluteDeviation`](@ref)
   - [`SecondMoment`](@ref)
   - [`EvenMoment`](@ref)
   - [`calc_moment_target`](@ref): selects the Moment Target from `mu`.
   - [`moment_risk`](@ref)
-  - [`set_risk_constraints!`](@ref): builds the model of each `alg`.
+  - [`set_risk_constraints!`](@ref): builds the model of each `moment`.
   - [`HighOrderMoment`](@ref): the hierarchical measure of the moments of order three and four.
 
 # References
 
   - $(ref_dict[:markowitz1959]) Chapter IX, pages 188 and 189.
 """
-@concrete struct LowOrderMoment <: RiskMeasure
+@concrete struct LowOrderMoment <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -546,9 +547,10 @@ The mean of `x` is `0.002`. Against the mean, the mean absolute deviation is twi
     """
     $(field_dict[:malg])
     """
-    alg
+    moment
     function LowOrderMoment(settings::RiskMeasureSettings, w::Option{<:ObsWeights},
-                            mu::Option{<:MuSlot}, alg::LowOrderMomentMeasureAlgorithm)
+                            mu::Option{<:MuSlot},
+                            moment::AbstractLowOrderMomentMeasureAlgorithm)
         if isa(mu, VecNum)
             @argcheck(!isempty(mu), IsEmptyError("mu cannot be empty"))
             @argcheck(all(isfinite, mu), IsNonFiniteError("mu must be finite, got $mu"))
@@ -556,21 +558,21 @@ The mean of `x` is `0.002`. Against the mean, the mean absolute deviation is twi
             @argcheck(isfinite(mu), IsNonFiniteError("mu must be finite, got $mu"))
         end
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(w), typeof(mu), typeof(alg)}(settings, w, mu,
-                                                                         alg)
+        return new{typeof(settings), typeof(w), typeof(mu), typeof(moment)}(settings, w, mu,
+                                                                            moment)
     end
 end
 function LowOrderMoment(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                         w::Option{<:ObsWeights} = nothing, mu::Option{<:MuSlot} = nothing,
-                        alg::LowOrderMomentMeasureAlgorithm = FirstLowerMoment())::LowOrderMoment
-    return LowOrderMoment(settings, w, mu, factory(alg, w))
+                        moment::AbstractLowOrderMomentMeasureAlgorithm = FirstLowerMoment())::LowOrderMoment
+    return LowOrderMoment(settings, w, mu, factory(moment, w))
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Measures a moment of order three or four of the deviations of the net portfolio returns from the Moment Target, or that moment divided by a power of the second moment.
 
-`alg` selects the moment of order ``n``: [`ThirdLowerMoment`](@ref), the default, or [`FourthMoment`](@ref). Each states its closed form. `mu` selects the target, as it does for [`LowOrderMoment`](@ref). When `ve` is `nothing`, the measure reports the moment as it is. When `ve` is a variance estimator, the measure divides the moment by the power ``n/2`` of the second moment of the same deviations, so the value has no units. The measure is a hierarchical risk measure. The hierarchical optimisers and the value level read it, and the library builds no `JuMP` model for it.
+`moment` selects the moment of order ``n``: [`ThirdLowerMoment`](@ref), the default, or [`FourthMoment`](@ref). Each states its closed form. `mu` selects the target, as it does for [`LowOrderMoment`](@ref). When `ve` is `nothing`, the measure reports the moment as it is. When `ve` is a variance estimator, the measure divides the moment by the power ``n/2`` of the second moment of the same deviations, so the value has no units. The measure is a hierarchical risk measure. The hierarchical optimisers and the value level read it, and the library builds no `JuMP` model for it.
 
 A larger value is always more risk. The odd moment is the negated mean of negative cubes, and the even moments are non-negative. The second moment is positive, so the standardised value has the sign of the moment.
 
@@ -596,11 +598,11 @@ Where:
   - $(math_dict[:E_obs_mean])
   - $(math_dict[:T])
   - $(math_dict[:R_w])
-  - ``R_{n}(\\boldsymbol{w})``: The value of `alg`, the moment of order ``n``.
-  - ``\\rho``: The reduction that `alg` states.
+  - ``R_{n}(\\boldsymbol{w})``: The value of `moment`, the moment of order ``n``.
+  - ``\\rho``: The reduction that `moment` states.
   - ``n``: Order of the moment, ``3`` or ``4``.
-  - ``\\sigma^{2}``: Second moment of the deviations that `alg` reads.
-  - ``\\delta_t``: The deviation that `alg` reads, ``d_t^{-}`` for a lower moment and ``d_t`` for a full moment.
+  - ``\\sigma^{2}``: Second moment of the deviations that `moment` reads.
+  - ``\\delta_t``: The deviation that `moment` reads, ``d_t^{-}`` for a lower moment and ``d_t`` for a full moment.
   - $(math_dict[:f_ve_div])
   - $(math_dict[:w_t_obs]) It is ``1`` for every ``t`` when the measure holds no observation weights.
   - $(math_dict[:d_t_lower])
@@ -617,7 +619,7 @@ $(DocStringExtensions.FIELDS)
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         w::Option{<:ObsWeights} = nothing,
         mu::Option{<:MuSlot} = nothing,
-        alg::HighOrderMomentMeasureAlgorithm = ThirdLowerMoment(),
+        moment::AbstractHighOrderMomentMeasureAlgorithm = ThirdLowerMoment(),
         ve::Option{<:AbstractVarianceEstimator} = nothing,
     ) -> HighOrderMoment
 
@@ -638,7 +640,7 @@ Keywords correspond to the struct's fields. A `w` that is not `nothing` is passe
     (r::HighOrderMoment)(w::VecNum, X::MatNum, fees::Option{<:Fees} = nothing)
     (r::HighOrderMoment)(x::VecNum)
 
-Computes the risk of the portfolio `w` on the returns `X` net of `fees`, or the risk of the net portfolio returns `x`, as the functor of [`LowOrderMoment`](@ref) does. A [`DynamicAbstractWeights`](@ref) in `w` first resolves against the data with [`resolve_observation_weights`](@ref). [`calc_deviations_vec`](@ref) then gives the deviations from the Moment Target, and [`moment_risk`](@ref) reduces them. The second form needs a target that does not read the asset weights, which [`supports_precomputed_returns`](@ref) reports.
+Computes the risk of the portfolio `w` on the returns `X` net of `fees`, or the risk of the net portfolio returns `x`, as the functor of [`LowOrderMoment`](@ref) does. An [`AbstractDynamicWeights`](@ref) in `w` first resolves against the data with [`resolve_observation_weights`](@ref). [`calc_deviations_vec`](@ref) then gives the deviations from the Moment Target, and [`moment_risk`](@ref) reduces them. The second form needs a target that does not read the asset weights, which [`supports_precomputed_returns`](@ref) reports.
 
 ## Arguments
 
@@ -658,7 +660,7 @@ HighOrderMoment
            │     rke ┴ Bool: true
          w ┼ nothing
         mu ┼ nothing
-       alg ┼ ThirdLowerMoment()
+    moment ┼ ThirdLowerMoment()
         ve ┴ nothing
 
 julia> x = [0.02, -0.01, 0.03, -0.04, 0.01];
@@ -675,7 +677,7 @@ The two values differ in the divisor of the lower second moment alone, ``T - 1``
 # Related
 
   - [`RiskMeasureSettings`](@ref)
-  - [`HighOrderMomentMeasureAlgorithm`](@ref)
+  - [`AbstractHighOrderMomentMeasureAlgorithm`](@ref)
   - [`ThirdLowerMoment`](@ref)
   - [`FourthMoment`](@ref)
   - [`AbstractVarianceEstimator`](@ref)
@@ -684,7 +686,7 @@ The two values differ in the divisor of the lower second moment alone, ``T - 1``
   - [`moment_risk`](@ref)
   - [`LowOrderMoment`](@ref): the optimisation measure of the moments of order one and two.
 """
-@concrete struct HighOrderMoment <: HierarchicalRiskMeasure
+@concrete struct HighOrderMoment <: AbstractHierarchicalRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -700,13 +702,14 @@ The two values differ in the divisor of the lower second moment alone, ``T - 1``
     """
     $(field_dict[:malg])
     """
-    alg
+    moment
     """
-    Variance estimator of the second moment that divides the moment, or `nothing` for the moment as it is. The estimator reads the same deviations as `alg`: the deviations below the Moment Target for a lower moment, [`ThirdLowerMoment`](@ref) or a [`FourthMoment`](@ref) of a [`SemiMoment`](@ref), and all the deviations for a full moment. It reads them about zero, so its own `me` does not enter. A covariance estimator has no variance of one vector of returns, so the slot takes an [`AbstractVarianceEstimator`](@ref) alone.
+    Variance estimator of the second moment that divides the moment, or `nothing` for the moment as it is. The estimator reads the same deviations as `moment`: the deviations below the Moment Target for a lower moment, [`ThirdLowerMoment`](@ref) or a [`FourthMoment`](@ref) of a [`DownsideDeviation`](@ref), and all the deviations for a full moment. It reads them about zero, so its own `me` does not enter. A covariance estimator has no variance of one vector of returns, so the slot takes an [`AbstractVarianceEstimator`](@ref) alone.
     """
     ve
     function HighOrderMoment(settings::RiskMeasureSettings, w::Option{<:ObsWeights},
-                             mu::Option{<:MuSlot}, alg::HighOrderMomentMeasureAlgorithm,
+                             mu::Option{<:MuSlot},
+                             moment::AbstractHighOrderMomentMeasureAlgorithm,
                              ve::Option{<:AbstractVarianceEstimator})
         if isa(mu, VecNum)
             @argcheck(!isempty(mu), IsEmptyError("mu cannot be empty"))
@@ -715,17 +718,18 @@ The two values differ in the divisor of the lower second moment alone, ``T - 1``
             @argcheck(isfinite(mu), IsNonFiniteError("mu must be finite, got $mu"))
         end
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(w), typeof(mu), typeof(alg), typeof(ve)}(settings,
-                                                                                     w, mu,
-                                                                                     alg,
-                                                                                     ve)
+        return new{typeof(settings), typeof(w), typeof(mu), typeof(moment), typeof(ve)}(settings,
+                                                                                        w,
+                                                                                        mu,
+                                                                                        moment,
+                                                                                        ve)
     end
 end
 function HighOrderMoment(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                          w::Option{<:ObsWeights} = nothing, mu::Option{<:MuSlot} = nothing,
-                         alg::HighOrderMomentMeasureAlgorithm = ThirdLowerMoment(),
+                         moment::AbstractHighOrderMomentMeasureAlgorithm = ThirdLowerMoment(),
                          ve::Option{<:AbstractVarianceEstimator} = nothing)::HighOrderMoment
-    return HighOrderMoment(settings, w, mu, alg, factory(ve, w))
+    return HighOrderMoment(settings, w, mu, moment, factory(ve, w))
 end
 """
     const LoHiOrderMoment{T1, T2, T3, T4} = Union{LowOrderMoment{T1, T2, T3, T4},
@@ -733,7 +737,7 @@ end
 
 Groups [`LowOrderMoment`](@ref) and [`HighOrderMoment`](@ref) under the same four type parameters.
 
-The two measures have the same first four fields in the same order, `settings`, `w`, `mu` and `alg`. [`HighOrderMoment`](@ref) has a fifth field, `ve`, and the group leaves its parameter free. The two measures select the Moment Target and the deviations in the same way. So [`calc_moment_target`](@ref) dispatches on the second and the third parameter, the types of `w` and `mu`, once for both measures. [`calc_deviations_vec`](@ref) and [`supports_precomputed_returns`](@ref) also take the group.
+The two measures have the same first four fields in the same order, `settings`, `w`, `mu` and `moment`. [`HighOrderMoment`](@ref) has a fifth field, `ve`, and the group leaves its parameter free. The two measures select the Moment Target and the deviations in the same way. So [`calc_moment_target`](@ref) dispatches on the second and the third parameter, the types of `w` and `mu`, once for both measures. [`calc_deviations_vec`](@ref) and [`supports_precomputed_returns`](@ref) also take the group.
 
 # Related
 
@@ -755,7 +759,7 @@ The two measures are not [`@propagatable`](@ref), so they need these methods of 
 # Algorithm
 
  1. Index `r.w` with [`obs_weights_index`](@ref).
- 2. Cut `r.alg` with [`obs_weights_view`](@ref), and `r.ve` for a [`HighOrderMoment`](@ref).
+ 2. Cut `r.moment` with [`obs_weights_view`](@ref), and `r.ve` for a [`HighOrderMoment`](@ref).
  3. Rebuild the measure with [`rebuild_struct`](@ref), which calls its keyword constructor. `settings` and `mu` keep their values.
 
 # Arguments
@@ -780,12 +784,12 @@ The two measures are not [`@propagatable`](@ref), so they need these methods of 
 function obs_weights_view(r::LowOrderMoment, i)::LowOrderMoment
     return rebuild_struct(r,
                           (; w = obs_weights_index(r.w, i),
-                           alg = obs_weights_view(r.alg, i)))
+                           moment = obs_weights_view(r.moment, i)))
 end
 function obs_weights_view(r::HighOrderMoment, i)::HighOrderMoment
     return rebuild_struct(r,
                           (; w = obs_weights_index(r.w, i),
-                           alg = obs_weights_view(r.alg, i),
+                           moment = obs_weights_view(r.moment, i),
                            ve = obs_weights_view(r.ve, i)))
 end
 """
@@ -1035,23 +1039,23 @@ end
 
 Reduce the moment deviations `val` of a moment risk measure to its risk value.
 
-`val` is the output of [`calc_deviations_vec`](@ref). Both forms of the functor call this function, so the value of `r(w, X, fees)` and of `r(x)` comes from one definition. Dispatch on `r.alg` selects the reduction, and the docstring of each algorithm states its closed form. The methods for a full [`FourthMoment`](@ref) overwrite `val` in place.
+`val` is the output of [`calc_deviations_vec`](@ref). Both forms of the functor call this function, so the value of `r(w, X, fees)` and of `r(x)` comes from one definition. Dispatch on `r.moment` selects the reduction, and the docstring of each algorithm states its closed form. The methods for a full [`FourthMoment`](@ref) overwrite `val` in place.
 
 # Algorithm
 
 The steps for [`LowOrderMoment`](@ref) and [`HighOrderMoment`](@ref):
 
- 1. For a lower moment, replace `val` with `min.(val, 0)`. [`FirstLowerMoment`](@ref), [`ThirdLowerMoment`](@ref) and a [`SemiMoment`](@ref) are lower moments.
- 2. For [`SecondMoment`](@ref), return `Statistics.var(r.alg.ve, val; mean = 0)`, or `Statistics.std` under [`SOCRiskExpression`](@ref). Stop.
+ 1. For a lower moment, replace `val` with `min.(val, 0)`. [`FirstLowerMoment`](@ref), [`ThirdLowerMoment`](@ref) and a [`DownsideDeviation`](@ref) are lower moments.
+ 2. For [`SecondMoment`](@ref), return `Statistics.var(r.moment.ve, val; mean = 0)`, or `Statistics.std` under [`SOCRiskExpression`](@ref). Stop.
  3. For a [`HighOrderMoment`](@ref) whose `ve` is a variance estimator, compute `sigma = Statistics.var(r.ve, val; mean = 0)` before the power.
  4. Raise each entry of `val` to the power of the moment: `abs` for [`MeanAbsoluteDeviation`](@ref), the cube or the fourth power for a high-order moment.
  5. Take the mean of `val`, weighted by `r.w` when it is not `nothing`, giving `res`.
  6. Negate `res` for [`FirstLowerMoment`](@ref) and [`ThirdLowerMoment`](@ref), so that a larger value is more risk.
- 7. For a [`HighOrderMoment`](@ref) whose `ve` is a variance estimator, divide `res` by `sigma^(n / 2)`, with `n` the order of `r.alg`.
+ 7. For a [`HighOrderMoment`](@ref) whose `ve` is a variance estimator, divide `res` by `sigma^(n / 2)`, with `n` the order of `r.moment`.
 
 [`EvenMoment`](@ref) takes the place of steps 4 and 5. It computes the norm of order `2p` of `val`, each entry scaled by `w_t^(1 / 2p)` when `r.w` is not `nothing`, and returns its square divided by `T^(1 / p)`, with `T` the effective sample size.
 
-[`MedianAbsoluteDeviation`](@ref) returns the median of `abs.(val)`, weighted by `r.w` when it is not `nothing`, and divides it by ``\\Phi^{-1}(3/4)`` when `r.flag` is `true`. [`ThirdCentralMoment`](@ref) returns the mean of `val .^ 3`, weighted by `r.w` when it is not `nothing`. When `r.ve` is a variance estimator, it divides that mean by the cube of `Statistics.std(r.ve, val; mean = 0)`.
+[`MedianAbsoluteDeviation`](@ref) returns the median of `abs.(val)`, weighted by `r.w` when it is not `nothing`, and divides it by ``\\Phi^{-1}(3/4)`` when `r.normalise` is `true`. [`ThirdCentralMoment`](@ref) returns the mean of `val .^ 3`, weighted by `r.w` when it is not `nothing`. When `r.ve` is a variance estimator, it divides that mean by the cube of `Statistics.std(r.ve, val; mean = 0)`.
 
 # Related
 
@@ -1071,51 +1075,51 @@ function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeigh
     return isnothing(r.w) ? Statistics.mean(val) : Statistics.mean(val, r.w)
 end
 function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
-                                       <:SecondMoment{<:Any, <:FullMoment,
+                                       <:SecondMoment{<:Any, <:FullDeviation,
                                                       <:SOCRiskExpression}}, val::VecNum)
-    return Statistics.std(r.alg.ve, val; mean = zero(eltype(val)))
+    return Statistics.std(r.moment.ve, val; mean = zero(eltype(val)))
 end
 function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
-                                       <:SecondMoment{<:Any, <:FullMoment,
+                                       <:SecondMoment{<:Any, <:FullDeviation,
                                                       <:QuadSecondMomentFormulations}},
                      val::VecNum)
-    return Statistics.var(r.alg.ve, val; mean = zero(eltype(val)))
+    return Statistics.var(r.moment.ve, val; mean = zero(eltype(val)))
 end
 function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
-                                       <:SecondMoment{<:Any, <:SemiMoment,
+                                       <:SecondMoment{<:Any, <:DownsideDeviation,
                                                       <:SOCRiskExpression}}, val::VecNum)
     val = min.(val, zero(eltype(val)))
-    return Statistics.std(r.alg.ve, val; mean = zero(eltype(val)))
+    return Statistics.std(r.moment.ve, val; mean = zero(eltype(val)))
 end
 function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
-                                       <:SecondMoment{<:Any, <:SemiMoment,
+                                       <:SecondMoment{<:Any, <:DownsideDeviation,
                                                       <:QuadSecondMomentFormulations}},
                      val::VecNum)
     val = min.(val, zero(eltype(val)))
-    return Statistics.var(r.alg.ve, val; mean = zero(eltype(val)))
+    return Statistics.var(r.moment.ve, val; mean = zero(eltype(val)))
 end
 function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
-                                       <:EvenMoment{<:Any, <:Any, <:FullMoment}},
+                                       <:EvenMoment{<:Any, <:Any, <:FullDeviation}},
                      val::VecNum)
-    Td = even_moment_divisor(r.w, length(val), r.alg.ddof)
+    Td = even_moment_divisor(r.w, length(val), r.moment.ddof)
     val = if isnothing(r.w)
-        LinearAlgebra.norm(val, 2 * r.alg.p)
+        LinearAlgebra.norm(val, 2 * r.moment.p)
     else
-        LinearAlgebra.norm(val .* (r.w .^ inv(2 * r.alg.p)), 2 * r.alg.p)
+        LinearAlgebra.norm(val .* (r.w .^ inv(2 * r.moment.p)), 2 * r.moment.p)
     end
-    return val^2 / Td^inv(r.alg.p)
+    return val^2 / Td^inv(r.moment.p)
 end
 function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
-                                       <:EvenMoment{<:Any, <:Any, <:SemiMoment}},
+                                       <:EvenMoment{<:Any, <:Any, <:DownsideDeviation}},
                      val::VecNum)
-    Td = even_moment_divisor(r.w, length(val), r.alg.ddof)
+    Td = even_moment_divisor(r.w, length(val), r.moment.ddof)
     val = min.(val, zero(eltype(val)))
     val = if isnothing(r.w)
-        LinearAlgebra.norm(val, 2 * r.alg.p)
+        LinearAlgebra.norm(val, 2 * r.moment.p)
     else
-        LinearAlgebra.norm(val .* (r.w .^ inv(2 * r.alg.p)), 2 * r.alg.p)
+        LinearAlgebra.norm(val .* (r.w .^ inv(2 * r.moment.p)), 2 * r.moment.p)
     end
-    return val^2 / Td^inv(r.alg.p)
+    return val^2 / Td^inv(r.moment.p)
 end
 function moment_risk(r::HighOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
                                         <:ThirdLowerMoment, Nothing}, val::VecNum)
@@ -1133,18 +1137,20 @@ function moment_risk(r::HighOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeig
     return res / (sigma * sqrt(sigma))
 end
 function moment_risk(r::HighOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
-                                        <:FourthMoment{<:FullMoment}, Nothing}, val::VecNum)
+                                        <:FourthMoment{<:FullDeviation}, Nothing},
+                     val::VecNum)
     val .= val .^ 4
     return isnothing(r.w) ? Statistics.mean(val) : Statistics.mean(val, r.w)
 end
 function moment_risk(r::HighOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
-                                        <:FourthMoment{<:SemiMoment}, Nothing}, val::VecNum)
+                                        <:FourthMoment{<:DownsideDeviation}, Nothing},
+                     val::VecNum)
     val = min.(val, zero(eltype(val)))
     val .= val .^ 4
     return isnothing(r.w) ? Statistics.mean(val) : Statistics.mean(val, r.w)
 end
 function moment_risk(r::HighOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
-                                        <:FourthMoment{<:FullMoment},
+                                        <:FourthMoment{<:FullDeviation},
                                         <:AbstractVarianceEstimator}, val::VecNum)
     sigma = Statistics.var(r.ve, val; mean = zero(eltype(val)))
     val .= val .^ 4
@@ -1152,7 +1158,7 @@ function moment_risk(r::HighOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeig
     return res / sigma^2
 end
 function moment_risk(r::HighOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
-                                        <:FourthMoment{<:SemiMoment},
+                                        <:FourthMoment{<:DownsideDeviation},
                                         <:AbstractVarianceEstimator}, val::VecNum)
     val = min.(val, zero(eltype(val)))
     sigma = Statistics.var(r.ve, val; mean = zero(eltype(val)))
@@ -1173,8 +1179,8 @@ A measure whose `mu` is `nothing` takes `pr.mu`, so after this method its Moment
  1. Resolve a **Deferred Quantity** in `mu` with [`resolve_deferred_quantities`](@ref), giving `r`.
  2. Select `w`, the weights of `r` or else `pr.w`, with [`nothing_scalar_array_selector`](@ref).
  3. Select `mu`, the target of `r` or else `pr.mu`, with [`nothing_scalar_array_selector`](@ref).
- 4. Pass `w` to `r.alg` with [`factory`](@ref), giving `alg`.
- 5. Build a new `LowOrderMoment` from `r.settings`, `w`, `mu` and `alg`.
+ 4. Pass `w` to `r.moment` with [`factory`](@ref), giving `moment`.
+ 5. Build a new `LowOrderMoment` from `r.settings`, `w`, `mu` and `moment`.
 
 # Related
 
@@ -1187,8 +1193,8 @@ function factory(r::LowOrderMoment, pr::AbstractPriorResult, args...; kwargs...)
     r = resolve_deferred_quantities(r, pr)
     w = nothing_scalar_array_selector(r.w, pr.w)
     mu = nothing_scalar_array_selector(r.mu, pr.mu)
-    alg = factory(r.alg, w)
-    return LowOrderMoment(; settings = r.settings, alg = alg, w = w, mu = mu)
+    alg = factory(r.formulation, w)
+    return LowOrderMoment(; settings = r.settings, moment = alg, w = w, mu = mu)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1211,7 +1217,7 @@ function resolve_deferred_quantities(r::LowOrderMoment{<:Any, <:Any, <:DeferredQ
                                      pr::AbstractPriorResult, ::Any = nothing)
     return rebuild_with_slots(r, (; mu = resolve_slot(r.mu, :mu, pr)))
 end
-# Deferrable slots — see `deferred_slots`. `alg` holds a variance estimator by design, not a
+# Deferrable slots — see `deferred_slots`. `moment` holds a variance estimator by design, not a
 # Deferred Quantity, so it is not declared here.
 deferred_slots(r::LowOrderMoment) = (; mu = r.mu)
 """
@@ -1219,7 +1225,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return a [`LowOrderMoment`](@ref) restricted to the assets `i`.
 
-The method slices a per-asset `mu` to the assets `i` with [`nothing_scalar_array_view`](@ref). A number and `nothing` pass through unchanged, and so does a **Deferred Quantity**, which resolves on the subset. `w` weighs observations, not assets, so it passes through unchanged, and so do `settings` and `alg`.
+The method slices a per-asset `mu` to the assets `i` with [`nothing_scalar_array_view`](@ref). A number and `nothing` pass through unchanged, and so does a **Deferred Quantity**, which resolves on the subset. `w` weighs observations, not assets, so it passes through unchanged, and so do `settings` and `moment`.
 
 # Related
 
@@ -1243,7 +1249,7 @@ A measure whose `mu` is `nothing` takes `pr.mu`, so after this method its Moment
  1. Resolve a **Deferred Quantity** in `mu` with [`resolve_deferred_quantities`](@ref), giving `r`.
  2. Select `w`, the weights of `r` or else `pr.w`, with [`nothing_scalar_array_selector`](@ref).
  3. Select `mu`, the target of `r` or else `pr.mu`, with [`nothing_scalar_array_selector`](@ref).
- 4. Rebuild `r` with `w` and `mu`, with [`rebuild_struct`](@ref). It calls the keyword constructor, which passes `w` to `ve` with [`factory`](@ref). `r.settings`, `r.alg` and `r.ve` do not change.
+ 4. Rebuild `r` with `w` and `mu`, with [`rebuild_struct`](@ref). It calls the keyword constructor, which passes `w` to `ve` with [`factory`](@ref). `r.settings`, `r.moment` and `r.ve` do not change.
 
 # Related
 
@@ -1287,7 +1293,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return a [`HighOrderMoment`](@ref) restricted to the assets `i`.
 
-The method slices a per-asset `mu` to the assets `i` with [`nothing_scalar_array_view`](@ref). A number and `nothing` pass through unchanged, and so does a **Deferred Quantity**, which resolves on the subset. `w` weighs observations, not assets, so it passes through unchanged, and so do `settings`, `alg` and `ve`.
+The method slices a per-asset `mu` to the assets `i` with [`nothing_scalar_array_view`](@ref). A number and `nothing` pass through unchanged, and so does a **Deferred Quantity**, which resolves on the subset. `w` weighs observations, not assets, so it passes through unchanged, and so do `settings`, `moment` and `ve`.
 
 # Related
 

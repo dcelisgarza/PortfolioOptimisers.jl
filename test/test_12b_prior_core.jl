@@ -265,7 +265,7 @@ end
     bad = MyWrongPosdefMatrixProcessing1765()
     views = LinearConstraintEstimator(; val = ["MTUM == 0.0001", "QUAL - USMV == -0.0003"])
     fblp(; kwargs...) = FactorBlackLittermanPrior(; sets = xfsets, views = views, kwargs...)
-    kte(mp) = Cokurtosis(; alg = FullMoment(), mp = mp)
+    kte(mp) = Cokurtosis(; deviation = FullDeviation(), mp = mp)
     @testset "The verb, its fallback and its check" begin
         @test Base.ispublic(PortfolioOptimisers, :matrix_processing_posdef)
         @test !Base.isexported(PortfolioOptimisers, :matrix_processing_posdef)
@@ -310,19 +310,19 @@ end
 end
 
 # Issue #1776. A high order factor prior reads the processor and the expected returns estimator
-# of its `kte` and `ske` through verbs, because the interfaces of `CokurtosisEstimator` and
-# `CoskewnessEstimator` state no field `mp` or `me`. The two `My*1776` types state no verb, as
+# of its `kte` and `ske` through verbs, because the interfaces of `AbstractCokurtosisEstimator` and
+# `AbstractCoskewnessEstimator` state no field `mp` or `me`. The two `My*1776` types state no verb, as
 # the docstring types do, and the two `MyFull*1776` types state the default verbs.
-struct MyCokurtosis1776 <: PortfolioOptimisers.CokurtosisEstimator end
+struct MyCokurtosis1776 <: PortfolioOptimisers.AbstractCokurtosisEstimator end
 function PortfolioOptimisers.cokurtosis(::MyCokurtosis1776, X::PortfolioOptimisers.MatNum;
                                         kwargs...)
-    kte = Cokurtosis(; alg = FullMoment(), mp = MatrixProcessing(; pdm = nothing))
+    kte = Cokurtosis(; deviation = FullDeviation(), mp = MatrixProcessing(; pdm = nothing))
     return cokurtosis(kte, X; kwargs...)
 end
-struct MyFullCokurtosis1776 <: PortfolioOptimisers.CokurtosisEstimator end
+struct MyFullCokurtosis1776 <: PortfolioOptimisers.AbstractCokurtosisEstimator end
 function PortfolioOptimisers.cokurtosis(::MyFullCokurtosis1776,
                                         X::PortfolioOptimisers.MatNum; kwargs...)
-    return cokurtosis(Cokurtosis(; alg = FullMoment()), X; kwargs...)
+    return cokurtosis(Cokurtosis(; deviation = FullDeviation()), X; kwargs...)
 end
 function PortfolioOptimisers.cokurtosis_processor(::MyFullCokurtosis1776)
     return MatrixProcessing()
@@ -330,15 +330,15 @@ end
 function PortfolioOptimisers.cokurtosis_expected_returns(::MyFullCokurtosis1776)
     return SimpleExpectedReturns()
 end
-struct MyCoskewness1776 <: PortfolioOptimisers.CoskewnessEstimator end
+struct MyCoskewness1776 <: PortfolioOptimisers.AbstractCoskewnessEstimator end
 function PortfolioOptimisers.coskewness(::MyCoskewness1776, X::PortfolioOptimisers.MatNum;
                                         kwargs...)
-    return coskewness(Coskewness(; alg = FullMoment()), X; kwargs...)
+    return coskewness(Coskewness(; deviation = FullDeviation()), X; kwargs...)
 end
-struct MyFullCoskewness1776 <: PortfolioOptimisers.CoskewnessEstimator end
+struct MyFullCoskewness1776 <: PortfolioOptimisers.AbstractCoskewnessEstimator end
 function PortfolioOptimisers.coskewness(::MyFullCoskewness1776,
                                         X::PortfolioOptimisers.MatNum; kwargs...)
-    return coskewness(Coskewness(; alg = FullMoment()), X; kwargs...)
+    return coskewness(Coskewness(; deviation = FullDeviation()), X; kwargs...)
 end
 function PortfolioOptimisers.coskewness_processor(::MyFullCoskewness1776)
     return MatrixProcessing()
@@ -349,7 +349,7 @@ end
 # Issue #1779. The fallback of `cokurtosis_processor` refuses a type with no method, so a type
 # that wants no processing states it. `MyBareCokurtosis1779` gives `nothing`, and
 # `MyBadCokurtosis1779` gives a value that is not a matrix processing estimator.
-struct MyBareCokurtosis1779 <: PortfolioOptimisers.CokurtosisEstimator end
+struct MyBareCokurtosis1779 <: PortfolioOptimisers.AbstractCokurtosisEstimator end
 function PortfolioOptimisers.cokurtosis(::MyBareCokurtosis1779,
                                         X::PortfolioOptimisers.MatNum; kwargs...)
     return cokurtosis(MyCokurtosis1776(), X; kwargs...)
@@ -357,7 +357,7 @@ end
 function PortfolioOptimisers.cokurtosis_processor(::MyBareCokurtosis1779)
     return nothing
 end
-struct MyBadCokurtosis1779 <: PortfolioOptimisers.CokurtosisEstimator end
+struct MyBadCokurtosis1779 <: PortfolioOptimisers.AbstractCokurtosisEstimator end
 function PortfolioOptimisers.cokurtosis_processor(::MyBadCokurtosis1779)
     return 1
 end
@@ -371,8 +371,8 @@ end
             @test Base.ispublic(PortfolioOptimisers, name)
             @test !Base.isexported(PortfolioOptimisers, name)
         end
-        k = Cokurtosis(; alg = FullMoment())
-        s = Coskewness(; alg = FullMoment())
+        k = Cokurtosis(; deviation = FullDeviation())
+        s = Coskewness(; deviation = FullDeviation())
         @test PO.cokurtosis_processor(k) === k.mp
         @test PO.cokurtosis_expected_returns(k) === k.me
         @test PO.coskewness_expected_returns(s) === s.me
@@ -408,7 +408,8 @@ end
         @test isnothing(PO.assert_cokurtosis_processor(MyBareCokurtosis1779()))
     end
     @testset "Under rsd = false the types with no verb but the processor fit" begin
-        kref = Cokurtosis(; alg = FullMoment(), mp = MatrixProcessing(; pdm = nothing))
+        kref = Cokurtosis(; deviation = FullDeviation(),
+                          mp = MatrixProcessing(; pdm = nothing))
         ref = prior(HighOrderFactorPriorEstimator(; kte = kref, rsd = false), rd)
         pr = prior(HighOrderFactorPriorEstimator(; kte = MyBareCokurtosis1779(), ske = sk,
                                                  rsd = false), rd)
@@ -425,8 +426,10 @@ end
     end
     @testset "The windowed estimators fit, where the prior read a field they do not hold" begin
         T = size(rd.F, 1)
-        wk = WindowedCokurtosis(; kte = Cokurtosis(; alg = FullMoment()), window = T)
-        ws = WindowedCoskewness(; ske = Coskewness(; alg = FullMoment()), window = T)
+        wk = WindowedCokurtosis(; kte = Cokurtosis(; deviation = FullDeviation()),
+                                window = T)
+        ws = WindowedCoskewness(; ske = Coskewness(; deviation = FullDeviation()),
+                                window = T)
         pr = prior(HighOrderFactorPriorEstimator(; kte = wk, ske = ws), rd)
         ref = prior(HighOrderFactorPriorEstimator(), rd)
         @test isapprox(pr.kt, ref.kt)
@@ -487,17 +490,19 @@ end
     @test isapprox(pr.X, rd.X)
     @test isapprox(pr.mu, vec(mean(SimpleExpectedReturns(), rd.X)))
     @test isapprox(pr.sigma, cov(PortfolioOptimisersCovariance(), rd.X))
-    @test isapprox(pr.kt, cokurtosis(Cokurtosis(; alg = FullMoment()), rd.X))
-    @test all(isapprox.((pr.sk, pr.V), coskewness(Coskewness(; alg = FullMoment()), rd.X)))
+    @test isapprox(pr.kt, cokurtosis(Cokurtosis(; deviation = FullDeviation()), rd.X))
+    @test all(isapprox.((pr.sk, pr.V),
+                        coskewness(Coskewness(; deviation = FullDeviation()), rd.X)))
 
-    pe = HighOrderPriorEstimator(; kte = Cokurtosis(; alg = SemiMoment()),
-                                 ske = Coskewness(; alg = SemiMoment()))
+    pe = HighOrderPriorEstimator(; kte = Cokurtosis(; deviation = DownsideDeviation()),
+                                 ske = Coskewness(; deviation = DownsideDeviation()))
     pr = prior(pe, transpose(rd.X); dims = 2)
     @test isapprox(pr.X, rd.X)
     @test isapprox(pr.mu, vec(mean(SimpleExpectedReturns(), rd.X)))
     @test isapprox(pr.sigma, cov(PortfolioOptimisersCovariance(), rd.X))
-    @test isapprox(pr.kt, cokurtosis(Cokurtosis(; alg = SemiMoment()), rd.X))
-    @test all(isapprox.((pr.sk, pr.V), coskewness(Coskewness(; alg = SemiMoment()), rd.X)))
+    @test isapprox(pr.kt, cokurtosis(Cokurtosis(; deviation = DownsideDeviation()), rd.X))
+    @test all(isapprox.((pr.sk, pr.V),
+                        coskewness(Coskewness(; deviation = DownsideDeviation()), rd.X)))
 
     pe1 = FactorPrior(; re = DimensionReductionRegression(;), rsd = true)
     pr1 = prior(pe1, rd)
@@ -510,9 +515,9 @@ end
     @test pr1.X == pr2.X
     @test pr1.mu == pr2.mu
     @test pr1.sigma == pr2.sigma
-    @test isapprox(pr2.kt, cokurtosis(Cokurtosis(; alg = FullMoment()), rd.X))
+    @test isapprox(pr2.kt, cokurtosis(Cokurtosis(; deviation = FullDeviation()), rd.X))
     @test all(isapprox.((pr2.sk, pr2.V),
-                        coskewness(Coskewness(; alg = FullMoment()), rd.X)))
+                        coskewness(Coskewness(; deviation = FullDeviation()), rd.X)))
 
     # Error messages name the caller's domain quantity, not the bare field symbol.
     lopr = prior(EmpiricalPrior(), rd)
@@ -525,32 +530,32 @@ end
     @test occursin("cokurtosis", kt_err.msg)
     @test occursin("`kt`", kt_err.msg)
 
-    # The factor low order prior is reachable as `fpr.pr` and as `pr.fpr`, and the two must
+    # The factor low order prior is reachable as `f_pr.pr` and as `pr.f_pr`, and the two must
     # be the same object. Nesting the co-moments over a prior with no factor block at all.
     no_block_err = try
-        HighOrderPrior(; pr = lopr, fpr = HighOrderPrior(; pr = lopr))
+        HighOrderPrior(; pr = lopr, f_pr = HighOrderPrior(; pr = lopr))
     catch e
         e
     end
     @test no_block_err isa PortfolioOptimisers.IsNothingError
-    @test occursin("pr.fpr === nothing", no_block_err.msg)
+    @test occursin("pr.f_pr === nothing", no_block_err.msg)
     @test occursin("FactorPrior", no_block_err.msg)
 
-    # Nesting a block whose inner prior is a *different* distribution from `pr.fpr`.
+    # Nesting a block whose inner prior is a *different* distribution from `pr.f_pr`.
     mismatch_err = try
-        HighOrderPrior(; pr = pr1, fpr = HighOrderPrior(; pr = lopr))
+        HighOrderPrior(; pr = pr1, f_pr = HighOrderPrior(; pr = lopr))
     catch e
         e
     end
     @test mismatch_err isa PortfolioOptimisers.ConflictingArgumentError
-    @test occursin("`fpr.pr`", mismatch_err.msg)
-    @test occursin("`pr.fpr`", mismatch_err.msg)
+    @test occursin("`f_pr.pr`", mismatch_err.msg)
+    @test occursin("`pr.f_pr`", mismatch_err.msg)
 
     # The consistent nesting is accepted, and a low order factor block with no factor
     # co-moments over it stays ordinary.
-    @test HighOrderPrior(; pr = pr1, fpr = HighOrderPrior(; pr = pr1.fpr)).fpr.pr ===
-          pr1.fpr
-    @test isnothing(HighOrderPrior(; pr = pr1).fpr)
+    @test HighOrderPrior(; pr = pr1, f_pr = HighOrderPrior(; pr = pr1.f_pr)).f_pr.pr ===
+          pr1.f_pr
+    @test isnothing(HighOrderPrior(; pr = pr1).f_pr)
 end
 
 @testset "High Order Factor Prior" begin
@@ -579,26 +584,26 @@ end
 
     # The flat `f_*` names are virtual reads of the nested block, and the nested block's own
     # prior is the low order carrier's factor block — the enforced invariant, on a real fit.
-    @test pr.fpr isa HighOrderPrior
-    @test pr.fpr.pr === pr.pr.fpr
-    @test pr.f_kt === pr.fpr.kt
-    @test pr.f_sk === pr.fpr.sk
-    @test pr.f_V === pr.fpr.V
-    @test pr.f_D2 === pr.fpr.D2
-    @test pr.f_L2 === pr.fpr.L2
-    @test pr.f_S2 === pr.fpr.S2
-    @test pr.f_skmp === pr.fpr.skmp
-    # `fpr` names the high order block, but reading through it still reaches the factor
+    @test pr.f_pr isa HighOrderPrior
+    @test pr.f_pr.pr === pr.pr.f_pr
+    @test pr.f_kt === pr.f_pr.kt
+    @test pr.f_sk === pr.f_pr.sk
+    @test pr.f_V === pr.f_pr.V
+    @test pr.f_D2 === pr.f_pr.D2
+    @test pr.f_L2 === pr.f_pr.L2
+    @test pr.f_S2 === pr.f_pr.S2
+    @test pr.f_skmp === pr.f_pr.skmp
+    # `f_pr` names the high order block, but reading through it still reaches the factor
     # low order moments, because the nested carrier forwards to its own `pr`.
-    @test pr.fpr.mu === pr.f_mu
-    @test pr.fpr.sigma === pr.f_sigma
+    @test pr.f_pr.mu === pr.f_mu
+    @test pr.f_pr.sigma === pr.f_sigma
     # An asset view forwards the factor block whole, so the invariant survives it.
     v = PortfolioOptimisers.port_opt_view(pr, [1, 3, 5])
-    @test v.fpr === pr.fpr
-    @test v.fpr.pr === v.pr.fpr
+    @test v.f_pr === pr.f_pr
+    @test v.f_pr.pr === v.pr.f_pr
     # No factor block: every flat read is `nothing`, exactly as the fields were.
     hopr = prior(HighOrderPriorEstimator(), rd)
-    @test isnothing(hopr.fpr)
+    @test isnothing(hopr.f_pr)
     @test all(isnothing,
               (hopr.f_kt, hopr.f_sk, hopr.f_V, hopr.f_D2, hopr.f_L2, hopr.f_S2,
                hopr.f_skmp))
@@ -749,7 +754,7 @@ end
     # The consistency identity of ADR 0046 is a property of the update, not of the lookup:
     # it must survive the migration exactly.
     pr = prior(BayesianBlackLittermanPrior(; sets = xfsets, views = f_views), rd)
-    @test isapprox(pr.mu, pr.rr.M * pr.fpr.mu + pr.rr.b)
+    @test isapprox(pr.mu, pr.rr.M * pr.f_pr.mu + pr.rr.b)
 end
 
 @testset "Factor Black Litterman" begin
@@ -1051,8 +1056,8 @@ end
     # Had `sets` been sliced blindly the factor entries would have been cut to `i` too, and
     # the factor views would have resolved against a truncated axis. They do not: the factor
     # half of the posterior is the one the unsliced factor universe produces.
-    @test prior(pev, rdv).fpr.mu == prior(peh, rdv).fpr.mu
-    @test length(prior(pev, rdv).fpr.mu) == length(rd.nf)
+    @test prior(pev, rdv).f_pr.mu == prior(peh, rdv).f_pr.mu
+    @test length(prior(pev, rdv).f_pr.mu) == length(rd.nf)
 end
 
 @testset "LogEntropyPooling" begin
@@ -1093,14 +1098,14 @@ end
     pr = prior(EntropyPoolingPrior(;
                                    pe = FactorPrior(;
                                                     re = DimensionReductionRegression(;
-                                                                                      retgt = GeneralisedLinearModel())),
+                                                                                      target = GeneralisedLinearModel())),
                                    sets = sets, opt = opt, mu_views = mu_views), rd)
     @test isapprox(pr.mu[1], 0.002, rtol = 5e-4)
     @test isapprox(pr.w,
                    prior(EntropyPoolingPrior(;
                                              pe = FactorPrior(;
                                                               re = DimensionReductionRegression(;
-                                                                                                retgt = GeneralisedLinearModel())),
+                                                                                                target = GeneralisedLinearModel())),
                                              sets = sets, opt = jopt, mu_views = mu_views),
                          rd).w, rtol = 5e-5)
 
@@ -1111,7 +1116,7 @@ end
     # so the nested fit selects the unweighted sets, and the miss is the 5.0e-4 of the fit
     # with no `w` above.
     pr = prior(EntropyPoolingPrior(; w = StatsBase.pweights(range(iT, iT; length = T)),
-                                   alg = H0_EntropyPooling(),
+                                   stages = H0_EntropyPooling(),
                                    pe = FactorPrior(;
                                                     re = StepwiseRegression(; crit = :bic)),
                                    sets = sets, opt = opt, mu_views = mu_views), rd)
@@ -1120,24 +1125,24 @@ end
                    prior(EntropyPoolingPrior(;
                                              w = StatsBase.pweights(range(iT, iT;
                                                                           length = T)),
-                                             alg = H0_EntropyPooling(),
+                                             stages = H0_EntropyPooling(),
                                              pe = FactorPrior(;
                                                               re = StepwiseRegression(;
                                                                                       crit = :bic)),
                                              sets = sets, opt = jopt, mu_views = mu_views),
                          rd).w, rtol = 5e-5)
 
-    pr = prior(EntropyPoolingPrior(; alg = H0_EntropyPooling(),
+    pr = prior(EntropyPoolingPrior(; stages = H0_EntropyPooling(),
                                    pe = FactorPrior(;
                                                     re = DimensionReductionRegression(;
-                                                                                      retgt = GeneralisedLinearModel())),
+                                                                                      target = GeneralisedLinearModel())),
                                    sets = sets, opt = opt, mu_views = mu_views), rd)
     @test isapprox(pr.mu[1], 0.002, rtol = 5e-4)
     @test isapprox(pr.w,
-                   prior(EntropyPoolingPrior(; alg = H0_EntropyPooling(),
+                   prior(EntropyPoolingPrior(; stages = H0_EntropyPooling(),
                                              pe = FactorPrior(;
                                                               re = DimensionReductionRegression(;
-                                                                                                retgt = GeneralisedLinearModel())),
+                                                                                                target = GeneralisedLinearModel())),
                                              sets = sets, opt = jopt, mu_views = mu_views),
                          rd).w, rtol = 5e-5)
 
@@ -1234,7 +1239,7 @@ end
     sigma_views = LinearConstraintEstimator(; val = "AAPL == 0.0007")
     pr = prior(EntropyPoolingPrior(; sets = sets, sigma_views = sigma_views, opt = opt), rd)
     r = LowOrderMoment(; w = pr.w, mu = pr.mu[1],
-                       alg = SecondMoment(; ve = SimpleVariance(; w = pr.w)))
+                       moment = SecondMoment(; ve = SimpleVariance(; w = pr.w)))
     # The view pins the uncorrected second moment, and the variance reports the corrected
     # one, so it lands at the correction of the posterior weights above the target (#1687).
     @test isapprox(r([1], reshape(pr.X[:, 1], :, 1)), 0.0007 / (1 - sum(abs2, pr.w)),
@@ -1297,7 +1302,7 @@ end
 
     kt_views = LinearConstraintEstimator(; val = "AAPL == 7.5")
     pr = prior(EntropyPoolingPrior(; sets = sets, kt_views = kt_views, opt = opt), rd)
-    @test isapprox(HighOrderMoment(; w = pr.w, alg = FourthMoment(),
+    @test isapprox(HighOrderMoment(; w = pr.w, moment = FourthMoment(),
                                    ve = SimpleVariance(; w = pr.w))([1],
                                                                     reshape(pr.X[:, 1], :,
                                                                             1)), 7.5,
@@ -1320,7 +1325,7 @@ end
     # bind there, so the posterior stays at that prior.
     pk = prior(EntropyPoolingPrior(; sets = sets, mu_views = mu_views,
                                    sigma_views = sigma_views, opt = opt), rd)
-    kt = wi -> HighOrderMoment(; w = wi, alg = FourthMoment(),
+    kt = wi -> HighOrderMoment(; w = wi, moment = FourthMoment(),
                                ve = SimpleVariance(; me = nothing))([1],
                                                                     reshape(pr.X[:, 1], :,
                                                                             1))
@@ -1354,7 +1359,8 @@ end
                                              rho_views = rho_views), rd).w, rtol = 5e-2)
 
     pr = prior(HighOrderPriorEstimator(;
-                                       pe = EntropyPoolingPrior(; alg = H2_EntropyPooling(),
+                                       pe = EntropyPoolingPrior(;
+                                                                stages = H2_EntropyPooling(),
                                                                 sets = sets,
                                                                 mu_views = LinearConstraintEstimator(;
                                                                                                      val = ["AAPL<=0.92*prior(AAPL)",
@@ -1399,7 +1405,7 @@ end
     cvar_views = LinearConstraintEstimator(; val = ["AAPL == 0.053", "XOM==0.045"])
     pr = prior(HighOrderPriorEstimator(;
                                        pe = MeucciEntropyPoolingPrior(; sets = sets,
-                                                                      alg = H2_EntropyPooling(),
+                                                                      stages = H2_EntropyPooling(),
                                                                       opt = opt,
                                                                       cvar_views = ConditionalValueatRiskView(;
                                                                                                               views = cvar_views))),
@@ -1410,7 +1416,7 @@ end
                    prior(HighOrderPriorEstimator(;
                                                  pe = MeucciEntropyPoolingPrior(;
                                                                                 sets = sets,
-                                                                                alg = H1_EntropyPooling(),
+                                                                                stages = H1_EntropyPooling(),
                                                                                 cvar_views = ConditionalValueatRiskView(;
                                                                                                                         views = cvar_views))),
                          rd).w, rtol = 5e-3)
@@ -1426,7 +1432,8 @@ end
     kt_views = LinearConstraintEstimator(; val = "AAPL >= prior(AAPL)*0.3")
     sk_views = LinearConstraintEstimator(; val = "WMT == prior(WMT)*1.4")
     pr = prior(HighOrderPriorEstimator(;
-                                       pe = EntropyPoolingPrior(; alg = H0_EntropyPooling(),
+                                       pe = EntropyPoolingPrior(;
+                                                                stages = H0_EntropyPooling(),
                                                                 sets = sets,
                                                                 mu_views = mu_views,
                                                                 sigma_views = sigma_views,
@@ -1441,14 +1448,14 @@ end
     @test isapprox(pr.sigma[19, 19], 1.4 * pr0.sigma[19, 19], rtol = 5e-3)
     @test !isapprox(StatsBase.cov2cor(pr.sigma)[1, end], 0.35; rtol = 5e-4)
     @test pr0.sigma[13, 14] * 0.8 >= pr.sigma[13, 14]
-    @test HighOrderMoment(; w = pr.w, alg = FourthMoment(),
+    @test HighOrderMoment(; w = pr.w, moment = FourthMoment(),
                           ve = SimpleVariance(; w = pr.w))([1],
                                                            reshape(pr.X[:, 1], :, 1)) >=
-          HighOrderMoment(; alg = FourthMoment(), ve = SimpleVariance(; me = nothing))([1],
-                                                                                       reshape(pr.X[:,
-                                                                                                    1],
-                                                                                               :,
-                                                                                               1)) *
+          HighOrderMoment(; moment = FourthMoment(), ve = SimpleVariance(; me = nothing))([1],
+                                                                                          reshape(pr.X[:,
+                                                                                                       1],
+                                                                                                  :,
+                                                                                                  1)) *
           0.3
     @test !isapprox(ThirdCentralMoment(; w = pr.w, ve = SimpleVariance(; w = pr.w))([1],
                                                                                     reshape(pr.X[:,
@@ -1480,8 +1487,8 @@ end
                                           EntropyPoolingPrior(; sets = sets,
                                                               mu_views = LinearConstraintEstimator(;
                                                                                                    val = "AAPL == prior(AAPL)*2"))],
-                                   w = [0.5, 0.5], alg = LogarithmicOpinionPooling(),
-                                   p = 5), rd)
+                                   w = [0.5, 0.5], pool = LogarithmicOpinionPooling(),
+                                   pen = 5), rd)
     @test isapprox(pr.mu[1], 0.002511023272287914, rtol = 1e-6)
 
     # Regression: prior(OpinionPoolingPrior) must not mutate the stored weights `w`.
@@ -1527,7 +1534,7 @@ end
     op_b = EntropyPoolingPrior(; sets = sets,
                                mu_views = LinearConstraintEstimator(;
                                                                     val = "AAPL == prior(AAPL)*2"))
-    opp_p = OpinionPoolingPrior(; pes = [op_a, op_b], w = [0.5, 0.5], p = 5)
+    opp_p = OpinionPoolingPrior(; pes = [op_a, op_b], w = [0.5, 0.5], pen = 5)
     w_before = copy(opp_p.w)
     pr_p1 = prior(opp_p, rd)
     @test opp_p.w == w_before
@@ -1539,7 +1546,7 @@ end
     # Same defect, other face: the uniform-weight branch builds `ow` as an immutable
     # `range` whose entries sum to exactly one, so `.*=` could not write to it at all and
     # a penalty with no `w` threw `CanonicalIndexError` before reaching the pooling.
-    pr_unif_p = prior(OpinionPoolingPrior(; pes = [op_a, op_b], p = 5), rd)
+    pr_unif_p = prior(OpinionPoolingPrior(; pes = [op_a, op_b], pen = 5), rd)
     @test all(isfinite, pr_unif_p.mu)
     @test isapprox(sum(pr_unif_p.ow), 1)
     @test length(pr_unif_p.ow) == 2
@@ -1683,7 +1690,7 @@ end
     for alg in (LinearOpinionPooling(), LogarithmicOpinionPooling()),
         (w, p) in (([1.0, 0.0], nothing), ([1.0, 0.0], 0.5), ([0.7, 0.3], 1e6))
 
-        pr = prior(OpinionPoolingPrior(; pes = pes, w = w, p = p, alg = alg), rd)
+        pr = prior(OpinionPoolingPrior(; pes = pes, w = w, pen = p, pool = alg), rd)
         @test pr.ow == [1.0, 0.0]
         @test isapprox(pr.w, ref.w)
         @test isapprox(pr.mu, ref.mu)
@@ -1695,11 +1702,11 @@ end
     @test_throws PortfolioOptimisers.IsEmptyError OpinionPoolingPrior(;
                                                                       pes = EntropyPoolingPrior[])
     # `p` is bounded below by zero strictly: there is no `p = 0`.
-    @test_throws DomainError OpinionPoolingPrior(; pes = [ep], p = 0.0)
-    @test_throws DomainError OpinionPoolingPrior(; pes = [ep], p = -1.0)
+    @test_throws DomainError OpinionPoolingPrior(; pes = [ep], pen = 0.0)
+    @test_throws DomainError OpinionPoolingPrior(; pes = [ep], pen = -1.0)
     # An infinite penalty has no answer, because `Inf * 0` is `NaN`.
-    @test_throws DomainError OpinionPoolingPrior(; pes = [ep], p = Inf)
-    @test_throws DomainError OpinionPoolingPrior(; pes = [ep], p = NaN)
+    @test_throws DomainError OpinionPoolingPrior(; pes = [ep], pen = Inf)
+    @test_throws DomainError OpinionPoolingPrior(; pes = [ep], pen = NaN)
     @test_throws PortfolioOptimisers.IsEmptyError OpinionPoolingPrior(; pes = [ep],
                                                                       w = Float64[])
     @test_throws DimensionMismatch OpinionPoolingPrior(; pes = [ep, ep], w = [1.0])
@@ -1717,7 +1724,7 @@ end
     @test isa(OpinionPoolingPrior(; pes = [ep, ep], w = [0.3, 0.3]), OpinionPoolingPrior)
     # Every field but `cache` renders, as the docstring of `show_fields` lists them.
     @test PortfolioOptimisers.show_fields(OpinionPoolingPrior(; pes = [ep])) ==
-          (:pes, :pe1, :pe2, :p, :w, :alg, :ex, :x_src)
+          (:pes, :data_pe, :pe, :pen, :w, :pool, :ex, :x_src)
 end
 
 @testset "Factor block guard on wrapped priors" begin
@@ -1753,7 +1760,7 @@ end
 
     # The *other* way to arrive here — a wrapper that computed loadings and discarded them
     # — no longer exists: every wrapping estimator forwards `rr` and the factor block
-    # `fpr` (ADR 0046), so nesting order does not matter. `BlackLittermanPrior` over a
+    # `f_pr` (ADR 0046), so nesting order does not matter. `BlackLittermanPrior` over a
     # `FactorPrior` used to be the canonical case and now goes straight through.
     forwards_rr = BlackLittermanPrior(; pe = FactorPrior(), sets = sets,
                                       tau = 1 / size(rd.X, 1),
@@ -1774,21 +1781,21 @@ end
 @testset "The factor block is a nested prior result" begin
     pr = prior(FactorPrior(), rd)
 
-    # `fpr` is the factor-axis prior itself, not a copy of three of its fields: its `X` is
+    # `f_pr` is the factor-axis prior itself, not a copy of three of its fields: its `X` is
     # the factor returns matrix, over the same observations as the asset block.
-    @test pr.fpr isa LowOrderPrior
-    @test size(pr.fpr.X) == size(rd.F)
-    @test size(pr.fpr.X, 1) == size(pr.X, 1)
-    @test length(pr.fpr.mu) == size(pr.rr.M, 2)
+    @test pr.f_pr isa LowOrderPrior
+    @test size(pr.f_pr.X) == size(rd.F)
+    @test size(pr.f_pr.X, 1) == size(pr.X, 1)
+    @test length(pr.f_pr.mu) == size(pr.rr.M, 2)
 
     # The flat `f_*` names are virtual reads of it, so code written against the pre-nesting
     # shape is unaffected — and the three that did not exist before come with them.
-    @test pr.f_mu === pr.fpr.mu
-    @test pr.f_sigma === pr.fpr.sigma
-    @test pr.f_w === pr.fpr.w
-    @test pr.f_ens === pr.fpr.ens
-    @test pr.f_kld === pr.fpr.kld
-    @test pr.f_ow === pr.fpr.ow
+    @test pr.f_mu === pr.f_pr.mu
+    @test pr.f_sigma === pr.f_pr.sigma
+    @test pr.f_w === pr.f_pr.w
+    @test pr.f_ens === pr.f_pr.ens
+    @test pr.f_kld === pr.f_pr.kld
+    @test pr.f_ow === pr.f_pr.ow
     for sym in (:f_mu, :f_sigma, :f_w, :f_ens, :f_kld, :f_ow)
         @test sym in propertynames(pr)
         @test !hasfield(LowOrderPrior, sym)
@@ -1797,15 +1804,15 @@ end
     # With no factor block they read `nothing` rather than throwing — the behaviour the flat
     # fields had, and the reason these are `compute` with a lambda and not `alias`.
     bare = prior(EmpiricalPrior(), rd)
-    @test isnothing(bare.fpr)
+    @test isnothing(bare.f_pr)
     @test all(isnothing,
               (bare.f_mu, bare.f_sigma, bare.f_w, bare.f_ens, bare.f_kld, bare.f_ow))
 
-    # `rr` and `fpr` are one block: neither half is constructible alone.
+    # `rr` and `f_pr` are one block: neither half is constructible alone.
     @test_throws ArgumentError LowOrderPrior(; X = pr.X, mu = pr.mu, sigma = pr.sigma,
                                              rr = pr.rr)
     @test_throws ArgumentError LowOrderPrior(; X = pr.X, mu = pr.mu, sigma = pr.sigma,
-                                             fpr = pr.fpr)
+                                             f_pr = pr.f_pr)
     # The flag names in that message used to be inverted — a present `rr` reported
     # `isnothing(rr) = true`.
     block_err = try
@@ -1814,12 +1821,12 @@ end
         e
     end
     @test occursin("isnothing(rr) = false", block_err.msg)
-    @test occursin("isnothing(fpr) = true", block_err.msg)
+    @test occursin("isnothing(f_pr) = true", block_err.msg)
 
     # A view slices assets, so the factor block is forwarded whole: factors are not assets.
     i = [1, 3, 5]
     prv = PortfolioOptimisers.port_opt_view(pr, i)
-    @test prv.fpr === pr.fpr
+    @test prv.f_pr === pr.f_pr
     @test size(prv.rr.M, 1) == length(i)
 
     # Every wrapping estimator that reports a factor block reports it nested, and the flat
@@ -1834,10 +1841,10 @@ end
                                                                              val = ["MTUM == 0.0001"])),
                EntropyPoolingPrior(; pe = FactorPrior()))
         prf = prior(pe, rd)
-        @test prf.fpr isa LowOrderPrior
-        @test prf.f_mu === prf.fpr.mu
-        @test prf.f_sigma === prf.fpr.sigma
-        @test size(prf.fpr.X, 1) == size(prf.X, 1)
+        @test prf.f_pr isa LowOrderPrior
+        @test prf.f_mu === prf.f_pr.mu
+        @test prf.f_sigma === prf.f_pr.sigma
+        @test size(prf.f_pr.X, 1) == size(prf.X, 1)
     end
 
     # The one place `f_w`'s *value* changed: the pooling producers used to stamp their own
@@ -1852,7 +1859,7 @@ end
     @test !isnothing(pooled.rr)
     @test pooled.w isa StatsBase.AbstractWeights
     @test isnothing(pooled.f_w)
-    @test isnothing(pooled.fpr.w)
+    @test isnothing(pooled.f_pr.w)
 end
 
 # A prior that a caller defines, with no `x_src` field and no `returns_source` method.
@@ -2020,7 +2027,7 @@ struct MyPriorEstimator1697 <: PortfolioOptimisers.AbstractLowOrderPriorEstimato
                                                                          pe = FactorPrior()))
         @test !PortfolioOptimisers.refits_regression(OpinionPoolingPrior(;
                                                                          pes = [EntropyPoolingPrior()],
-                                                                         pe2 = FactorPrior()))
+                                                                         pe = FactorPrior()))
         # A prior that a caller defines states no source, and reads the raw returns.
         @test isnothing(PortfolioOptimisers.returns_source(MyPriorEstimator1697()))
     end
@@ -2038,9 +2045,9 @@ struct MyPriorEstimator1697 <: PortfolioOptimisers.AbstractLowOrderPriorEstimato
                                                               EntropyPoolingPrior(;
                                                                                   x_src = ExcessSource())])
         @test_throws ArgumentError OpinionPoolingPrior(; pes = [EntropyPoolingPrior()],
-                                                       pe1 = ex)
+                                                       data_pe = ex)
         @test_throws ArgumentError OpinionPoolingPrior(; pes = [EntropyPoolingPrior()],
-                                                       pe2 = ex)
+                                                       pe = ex)
         @test_throws ArgumentError PriorExpectedReturns(; pe = ex)
         err = try
             FactorPrior(; pe = ex)
@@ -2609,7 +2616,7 @@ end
     end
 
     # The nested factor block is fit on factors, so it has no original of its own.
-    @test isnothing(fp.fpr.o_X)
+    @test isnothing(fp.f_pr.o_X)
 
     # `HighOrderPrior` declares neither name and reads both through its `forward(pr)`
     # block, so one declaration covers both carriers.
@@ -2626,7 +2633,7 @@ end
     epp = prior(epe, X, F)
     @test epp.o_X === X
     @test epp.X !== X
-    opp = prior(OpinionPoolingPrior(; pes = [epe, epe], pe2 = FactorPrior()), X, F)
+    opp = prior(OpinionPoolingPrior(; pes = [epe, epe], pe = FactorPrior()), X, F)
     @test opp.o_X === X
     @test opp.X !== X
 
@@ -2645,7 +2652,7 @@ end
     #=
     Three guards, all O(1): no matrix is ever compared by value.
     =#
-    base = (mu = fp.mu, sigma = fp.sigma, rr = fp.rr, fpr = fp.fpr)
+    base = (mu = fp.mu, sigma = fp.sigma, rr = fp.rr, f_pr = fp.f_pr)
     # `o_X === X` says nothing, and would be a second encoding of "no reconstruction".
     @test_throws ArgumentError LowOrderPrior(; X = fp.X, o_X = fp.X, base...)
     #=
@@ -2701,8 +2708,8 @@ end
         @test pr1.mu == pr0.mu .+ rf
         # It is added to the asset mean, so the factor block never carries it.
         # `BlackLittermanPrior` here wraps no factor prior and reports no block.
-        if !isnothing(pr0.fpr)
-            @test pr1.fpr.mu == pr0.fpr.mu
+        if !isnothing(pr0.f_pr)
+            @test pr1.f_pr.mu == pr0.f_pr.mu
         end
     end
 
@@ -2716,7 +2723,7 @@ end
         pr0 = prior(pe0, rd)
         pr1 = prior(pe1, rd)
         @test pr1.mu == pr0.mu
-        @test pr1.fpr.mu == pr0.fpr.mu
+        @test pr1.f_pr.mu == pr0.f_pr.mu
     end
 
     # Isolation. The inner estimator applies its own rate; the outer neither undoes it nor
@@ -2753,7 +2760,7 @@ end
     pr0 = prior(ma(0.0), rd)
     pr1 = prior(ma(rf), rd)
     @test isapprox(pr1.mu, pr0.mu .+ rf)
-    @test isapprox(pr1.fpr.mu, pr0.fpr.mu .+ rf)
+    @test isapprox(pr1.f_pr.mu, pr0.f_pr.mu .+ rf)
 
     # The factor member updates the factors alone and then lifts, so the factor half gains
     # the rate whole and the assets receive it through the loadings: `mu(r) == mu(0) + r*s`
@@ -2764,12 +2771,12 @@ end
     fr1 = prior(mf(rf), rd)
     s = vec(sum(fr0.rr.M; dims = 2))
     @test isapprox(fr1.mu, fr0.mu .+ rf .* s)
-    @test isapprox(fr1.fpr.mu, fr0.fpr.mu .+ rf)
+    @test isapprox(fr1.f_pr.mu, fr0.f_pr.mu .+ rf)
     @test !isapprox(s, ones(length(s)))
     @test !isapprox(fr1.mu, fr0.mu .+ rf)
     # The carrier stays internally consistent across the axis crossing, and carries no `rf`
-    # term of its own any more: the rate is inside `fpr.mu`.
-    @test isapprox(fr1.mu, fr1.rr.M * fr1.fpr.mu + fr1.rr.b)
+    # term of its own any more: the rate is inside `f_pr.mu`.
+    @test isapprox(fr1.mu, fr1.rr.M * fr1.f_pr.mu + fr1.rr.b)
 end
 
 @testset "An absolute view feels the rate through the blend" begin
@@ -2969,13 +2976,13 @@ end
     =#
     pool = PortfolioOptimisers.prior_result_property_pool()
     @test pool ==
-          [:X, :o_X, :mu, :sigma, :chol, :w, :ens, :eoc, :kld, :ow, :rr, :fpr, :x_src,
+          [:X, :o_X, :mu, :sigma, :chol, :w, :ens, :eoc, :kld, :ow, :rr, :f_pr, :x_src,
            :ss_gaps, :pc, :pr, :kt, :D2, :L2, :S2, :sk, :V, :skmp]
     @test allunique(pool)
-    # `eoc` and `fpr` are fields of both carriers, so the concatenation is not already
+    # `eoc` and `f_pr` are fields of both carriers, so the concatenation is not already
     # unique.
-    @test :fpr in fieldnames(LowOrderPrior)
-    @test :fpr in fieldnames(HighOrderPrior)
+    @test :f_pr in fieldnames(LowOrderPrior)
+    @test :f_pr in fieldnames(HighOrderPrior)
     @test :eoc in fieldnames(LowOrderPrior)
     @test :eoc in fieldnames(HighOrderPrior)
     @test length(pool) ==
@@ -3105,7 +3112,7 @@ The correction is a subtraction, and it must undo what the factor lift added. Sw
     # The covariance the lift produced before it added the residual block: the projected
     # factor covariance, processed, and nothing else.
     function pre_block(pe, pr)
-        S = pr.rr.M * pr.fpr.sigma * transpose(pr.rr.M)
+        S = pr.rr.M * pr.f_pr.sigma * transpose(pr.rr.M)
         matrix_processing!(pe.mp, S, pr.X)
         return S
     end
@@ -3188,13 +3195,13 @@ missed the block by 7.5 % and 1.3 % on this data. Found after #1649.
     h2 = prior(HighOrderFactorPriorEstimator(; pe = e2), X, F)
     @test isapprox(h1.pr.sigma, h2.pr.sigma)
     @test h1.kt == h2.kt
-    # An opinion pool fits `pe2` under the pooled weights. The correction is the one built on
+    # An opinion pool fits `pe` under the pooled weights. The correction is the one built on
     # the covariance less the block that its loadings result records.
     ops = [EntropyPoolingPrior(; sets = sets,
                                mu_views = LinearConstraintEstimator(; val = "A3 == 0.001")),
            EntropyPoolingPrior(; sets = sets,
                                mu_views = LinearConstraintEstimator(; val = "A4 == -0.001"))]
-    op = OpinionPoolingPrior(; pes = ops, pe2 = FactorPrior())
+    op = OpinionPoolingPrior(; pes = ops, pe = FactorPrior())
     h = HighOrderFactorPriorEstimator(; pe = op)
     p_on = prior(h, X, F)
     p_off = prior(HighOrderFactorPriorEstimator(; pe = op, rsd = false), X, F)
@@ -3260,13 +3267,13 @@ end
     # stay over every observation, and `ens` states that count.
     for (c, u) in ((fbl(cap), fbl(EmpiricalPrior())), (abl(; a_pe = cap), abl()),
                    (abl(; f_pe = cap), abl()), (abl(; a_pe = cap, f_pe = cap), abl()))
-        @test size(c.X, 1) == size(c.fpr.X, 1) == 40
+        @test size(c.X, 1) == size(c.f_pr.X, 1) == 40
         @test c.X == u.X[21:end, :]
         @test c.o_X == X[21:end, :]
         @test c.mu == u.mu
         @test c.sigma == u.sigma
-        @test c.fpr.mu == u.fpr.mu
-        @test c.eoc == c.fpr.eoc == (60, 60)
+        @test c.f_pr.mu == u.f_pr.mu
+        @test c.eoc == c.f_pr.eoc == (60, 60)
     end
     # A nested prior that carries weights cannot be cut to fewer rows than it weighs. The
     # cap inside it gives weights on the same scenarios.
@@ -3275,7 +3282,7 @@ end
                                                                       val = "F2 == 0.002"))
     @test_throws DimensionMismatch abl(; a_pe = cap, f_pe = ep(EmpiricalPrior()))
     pr = abl(; a_pe = cap, f_pe = ep(cap))
-    @test size(pr.X, 1) == length(pr.fpr.w) == 40
+    @test size(pr.X, 1) == length(pr.f_pr.w) == 40
     # An entropy pooling prior around either one weighs the 40 scenarios.
     mv = LinearConstraintEstimator(; val = "A2 == 0.002")
     for pe in (FactorBlackLittermanPrior(; pe = cap, sets = xf, views = fv),
@@ -3283,14 +3290,14 @@ end
         pr = prior(EntropyPoolingPrior(; pe = pe, sets = sets, mu_views = mv), X, F)
         @test size(pr.X, 1) == length(pr.w) == 40
     end
-    # The pool refits `pe2` under weights over its own observations, so a capped `pe2` is
-    # refused by name, and the cap belongs in `pe1`.
+    # The pool refits `pe` under weights over its own observations, so a capped `pe` is
+    # refused by name, and the cap belongs in `data_pe`.
     op = [EntropyPoolingPrior(; sets = sets,
                               mu_views = LinearConstraintEstimator(; val = "A3 == 0.001"))]
-    pool = OpinionPoolingPrior(; pes = op, pe2 = cap)
-    msg = r"`pe2`, a EmpiricalPrior, answered on 40 observations and the pool has 60"
+    pool = OpinionPoolingPrior(; pes = op, pe = cap)
+    msg = r"`pe`, a EmpiricalPrior, answered on 40 observations and the pool has 60"
     @test_throws msg prior(pool, X)
-    pr = prior(OpinionPoolingPrior(; pes = op, pe1 = cap), X)
+    pr = prior(OpinionPoolingPrior(; pes = op, data_pe = cap), X)
     @test size(pr.X, 1) == length(pr.w) == 40
 end
 
@@ -3406,7 +3413,7 @@ Sweep ticket #534.
 
     # Neither: the nested factor carrier is dropped altogether.
     f_neither = prior(HighOrderFactorPriorEstimator(; kte = nothing, ske = nothing), rd)
-    @test isnothing(f_neither.fpr)
+    @test isnothing(f_neither.f_pr)
     @test all(isnothing, (f_neither.kt, f_neither.sk, f_neither.V))
     @test isapprox(f_neither.sigma, prior(FactorPrior(), rd).sigma)
 end
@@ -3474,10 +3481,10 @@ const BL536_fv = LinearConstraintEstimator(; val = ["F1 == 0.003", "F2 == -0.001
 const BL536_ablv = BlackLittermanViews(; P = [1.0 0 0 0 0; 0 0 1.0 -1.0 0],
                                        Q = [0.004, 0.001])
 const BL536_fblv = BlackLittermanViews(; P = [1.0 0 0; 0 1.0 0], Q = [0.003, -0.001])
-bl536_gap(pr) = maximum(abs.(pr.mu .- (pr.rr.M * pr.fpr.mu .+ pr.rr.b)))
+bl536_gap(pr) = maximum(abs.(pr.mu .- (pr.rr.M * pr.f_pr.mu .+ pr.rr.b)))
 
 #=
-The identity `mu == rr.M * fpr.mu + rr.b` over all four Black-Litterman members, and the two
+The identity `mu == rr.M * f_pr.mu + rr.b` over all four Black-Litterman members, and the two
 independent causes that open the augmented member's gap. Sweep ticket #536.
 =#
 @testset "The Black-Litterman family identity, and the two causes that break it" begin
@@ -3496,13 +3503,13 @@ independent causes that open the augmented member's gap. Sweep ticket #536.
     @test 1e-5 < bl536_gap(pra) < 1e-3
     # The vanilla member computes no posterior factor distribution, so the right-hand side of
     # the identity cannot be formed at all.
-    @test isnothing(prl.fpr)
+    @test isnothing(prl.f_pr)
     @test isnothing(prl.rr)
     # Over a factor prior it forwards the prior factor block, so the right-hand side exists
     # and the gap is open. The docstring quotes `1.7e-3`.
     prlf = prior(BlackLittermanPrior(; pe = FactorPrior(), sets = afs, views = av),
                  BL536_Xr, F)
-    @test !isnothing(prlf.fpr)
+    @test !isnothing(prlf.f_pr)
     @test 1e-3 < bl536_gap(prlf) < 1e-2
 
     # The intercept is no longer a cause, on either branch (#570). It goes into the prior
@@ -3544,12 +3551,12 @@ independent causes that open the augmented member's gap. Sweep ticket #536.
                                         rf = 0.03)
     prr = prior(ablr, BL536_Xe, F)
     s536 = vec(sum(prr.rr.M; dims = 2))
-    @test isapprox(prr.mu .- (prr.rr.M * prr.fpr.mu .+ prr.rr.b), 0.03 .* (1 .- s536);
+    @test isapprox(prr.mu .- (prr.rr.M * prr.f_pr.mu .+ prr.rr.b), 0.03 .* (1 .- s536);
                    atol = 1e-13)
     @test !isapprox(s536, ones(N))
     # With a residual the rate also goes through cause one, so the part of the gap that the
     # rate adds is not `rf * (1 - s)`. The docstring quotes a difference of `5.9e-4`.
-    gv(pr) = pr.mu .- (pr.rr.M * pr.fpr.mu .+ pr.rr.b)
+    gv(pr) = pr.mu .- (pr.rr.M * pr.f_pr.mu .+ pr.rr.b)
     prr_r = prior(ablr, BL536_Xr, F)
     prr_r0 = prior(AugmentedBlackLittermanPrior(; sets = afs, a_views = av, f_views = fv,
                                                 l = 2.0), BL536_Xr, F)
@@ -3604,7 +3611,7 @@ view matrix, and the one site that adds the rate. Sweep ticket #536.
 
     pr_in = prior(FactorPrior(; pe = EmpiricalPrior(; me = EquilibriumExpectedReturns())),
                   BL536_Xr, F)
-    f_mu, f_sigma = pr_in.fpr.mu, pr_in.fpr.sigma
+    f_mu, f_sigma = pr_in.f_pr.mu, pr_in.f_pr.sigma
     Sigma, Mm, bb = pr_in.sigma, pr_in.rr.M, pr_in.rr.b
     pk = PO.bl_preroll(fv, afs, nothing, f_sigma, nothing, T, Float64, false, :tfkey)
     P, Q, tau, Om = pk.P, pk.Q, pk.tau, pk.omega
@@ -3619,15 +3626,15 @@ view matrix, and the one site that adds the rate. Sweep ticket #536.
     mu_bbl = Sig_bbl * (Sigma \ Mm) * V * H * Pibar .+ bb
 
     pr = prior(BayesianBlackLittermanPrior(; sets = afs, views = fv), BL536_Xr, F)
-    @test isapprox(pr.fpr.mu, Pibar; atol = 1e-18)
-    @test isapprox(pr.fpr.sigma, inv(H); atol = 1e-20)
+    @test isapprox(pr.f_pr.mu, Pibar; atol = 1e-18)
+    @test isapprox(pr.f_pr.sigma, inv(H); atol = 1e-20)
     @test isapprox(pr.mu, mu_bbl; atol = 1e-16)
     @test isapprox(pr.sigma, Sig_bbl; atol = 1e-16)
     # `sigma_hat` is a precision, so the reported factor covariance is its inverse.
-    @test isapprox(pr.fpr.sigma * H, Matrix(1.0I, K, K); atol = 1e-12)
+    @test isapprox(pr.f_pr.sigma * H, Matrix(1.0I, K, K); atol = 1e-12)
     # Both blocks drop `chol`.
     @test isnothing(pr.chol)
-    @test isnothing(pr.fpr.chol)
+    @test isnothing(pr.f_pr.chol)
 
     # An asset-axis `P` is refused rather than answered with a wrong shape. The width is the
     # only thing that sees it, because a precomputed views object resolves no name.
@@ -3649,9 +3656,9 @@ view matrix, and the one site that adds the rate. Sweep ticket #536.
     nvpe = BayesianBlackLittermanPrior(; sets = afs, views = aname)
     nv = prior(nvpe, BL536_Xr, F)
     nvw = prior(nvpe.pe, BL536_Xr, F)
-    @test isapprox(nv.fpr.mu, nvw.fpr.mu)
-    @test isapprox(nv.fpr.sigma, nvw.fpr.sigma)
-    @test isapprox(nv.mu, nvw.rr.M * nvw.fpr.mu + nvw.rr.b)
+    @test isapprox(nv.f_pr.mu, nvw.f_pr.mu)
+    @test isapprox(nv.f_pr.sigma, nvw.f_pr.sigma)
+    @test isapprox(nv.mu, nvw.rr.M * nvw.f_pr.mu + nvw.rr.b)
     # The name is still a typo on this axis, and `strict` is still what refuses one — at the
     # name, where the cause is, rather than one layer down where only the symptom is left.
     @test_throws ArgumentError prior(nvpe, BL536_Xr, F; strict = true)
@@ -3661,9 +3668,9 @@ view matrix, and the one site that adds the rate. Sweep ticket #536.
     p3 = prior(BayesianBlackLittermanPrior(; sets = afs, views = fv, rf = 0.03), BL536_Xr,
                F)
     @test isapprox(p3.mu .- p0.mu, fill(0.03, N); atol = 1e-17)
-    @test p3.fpr.mu == p0.fpr.mu
+    @test p3.f_pr.mu == p0.f_pr.mu
     # The carrier is internally consistent on both rates.
-    @test isapprox(p3.mu, p3.rr.M * p3.fpr.mu .+ p3.rr.b .+ 0.03; atol = 1e-16)
+    @test isapprox(p3.mu, p3.rr.M * p3.f_pr.mu .+ p3.rr.b .+ 0.03; atol = 1e-16)
 end
 
 #=
@@ -3686,15 +3693,15 @@ lifted through the loadings. Sweep ticket #536.
     for (rsd, S) in ((true, Seps), (false, zeros(N, N)))
         pr = prior(FactorBlackLittermanPrior(; sets = afs, views = fv, rsd = rsd), BL536_Xr,
                    F)
-        @test pr.fpr.mu == fmu
-        @test pr.fpr.sigma == fsig
+        @test pr.f_pr.mu == fmu
+        @test pr.f_pr.sigma == fsig
         @test pr.mu == rr.M * fmu .+ rr.b
         @test isapprox(pr.sigma, rr.M * fsig * transpose(rr.M) + S; atol = 1e-15)
         # `factor_lift`'s Cholesky identity survives the Black-Litterman moments, and the
         # residual block reaches the factor and the covariance together.
         @test isapprox(transpose(pr.chol) * pr.chol, pr.sigma; atol = 1e-15)
         # The factor block drops `chol`.
-        @test isnothing(pr.fpr.chol)
+        @test isnothing(pr.f_pr.chol)
     end
     # The residual block is what separates the two branches.
     pt = prior(FactorBlackLittermanPrior(; sets = afs, views = fv, rsd = true), BL536_Xr, F)
@@ -3719,7 +3726,7 @@ lifted through the loadings. Sweep ticket #536.
         pr = prior(FactorBlackLittermanPrior(; sets = afs, views = fv, rf = rf), BL536_Xr,
                    F)
         @test pr.mu == base.mu
-        @test pr.fpr.mu == base.fpr.mu
+        @test pr.f_pr.mu == base.f_pr.mu
         prl = prior(FactorBlackLittermanPrior(; sets = afs, views = fv, rf = rf, l = 2.0),
                     BL536_Xr, F)
         @test isapprox((prl.mu .- base_l.mu) ./ rf, shift; atol = 1e-14)
@@ -3765,8 +3772,8 @@ Sweep ticket #536.
     # with an intercept makes the mean of `X` equal `M * fp.mu + b` (#570).
     @test pr.mu == pmu[1:N]
     @test isapprox(ap.mu, rr.M * fp.mu .+ rr.b; atol = 1e-17)
-    @test pr.fpr.mu == pmu[(N + 1):(N + K)]
-    @test pr.fpr.sigma == psig[(N + 1):(N + K), (N + 1):(N + K)]
+    @test pr.f_pr.mu == pmu[(N + 1):(N + K)]
+    @test pr.f_pr.sigma == psig[(N + 1):(N + K), (N + 1):(N + K)]
 
     # Four mandates. Each axis is needed only by the views that resolve names against it, so a
     # precomputed pair needs no universe at all and answers the same as one given a universe.
@@ -3800,14 +3807,14 @@ Sweep ticket #536.
                                                                       f_views = BL536_fblv),
                                          BL536_Xr, F)
 
-    # `w`, `ens`, `kld` and `ow` are the asset prior's, and `fpr.w` the factor prior's.
+    # `w`, `ens`, `kld` and `ow` are the asset prior's, and `f_pr.w` the factor prior's.
     @test pr.w === ap.w
     @test pr.ens === ap.ens
     @test pr.kld === ap.kld
     @test pr.ow === ap.ow
-    @test pr.fpr.w === fp.w
+    @test pr.f_pr.w === fp.w
     @test isnothing(pr.chol)
-    @test isnothing(pr.fpr.chol)
+    @test isnothing(pr.f_pr.chol)
     # Under the default `EmpiricalPrior` the five fields above are `nothing`, which passes for
     # any code. Two entropy pooling priors carry real and different weightings.
     aep = EntropyPoolingPrior(; sets = UniverseSets(; dict = Dict("nx" => afs.dict["nx"])),
@@ -3823,8 +3830,8 @@ Sweep ticket #536.
     @test prE.ens == apE.ens
     @test prE.kld == apE.kld
     @test prE.ow == apE.ow
-    @test prE.fpr.w == fpE.w
-    @test prE.fpr.w != prE.w
+    @test prE.f_pr.w == fpE.w
+    @test prE.f_pr.w != prE.w
 
     # The rate goes on the whole equilibrium stack, so both halves move by the same gain
     # applied to a vector of ones. Where `l` is `nothing` the two wrapped means are total
@@ -3840,11 +3847,11 @@ Sweep ticket #536.
         pf_ = prior(AugmentedBlackLittermanPrior(; sets = afs, a_views = av, f_views = fv,
                                                  rf = rf), BL536_Xr, F)
         @test pf_.mu == pr.mu
-        @test pf_.fpr.mu == pr.fpr.mu
+        @test pf_.f_pr.mu == pr.f_pr.mu
         pl_ = prior(AugmentedBlackLittermanPrior(; sets = afs, a_views = av, f_views = fv,
                                                  rf = rf, l = 2.0), BL536_Xr, F)
         @test isapprox((pl_.mu .- base_l.mu) ./ rf, shift[1:N]; atol = 1e-14)
-        @test isapprox((pl_.fpr.mu .- base_l.fpr.mu) ./ rf, shift[(N + 1):(N + K)];
+        @test isapprox((pl_.f_pr.mu .- base_l.f_pr.mu) ./ rf, shift[(N + 1):(N + K)];
                        atol = 1e-14)
     end
     # This estimator adds no residual block, so it declares none.
@@ -4004,7 +4011,7 @@ end
     lo = LowOrderPrior(; X = X, mu = [0.02, 0.03, 0.04],
                        sigma = [0.001 0.0 0.0; 0.0 0.001 0.0; 0.0 0.0 0.001],
                        ss_gaps = ss_gaps,
-                       pc = (; X = nothing, w = fill(0.25, 4), pe2 = nothing))
+                       pc = (; X = nothing, w = fill(0.25, 4), pe = nothing))
     v = PO.port_opt_view(lo, [1, 3])
     # The constructor stores the marks as a `BitVector`, and the view forwards that vector.
     @test lo.ss_gaps isa BitVector

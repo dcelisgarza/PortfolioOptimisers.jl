@@ -22,7 +22,7 @@
         kwargs...
     ) -> Plot
     plot_portfolio_cumulative_returns(
-        res::OptimisationResult,
+        res::AbstractOptimisationResult,
         pr::Pr_RR;
         fees::Option{<:Fees} = nothing,
         compound::Bool = false,
@@ -30,7 +30,7 @@
         kwargs...
     ) -> Plot
     plot_portfolio_cumulative_returns(
-        res::OptimisationResult;
+        res::AbstractOptimisationResult;
         fees::Option{<:Fees} = nothing,
         compound::Bool = false,
         strict::Bool = false,
@@ -113,7 +113,7 @@ function plot_portfolio_cumulative_returns end
         kwargs...
     ) -> Plot
     plot_asset_cumulative_returns(
-        res::OptimisationResult[, pr::Pr_RR];
+        res::AbstractOptimisationResult[, pr::Pr_RR];
         fees::Option{<:Fees} = nothing,
         compound::Bool = false,
         N::Option{<:Number} = nothing,
@@ -170,8 +170,8 @@ function plot_asset_cumulative_returns end
         N::Option{<:Number} = nothing,
         kwargs...
     ) -> Plot
-    plot_composition(res::OptimisationResult, rd::ReturnsResult; N, kwargs...) -> Plot
-    plot_composition(res::OptimisationResult, pr::AbstractPriorResult; N, kwargs...) -> Plot
+    plot_composition(res::AbstractOptimisationResult, rd::ReturnsResult; N, kwargs...) -> Plot
+    plot_composition(res::AbstractOptimisationResult, pr::AbstractPriorResult; N, kwargs...) -> Plot
     plot_composition(pred::PredictionResult; N, kwargs...) -> Plot
     plot_composition(mpred::MultiPeriodPredictionResult; N, kwargs...) -> Plot
     plot_composition(ppred::PopulationPredictionResult; N, kwargs...) -> Plot
@@ -213,7 +213,7 @@ function plot_composition end
         kwargs...
     ) -> Plot
     plot_stacked_bar_composition(
-        res_vec::AbstractVector{<:OptimisationResult},
+        res_vec::AbstractVector{<:AbstractOptimisationResult},
         rd::ReturnsResult;
         kwargs...
     ) -> Plot
@@ -247,7 +247,7 @@ function plot_stacked_bar_composition end
         kwargs...
     ) -> Plot
     plot_stacked_area_composition(
-        res_vec::AbstractVector{<:OptimisationResult},
+        res_vec::AbstractVector{<:AbstractOptimisationResult},
         rd::ReturnsResult;
         kwargs...
     ) -> Plot
@@ -293,12 +293,12 @@ function plot_stacked_area_composition end
         percentage::Bool = true,
         erc::Bool = true,
         N::Option{<:Number} = nothing,
-        sca::Option{<:Scalariser} = nothing,
+        sca::Option{<:AbstractScalariser} = nothing,
         strict::Bool = false,
         kwargs...
     ) -> Plot
-    plot_risk_contribution(r, res::OptimisationResult, rd::ReturnsResult; nx, delta, marginal, percentage, erc, N, sca, strict, kwargs...) -> Plot
-    plot_risk_contribution(r, res::OptimisationResult, pr::AbstractPriorResult; nx, delta, marginal, percentage, erc, N, sca, strict, kwargs...) -> Plot
+    plot_risk_contribution(r, res::AbstractOptimisationResult, rd::ReturnsResult; nx, delta, marginal, percentage, erc, N, sca, strict, kwargs...) -> Plot
+    plot_risk_contribution(r, res::AbstractOptimisationResult, pr::AbstractPriorResult; nx, delta, marginal, percentage, erc, N, sca, strict, kwargs...) -> Plot
     plot_risk_contribution(r, pred::PredictionResult, fees = nothing; delta, marginal, percentage, erc, N, sca, kwargs...) -> Plot
 
 Plot the risk contribution of each asset as a bar chart.
@@ -341,8 +341,8 @@ Where:
   - `percentage`: Divide the contributions by their sum when `true`, so that the bars sum to one.
   - `erc`: Draw the reference line when `true`.
   - `N`: The count or the share of the bars to draw, or `nothing` for the effective number of the contributions. [`relevant_assets`](@ref) states the rule.
-  - `sca`: Scalariser that combines the measures in `r`. It has no effect when `r` is one measure. Pass `res.sca` to draw the figure that the optimisation ran under.
-  - `strict`: Whether a Held Gap of the returns, or a held non-investable asset of a prior, raises an `ArgumentError`. With `false`, each gives a warning. Only the methods that take weights, or an [`OptimisationResult`](@ref), read it.
+  - `sca`: AbstractScalariser that combines the measures in `r`. It has no effect when `r` is one measure. Pass `res.sca` to draw the figure that the optimisation ran under.
+  - `strict`: Whether a Held Gap of the returns, or a held non-investable asset of a prior, raises an `ArgumentError`. With `false`, each gives a warning. Only the methods that take weights, or an [`AbstractOptimisationResult`](@ref), read it.
   - `res`: Optimisation result. The figure reads its weights and its fees on its investable universe.
   - `pred`: A fold, from [`predict`](@ref).
 
@@ -383,11 +383,11 @@ function plot_risk_contribution end
         N::Option{<:Number} = nothing,
         percentage::Bool = true,
         erc::Bool = true,
-        sca::Option{<:Scalariser} = nothing,
+        sca::Option{<:AbstractScalariser} = nothing,
         strict::Bool = false,
         kwargs...
     ) -> Plot
-    plot_factor_risk_contribution(r, res::OptimisationResult, rd::ReturnsResult; re, delta, N, percentage, erc, sca, strict, kwargs...) -> Plot
+    plot_factor_risk_contribution(r, res::AbstractOptimisationResult, rd::ReturnsResult; re, delta, N, percentage, erc, sca, strict, kwargs...) -> Plot
     plot_factor_risk_contribution(
         r,
         pred::PredictionResult,
@@ -435,8 +435,8 @@ Where:
   - `N`: The count or the share of the bars to draw, or `nothing` for the effective number of the contributions. [`relevant_assets`](@ref) states the rule.
   - `percentage`: Divide the contributions by their sum when `true`, so that the bars sum to one.
   - `erc`: Draw the reference line when `true`.
-  - `sca`: Scalariser that combines the measures in `r`. It has no effect when `r` is one measure. Pass `res.sca` to draw the figure that the optimisation ran under.
-  - `strict`: Whether a Held Gap of the returns, or a held non-investable asset of a prior, raises an `ArgumentError`. With `false`, each gives a warning. Only the methods that take weights, or an [`OptimisationResult`](@ref), read it.
+  - `sca`: AbstractScalariser that combines the measures in `r`. It has no effect when `r` is one measure. Pass `res.sca` to draw the figure that the optimisation ran under.
+  - `strict`: Whether a Held Gap of the returns, or a held non-investable asset of a prior, raises an `ArgumentError`. With `false`, each gives a warning. Only the methods that take weights, or an [`AbstractOptimisationResult`](@ref), read it.
   - `res`: Optimisation result. The figure reads its weights and its fees on its investable universe.
   - `pred`: A fold, from [`predict`](@ref).
 
@@ -573,7 +573,7 @@ function plot_clusters end
         kwargs...
     ) -> Plot
     plot_drawdowns(w, rd::ReturnsResult, fees = nothing; compound, alpha, kappa, rw, strict, kwargs...) -> Plot
-    plot_drawdowns(res::OptimisationResult, rd::ReturnsResult; compound, alpha, kappa, rw, strict, kwargs...) -> Plot
+    plot_drawdowns(res::AbstractOptimisationResult, rd::ReturnsResult; compound, alpha, kappa, rw, strict, kwargs...) -> Plot
     plot_drawdowns(pred::PredictionResult; compound, alpha, kappa, rw, kwargs...) -> Plot
     plot_drawdowns(mpred::MultiPeriodPredictionResult; compound, alpha, kappa, rw, kwargs...) -> Plot
     plot_drawdowns(ppred::PopulationPredictionResult; compound, alpha, kappa, rw, kwargs...) -> Plot
@@ -632,14 +632,14 @@ function plot_drawdowns end
         x::BaseRM_VecBaseRM = Variance(),
         y::BaseRM_VecBaseRM = ExpectedReturn(),
         z::Option{<:BaseRM_VecBaseRM} = nothing,
-        c::BaseRM_VecBaseRM = ExpectedReturnRiskRatio(; rk=x, rt=ArithmeticReturn(), rf=0),
+        c::BaseRM_VecBaseRM = ExpectedReturnRiskRatio(; r=x, ret=ArithmeticReturn(), rf=0),
         slv::Option{<:Slv_VecSlv} = nothing,
         factory::Bool = true,
         strict::Bool = false,
         kwargs...
     ) -> Plot
     plot_measures(
-        res_vec::AbstractVector{<:OptimisationResult},
+        res_vec::AbstractVector{<:AbstractOptimisationResult},
         pr::Option{<:Pr_RR} = nothing;
         x, y, z, c, slv, fees, factory, strict, kwargs...
     ) -> Plot
@@ -648,7 +648,7 @@ function plot_drawdowns end
         x::BaseRM_VecBaseRM = ConditionalValueatRisk(),
         y::BaseRM_VecBaseRM = MeanReturn(),
         z::Option{<:BaseRM_VecBaseRM} = nothing,
-        c::BaseRM_VecBaseRM = MeanReturnRiskRatio(; rk = x, rt = MeanReturn(), rf = 0),
+        c::BaseRM_VecBaseRM = MeanReturnRiskRatio(; r = x, ret = MeanReturn(), rf = 0),
         slv::Option{<:Slv_VecSlv} = nothing,
         factory::Bool = true,
         plt = nothing,
@@ -693,7 +693,7 @@ The figure reduces the data once, before it binds and scores the measures, with 
   - [`expected_risk`](@ref)
   - [`filter_held_gaps`](@ref)
   - [`investable_reduction`](@ref)
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
 """
 function plot_measures end
 
@@ -716,7 +716,7 @@ function plot_measures end
         kwargs...
     ) -> Plot
     plot_histogram(w, rd::ReturnsResult, fees = nothing; alpha, alpha_i, a_sim, kappa, rw, points, reference, strict, kwargs...) -> Plot
-    plot_histogram(res::OptimisationResult, rd::ReturnsResult; alpha, alpha_i, a_sim, kappa, rw, points, reference, strict, kwargs...) -> Plot
+    plot_histogram(res::AbstractOptimisationResult, rd::ReturnsResult; alpha, alpha_i, a_sim, kappa, rw, points, reference, strict, kwargs...) -> Plot
     plot_histogram(pred::PredictionResult; alpha, alpha_i, a_sim, kappa, rw, points, reference, kwargs...) -> Plot
     plot_histogram(mpred::MultiPeriodPredictionResult; alpha, alpha_i, a_sim, kappa, rw, points, reference, kwargs...) -> Plot
     plot_histogram(ppred::PopulationPredictionResult; alpha, alpha_i, a_sim, kappa, rw, points, reference, kwargs...) -> Plot
@@ -780,7 +780,7 @@ Where:
   - `0 < kappa < 1`, else a `DomainError` is raised.
   - `points >= 0`, else a `DomainError` is raised.
   - `rw` needs a weight type that has a bias correction. A plain `StatsBase.Weights`, which `StatsBase.eweights` also gives, has none, and `StatsBase` throws an `ArgumentError`.
-  - A [`DynamicAbstractWeights`](@ref) in `rw` obeys the same rule. Its method of [`get_observation_weights`](@ref) must return `StatsBase.aweights`, or another type with a bias correction.
+  - An [`AbstractDynamicWeights`](@ref) in `rw` obeys the same rule. Its method of [`get_observation_weights`](@ref) must return `StatsBase.aweights`, or another type with a bias correction.
   - The series has two or more finite returns, or none of positive weight. Otherwise a `DomainError` that gives their number is raised, because the Gini mean difference reads pairs of returns.
 
 # Returns
@@ -812,7 +812,7 @@ function plot_histogram end
         kwargs...
     ) -> Plot
     plot_network(pl, pr::Pr_RR, w::Option{<:VecNum} = nothing; nx = 1:size(pr.X, 2), rd::Option{<:ReturnsResult} = nothing, threshold, kwargs...) -> Plot
-    plot_network(pl, res::OptimisationResult; pr::Option{<:Pr_RR} = nothing, rd::Option{<:ReturnsResult} = nothing, nx = 1:length(res.w), threshold, kwargs...) -> Plot
+    plot_network(pl, res::AbstractOptimisationResult; pr::Option{<:Pr_RR} = nothing, rd::Option{<:ReturnsResult} = nothing, nx = 1:length(res.w), threshold, kwargs...) -> Plot
 
 Plot the network of the assets as a graph, with `GraphRecipes.graphplot`.
 
@@ -903,7 +903,7 @@ function plot_exogenous_graph end
     ) -> Plot
     plot_centrality(cte, pr::AbstractPriorResult, nx = 1:size(pr.X, 2); N, percentage, rd::Option{<:ReturnsResult} = nothing, kwargs...) -> Plot
     plot_centrality(cte, rd::ReturnsResult; N, percentage, kwargs...) -> Plot
-    plot_centrality(cte, res::OptimisationResult, rd::ReturnsResult; N, percentage, kwargs...) -> Plot
+    plot_centrality(cte, res::AbstractOptimisationResult, rd::ReturnsResult; N, percentage, kwargs...) -> Plot
 
 Plot the centrality score of each asset as a bar chart, sorted from the largest.
 
@@ -943,7 +943,7 @@ function plot_centrality end
     plot_correlation(X::MatNum, nx::AbstractVector = 1:size(X, 1); kwargs...) -> Plot
     plot_correlation(pr::AbstractPriorResult, nx = 1:size(pr.sigma, 1); kwargs...) -> Plot
     plot_correlation(pr::AbstractPriorResult, rd::ReturnsResult; kwargs...) -> Plot
-    plot_correlation(res::OptimisationResult[, rd::ReturnsResult]; kwargs...) -> Plot
+    plot_correlation(res::AbstractOptimisationResult[, rd::ReturnsResult]; kwargs...) -> Plot
     plot_correlation(pred::PredictionResult[, rd::ReturnsResult]; kwargs...) -> Plot
 
 Plot a correlation matrix as a heatmap, with no clustering and no dendrogram.
@@ -996,7 +996,7 @@ function plot_correlation end
     ) -> Plot
     plot_mu(pr::AbstractPriorResult[, nx]; N, kwargs...) -> Plot
     plot_mu(pr::AbstractPriorResult, rd::ReturnsResult; N, kwargs...) -> Plot
-    plot_mu(res::OptimisationResult[, rd::ReturnsResult]; N, kwargs...) -> Plot
+    plot_mu(res::AbstractOptimisationResult[, rd::ReturnsResult]; N, kwargs...) -> Plot
     plot_mu(pred::PredictionResult[, rd::ReturnsResult]; N, kwargs...) -> Plot
 
 Plot the expected return of each asset as a bar chart.
@@ -1038,7 +1038,7 @@ function plot_mu end
     ) -> Plot
     plot_sigma(pr::AbstractPriorResult[, nx]; variance, N, kwargs...) -> Plot
     plot_sigma(pr::AbstractPriorResult, rd::ReturnsResult; variance, N, kwargs...) -> Plot
-    plot_sigma(res::OptimisationResult[, rd::ReturnsResult]; variance, N, kwargs...) -> Plot
+    plot_sigma(res::AbstractOptimisationResult[, rd::ReturnsResult]; variance, N, kwargs...) -> Plot
     plot_sigma(pred::PredictionResult[, rd::ReturnsResult]; variance, N, kwargs...) -> Plot
 
 Plot the volatility of each asset, the square root of the diagonal of the covariance, as a bar chart.
@@ -1081,7 +1081,7 @@ function plot_sigma end
     ) -> Plot
     plot_factor_loadings(pr::AbstractPriorResult, nx = nothing, nf = nothing; kwargs...) -> Plot
     plot_factor_loadings(pr::AbstractPriorResult, rd::ReturnsResult; kwargs...) -> Plot
-    plot_factor_loadings(res::OptimisationResult[, rd::ReturnsResult]; kwargs...) -> Plot
+    plot_factor_loadings(res::AbstractOptimisationResult[, rd::ReturnsResult]; kwargs...) -> Plot
     plot_factor_loadings(pred::PredictionResult[, rd::ReturnsResult]; kwargs...) -> Plot
 
 Plot the factor loadings matrix, assets by factors, as a heatmap on a diverging colour scale centred at zero.
@@ -1127,7 +1127,7 @@ function plot_factor_loadings end
     ) -> Plot
     plot_factor_sigma(pr::AbstractPriorResult, nf = nothing; kwargs...) -> Plot
     plot_factor_sigma(pr::AbstractPriorResult, rd::ReturnsResult; kwargs...) -> Plot
-    plot_factor_sigma(res::OptimisationResult[, rd::ReturnsResult]; kwargs...) -> Plot
+    plot_factor_sigma(res::AbstractOptimisationResult[, rd::ReturnsResult]; kwargs...) -> Plot
     plot_factor_sigma(pred::PredictionResult[, rd::ReturnsResult]; kwargs...) -> Plot
 
 Plot the correlation of the factor returns as a heatmap, through [`plot_correlation`](@ref).
@@ -1168,18 +1168,18 @@ function plot_factor_sigma end
 """
     plot_eigenspectrum(
         sigma::MatNum;
-        N_obs::Option{<:Integer} = nothing,
+        n_obs::Option{<:Integer} = nothing,
         reference::Bool = true,
         kwargs...
     ) -> Plot
     plot_eigenspectrum(pr::AbstractPriorResult; reference, kwargs...) -> Plot
     plot_eigenspectrum(pr::AbstractPriorResult, rd::ReturnsResult; reference, kwargs...) -> Plot
-    plot_eigenspectrum(res::OptimisationResult[, rd::ReturnsResult]; reference, kwargs...) -> Plot
+    plot_eigenspectrum(res::AbstractOptimisationResult[, rd::ReturnsResult]; reference, kwargs...) -> Plot
     plot_eigenspectrum(pred::PredictionResult[, rd::ReturnsResult]; reference, kwargs...) -> Plot
 
 Plot the eigenvalues of a covariance or correlation matrix as a bar chart, sorted from the largest.
 
-With a number of observations, the figure draws the edges of the Marčenko–Pastur bulk as reference lines: the upper edge always, and the lower edge when there are fewer assets than observations. An arity that takes `rd` reads the number of observations off `rd.X`. The others reach it only through the `N_obs` keyword, and without it they draw no line. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+With a number of observations, the figure draws the edges of the Marčenko–Pastur bulk as reference lines: the upper edge always, and the lower edge when there are fewer assets than observations. An arity that takes `rd` reads the number of observations off `rd.X`. The others reach it only through the `n_obs` keyword, and without it they draw no line. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 A non-investable asset is **not drawn**. `eigvals(Symmetric(sigma))` refuses a `NaN`, so the prior arity reduces to the Investable Mask at its entry through [`investable_plot_view`](@ref), and the spectrum is the spectrum of the investable block. The bare `sigma` arity computes on the matrix that the caller holds, and a gap in it raises rather than reduces.
 
@@ -1205,7 +1205,7 @@ Where:
 # Arguments
 
   - `sigma`: Covariance or correlation matrix.
-  - `N_obs`: Number of observations, or `nothing` for no reference line.
+  - `n_obs`: Number of observations, or `nothing` for no reference line.
   - `reference`: Draw the reference lines when `true` and the number of observations is known.
   - `pr`: Prior result. The figure reads its `sigma`.
   - `rd`: Returns result. The figure reads the number of rows of its `X`.
@@ -1236,17 +1236,17 @@ function plot_eigenspectrum end
         X::MatNum,
         fees::Option{<:Fees} = nothing;
         ts::AbstractVector = 1:size(X, 1),
-        rolling::Integer = 0,
-        sca::Option{<:Scalariser} = nothing,
+        window::Integer = 0,
+        sca::Option{<:AbstractScalariser} = nothing,
         strict::Bool = false,
         kwargs...
     ) -> Plot
-    plot_rolling_measure(r, w, rd::ReturnsResult, fees = nothing; rolling, sca, strict, kwargs...) -> Plot
-    plot_rolling_measure(r, res::OptimisationResult, rd::ReturnsResult; rolling, sca, strict, kwargs...) -> Plot
-    plot_rolling_measure(r, pred::PredictionResult; rolling, sca, kwargs...) -> Plot
-    plot_rolling_measure(r, mpred::MultiPeriodPredictionResult; rolling, sca, kwargs...) -> Plot
-    plot_rolling_measure(r, ppred::PopulationPredictionResult; rolling, sca, kwargs...) -> Plot
-    plot_rolling_measure(r, ret::VecNum; ts::AbstractVector, rolling, sca, kwargs...) -> Plot
+    plot_rolling_measure(r, w, rd::ReturnsResult, fees = nothing; window, sca, strict, kwargs...) -> Plot
+    plot_rolling_measure(r, res::AbstractOptimisationResult, rd::ReturnsResult; window, sca, strict, kwargs...) -> Plot
+    plot_rolling_measure(r, pred::PredictionResult; window, sca, kwargs...) -> Plot
+    plot_rolling_measure(r, mpred::MultiPeriodPredictionResult; window, sca, kwargs...) -> Plot
+    plot_rolling_measure(r, ppred::PopulationPredictionResult; window, sca, kwargs...) -> Plot
+    plot_rolling_measure(r, ret::VecNum; ts::AbstractVector, window, sca, kwargs...) -> Plot
 
 Plot a risk or return measure of the portfolio returns over a rolling window, against the last date of each window.
 
@@ -1280,8 +1280,8 @@ Where:
   - `X`: Asset returns matrix (observations × assets).
   - `fees`: Transaction fees, or `nothing`.
   - `ts`: Labels of the time axis. A returns result or a prediction gives its own.
-  - `rolling`: Length of the window, or `0` for the default.
-  - `sca`: Scalariser that combines the measures in `r`. It has no effect when `r` is one measure.
+  - `window`: Length of the window, or `0` for the default.
+  - `sca`: AbstractScalariser that combines the measures in `r`. It has no effect when `r` is one measure.
   - $(arg_dict[:strict_held_gap])
   - `res`: Optimisation result. The figure reads its weights and its fees on its investable universe.
   - `pred`, `mpred`, `ppred`: A prediction, a walk-forward path or a population, whose return series the figure draws.
@@ -1289,7 +1289,7 @@ Where:
 
 # Validation
 
-  - `rolling >= 0`, else a `DomainError` is raised.
+  - `window >= 0`, else a `DomainError` is raised.
   - ``W \\leq T``, else [`rolling_window_measure`](@ref) raises a `DomainError`.
   - Each measure reads a return series, else [`expected_risk_from_returns`](@ref) raises an `ArgumentError`.
 
@@ -1363,13 +1363,13 @@ function plot_weight_stability end
     plot_cv_scores(
         r::BaseRM_VecBaseRM,
         mpred::MultiPeriodPredictionResult;
-        sca::Option{<:Scalariser} = nothing,
+        sca::Option{<:AbstractScalariser} = nothing,
         kwargs...
     ) -> Plot
     plot_cv_scores(
         r::BaseRM_VecBaseRM,
         ppred::PopulationPredictionResult;
-        sca::Option{<:Scalariser} = nothing,
+        sca::Option{<:AbstractScalariser} = nothing,
         kwargs...
     ) -> Plot
 
@@ -1382,7 +1382,7 @@ The score of a fold or a member is [`expected_risk`](@ref) of `r` on the return 
   - `scores`: The scores to draw.
   - `labels`: Label of each bar.
   - `r`: Risk or return measure, or a vector of them that `sca` combines.
-  - `sca`: Scalariser that combines the measures in `r`. It has no effect when `r` is one measure.
+  - `sca`: AbstractScalariser that combines the measures in `r`. It has no effect when `r` is one measure.
   - `mpred`: A walk-forward path.
   - `ppred`: A population of predictions.
 
@@ -1397,7 +1397,7 @@ The score of a fold or a member is [`expected_risk`](@ref) of `r` on the return 
 # Related
 
   - [`expected_risk`](@ref)
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
   - [`MultiPeriodPredictionResult`](@ref)
   - [`PopulationPredictionResult`](@ref)
 """
@@ -1461,7 +1461,7 @@ function plot_turnover end
         kwargs...
     ) -> Plot
     plot_prior(pr::AbstractPriorResult, rd::ReturnsResult; N, kwargs...) -> Plot
-    plot_prior(res::OptimisationResult[, rd::ReturnsResult]; N, kwargs...) -> Plot
+    plot_prior(res::AbstractOptimisationResult[, rd::ReturnsResult]; N, kwargs...) -> Plot
     plot_prior(pred::PredictionResult[, rd::ReturnsResult]; N, kwargs...) -> Plot
 
 Plot a prior result as three panels side by side: the expected returns, the volatilities and the correlation.
@@ -1508,7 +1508,7 @@ function plot_prior end
     ) -> Plot
     plot_factor_mu(pr::AbstractPriorResult, nf = nothing; N, kwargs...) -> Plot
     plot_factor_mu(pr::AbstractPriorResult, rd::ReturnsResult; N, kwargs...) -> Plot
-    plot_factor_mu(res::OptimisationResult[, rd::ReturnsResult]; N, kwargs...) -> Plot
+    plot_factor_mu(res::AbstractOptimisationResult[, rd::ReturnsResult]; N, kwargs...) -> Plot
     plot_factor_mu(pred::PredictionResult[, rd::ReturnsResult]; N, kwargs...) -> Plot
 
 Plot the expected return of each factor as a bar chart.
@@ -1559,7 +1559,7 @@ function plot_factor_mu end
         kwargs...
     ) -> Plot
     plot_benchmark(w, rd::ReturnsResult, fees = nothing; compound, strict, kwargs...) -> Plot
-    plot_benchmark(res::OptimisationResult, rd::ReturnsResult; compound, strict, kwargs...) -> Plot
+    plot_benchmark(res::AbstractOptimisationResult, rd::ReturnsResult; compound, strict, kwargs...) -> Plot
     plot_benchmark(pred::PredictionResult; compound, kwargs...) -> Plot
     plot_benchmark(mpred::MultiPeriodPredictionResult; compound, kwargs...) -> Plot
     plot_benchmark(
@@ -1620,7 +1620,7 @@ function plot_benchmark end
     ) -> Plot
     plot_coskewness(pr::HighOrderPrior, nx = nothing; kwargs...) -> Plot
     plot_coskewness(pr::HighOrderPrior, rd::ReturnsResult; kwargs...) -> Plot
-    plot_coskewness(res::OptimisationResult[, rd::ReturnsResult]; kwargs...) -> Plot
+    plot_coskewness(res::AbstractOptimisationResult[, rd::ReturnsResult]; kwargs...) -> Plot
     plot_coskewness(pred::PredictionResult[, rd::ReturnsResult]; kwargs...) -> Plot
 
 Plot the coskewness matrix, ``N \\times N^2``, of a [`HighOrderPrior`](@ref) as a heatmap on a diverging colour scale centred at zero.
@@ -1667,7 +1667,7 @@ function plot_coskewness end
     ) -> Plot
     plot_cokurtosis(pr::HighOrderPrior, nx = nothing; heatmap, reference, kwargs...) -> Plot
     plot_cokurtosis(pr::HighOrderPrior, rd::ReturnsResult; heatmap, reference, kwargs...) -> Plot
-    plot_cokurtosis(res::OptimisationResult[, rd::ReturnsResult]; reference, kwargs...) -> Plot
+    plot_cokurtosis(res::AbstractOptimisationResult[, rd::ReturnsResult]; reference, kwargs...) -> Plot
     plot_cokurtosis(pred::PredictionResult[, rd::ReturnsResult]; reference, kwargs...) -> Plot
 
 Plot the eigenvalues of the cokurtosis matrix, ``N^2 \\times N^2``, of a [`HighOrderPrior`](@ref) as a bar chart sorted from the largest, or the matrix itself as a heatmap.
@@ -1724,7 +1724,7 @@ function plot_cokurtosis end
 ## ──────────────────────────────────────────────────────────────────────────────
 """
     plot_portfolio_dashboard(
-        res::OptimisationResult,
+        res::AbstractOptimisationResult,
         rd::Pr_RR;
         ts = 1:size(rd.X, 1),
         nx = 1:size(rd.X, 2),
@@ -1737,7 +1737,7 @@ function plot_cokurtosis end
         alpha::Number = 0.05,
         kappa::Number = 0.3,
         rw::Option{<:ObsWeights} = nothing,
-        sca::Option{<:Scalariser} = nothing,
+        sca::Option{<:AbstractScalariser} = nothing,
         strict::Bool = false,
         kwargs...
     ) -> Plot
@@ -1762,7 +1762,7 @@ Each panel takes its own side of the draw and compute rule, and this figure adds
   - `ts`: Labels of the time axis.
   - `nx`: Asset names.
   - `r`: Risk measure of panel 3, or a vector of them that `sca` combines.
-  - `sca`: Scalariser that combines the measures in `r`. It has no effect when `r` is one measure. Pass `res.sca` to match the optimisation.
+  - `sca`: AbstractScalariser that combines the measures in `r`. It has no effect when `r` is one measure. Pass `res.sca` to match the optimisation.
   - `compound`: Compound the returns of panels 2 and 4 when `true`.
   - `N`: The count or the share of the bars of panels 1 and 3.
   - `delta`: Finite difference step of panel 3.
@@ -1836,11 +1836,11 @@ function plot_cv_dashboard end
 ## ──────────────────────────────────────────────────────────────────────────────
 """
     plot_efficient_frontier(
-        res_vec::AbstractVector{<:OptimisationResult},
+        res_vec::AbstractVector{<:AbstractOptimisationResult},
         pr::Pr_RR;
         x::BaseRM_VecBaseRM = Variance(),
         y::BaseRM_VecBaseRM = ExpectedReturn(),
-        c::BaseRM_VecBaseRM = ExpectedReturnRiskRatio(; rk=x, rt=ArithmeticReturn(), rf=0),
+        c::BaseRM_VecBaseRM = ExpectedReturnRiskRatio(; r=x, ret=ArithmeticReturn(), rf=0),
         slv::Option{<:Slv_VecSlv} = nothing,
         fees::Option{<:Fees} = nothing,
         min_risk::Bool = true,
@@ -1849,10 +1849,10 @@ function plot_cv_dashboard end
         strict::Bool = false,
         kwargs...
     ) -> Plot
-    plot_efficient_frontier(res_vec::AbstractVector{<:OptimisationResult}, rd::ReturnsResult; strict, kwargs...) -> Plot
+    plot_efficient_frontier(res_vec::AbstractVector{<:AbstractOptimisationResult}, rd::ReturnsResult; strict, kwargs...) -> Plot
     plot_efficient_frontier(w::VecVecNum, pr::Pr_RR; x, y, c, slv, fees, min_risk, max_score, factory, strict, nx = nothing, kwargs...) -> Plot
-    plot_efficient_frontier(res::OptimisationResult, pr::Pr_RR; fees, strict, kwargs...) -> Plot
-    plot_efficient_frontier(res::OptimisationResult, rd::ReturnsResult; fees, kwargs...) -> Plot
+    plot_efficient_frontier(res::AbstractOptimisationResult, pr::Pr_RR; fees, strict, kwargs...) -> Plot
+    plot_efficient_frontier(res::AbstractOptimisationResult, rd::ReturnsResult; fees, kwargs...) -> Plot
 
 Plot a collection of portfolios as a line ordered by risk, coloured by a score, to trace an efficient frontier.
 
@@ -1897,7 +1897,7 @@ A measure of a portfolio can be `NaN` or infinite. A portfolio that failed to so
   - [`expected_risk`](@ref)
   - [`investable_reduction`](@ref)
   - [`sort_by_measure`](@ref)
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
 """
 function plot_efficient_frontier end
 
@@ -1906,7 +1906,7 @@ function plot_efficient_frontier end
 ## ──────────────────────────────────────────────────────────────────────────────
 """
     plot_performance_summary(ps::PerformanceSummaryResult; kwargs...) -> Plot
-    plot_performance_summary(x::Union{AbstractArray, OptimisationResult,
+    plot_performance_summary(x::Union{AbstractArray, AbstractOptimisationResult,
                                       AbstractPredictionResult}, args...;
                              ppy, alpha, compound, rf, measures, benchmark, constant,
                              names, strict, kwargs...) -> Plot
@@ -1934,7 +1934,7 @@ Where:
   - ``\\mathrm{SR}``, ``\\mathrm{So}``, ``\\mathrm{Ca}``: Sharpe, Sortino and Calmar ratios, the fields `sharpe`, `sortino` and `calmar`.
   - ``\\mathrm{MDD}``: Maximum drawdown, the field `max_drawdown`, which is at most zero.
   - ``\\mathrm{CVaR}``: The field `cvar`, the negated conditional value at risk, so its bar is negative for a loss.
-  - ``\\mathrm{ER}``, ``\\mathrm{TE}``, ``\\mathrm{IR}``: Excess return, tracking error and information ratio against the benchmark, the fields `excess_ret`, `tracking_error` and `information_ratio`.
+  - ``\\mathrm{ER}``, ``\\mathrm{TE}``, ``\\mathrm{IR}``: Excess return, tracking error and information ratio against the benchmark, the fields `excess_return`, `tracking_error` and `information_ratio`.
   - ``\\mathrm{TO}``: Turnover, the field `turnover`.
 
 # Arguments
@@ -1968,16 +1968,16 @@ function plot_performance_summary end
         X::MatNum,
         fees::Option{<:Fees} = nothing;
         ts::AbstractVector = 1:size(X, 1),
-        rolling::Integer = 0,
+        window::Integer = 0,
         compound::Bool = false,
         strict::Bool = false,
         kwargs...
     ) -> Plot
-    plot_rolling_drawdowns(w, rd::ReturnsResult, fees = nothing; rolling, compound, strict, kwargs...) -> Plot
-    plot_rolling_drawdowns(res::OptimisationResult, rd::ReturnsResult; rolling, compound, strict, kwargs...) -> Plot
-    plot_rolling_drawdowns(pred::PredictionResult; rolling, compound, kwargs...) -> Plot
-    plot_rolling_drawdowns(mpred::MultiPeriodPredictionResult; rolling, compound, kwargs...) -> Plot
-    plot_rolling_drawdowns(ret::VecNum; ts::AbstractVector, rolling, compound, kwargs...) -> Plot
+    plot_rolling_drawdowns(w, rd::ReturnsResult, fees = nothing; window, compound, strict, kwargs...) -> Plot
+    plot_rolling_drawdowns(res::AbstractOptimisationResult, rd::ReturnsResult; window, compound, strict, kwargs...) -> Plot
+    plot_rolling_drawdowns(pred::PredictionResult; window, compound, kwargs...) -> Plot
+    plot_rolling_drawdowns(mpred::MultiPeriodPredictionResult; window, compound, kwargs...) -> Plot
+    plot_rolling_drawdowns(ret::VecNum; ts::AbstractVector, window, compound, kwargs...) -> Plot
 
 Plot the maximum drawdown of the portfolio over a rolling window, in percent, against the last date of each window.
 
@@ -2007,7 +2007,7 @@ Where:
   - `X`: Asset returns matrix (observations × assets).
   - `fees`: Transaction fees, or `nothing`.
   - `ts`: Labels of the time axis. A returns result or a prediction gives its own.
-  - `rolling`: Length of the window, or `0` for the default.
+  - `window`: Length of the window, or `0` for the default.
   - `compound`: Compound the returns and take relative drawdowns when `true`.
   - $(arg_dict[:strict_held_gap])
   - `res`: Optimisation result. The figure reads its weights and its fees on its investable universe.
@@ -2016,7 +2016,7 @@ Where:
 
 # Validation
 
-  - `rolling >= 0`, else a `DomainError` is raised.
+  - `window >= 0`, else a `DomainError` is raised.
   - ``W \\leq T``, else a `DomainError` is raised.
 
 # Returns
@@ -2035,12 +2035,12 @@ function plot_rolling_drawdowns end
 ## Cross-sectional regression diagnostics
 ## ────────────────────────────────────────────────────────────────────────────
 """
-    plot_cs_regression_r2(csfm::CrossSectionalFactorModel; kwargs...) -> Plot
-    plot_cs_regression_r2(pr::AbstractPriorResult; kwargs...) -> Plot
+    plot_cross_sectional_regression_r2(csfm::CrossSectionalFactorModel; kwargs...) -> Plot
+    plot_cross_sectional_regression_r2(pr::AbstractPriorResult; kwargs...) -> Plot
 
 Plot the weighted cross-sectional coefficient of determination of every cross-sectional fit.
 
-The figure draws what [`cs_regression_r2`](@ref) returns and computes nothing of its own. A prior result gives its `rr` field, the block that the fit produced. The horizontal axis counts the fits of the lagged sample, so position ``j`` is observation ``j`` plus the lag of the block. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The figure draws what [`cross_sectional_regression_r2`](@ref) returns and computes nothing of its own. A prior result gives its `rr` field, the block that the fit produced. The horizontal axis counts the fits of the lagged sample, so position ``j`` is observation ``j`` plus the lag of the block. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 # Arguments
 
@@ -2052,7 +2052,7 @@ The figure draws what [`cs_regression_r2`](@ref) returns and computes nothing of
 
   - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
-  - The rules of [`cs_regression_r2`](@ref).
+  - The rules of [`cross_sectional_regression_r2`](@ref).
 
 # Returns
 
@@ -2060,18 +2060,18 @@ The figure draws what [`cs_regression_r2`](@ref) returns and computes nothing of
 
 # Related
 
-  - [`cs_regression_r2`](@ref)
-  - [`plot_cs_regression_adjusted_r2`](@ref)
+  - [`cross_sectional_regression_r2`](@ref)
+  - [`plot_cross_sectional_regression_adjusted_r2`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function plot_cs_regression_r2 end
+function plot_cross_sectional_regression_r2 end
 """
-    plot_cs_regression_adjusted_r2(csfm::CrossSectionalFactorModel; kwargs...) -> Plot
-    plot_cs_regression_adjusted_r2(pr::AbstractPriorResult; kwargs...) -> Plot
+    plot_cross_sectional_regression_adjusted_r2(csfm::CrossSectionalFactorModel; kwargs...) -> Plot
+    plot_cross_sectional_regression_adjusted_r2(pr::AbstractPriorResult; kwargs...) -> Plot
 
 Plot the adjusted cross-sectional coefficient of determination of every cross-sectional fit.
 
-The figure draws what [`cs_regression_adjusted_r2`](@ref) returns and computes nothing of its own. A prior result gives its `rr` field, the block that the fit produced. The horizontal axis counts the fits of the lagged sample, so position ``j`` is observation ``j`` plus the lag of the block. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The figure draws what [`cross_sectional_regression_adjusted_r2`](@ref) returns and computes nothing of its own. A prior result gives its `rr` field, the block that the fit produced. The horizontal axis counts the fits of the lagged sample, so position ``j`` is observation ``j`` plus the lag of the block. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 # Arguments
 
@@ -2083,7 +2083,7 @@ The figure draws what [`cs_regression_adjusted_r2`](@ref) returns and computes n
 
   - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
-  - The rules of [`cs_regression_adjusted_r2`](@ref).
+  - The rules of [`cross_sectional_regression_adjusted_r2`](@ref).
 
 # Returns
 
@@ -2091,18 +2091,18 @@ The figure draws what [`cs_regression_adjusted_r2`](@ref) returns and computes n
 
 # Related
 
-  - [`cs_regression_adjusted_r2`](@ref)
-  - [`plot_cs_regression_r2`](@ref)
+  - [`cross_sectional_regression_adjusted_r2`](@ref)
+  - [`plot_cross_sectional_regression_r2`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function plot_cs_regression_adjusted_r2 end
+function plot_cross_sectional_regression_adjusted_r2 end
 """
-    plot_cs_regression_aic(csfm::CrossSectionalFactorModel; kwargs...) -> Plot
-    plot_cs_regression_aic(pr::AbstractPriorResult; kwargs...) -> Plot
+    plot_cross_sectional_regression_aic(csfm::CrossSectionalFactorModel; kwargs...) -> Plot
+    plot_cross_sectional_regression_aic(pr::AbstractPriorResult; kwargs...) -> Plot
 
 Plot the Akaike information criterion of every cross-sectional fit.
 
-The figure draws what [`cs_regression_aic`](@ref) returns and computes nothing of its own. A prior result gives its `rr` field, the block that the fit produced. The horizontal axis counts the fits of the lagged sample, so position ``j`` is observation ``j`` plus the lag of the block. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The figure draws what [`cross_sectional_regression_aic`](@ref) returns and computes nothing of its own. A prior result gives its `rr` field, the block that the fit produced. The horizontal axis counts the fits of the lagged sample, so position ``j`` is observation ``j`` plus the lag of the block. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 # Arguments
 
@@ -2114,7 +2114,7 @@ The figure draws what [`cs_regression_aic`](@ref) returns and computes nothing o
 
   - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
-  - The rules of [`cs_regression_aic`](@ref).
+  - The rules of [`cross_sectional_regression_aic`](@ref).
 
 # Returns
 
@@ -2122,18 +2122,18 @@ The figure draws what [`cs_regression_aic`](@ref) returns and computes nothing o
 
 # Related
 
-  - [`cs_regression_aic`](@ref)
-  - [`plot_cs_regression_bic`](@ref)
+  - [`cross_sectional_regression_aic`](@ref)
+  - [`plot_cross_sectional_regression_bic`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function plot_cs_regression_aic end
+function plot_cross_sectional_regression_aic end
 """
-    plot_cs_regression_bic(csfm::CrossSectionalFactorModel; kwargs...) -> Plot
-    plot_cs_regression_bic(pr::AbstractPriorResult; kwargs...) -> Plot
+    plot_cross_sectional_regression_bic(csfm::CrossSectionalFactorModel; kwargs...) -> Plot
+    plot_cross_sectional_regression_bic(pr::AbstractPriorResult; kwargs...) -> Plot
 
 Plot the Bayesian information criterion of every cross-sectional fit.
 
-The figure draws what [`cs_regression_bic`](@ref) returns and computes nothing of its own. A prior result gives its `rr` field, the block that the fit produced. The horizontal axis counts the fits of the lagged sample, so position ``j`` is observation ``j`` plus the lag of the block. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The figure draws what [`cross_sectional_regression_bic`](@ref) returns and computes nothing of its own. A prior result gives its `rr` field, the block that the fit produced. The horizontal axis counts the fits of the lagged sample, so position ``j`` is observation ``j`` plus the lag of the block. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 # Arguments
 
@@ -2145,7 +2145,7 @@ The figure draws what [`cs_regression_bic`](@ref) returns and computes nothing o
 
   - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
-  - The rules of [`cs_regression_bic`](@ref).
+  - The rules of [`cross_sectional_regression_bic`](@ref).
 
 # Returns
 
@@ -2153,23 +2153,23 @@ The figure draws what [`cs_regression_bic`](@ref) returns and computes nothing o
 
 # Related
 
-  - [`cs_regression_bic`](@ref)
-  - [`plot_cs_regression_aic`](@ref)
+  - [`cross_sectional_regression_bic`](@ref)
+  - [`plot_cross_sectional_regression_aic`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function plot_cs_regression_bic end
+function plot_cross_sectional_regression_bic end
 """
-    plot_cs_regression_t_stats(
+    plot_cross_sectional_regression_t_stats(
         t::FactorDiagnosticResult;
         nf::Option{<:AbstractVector} = nothing,
         kwargs...
     ) -> Plot
-    plot_cs_regression_t_stats(
+    plot_cross_sectional_regression_t_stats(
         csfm::CrossSectionalFactorModel;
         nf::Option{<:AbstractVector} = nothing,
         kwargs...
     ) -> Plot
-    plot_cs_regression_t_stats(
+    plot_cross_sectional_regression_t_stats(
         pr::AbstractPriorResult;
         nf::Option{<:AbstractVector} = nothing,
         kwargs...
@@ -2177,11 +2177,11 @@ function plot_cs_regression_bic end
 
 Plot the t-statistic of every factor return, one series per factor.
 
-The figure draws what [`cs_regression_t_stats`](@ref) returns and computes nothing of its own. The series are labelled by the factor names of the axis of the answer, which [`cs_diagnostic_factor_names`](@ref) resolves, so a block that carries a family re-basis is labelled on the reduced axis. The horizontal axis counts the fits of the lagged sample. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The figure draws what [`cross_sectional_regression_t_stats`](@ref) returns and computes nothing of its own. The series are labelled by the factor names of the axis of the answer, which [`cross_sectional_diagnostic_factor_names`](@ref) resolves, so a block that carries a family re-basis is labelled on the reduced axis. The horizontal axis counts the fits of the lagged sample. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 # Arguments
 
-  - `t`: The answer of [`cs_regression_t_stats`](@ref), or a view of it from [`port_opt_view`](@ref). The figure draws it and labels it with the names it carries.
+  - `t`: The answer of [`cross_sectional_regression_t_stats`](@ref), or a view of it from [`port_opt_view`](@ref). The figure draws it and labels it with the names it carries.
   - `csfm`: A cross-sectional factor model block.
   - `pr`: A prior result whose `rr` is such a block.
   - `nf`: Factor names of the answer's axis. `nothing` reads them off the answer, and falls back to the position of the factor.
@@ -2191,7 +2191,7 @@ The figure draws what [`cs_regression_t_stats`](@ref) returns and computes nothi
 
   - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
-  - The rules of [`cs_regression_t_stats`](@ref).
+  - The rules of [`cross_sectional_regression_t_stats`](@ref).
 
 # Returns
 
@@ -2199,26 +2199,26 @@ The figure draws what [`cs_regression_t_stats`](@ref) returns and computes nothi
 
 # Related
 
-  - [`cs_regression_t_stats`](@ref)
-  - [`plot_cs_regression_t_stat_exceedance_rate`](@ref)
-  - [`cs_diagnostic_factor_names`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
+  - [`plot_cross_sectional_regression_t_stat_exceedance_rate`](@ref)
+  - [`cross_sectional_diagnostic_factor_names`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function plot_cs_regression_t_stats end
+function plot_cross_sectional_regression_t_stats end
 """
-    plot_cs_regression_t_stat_exceedance_rate(
+    plot_cross_sectional_regression_t_stat_exceedance_rate(
         t::FactorDiagnosticResult;
         nf::Option{<:AbstractVector} = nothing,
         threshold::Number = 2,
         kwargs...
     ) -> Plot
-    plot_cs_regression_t_stat_exceedance_rate(
+    plot_cross_sectional_regression_t_stat_exceedance_rate(
         csfm::CrossSectionalFactorModel;
         nf::Option{<:AbstractVector} = nothing,
         threshold::Number = 2,
         kwargs...
     ) -> Plot
-    plot_cs_regression_t_stat_exceedance_rate(
+    plot_cross_sectional_regression_t_stat_exceedance_rate(
         pr::AbstractPriorResult;
         nf::Option{<:AbstractVector} = nothing,
         threshold::Number = 2,
@@ -2227,7 +2227,7 @@ function plot_cs_regression_t_stats end
 
 Plot the fraction of observations at which the t-statistic of each factor exceeds a threshold, one bar per factor.
 
-The bars are what [`cs_regression_t_stat_exceedance_rate`](@ref) returns. A dashed line marks the rate that a factor of no explanatory power reaches, the one quantity the figure computes. The factors are labelled on the axis of the answer, as [`plot_cs_regression_t_stats`](@ref) labels them. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The bars are what [`cross_sectional_regression_t_stat_exceedance_rate`](@ref) returns. A dashed line marks the rate that a factor of no explanatory power reaches, the one quantity the figure computes. The factors are labelled on the axis of the answer, as [`plot_cross_sectional_regression_t_stats`](@ref) labels them. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 # Mathematical definition
 
@@ -2245,7 +2245,7 @@ Where:
 
 # Arguments
 
-  - `t`: The t-statistics of [`cs_regression_t_stats`](@ref), or a view of them from [`port_opt_view`](@ref). The figure takes the rate over them and labels it with the names they carry.
+  - `t`: The t-statistics of [`cross_sectional_regression_t_stats`](@ref), or a view of them from [`port_opt_view`](@ref). The figure takes the rate over them and labels it with the names they carry.
   - `csfm`: A cross-sectional factor model block.
   - `pr`: A prior result whose `rr` is such a block.
   - `nf`: Factor names of the answer's axis. `nothing` reads them off the answer, and falls back to the position of the factor.
@@ -2256,7 +2256,7 @@ Where:
 
   - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
-  - The rules of [`cs_regression_t_stat_exceedance_rate`](@ref).
+  - The rules of [`cross_sectional_regression_t_stat_exceedance_rate`](@ref).
 
 # Returns
 
@@ -2264,12 +2264,12 @@ Where:
 
 # Related
 
-  - [`cs_regression_t_stat_exceedance_rate`](@ref)
-  - [`plot_cs_regression_t_stats`](@ref)
-  - [`cs_diagnostic_factor_names`](@ref)
+  - [`cross_sectional_regression_t_stat_exceedance_rate`](@ref)
+  - [`plot_cross_sectional_regression_t_stats`](@ref)
+  - [`cross_sectional_diagnostic_factor_names`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
-function plot_cs_regression_t_stat_exceedance_rate end
+function plot_cross_sectional_regression_t_stat_exceedance_rate end
 """
     plot_exposure_vif(
         vif::FactorDiagnosticResult;
@@ -2289,7 +2289,7 @@ function plot_cs_regression_t_stat_exceedance_rate end
 
 Plot the variance inflation factor of every factor, one series per factor.
 
-The figure draws what [`exposure_vif`](@ref) returns and computes nothing of its own. A dashed line marks `1`, the value that an orthogonal design reaches. The series are labelled on the axis of the answer, as [`plot_cs_regression_t_stats`](@ref) labels them. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The figure draws what [`exposure_vif`](@ref) returns and computes nothing of its own. A dashed line marks `1`, the value that an orthogonal design reaches. The series are labelled on the axis of the answer, as [`plot_cross_sectional_regression_t_stats`](@ref) labels them. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 # Arguments
 
@@ -2313,7 +2313,7 @@ The figure draws what [`exposure_vif`](@ref) returns and computes nothing of its
 
   - [`exposure_vif`](@ref)
   - [`plot_exposure_condition_number`](@ref)
-  - [`cs_diagnostic_factor_names`](@ref)
+  - [`cross_sectional_diagnostic_factor_names`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
 function plot_exposure_vif end
@@ -2369,7 +2369,7 @@ function plot_exposure_condition_number end
 
 Plot the time-averaged correlation between every pair of factor exposures as a heatmap.
 
-The figure draws what [`exposure_correlation`](@ref) returns and computes nothing of its own. The colour limits are fixed at `(-1, 1)`, so two figures of two models are read against the same scale. A pair that the verb cannot correlate is `NaN`, and its cell is blank. The exposure figures answer on the **raw** factor axis, because they read the exposure history as the panel wrote it, so the labels come from the names of the block and not from [`cs_diagnostic_factor_names`](@ref). The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The figure draws what [`exposure_correlation`](@ref) returns and computes nothing of its own. The colour limits are fixed at `(-1, 1)`, so two figures of two models are read against the same scale. A pair that the verb cannot correlate is `NaN`, and its cell is blank. The exposure figures answer on the **raw** factor axis, because they read the exposure history as the panel wrote it, so the labels come from the names of the block and not from [`cross_sectional_diagnostic_factor_names`](@ref). The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 # Arguments
 
@@ -2423,7 +2423,7 @@ function plot_exposure_correlation end
 
 Plot the running sum of the information coefficient of every factor exposure, one series per factor.
 
-The figure draws the running sum of what [`exposure_ic`](@ref) returns at a horizon of one observation, and computes nothing else of its own. An observation whose coefficient is not finite adds nothing to the sum, so one missing cross-section breaks no series. A series that rises through the sample is an exposure that forecast the return, a flat series is one that carried no forecast, and a falling series is one whose forecast had the opposite sign. The series are labelled on the raw factor axis, and on the reduced axis under `reduced`, as [`plot_cs_regression_t_stats`](@ref) labels them. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
+The figure draws the running sum of what [`exposure_ic`](@ref) returns at a horizon of one observation, and computes nothing else of its own. An observation whose coefficient is not finite adds nothing to the sum, so one missing cross-section breaks no series. A series that rises through the sample is an exposure that forecast the return, a flat series is one that carried no forecast, and a falling series is one whose forecast had the opposite sign. The series are labelled on the raw factor axis, and on the reduced axis under `reduced`, as [`plot_cross_sectional_regression_t_stats`](@ref) labels them. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
 A risk factor with an information coefficient near zero is not a bad risk factor. A risk factor is built to explain the covariance and not to predict the mean, so read [`plot_exposure_stability`](@ref) and the variance that the factor contributes before you judge one.
 
@@ -2448,7 +2448,7 @@ Where:
   - `nf`: Factor names of the axis of the answer. `nothing` reads them off the answer, and falls back to the position of the factor.
   - `rank`: Take the rank correlation when `true`, and the weighted correlation otherwise.
   - `reduced`: Map the exposures through the family re-basis of the block before the correlation.
-  - $(arg_dict[:cs_ties]) The weighted correlation reads no rank, so it ignores `ties`.
+  - $(arg_dict[:cross_sectional_ties]) The weighted correlation reads no rank, so it ignores `ties`.
   - `title`: Title of the figure. The `csfm` and `pr` methods pass one that names the method or the step.
   - `kwargs...`: Additional keyword arguments passed to the plotting backend.
 
@@ -2674,7 +2674,7 @@ function plot_idio_calibration end
 
 Plot the share of assets whose standardised idiosyncratic return exceeds a threshold, against the observation axis. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
-The figure draws what [`idio_tail_rate`](@ref) returns and computes nothing of its own. A dashed line marks the Gaussian reference ``2 \\Phi(-c)``, where ``c`` is `threshold` and ``\\Phi`` the distribution function of the standard normal law, as [`plot_cs_regression_t_stat_exceedance_rate`](@ref) defines it. It is about `0.0027` at the default threshold. A series above the line is a fit whose standardised returns carry heavier tails than the normal law implies, which is ordinary for an equity universe.
+The figure draws what [`idio_tail_rate`](@ref) returns and computes nothing of its own. A dashed line marks the Gaussian reference ``2 \\Phi(-c)``, where ``c`` is `threshold` and ``\\Phi`` the distribution function of the standard normal law, as [`plot_cross_sectional_regression_t_stat_exceedance_rate`](@ref) defines it. It is about `0.0027` at the default threshold. A series above the line is a fit whose standardised returns carry heavier tails than the normal law implies, which is ordinary for an equity universe.
 
 # Arguments
 
@@ -3207,7 +3207,7 @@ end
 
 Return the low order factor prior whose `mu` and `sigma` a factor figure draws.
 
-A prior result that carries a factor block keeps its low order factor moments in `fpr`. A [`HighOrderPrior`](@ref) is the exception. Its own `fpr` field holds the factor co-moments, and that field is `nothing` when the estimator formed none, although the prior it wraps still carries the low order factor block. The method for it falls back to the wrapped prior, so a factor figure draws the same block on both prior results.
+A prior result that carries a factor block keeps its low order factor moments in `f_pr`. A [`HighOrderPrior`](@ref) is the exception. Its own `f_pr` field holds the factor co-moments, and that field is `nothing` when the estimator formed none, although the prior it wraps still carries the low order factor block. The method for it falls back to the wrapped prior, so a factor figure draws the same block on both prior results.
 
 # Arguments
 
@@ -3215,7 +3215,7 @@ A prior result that carries a factor block keeps its low order factor moments in
 
 # Returns
 
-  - `fpr`: The factor prior. Its `mu` is the vector of factor expected returns, and its `sigma` is the factor covariance matrix.
+  - `f_pr`: The factor prior. Its `mu` is the vector of factor expected returns, and its `sigma` is the factor covariance matrix.
 
 # Related
 
@@ -3226,10 +3226,10 @@ A prior result that carries a factor block keeps its low order factor moments in
   - [`plot_factor_forecast_volatilities`](@ref)
 """
 function factor_plot_prior(pr::AbstractPriorResult)
-    return pr.fpr
+    return pr.f_pr
 end
 function factor_plot_prior(pr::HighOrderPrior)
-    return isnothing(pr.fpr) ? factor_plot_prior(pr.pr) : pr.fpr
+    return isnothing(pr.f_pr) ? factor_plot_prior(pr.pr) : pr.f_pr
 end
 
 """
@@ -3630,7 +3630,7 @@ function plot_forecast_cumulative_ic end
     plot_forecast_rolling_ic(
         fe::ForecastEvaluationResult,
         w::Option{<:MatNum} = nothing;
-        rolling::Integer = 0,
+        window::Integer = 0,
         min_count::Integer = fe.min_count,
         kwargs...
     ) -> Plot
@@ -3638,7 +3638,7 @@ function plot_forecast_cumulative_ic end
         fe::ForecastEvaluationResult,
         csfm::CrossSectionalFactorModel;
         weighting = nothing,
-        rolling::Integer = 0,
+        window::Integer = 0,
         min_count::Integer = fe.min_count,
         kwargs...
     ) -> Plot
@@ -3660,7 +3660,7 @@ m_t &= \\frac{1}{\\lvert F_t \\rvert} \\sum_{i \\in F_t} \\mathrm{IC}_i\\,, \\qu
 
 Where:
 
-  - ``T``: Number of evaluation dates, `length(fe.dates)`.
+  - ``T``: Number of evaluation dates, `length(fe.idx)`.
   - $(math_dict[:W_roll])
   - ``F_t``: The dates of ``t - W + 1, \\ldots, t`` whose coefficient is finite.
   - ``\\mathrm{IC}_i``: Information coefficient at evaluation date ``i``, as [`forecast_ic`](@ref) returns it.
@@ -3672,13 +3672,13 @@ Where:
   - `w`: Cross-sectional weight history `observations × assets`, on the axis of the forecast, or `nothing` for equal weights.
   - `csfm`: A cross-sectional factor model block, whose weight history `weighting` names.
   - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history the block is read with.
-  - `rolling`: Number of evaluation dates in the window, or `0` for the square root of their number.
+  - `window`: Number of evaluation dates in the window, or `0` for the square root of their number.
   - `min_count`: Least number of assets a cross-section needs before a coefficient of it is reported.
   - `kwargs...`: Additional keyword arguments passed to the plotting backend.
 
 # Validation
 
-  - ``W`` lies in `1:length(fe.dates)`, else a `DomainError` is raised.
+  - ``W`` lies in `1:length(fe.idx)`, else a `DomainError` is raised.
   - The rules of [`forecast_ic`](@ref).
 
 # Returns
@@ -3696,14 +3696,14 @@ function plot_forecast_rolling_ic end
 """
     plot_forecast_cumulative_returns(
         fe::ForecastEvaluationResult;
-        kinds = (:rank, :zscore),
+        books = (:rank, :zscore),
         compound::Bool = false,
         kwargs...
     ) -> Plot
     plot_forecast_cumulative_returns(
         fes::AbstractVector{<:ForecastEvaluationResult};
         names = nothing,
-        kind::Symbol = :rank,
+        book::Symbol = :rank,
         compound::Bool = false,
         kwargs...
     ) -> Plot
@@ -3714,7 +3714,7 @@ The figure draws [`cumulative_returns`](@ref) of the return series of [`forecast
 
 Both books are centred and rescaled to the same gross exposure, so the two series are read against each other and against the same series of another forecast. An evaluation date whose cross-section carried no book is held flat, which is what [`plot_factor_cumulative_returns`](@ref) does to an absent factor return.
 
-The vector method is the comparison, for the reason [`plot_forecast_cumulative_ic`](@ref) states: one series per evaluation on the dates the evaluations share, a zero reference line, and a refusal of evaluations that are not comparable with [`forecast_summary_assert_comparable`](@ref). One book is drawn, named by `kind`, so that a figure of four forecasts carries four series and not eight.
+The vector method is the comparison, for the reason [`plot_forecast_cumulative_ic`](@ref) states: one series per evaluation on the dates the evaluations share, a zero reference line, and a refusal of evaluations that are not comparable with [`forecast_summary_assert_comparable`](@ref). One book is drawn, named by `book`, so that a figure of four forecasts carries four series and not eight.
 
 The figure takes the evaluation and not the block, for the reason [`plot_forecast_cumulative_ic`](@ref) states.
 
@@ -3722,15 +3722,15 @@ The figure takes the evaluation and not the block, for the reason [`plot_forecas
 
   - `fe`: The evaluation to draw, from [`forecast_evaluation`](@ref).
   - `fes`: The evaluations to overlay, at least one, from [`forecast_evaluation`](@ref).
-  - `kinds`: The books to draw, each `:rank` or `:zscore`, as [`forecast_portfolio_weights`](@ref) names them.
-  - `kind`: The one book to overlay, `:rank` or `:zscore`.
+  - `books`: The books to draw, each `:rank` or `:zscore`, as [`forecast_portfolio_weights`](@ref) names them.
+  - `book`: The one book to overlay, `:rank` or `:zscore`.
   - `names`: One name per evaluation, or `nothing` to number them.
   - `compound`: Whether the cumulative series compounds.
   - `kwargs...`: Additional keyword arguments passed to the plotting backend.
 
 # Validation
 
-  - `kinds` is not empty, else a `BoundsError` is raised.
+  - `books` is not empty, else a `BoundsError` is raised.
   - The rules of [`forecast_portfolio`](@ref).
   - The vector method: the rules of [`forecast_summary_assert_comparable`](@ref) and [`forecast_summary_names`](@ref).
 
@@ -3846,7 +3846,7 @@ function plot_forecast_calibration end
         fe::ForecastEvaluationResult,
         X::MatNum,
         w::Option{<:MatNum} = nothing;
-        n::Integer = 10,
+        n_periods::Integer = 10,
         min_count::Integer = fe.min_count,
         mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
         constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
@@ -3857,7 +3857,7 @@ function plot_forecast_calibration end
         rd::ReturnsResult,
         csfm::CrossSectionalFactorModel;
         weighting = nothing,
-        n::Integer = 10,
+        n_periods::Integer = 10,
         min_count::Integer = fe.min_count,
         mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
         constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
@@ -3868,7 +3868,7 @@ Plot both mean information coefficients of a Return Forecast against the holding
 
 The figure draws two columns of the table of [`forecast_holding_period`](@ref) against its period and computes nothing of its own. A column that holds as the window lengthens is a forecast about a slow quantity, and one that falls away is a forecast whose book must be turned over to capture it.
 
-Every row of the table is read on one date set, so the figure is internally comparable and is **not** comparable to the same figure at another `n`. A caller who compares two depths draws the deeper one.
+Every row of the table is read on one date set, so the figure is internally comparable and is **not** comparable to the same figure at another `n_periods`. A caller who compares two depths draws the deeper one.
 
 The figure takes the evaluation and not the block, for the reason [`plot_forecast_cumulative_ic`](@ref) states. The target history is the second argument for the same reason the verb takes it, because a re-windowing needs the history the target was built from, and the evaluation carries only the matured target.
 
@@ -3880,7 +3880,7 @@ The figure takes the evaluation and not the block, for the reason [`plot_forecas
   - `w`: Cross-sectional weight history `observations × assets`, on the axis of the forecast, or `nothing` for equal weights.
   - `csfm`: A cross-sectional factor model block, whose weight history `weighting` names.
   - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history the block is read with.
-  - `n`: Number of holding periods the table reaches.
+  - `n_periods`: Number of holding periods the table reaches.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported. It also chooses the dates that every row of the table is read on.
   - `mt`: The Mean Test of the table. The figure draws no figure of the test, so a cheaper test draws the same lines.
   - $(arg_dict[:constant_series]) No column that the figure draws reads it.
@@ -3907,7 +3907,7 @@ function plot_forecast_ic_by_holding_period end
         fe::ForecastEvaluationResult,
         X::MatNum,
         w::Option{<:MatNum} = nothing;
-        n::Integer = 10,
+        n_periods::Integer = 10,
         min_count::Integer = fe.min_count,
         ppy::Number = fe.ppy,
         mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
@@ -3919,7 +3919,7 @@ function plot_forecast_ic_by_holding_period end
         rd::ReturnsResult,
         csfm::CrossSectionalFactorModel;
         weighting = nothing,
-        n::Integer = 10,
+        n_periods::Integer = 10,
         min_count::Integer = fe.min_count,
         ppy::Number = fe.ppy,
         mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
@@ -3933,7 +3933,7 @@ The figure draws four columns of the table of [`forecast_holding_period`](@ref) 
 
 The four columns carry two units, so the axis is labelled `Value` and read column by column, which is what [`plot_factor_model_summary`](@ref) does with the same mix.
 
-Every row of the table is read on one date set, so the figure is internally comparable and is **not** comparable to the same figure at another `n`.
+Every row of the table is read on one date set, so the figure is internally comparable and is **not** comparable to the same figure at another `n_periods`.
 
 The figure takes the evaluation and not the block, for the reason [`plot_forecast_cumulative_ic`](@ref) states.
 
@@ -3945,7 +3945,7 @@ The figure takes the evaluation and not the block, for the reason [`plot_forecas
   - `w`: Cross-sectional weight history `observations × assets`, on the axis of the forecast, or `nothing` for equal weights.
   - `csfm`: A cross-sectional factor model block, whose weight history `weighting` names.
   - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history the block is read with.
-  - `n`: Number of holding periods the table reaches.
+  - `n_periods`: Number of holding periods the table reaches.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported. It also chooses the dates that every row of the table is read on.
   - $(arg_dict[:fe_table_ppy])
   - `mt`: The Mean Test of the table. The figure draws no figure of the test, so a cheaper test draws the same lines.
@@ -3973,7 +3973,7 @@ function plot_forecast_portfolio_by_holding_period end
         fe::ForecastEvaluationResult,
         X::MatNum,
         w::Option{<:MatNum} = nothing;
-        n::Integer = 10,
+        n_periods::Integer = 10,
         min_count::Integer = fe.min_count,
         mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
         constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
@@ -3984,7 +3984,7 @@ function plot_forecast_portfolio_by_holding_period end
         rd::ReturnsResult,
         csfm::CrossSectionalFactorModel;
         weighting = nothing,
-        n::Integer = 10,
+        n_periods::Integer = 10,
         min_count::Integer = fe.min_count,
         mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
         constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
@@ -3995,7 +3995,7 @@ Plot both mean information coefficients of a Return Forecast against the forward
 
 The figure draws two columns of the table of [`forecast_decay`](@ref) against its period and computes nothing of its own. The windows are disjoint rather than cumulative, so the figure answers how long the forecast keeps forecasting. The first period is the horizon it was paired at, and a later period is the same forecast scored against a window it never saw.
 
-Every row of the table is read on one date set, so the figure is internally comparable and is **not** comparable to the same figure at another `n`.
+Every row of the table is read on one date set, so the figure is internally comparable and is **not** comparable to the same figure at another `n_periods`.
 
 The figure takes the evaluation and not the block, for the reason [`plot_forecast_cumulative_ic`](@ref) states.
 
@@ -4007,7 +4007,7 @@ The figure takes the evaluation and not the block, for the reason [`plot_forecas
   - `w`: Cross-sectional weight history `observations × assets`, on the axis of the forecast, or `nothing` for equal weights.
   - `csfm`: A cross-sectional factor model block, whose weight history `weighting` names.
   - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history the block is read with.
-  - `n`: Number of forward windows the table reaches.
+  - `n_periods`: Number of forward windows the table reaches.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported. It also chooses the dates that every row of the table is read on.
   - `mt`: The Mean Test of the table. The figure draws no figure of the test, so a cheaper test draws the same lines.
   - $(arg_dict[:constant_series]) No column that the figure draws reads it.
@@ -4034,7 +4034,7 @@ function plot_forecast_ic_decay end
         fe::ForecastEvaluationResult,
         X::MatNum,
         w::Option{<:MatNum} = nothing;
-        n::Integer = 10,
+        n_periods::Integer = 10,
         min_count::Integer = fe.min_count,
         ppy::Number = fe.ppy,
         mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
@@ -4046,7 +4046,7 @@ function plot_forecast_ic_decay end
         rd::ReturnsResult,
         csfm::CrossSectionalFactorModel;
         weighting = nothing,
-        n::Integer = 10,
+        n_periods::Integer = 10,
         min_count::Integer = fe.min_count,
         ppy::Number = fe.ppy,
         mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
@@ -4060,7 +4060,7 @@ The figure draws four columns of the table of [`forecast_decay`](@ref) against i
 
 The four columns carry two units, so the axis is labelled `Value` and read column by column.
 
-Every row of the table is read on one date set, so the figure is internally comparable and is **not** comparable to the same figure at another `n`.
+Every row of the table is read on one date set, so the figure is internally comparable and is **not** comparable to the same figure at another `n_periods`.
 
 The figure takes the evaluation and not the block, for the reason [`plot_forecast_cumulative_ic`](@ref) states.
 
@@ -4072,7 +4072,7 @@ The figure takes the evaluation and not the block, for the reason [`plot_forecas
   - `w`: Cross-sectional weight history `observations × assets`, on the axis of the forecast, or `nothing` for equal weights.
   - `csfm`: A cross-sectional factor model block, whose weight history `weighting` names.
   - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history the block is read with.
-  - `n`: Number of forward windows the table reaches.
+  - `n_periods`: Number of forward windows the table reaches.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported. It also chooses the dates that every row of the table is read on.
   - $(arg_dict[:fe_table_ppy])
   - `mt`: The Mean Test of the table. The figure draws no figure of the test, so a cheaper test draws the same lines.
@@ -4101,7 +4101,7 @@ function plot_forecast_portfolio_decay end
         B::Arr3Num,
         w::Option{<:MatNum} = nothing;
         nf::Option{<:AbstractVector} = nothing,
-        dates::AbstractVector{<:Integer} = axes(fe.alpha, 1),
+        idx::AbstractVector{<:Integer} = axes(fe.alpha, 1),
         rank::Bool = false,
         min_count::Integer = fe.min_count,
         kwargs...
@@ -4116,13 +4116,13 @@ function plot_forecast_portfolio_decay end
     plot_forecast_factor_correlation(
         c::FactorDiagnosticResult;
         nf::Option{<:AbstractVector} = nothing,
-        dates::AbstractVector{<:Integer} = axes(c.X, 1),
+        idx::AbstractVector{<:Integer} = axes(c.X, 1),
         kwargs...
     ) -> Plot
 
 Plot the contemporaneous correlation of a Return Forecast with every factor exposure. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
-The figure draws what [`forecast_factor_correlation`](@ref) returns and computes nothing of its own, one series per factor, on the rows `dates` names. Nothing here is forward looking, because the correlation is taken on the date the forecast is stated, so the figure says what the forecast **is**, not what it earned, and it is drawn on every observation by default rather than on the evaluation grid; `dates = fe.dates` draws the grid. A series that sits near one is a forecast that restates an exposure the risk model already holds, and the return it earns is that factor's return under another name.
+The figure draws what [`forecast_factor_correlation`](@ref) returns and computes nothing of its own, one series per factor, on the rows `idx` names. Nothing here is forward looking, because the correlation is taken on the date the forecast is stated, so the figure says what the forecast **is**, not what it earned, and it is drawn on every observation by default rather than on the evaluation grid; `idx = fe.idx` draws the grid. A series that sits near one is a forecast that restates an exposure the risk model already holds, and the return it earns is that factor's return under another name.
 
 A neutralised forecast does not read zero here. The cross-sectional fit that neutralises it carries no intercept, so its residual is orthogonal to its target in the uncentred sense and keeps a correlation with it.
 
@@ -4136,11 +4136,11 @@ The figure takes the evaluation and not the block, for the reason [`plot_forecas
   - `csfm`: A cross-sectional factor model block, whose exposure history and weight history are read.
   - `c`: The answer of the block method of [`forecast_factor_correlation`](@ref), or a view of it from [`port_opt_view`](@ref). The figure draws it and labels it with the names it carries.
   - `nf`: Factor names of the axis of the answer. `nothing` reads them off the block for the `csfm` method and off the answer for the `c` method, and numbers the factors for the `B` method.
-  - `dates`: Row indices of `fe.alpha` the correlation is read and drawn on. The default is every observation; `fe.dates` reads the evaluation grid. On the `c` method, `dates` labels the rows of `c.X`, and its default numbers them.
+  - `idx`: Row indices of `fe.alpha` the correlation is read and drawn on. The default is every observation; `fe.idx` reads the evaluation grid. On the `c` method, `idx` labels the rows of `c.X`, and its default numbers them.
   - `rank`: Take the rank correlation when `true`, and the weighted correlation otherwise.
   - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history the block is read with.
   - `min_count`: Least number of assets a cross-section needs before a correlation of it is reported.
-  - `kwargs...`: Additional keyword arguments passed to the plotting backend. The `csfm` method passes `dates`, `rank` and `min_count` through them to the `B` method.
+  - `kwargs...`: Additional keyword arguments passed to the plotting backend. The `csfm` method passes `idx`, `rank` and `min_count` through them to the `B` method.
 
 # Validation
 
@@ -4388,7 +4388,7 @@ Where:
 
   - [`covariance_forecast_evaluation`](@ref)
   - [`covariance_forecast_summary`](@ref)
-  - [`covariance_forecast_compare`](@ref)
+  - [`covariance_forecast_comparison`](@ref)
   - [`plot_covariance_calibration`](@ref)
   - [`CovarianceForecastEvaluationResult`](@ref)
 """
@@ -4583,9 +4583,10 @@ export plot_portfolio_cumulative_returns, plot_asset_cumulative_returns, plot_co
        plot_turnover, plot_prior, plot_factor_mu, plot_benchmark, plot_coskewness,
        plot_cokurtosis, plot_portfolio_dashboard, plot_cv_dashboard,
        plot_efficient_frontier, plot_performance_summary, plot_rolling_drawdowns,
-       plot_cs_regression_r2, plot_cs_regression_adjusted_r2, plot_cs_regression_aic,
-       plot_cs_regression_bic, plot_cs_regression_t_stats,
-       plot_cs_regression_t_stat_exceedance_rate, plot_attribution_vol_contrib,
+       plot_cross_sectional_regression_r2, plot_cross_sectional_regression_adjusted_r2,
+       plot_cross_sectional_regression_aic, plot_cross_sectional_regression_bic,
+       plot_cross_sectional_regression_t_stats,
+       plot_cross_sectional_regression_t_stat_exceedance_rate, plot_attribution_vol_contrib,
        plot_attribution_mu_contrib, plot_attribution_exposure, plot_attribution_mu_vs_vol,
        plot_exposure_vif, plot_exposure_condition_number, plot_exposure_correlation,
        plot_cumulative_exposure_ic, plot_exposure_distribution, plot_exposure_dispersion,

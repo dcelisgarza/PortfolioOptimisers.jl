@@ -47,7 +47,7 @@ assets is what keeps the JuMP families cheap.
     same_fields(a, b) = all(f -> isequal(getfield(a, f), getfield(b, f)),
                             (:nx, :X, :nf, :F, :nb, :B, :ts, :iv, :ivpa))
     function weight_tol(opt)
-        solved = isa(opt, po.JuMPOptimisationEstimator) || isa(opt, NestedClustered)
+        solved = isa(opt, po.AbstractJuMPOptimisationEstimator) || isa(opt, NestedClustered)
         return isa(opt, RiskBudgeting) ? 5e-5 : (solved ? 1e-5 : 1e-10)
     end
     batch_cv = IndexWalkForward(w, t; purged_size = p, expand_train = true)
@@ -202,13 +202,13 @@ assets is what keeps the JuMP families cheap.
         @test od.est.expand_train == true
         oh = OnlineHindsightSplit(; start = 5)
         @test isa(oh, Online{<:HindsightSplit, Nothing})
-        @test oh.est.prefix == true && oh.est.start == 5
+        @test oh.est.expand_train == true && oh.est.start == 5
         # The window mismatch cannot be written: the knob is not a keyword of the
         # constructor, and neither is the wrapper's cap.
         @test_throws MethodError OnlineIndexWalkForward(252, 21; expand_train = false)
         @test_throws MethodError OnlineIndexWalkForward(252, 21; expand_train = true)
         @test_throws MethodError OnlineDateWalkForward(252, 21; expand_train = false)
-        @test_throws MethodError OnlineHindsightSplit(; prefix = false)
+        @test_throws MethodError OnlineHindsightSplit(; expand_train = false)
         @test_throws MethodError OnlineIndexWalkForward(252, 21; max_history = 10)
         # `Online(cv)` by hand is refused by name, for every scheme, and the message points
         # at the constructors.
@@ -445,13 +445,13 @@ assets is what keeps the JuMP families cheap.
         # The online arm resolves the same estimators, and reads them out through
         # `optimise(opt)` without meeting the door.
         res = cross_val_predict(iv, rd, online_cv)
-        @test isa(optimise(res.opt), po.OptimisationResult)
+        @test isa(optimise(res.opt), po.AbstractOptimisationResult)
         @test isa(cross_val_predict(jmr, rd, online_cv), MultiPeriodPredictionResult)
         # A schedule on `pe` with plain entries passes the batch door.
         @test isa(optimise(InverseVolatility(;
                                              pe = TimeDependent([EmpiricalPrior()];
                                                                 default = EmpiricalPrior())),
-                           rd), po.OptimisationResult)
+                           rd), po.AbstractOptimisationResult)
     end
 
     @testset "Ordering: the online arm runs in order and announces nothing" begin
@@ -620,7 +620,7 @@ assets is what keeps the JuMP families cheap.
         res = cross_val_predict(sched_fn, rd, online_cv)
         @test length(res.pred) == n
         @test sort!(unique(c.i for c in seen)) == 1:n
-        @test all(c -> c.n == n && c.test_idx == cvr.test_idx, seen)
+        @test all(c -> c.n_folds == n && c.test_idx == cvr.test_idx, seen)
         @test all(c -> c.train_idx == cvr.train_idx, seen)
         @test all(c -> isnothing(c.path_id) && c.rd.nx == nx, seen)
         # The first fold has no previous weights, and each later fold carries the weights

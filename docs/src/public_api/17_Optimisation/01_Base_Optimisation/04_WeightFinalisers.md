@@ -11,12 +11,12 @@ AbsoluteWeightDeviation
 LimitPenaltyPlacement
 LevelZeroPenaltyPlacement
 AbstractPenaltyPlacement
-WeightDeviation
+AbstractWeightDeviation
 weight_deviation
 deviation_error_term
 IterativeWeightFinaliser
-JuMPWeightFinaliserFormulation
-WeightFinaliser
+AbstractJuMPWeightFinaliserFormulation
+AbstractWeightFinaliser
 opt_weight_bounds
 finaliser_moves_weights
 level_weights

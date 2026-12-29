@@ -12,7 +12,7 @@ Gram programme on the bare simplex matches a hand-written quadratic programme.
 using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates, Clarabel,
       HiGHS, Pajarito, JuMP, Accessors, Logging
 # Two custom terms with the set as their owner (#1206).
-struct FirstAtMost <: PortfolioOptimisers.CustomJuMPConstraint
+struct FirstAtMost <: PortfolioOptimisers.AbstractCustomJuMPConstraint
     ub::Float64
 end
 function PortfolioOptimisers.add_custom_constraint!(model::JuMP.Model, c::FirstAtMost,
@@ -25,7 +25,7 @@ function PortfolioOptimisers.add_custom_constraint!(model::JuMP.Model, c::FirstA
 end
 # A custom constraint with one cap for each asset. The reduction to the Investable Mask cuts
 # it, and a cap of the wrong width fails in the model build (#2045).
-struct AssetCaps <: PortfolioOptimisers.CustomJuMPConstraint
+struct AssetCaps <: PortfolioOptimisers.AbstractCustomJuMPConstraint
     ub::Vector{Float64}
 end
 function PortfolioOptimisers.port_opt_view(c::AssetCaps, i, args...)
@@ -41,7 +41,7 @@ function PortfolioOptimisers.add_custom_constraint!(model::JuMP.Model, c::AssetC
 end
 # An allocation set of a user, which only the general method of `projection_solver` reaches.
 struct ProbeAllocationSet <: PortfolioOptimisers.AbstractAllocationSet end
-struct FirstCosts <: PortfolioOptimisers.CustomJuMPObjective
+struct FirstCosts <: PortfolioOptimisers.AbstractCustomJuMPObjective
     c::Float64
 end
 function PortfolioOptimisers.add_custom_objective_term!(model::JuMP.Model, ::Any,
@@ -92,7 +92,7 @@ end
         # The ceiling reads rows that change at every step, so a fixed returns series is
         # refused by name, in a vector too. The set's `tr` keeps it, cut to the rows (#1656).
         rtrm = TrackingRiskMeasure(; settings = RiskMeasureSettings(; ub = 0.1),
-                                   tr = ReturnsTracking(; w = zeros(3)))
+                                   tr = ReturnsTracking(; B = zeros(3)))
         err = try
             ProgrammeAllocationSet(; slv = slv, r = [rtrm])
         catch e
@@ -111,7 +111,7 @@ end
         @test isa(ProgrammeAllocationSet(; slv = slv,
                                          tr = TrackingError(;
                                                             tr = ReturnsTracking(;
-                                                                                 w = zeros(3)))),
+                                                                                 B = zeros(3)))),
                   ProgrammeAllocationSet)
         # The NewtonStep slot admits the Gram geometry and no other rule's does.
         @test isa(NewtonStep(; proj = GramProjection(; slv = slv)).proj, GramProjection)
@@ -120,12 +120,12 @@ end
                                                               proj = GramProjection(;
                                                                                     slv = slv))
         # A negative lower bound under an entropic rule is refused where alg and set meet.
-        @test_throws DomainError OPS(; alg = ExponentiatedGradient(),
+        @test_throws DomainError OPS(; rule = ExponentiatedGradient(),
                                      set = BoundedAllocationSet(;
                                                                 wb = WeightBounds(;
                                                                                   lb = -0.1,
                                                                                   ub = 1)))
-        @test_throws DomainError OPS(; alg = ExponentiatedGradient(),
+        @test_throws DomainError OPS(; rule = ExponentiatedGradient(),
                                      set = ProgrammeAllocationSet(; slv = slv,
                                                                   wb = WeightBounds(;
                                                                                     lb = -0.1,
@@ -136,14 +136,14 @@ end
             f in
             (BoundedAllocationSet, (; kw...) -> ProgrammeAllocationSet(; slv = slv, kw...))
 
-            @test isa(OPS(; alg = ExponentiatedGradient(),
+            @test isa(OPS(; rule = ExponentiatedGradient(),
                           set = f(; wb = WeightBounds(; lb = lb, ub = 1))), OPS)
-            @test_throws DomainError OPS(; alg = ExponentiatedGradient(),
+            @test_throws DomainError OPS(; rule = ExponentiatedGradient(),
                                          set = f(;
                                                  wb = WeightBounds(; lb = nothing,
                                                                    ub = [-0.1, 1, 1])))
         end
-        @test isa(OPS(; alg = PassiveAggressiveMeanReversion(),
+        @test isa(OPS(; rule = PassiveAggressiveMeanReversion(),
                       set = ProgrammeAllocationSet(; slv = slv,
                                                    wb = WeightBounds(; lb = -0.1, ub = 1))),
                   OPS)
@@ -171,7 +171,7 @@ end
                                                                                                                3)),
                                                                                  err = 0.01))))
         # The head's need is the maximum over the rule tree and the set.
-        @test isnothing(po.rows_needed(OPS(; alg = BuyAndHold(),
+        @test isnothing(po.rows_needed(OPS(; rule = BuyAndHold(),
                                            set = ProgrammeAllocationSet(; slv = slv,
                                                                         tr = TrackingError(;
                                                                                            tr = WeightsTracking(;
@@ -299,7 +299,7 @@ end
         R[3, 2] = NaN
         rdh = ReturnsResult(; nx = ["A", "B", "C", "D"], X = R,
                             ts = Date(2020, 1, 1) .+ Day.(0:39))
-        wz = @test_nowarn optimise(OPS(; alg = BuyAndHold(), w0 = w, strict = true), rdh).w
+        wz = @test_nowarn optimise(OPS(; rule = BuyAndHold(), w0 = w, strict = true), rdh).w
         @test wz[2] == 0
         # A vector off the budget by more than the bound still takes the sort.
         @test po.project_simplex([0.5, 0.0, 0.4]) ≈ [0.5, 0.0, 0.4] .+ 1 / 30
@@ -493,13 +493,13 @@ end
         R = 0.02 .* randn(rng, T, N)
         rd = ReturnsResult(; nx = ["A", "B", "C", "D"], X = R,
                            ts = Date(2020, 1, 1) .+ Day.(0:(T - 1)))
-        res_g = optimise(OPS(; alg = NewtonStep(; proj = GramProjection(; slv = slv))), rd)
-        res_e = optimise(OPS(; alg = NewtonStep()), rd)
+        res_g = optimise(OPS(; rule = NewtonStep(; proj = GramProjection(; slv = slv))), rd)
+        res_e = optimise(OPS(; rule = NewtonStep()), rd)
         @test isa(res_g.retcode, OptimisationSuccess) && isnothing(res_g.retcode.res)
         @test sum(res_g.w) ≈ 1 atol = 1e-8
         @test !isapprox(res_g.w, res_e.w; atol = 1e-4)
         # The mix precedes the projection: a zero cap is honoured at eta > 0.
-        capped = OPS(; alg = NewtonStep(; eta = 0.2),
+        capped = OPS(; rule = NewtonStep(; eta = 0.2),
                      set = BoundedAllocationSet(;
                                                 wb = WeightBounds(; lb = 0,
                                                                   ub = [1, 0, 1, 1])))
@@ -593,7 +593,7 @@ end
         R = 0.02 .* randn(rng, T, N)
         rd = ReturnsResult(; nx = ["A", "B", "C", "D"], X = R,
                            ts = Date(2020, 1, 1) .+ Day.(0:(T - 1)))
-        fopt = OPS(; alg = PassiveAggressiveMeanReversion(),
+        fopt = OPS(; rule = PassiveAggressiveMeanReversion(),
                    set = ProgrammeAllocationSet(; slv = slv,
                                                 r = Variance(;
                                                              settings = RiskMeasureSettings(;
@@ -613,7 +613,7 @@ end
         @test isa(r2.retcode, OptimisationSuccess)
         @test dot(r2.w, cov(R), r2.w) <= 4e-4 * (1 + 1e-6)
         # The tracking error over the head's rows.
-        topt = OPS(; alg = PassiveAggressiveMeanReversion(),
+        topt = OPS(; rule = PassiveAggressiveMeanReversion(),
                    set = ProgrammeAllocationSet(; slv = slv,
                                                 tr = TrackingError(;
                                                                    tr = WeightsTracking(;
@@ -624,7 +624,8 @@ end
         rt = optimise(topt, rd)
         @test isa(rt.retcode, OptimisationSuccess)
         @test sqrt(sum(abs2, R * (rt.w .- 0.25)) / (T - 1)) <= 0.003 * (1 + 1e-6)
-        @test !isapprox(rt.w, optimise(OPS(; alg = PassiveAggressiveMeanReversion()), rd).w;
+        @test !isapprox(rt.w,
+                        optimise(OPS(; rule = PassiveAggressiveMeanReversion()), rd).w;
                         atol = 1e-6)
         # A cardinality on the projection: the step is one-hot at card = 1.
         cset = resolve(ProgrammeAllocationSet(; slv = mip, card = 1), 3)
@@ -730,7 +731,7 @@ end
         Rh = [0.5 -0.2 0.0; 0.01 0.02 -0.01; 0.0 0.0 0.0]
         rdh = ReturnsResult(; nx = ["A", "B", "C"], X = Rh,
                             ts = [Date(2021, 1, 1), Date(2021, 1, 2), Date(2021, 1, 3)])
-        hopt = OPS(; alg = NewtonStep(), w0 = [0.4, 0.3, 0.3],
+        hopt = OPS(; rule = NewtonStep(), w0 = [0.4, 0.3, 0.3],
                    set = ProgrammeAllocationSet(; slv = slv,
                                                 tn = Turnover(; w = zeros(3), val = 0.01),
                                                 wb = WeightBounds(; lb = 0, ub = 0.4)),
@@ -769,11 +770,11 @@ end
         seed(o, s) = po.online_selection_seed(o, rd4,
                                               po.resolve_allocation_set(s, 4, false,
                                                                         Float64)).w
-        @test seed(OPS(; alg = BuyAndHold(), set = capped), capped) ≈
+        @test seed(OPS(; rule = BuyAndHold(), set = capped), capped) ≈
               [0.2, 0.8 / 3, 0.8 / 3, 0.8 / 3]
-        @test seed(OPS(; alg = BuyAndHold(), w0 = fill(0.25, 4), set = capped), capped) ≈
-              seed(OPS(; alg = BuyAndHold(), set = capped), capped)
-        @test seed(OPS(; alg = BuyAndHold()), BoundedAllocationSet()) == fill(0.25, 4)
+        @test seed(OPS(; rule = BuyAndHold(), w0 = fill(0.25, 4), set = capped), capped) ≈
+              seed(OPS(; rule = BuyAndHold(), set = capped), capped)
+        @test seed(OPS(; rule = BuyAndHold()), BoundedAllocationSet()) == fill(0.25, 4)
         # A set that reads the head's rows has nothing to project onto before the first row:
         # a given start is held as given, never refused, and the first update holds the step
         # as every fitted ceiling does.
@@ -781,10 +782,10 @@ end
                                         r = Variance(;
                                                      settings = RiskMeasureSettings(;
                                                                                     ub = 4e-4)))
-        @test seed(OPS(; alg = PassiveAggressiveMeanReversion(), w0 = [0.7, 0.1, 0.1, 0.1],
+        @test seed(OPS(; rule = PassiveAggressiveMeanReversion(), w0 = [0.7, 0.1, 0.1, 0.1],
                        set = fitted), fitted) == [0.7, 0.1, 0.1, 0.1]
         rf = @test_logs (:warn, r"Held Step at 2020-01-01.*covariance of one observation") match_mode=:any optimise(OPS(;
-                                                                                                                        alg = PassiveAggressiveMeanReversion(),
+                                                                                                                        rule = PassiveAggressiveMeanReversion(),
                                                                                                                         w0 = [0.7,
                                                                                                                               0.1,
                                                                                                                               0.1,
@@ -800,7 +801,7 @@ end
                                        tn = Turnover(; w = zeros(4), val = 0.01),
                                        wb = WeightBounds(; lb = 0, ub = 0.4))
         @test (@test_logs (:warn, r"Held Step at the start") match_mode=:any seed(OPS(;
-                                                                                      alg = BuyAndHold(),
+                                                                                      rule = BuyAndHold(),
                                                                                       w0 = [0.7,
                                                                                             0.2,
                                                                                             0.1,
@@ -900,7 +901,7 @@ end
         tn = resolve(ProgrammeAllocationSet(; slv = slv,
                                             tn = Turnover(; w = zeros(2), val = 0.1)), 2)
         function step(alg, set)
-            mix = ExpertMixture(; experts = experts, alg = alg)
+            mix = ExpertMixture(; experts = experts, weighting = alg)
             return po.online_update!(mix, po.rule_state_seed(mix, w), w, x, nothing, set,
                                      po.ProjectionStep(; ts = 1))[2]
         end
@@ -1077,7 +1078,7 @@ end
         # The refusals of a ceiling that is not one number.
         @test isnothing(po.assert_risk_ceiling(nothing))
         @test_throws ArgumentError po.assert_risk_ceiling(ConditionalValueatRisk())
-        @test_throws IsEmptyError po.assert_risk_ceiling(po.RiskMeasure[])
+        @test_throws IsEmptyError po.assert_risk_ceiling(po.AbstractRiskMeasure[])
         # The clip raises a negative entry to zero in the element type it is given.
         @test po.clip_at_zero([-1e-12, 0.5, 0.5]) == [0.0, 0.5, 0.5]
         @test po.clip_at_zero([-1 // 10, 11 // 10]) == [0 // 1, 11 // 10]
@@ -1138,7 +1139,7 @@ end
         # rows is the Held Step every fitted ceiling takes.
         rd = ReturnsResult(; nx = ["A", "B", "C", "D"], X = R,
                            ts = Date(2020, 1, 1) .+ Day.(0:(T - 1)))
-        copt = OPS(; alg = PassiveAggressiveMeanReversion(),
+        copt = OPS(; rule = PassiveAggressiveMeanReversion(),
                    set = ProgrammeAllocationSet(; slv = slv, r = cvar))
         rc1 = @test_logs (:warn, r"Held Step at 2020-01-01.*covariance of one observation") match_mode=:any optimise(copt,
                                                                                                                      po.port_opt_view(rd,
@@ -1157,12 +1158,12 @@ end
                                               opt = JuMPOptimiser(; pe = EmpiricalPrior(),
                                                                   slv = slv,
                                                                   ret = LogarithmicReturn())))
-        lres = optimise(OPS(; alg = lead,
+        lres = optimise(OPS(; rule = lead,
                             set = ProgrammeAllocationSet(; slv = slv, r = cvar)), rd)
         @test isa(lres.retcode, OptimisationSuccess)
         @test expected_risk(cvar, lres.w, R) <= 0.02 * (1 + 1e-4)
         @test !isapprox(lres.w,
-                        optimise(OPS(; alg = lead,
+                        optimise(OPS(; rule = lead,
                                      set = ProgrammeAllocationSet(; slv = slv)), rd).w;
                         atol = 1e-3)
         @test occursin("RiskConstraintOwner", string(@doc(po.RiskConstraintOwner)))
@@ -1201,7 +1202,7 @@ end
                                           tn = [tn3(0.1), tn3([0.1, 0.2, 0.3])],
                                           tr = [TrackingError(;
                                                               tr = ReturnsTracking(;
-                                                                                   w = zeros(T)),
+                                                                                   B = zeros(T)),
                                                               err = 0.01),
                                                 TrackingError(;
                                                               tr = WeightsTracking(;
@@ -1245,7 +1246,7 @@ end
                                                                                          val = 0.1))
             @test_throws po.IsNothingError ProgrammeAllocationSet(; slv = slv, scard = 1,
                                                                   smtx = AssetSetsMatrixEstimator(;
-                                                                                                  val = "nf"))
+                                                                                                  group = "nf"))
             # The sub-group shape checks are the optimiser's: the sub-grouped constraint has
             # one column for each row of `sgmtx`, the matrix its builder pairs it with, and
             # not of `smtx`. `two` is written over two sub-groups.
@@ -1267,7 +1268,7 @@ end
                                                          sgmtx = Matrix{Float64}(I, 3, 3))
             @test_throws ArgumentError ProgrammeAllocationSet(; slv = slv, scard = 1)
             @test_throws po.IsEmptyError ProgrammeAllocationSet(; slv = slv,
-                                                                r = RiskMeasure[])
+                                                                r = AbstractRiskMeasure[])
             @test_throws po.IsEmptyError ProgrammeAllocationSet(; slv = slv,
                                                                 tn = Turnover[])
             @test_throws po.IsEmptyError ProgrammeAllocationSet(; slv = Solver[])
@@ -1318,7 +1319,7 @@ end
                                                                        dval = 0.5),
                                                 scard = 1,
                                                 smtx = AssetSetsMatrixEstimator(;
-                                                                                val = "nf"),
+                                                                                group = "nf"),
                                                 lcse = LinearConstraintEstimator(;
                                                                                  val = :(A +
                                                                                          B <=
@@ -1350,7 +1351,7 @@ end
             rtr = resolve(ProgrammeAllocationSet(; slv = slv,
                                                  tr = TrackingError(;
                                                                     tr = ReturnsTracking(;
-                                                                                         w = bench),
+                                                                                         B = bench),
                                                                     err = 0.002)), 3)
             wr = proj(rtr)
             @test sqrt(sum(abs2, R * wr - bench) / (T - 1)) <= 0.002 * (1 + 1e-6)
@@ -1382,7 +1383,7 @@ end
             wv = proj(resolve(ProgrammeAllocationSet(; slv = slv,
                                                      tr = [TrackingError(;
                                                                          tr = ReturnsTracking(;
-                                                                                              w = bench),
+                                                                                              B = bench),
                                                                          err = 0.002),
                                                            TrackingError(;
                                                                          tr = WeightsTracking(;
@@ -1391,7 +1392,7 @@ end
                                                                                                    0.5],
                                                                                               fixed = true),
                                                                          err = 0.003,
-                                                                         alg = LInfNorm())]),
+                                                                         norm = LInfNorm())]),
                               3))
             @test sqrt(sum(abs2, R * wv - bench) / (T - 1)) <= 0.002 * (1 + 1e-6)
             @test maximum(abs, R * (wv - [0.2, 0.3, 0.5])) <= 0.003 * (1 + 1e-6)
@@ -1447,7 +1448,7 @@ end
                                                                                                   w = w,
                                                                                                   fixed = fixed)))
             bm4 = [0.7, 0.1, 0.1, 0.1]
-            head4(set) = OPS(; alg = GradientProjection(; eta = 50), set = set)
+            head4(set) = OPS(; rule = GradientProjection(; eta = 50), set = set)
             for n in (3, 8)
                 o = @test_logs (:warn, r"Held Step") match_mode = :any po.partial_fit!(head4(trset(bm4;
                                                                                                    fixed = false)),
@@ -1558,7 +1559,7 @@ end
             # The semidefinite phylogeny: the lifted `W` and its rows on the projection,
             # pinned by the penalty, and the variance ceiling under it takes the
             # semidefinite form.
-            sdp = SemiDefinitePhylogenyEstimator(; pl = ClustersEstimator(), p = 10.0)
+            sdp = SemiDefinitePhylogenyEstimator(; pl = ClustersEstimator(), pen = 10.0)
             m = JuMP.Model()
             po.set_model_scales!(m, 1, 1)
             po.set_model_observations!(m, T)
@@ -1580,7 +1581,7 @@ end
                                                                                        A = [0 1 0;
                                                                                             1 0 0;
                                                                                             0 0 0],
-                                                                                       p = 10.0)),
+                                                                                       pen = 10.0)),
                                  3))
             @test sum(wpair) ≈ 1 atol = 1e-6
             @test wpair[2] < free[2] - 1e-3
@@ -1598,7 +1599,7 @@ end
                                                                                                              A = [0 1 0;
                                                                                                                   1 0 0;
                                                                                                                   0 0 0],
-                                                                                                             p = 10.0)),
+                                                                                                             pen = 10.0)),
                                                        3), w3, nothing)
             # A matrix ceiling goes through the shared builder with no prior: the semidefinite
             # rows on the one `W`. A ceiling puts no price on the growth of `W`, so it marks
@@ -1613,7 +1614,7 @@ end
             # the phylogeny and without it (#1303).
             S3 = po.prior(EmpiricalPrior(), rdR).sigma
             vub3 = 0.3 * dot(free, S3, free)
-            pair = po.SemiDefinitePhylogeny(; A = [0 1 0; 1 0 0; 0 0 0], p = 10.0)
+            pair = po.SemiDefinitePhylogeny(; A = [0 1 0; 1 0 0; 0 0 0], pen = 10.0)
             ceil3(; kw...) = Variance(; settings = ub_of(vub3), kw...)
             mk3(r, ple) = resolve(ProgrammeAllocationSet(; slv = slv, r = r, ple = ple), 3)
             wsd = proj(mk3(ceil3(; sigma = S3), pair))
@@ -1754,7 +1755,7 @@ end
             aset = ProgrammeAllocationSet(; slv = slv, tn = tn3(0.5),
                                           tr = TrackingError(;
                                                              tr = ReturnsTracking(;
-                                                                                  w = R *
+                                                                                  B = R *
                                                                                       [0.2,
                                                                                        0.3,
                                                                                        0.5]),
@@ -1766,8 +1767,8 @@ end
                                           l2 = L2Regularisation(; val = 0.1),
                                           ple = SemiDefinitePhylogenyEstimator(;
                                                                                pl = ClustersEstimator(),
-                                                                               p = 10.0))
-            lres = optimise(OPS(; alg = lead, set = aset), rd)
+                                                                               pen = 10.0))
+            lres = optimise(OPS(; rule = lead, set = aset), rd)
             @test isa(lres.retcode, OptimisationSuccess)
             @test isnothing(lres.retcode.res)
             @test expected_risk(cvar, lres.w, R) <= 0.03 * (1 + 1e-4)
@@ -1777,12 +1778,12 @@ end
             # A benchmark series over the fold is cut to the rows folded so far.
             cut = po.prefix_tracking_benchmark(TrackingError(;
                                                              tr = ReturnsTracking(;
-                                                                                  w = collect(1.0:5.0)),
+                                                                                  B = collect(1.0:5.0)),
                                                              err = 0.1), 3)
-            @test cut.tr.w == [1.0, 2.0, 3.0] && cut.err == 0.1
+            @test cut.tr.B == [1.0, 2.0, 3.0] && cut.err == 0.1
             @test po.prefix_tracking_benchmark(nothing, 3) === nothing
             @test !isapprox(lres.w,
-                            optimise(OPS(; alg = lead,
+                            optimise(OPS(; rule = lead,
                                          set = ProgrammeAllocationSet(; slv = slv)), rd).w;
                             atol = 1e-3)
             # A leader that builds its own long and short parts: the set's budgets are
@@ -1793,7 +1794,7 @@ end
                                                  sbgt = BudgetRange(; lb = nothing,
                                                                     ub = 0.5),
                                                  ret = LogarithmicReturn()))
-            lsres = optimise(OPS(; alg = FollowTheLeader(; opt = lsopt),
+            lsres = optimise(OPS(; rule = FollowTheLeader(; opt = lsopt),
                                  set = ProgrammeAllocationSet(; slv = slv,
                                                               wb = WeightBounds(; lb = -1,
                                                                                 ub = 1),
@@ -1805,7 +1806,7 @@ end
             short = sum(x -> max(-x, 0), lsres.w)
             @test 0.05 * (1 - 1e-4) <= short <= 0.2 * (1 + 1e-4)
             # A number budget of the set is an equality on the short part of the leader (#1912).
-            nsres = optimise(OPS(; alg = FollowTheLeader(; opt = lsopt),
+            nsres = optimise(OPS(; rule = FollowTheLeader(; opt = lsopt),
                                  set = ProgrammeAllocationSet(; slv = slv,
                                                               wb = WeightBounds(; lb = -1,
                                                                                 ub = 1),
@@ -1962,27 +1963,27 @@ end
             # A leader whose head and set both state a penalty raised on the second name in
             # v0.33. Both terms now enter the leader's model.
             lres = optimise(OPS(;
-                                alg = FollowTheLeader(;
-                                                      opt = MeanRisk(;
-                                                                     obj = MaximumReturn(),
-                                                                     opt = JuMPOptimiser(;
-                                                                                         pe = EmpiricalPrior(),
-                                                                                         slv = slv,
-                                                                                         l1 = 0.01,
-                                                                                         linf = 0.01))),
+                                rule = FollowTheLeader(;
+                                                       opt = MeanRisk(;
+                                                                      obj = MaximumReturn(),
+                                                                      opt = JuMPOptimiser(;
+                                                                                          pe = EmpiricalPrior(),
+                                                                                          slv = slv,
+                                                                                          l1 = 0.01,
+                                                                                          linf = 0.01))),
                                 set = ProgrammeAllocationSet(; slv = slv, l1 = 0.01,
                                                              linf = 0.01)), rd3)
             @test isa(lres.retcode, OptimisationSuccess)
             # A leader with a cardinality in the head and in the set holds both, on one
             # vector of bits.
             cres = optimise(OPS(;
-                                alg = FollowTheLeader(;
-                                                      opt = MeanRisk(;
-                                                                     obj = MaximumReturn(),
-                                                                     opt = JuMPOptimiser(;
-                                                                                         pe = EmpiricalPrior(),
-                                                                                         slv = mip,
-                                                                                         card = 2))),
+                                rule = FollowTheLeader(;
+                                                       opt = MeanRisk(;
+                                                                      obj = MaximumReturn(),
+                                                                      opt = JuMPOptimiser(;
+                                                                                          pe = EmpiricalPrior(),
+                                                                                          slv = mip,
+                                                                                          card = 2))),
                                 set = ProgrammeAllocationSet(; slv = mip, card = 1)), rd3)
             @test isa(cres.retcode, OptimisationSuccess)
             @test count(>(1e-6), abs.(cres.w)) <= 1
@@ -2065,7 +2066,7 @@ end
         @test po.geometry_weight_bounds(EuclideanProjection(), WeightBounds(-Inf, 1.0)).lb ==
               -Inf
         @test_throws po.IsEmptyError ProgrammeAllocationSet(; slv = slv,
-                                                            ret = po.JuMPReturnsEstimator[])
+                                                            ret = po.AbstractJuMPReturnsEstimator[])
     end
     @testset "The base file's closed forms, roots and helpers (#1173)" begin
         # The bisection midpoint overflowed to `Inf` once `lo + hi` passed `floatmax`, on a
@@ -2180,7 +2181,7 @@ end
         rdc = ReturnsResult(; nx = ["A", "B", "C"], X = 0.02 .* randn(rng, 12, 3),
                             ts = Date(2020, 1, 1) .+ Day.(0:11))
         for alg in (MirrorDescent(), NewtonStep(), MovingAverageReversion(; window = 4))
-            s = po.partial_fit!(OPS(; alg = alg), rdc).cache
+            s = po.partial_fit!(OPS(; rule = alg), rdc).cache
             c = copy(s)
             for (a, b) in ((s, c), (s.st, c.st), (s.X, c.X))
                 isnothing(a) && continue
@@ -2359,9 +2360,9 @@ end
         hopt = JuMPOptimiser(; slv = slv, wb = WeightBounds(; lb = 0.05, ub = 1.0))
         heads = (MeanRisk(; obj = MaximumReturn(), opt = hopt), RiskBudgeting(; opt = hopt),
                  RelaxedRiskBudgeting(; opt = hopt), FactorRiskContribution(; opt = hopt),
-                 NearOptimalCentering(; obj = MaximumReturn(), opt = hopt),
-                 NearOptimalCentering(; obj = MaximumReturn(), opt = hopt,
-                                      alg = ConstrainedNearOptimalCentering()))
+                 NearOptimalCentring(; obj = MaximumReturn(), opt = hopt),
+                 NearOptimalCentring(; obj = MaximumReturn(), opt = hopt,
+                                     constraints = ConstrainedNearOptimalCentring()))
         for h in heads
             w0 = optimise(h, rd4).w
             cap = (maximum(w0) + 1 / N4) / 2
@@ -2437,17 +2438,17 @@ end
         @test maximum(rfb.w) <= 0.3 + 1e-6
         @test maximum(optimise(lead(bad; fb = lead(slv)), rd4).w) > 0.3 + 1e-3
 
-        # The anchors of `NearOptimalCentering` keep the ceiling and the floor of the set, as
+        # The anchors of `NearOptimalCentring` keep the ceiling and the floor of the set, as
         # they keep its bounds (the amendment of Decision 1 of #1213, consequence 6).
-        for alg in (UnconstrainedNearOptimalCentering(), ConstrainedNearOptimalCentering())
-            noc = NearOptimalCentering(; r = Variance(), obj = MaximumReturn(), alg = alg,
-                                       opt = JuMPOptimiser(; slv = slv))
-            setup = po.near_optimal_centering_setup(noc, rd4; blocks = ((bset, rd4),))
-            @test dot(setup.w_max, S4, setup.w_max) <= vs * (1 + 1e-5)
-            @test dot(setup.w_opt, S4, setup.w_opt) <= vs * (1 + 1e-5)
-            @test dot(mu4, setup.w_min) >= rs - 1e-7
+        for alg in (UnconstrainedNearOptimalCentring(), ConstrainedNearOptimalCentring())
+            noc = NearOptimalCentring(; r = Variance(), obj = MaximumReturn(),
+                                      constraints = alg, opt = JuMPOptimiser(; slv = slv))
+            setup = po.near_optimal_centring_setup(noc, rd4; blocks = ((bset, rd4),))
+            @test dot(setup.max_return_w, S4, setup.max_return_w) <= vs * (1 + 1e-5)
+            @test dot(setup.opt_w, S4, setup.opt_w) <= vs * (1 + 1e-5)
+            @test dot(mu4, setup.min_risk_w) >= rs - 1e-7
         end
-        # The suspicion of the proposal on #1213: a `NearOptimalCentering` sub-problem copies
+        # The suspicion of the proposal on #1213: a `NearOptimalCentring` sub-problem copies
         # the `ccnt` of the head. The copy is cut to the Investable Mask, because the setup
         # views the head before it repackages the optimiser. A cap of the wrong width would
         # fail in the model build of each anchor.
@@ -2455,13 +2456,13 @@ end
         X5[:, 5] .= NaN
         rd5 = ReturnsResult(; nx = string.('A':'E'), X = X5)
         caps = AssetCaps(fill(0.4, N4))
-        for alg in (UnconstrainedNearOptimalCentering(), ConstrainedNearOptimalCentering())
-            noc = NearOptimalCentering(; obj = MaximumReturn(), alg = alg,
-                                       opt = JuMPOptimiser(; slv = slv, ccnt = caps))
-            setup = po.near_optimal_centering_setup(noc, rd5)
+        for alg in (UnconstrainedNearOptimalCentring(), ConstrainedNearOptimalCentring())
+            noc = NearOptimalCentring(; obj = MaximumReturn(), constraints = alg,
+                                      opt = JuMPOptimiser(; slv = slv, ccnt = caps))
+            setup = po.near_optimal_centring_setup(noc, rd5)
             @test setup.attrs.imsk == BitVector([1, 1, 1, 1, 0])
             @test length(setup.opt.ccnt.ub) == 4
-            @test maximum(setup.w_max) <= 0.4 + 1e-6
+            @test maximum(setup.max_return_w) <= 0.4 + 1e-6
             res = optimise(noc, rd5)
             @test isa(res.retcode, OptimisationSuccess) && iszero(res.w[5])
         end
@@ -2492,14 +2493,14 @@ end
         pe_iv = EmpiricalPrior(;
                                ce = PortfolioOptimisersCovariance(;
                                                                   ce = ImpliedVolatility(;
-                                                                                         alg = ImpliedVolatilityPremium(),
+                                                                                         predictor = ImpliedVolatilityPremium(),
                                                                                          ppy = 1),
                                                                   mp = MatrixProcessing(;
                                                                                         pdm = nothing)))
         # The ceiling lies above the least variance of every window under the surface,
         # 0.0135, so each step is feasible. The free path goes above it at eight steps, up
         # to 0.0168, so it binds there. Under the sample covariance it never binds.
-        mk(pe) = OPS(; alg = ExponentiatedGradient(),
+        mk(pe) = OPS(; rule = ExponentiatedGradient(),
                      set = ProgrammeAllocationSet(; slv = slv, pe = pe,
                                                   r = Variance(;
                                                                settings = RiskMeasureSettings(;
@@ -2526,7 +2527,7 @@ end
         iv = 0.15 .+ 0.1 .* rand(rng, T, N)
         rd = ReturnsResult(; nx = ["A", "B", "C"], X = R, iv = iv, ivpa = 1.0)
         rows(r, i) = po.port_opt_view(r, i, :)
-        ivc = ImpliedVolatility(; alg = ImpliedVolatilityPremium(), ppy = 1)
+        ivc = ImpliedVolatility(; predictor = ImpliedVolatilityPremium(), ppy = 1)
         ce = CentralityEstimator(; pl = NetworkEstimator(; ce = ivc))
         pr = prior(EmpiricalPrior(), rd)
         cv = centrality_vector(ce, pr; iv = rd.iv, ivpa = rd.ivpa, rd = rd).X
@@ -2540,8 +2541,8 @@ end
         p = phylogeny_constraints(ple, pr; iv = rd.iv, ivpa = rd.ivpa, rd = rd)
         @test a.ctr.A_ineq == c.A_ineq && a.ctr.B_ineq == c.B_ineq
         @test a.plr.A == p.A
-        wf = (@test_logs optimise(OPS(; alg = ExponentiatedGradient()), rd)).w
-        opt = OPS(; alg = ExponentiatedGradient(),
+        wf = (@test_logs optimise(OPS(; rule = ExponentiatedGradient()), rd)).w
+        opt = OPS(; rule = ExponentiatedGradient(),
                   set = ProgrammeAllocationSet(; slv = slv, cte = cte))
         r = @test_logs (:warn, r"Held Step at 1") optimise(opt, rd)
         @test dot(cv, r.w) <= cte.B + 1e-8 < dot(cv, wf)
@@ -2571,14 +2572,14 @@ end
                                              r = TrackingRiskMeasure(; tr = tr,
                                                                      settings = RiskMeasureSettings(;
                                                                                                     ub = 0.004))))
-        free = optimise(OPS(; alg = PassiveAggressiveMeanReversion()), rd).w
+        free = optimise(OPS(; rule = PassiveAggressiveMeanReversion()), rd).w
         for set in sets
-            opt = OPS(; alg = PassiveAggressiveMeanReversion(),
+            opt = OPS(; rule = PassiveAggressiveMeanReversion(),
                       set = set(DataBenchmarkTracking()))
             res = (@test_logs (:warn, r"Held Step at 2020-01-01") optimise(opt, rd))
             @test isa(res.retcode, OptimisationSuccess)
             ref = (@test_logs (:warn, r"Held Step at 2020-01-01") optimise(OPS(;
-                                                                               alg = PassiveAggressiveMeanReversion(),
+                                                                               rule = PassiveAggressiveMeanReversion(),
                                                                                set = set(fw)),
                                                                            rd))
             @test isapprox(res.w, ref.w; atol = 1e-6)
@@ -2593,12 +2594,12 @@ end
         # head at its first training row, so the cut to the first rows misaligns (#1669).
         # The walk enters the set, which is an algorithm, and names the field. The slot `tr`
         # is in the block of the set (#2040).
-        rtw = ReturnsTracking(; w = R * wb)
-        @test po.returns_tracking_path(OPS(; alg = PassiveAggressiveMeanReversion(),
+        rtw = ReturnsTracking(; B = R * wb)
+        @test po.returns_tracking_path(OPS(; rule = PassiveAggressiveMeanReversion(),
                                            set = sets[1](rtw))) == "set.cbe.tr.tr"
         for set in sets
             @test_throws ArgumentError cross_val_predict(OPS(;
-                                                             alg = PassiveAggressiveMeanReversion(),
+                                                             rule = PassiveAggressiveMeanReversion(),
                                                              set = set(rtw)), rd,
                                                          IndexWalkForward(10, 5))
         end
@@ -2641,10 +2642,11 @@ end
             @test isapprox(wc(w), ub; rtol = 1e-5)
             # The dependent trackers compare two worst cases.
             for k in (u -> (;
-                            r = RiskTrackingRiskMeasure(; tr = wt, r = usv(u), alg = dv,
+                            r = RiskTrackingRiskMeasure(; tr = wt, r = usv(u), tracking = dv,
                                                         settings = bnd(ub / 100))),
                       u -> (;
-                            tr = RiskTrackingError(; tr = wt, r = usv(u), alg = dv, err = ub / 100)))
+                            tr = RiskTrackingError(; tr = wt, r = usv(u), tracking = dv,
+                                                   err = ub / 100)))
                 w = solve_set(; k(ue)...)
                 @test isapprox(w, solve_set(; k(box)...); atol = 1e-6)
                 @test isapprox(wc(w), 1.01 * ub; rtol = 1e-5)
@@ -2696,7 +2698,7 @@ end
         # The head: the set's prior and the step in the Excess Frame together equal the
         # plain head on `X - B`. The set's prior alone moves the head, and online equals
         # batch. The step states `DataSource()`, so the mix is stated and silent.
-        mk(src, hsrc) = OPS(; alg = PassiveAggressiveMeanReversion(), x_src = hsrc,
+        mk(src, hsrc) = OPS(; rule = PassiveAggressiveMeanReversion(), x_src = hsrc,
                             set = vset(src))
         held = r"Held Step at 2020-01-01"
         # The steps carry the gap of the one projection. On CI the norm of the miss is
@@ -2811,7 +2813,7 @@ end
     # The copy of a head shares no array with the original: the forecaster of its rule folds
     # the rows of the copy alone.
     vw(a, b) = po.port_opt_view(rdo, a:b, :)
-    fr = OPS(; alg = ForecastReversion(; me = SimpleExpectedReturns()))
+    fr = OPS(; rule = ForecastReversion(; me = SimpleExpectedReturns()))
     s1 = partial_fit!(fr, vw(1, 10))
     w1 = optimise(s1).w
     m1 = copy(mean(s1.cache.st.st.me))
@@ -2822,7 +2824,7 @@ end
     @test vec(m1) ≈ vec(mean(rdo.X[1:10, :]; dims = 1))
     # No library prior folds inside a `PriorExpectedReturns`, so the rule fits the prior
     # again and keeps no forecaster state.
-    fp = OPS(; alg = ForecastReversion(; me = PriorExpectedReturns()))
+    fp = OPS(; rule = ForecastReversion(; me = PriorExpectedReturns()))
     @test isnothing(partial_fit!(fp, vw(1, 10)).cache.st.st)
 end
 
@@ -2878,7 +2880,7 @@ PortfolioOptimisers.pipe_reads(::RowsUserSpace) = (:returns,)
     old(space) = pset(row(FSPriorSpace(space)))
     vw(rd, r) = po.port_opt_view(rd, r, :)
     function walk(set, rd; w0 = nothing, alg = ExponentiatedGradient())
-        o = OPS(; alg = alg, set = set, w0 = w0)
+        o = OPS(; rule = alg, set = set, w0 = w0)
         W, n, held = Vector{Vector{Float64}}(), Int[], Bool[]
         with_logger(NullLogger()) do
             for t in axes(rd.X, 1)
@@ -3151,7 +3153,7 @@ end
     rb = ReturnsResult(; nx = ["A$i" for i in 1:10],
                        X = 0.01 .* randn(StableRNG(3140), 20, 10),
                        ts = Date(2020, 1, 1) .+ Day.(0:19))
-    r = optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+    r = optimise(OnlinePortfolioSelection(; rule = ExponentiatedGradient(),
                                           set = BoundedAllocationSet(;
                                                                      wb = WeightBounds(;
                                                                                        lb = 0.0,
@@ -3217,7 +3219,7 @@ end
     end
     # The head trades at each row.
     X = 0.01 .* randn(StableRNG(3140), 20, 41)
-    r = optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient(), set = sets[1]),
+    r = optimise(OnlinePortfolioSelection(; rule = ExponentiatedGradient(), set = sets[1]),
                  ReturnsResult(; nx = ["A$i" for i in 1:41], X = X,
                                ts = Date(2020, 1, 1) .+ Day.(0:19)))
     @test isa(r.retcode, OptimisationSuccess) && !isa(r.retcode.res, po.HeldStep)
@@ -3319,7 +3321,7 @@ end
     sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "g" => ["A", "B"]))
     rb = ReturnsResult(; nx = ["A", "B", "C"], X = 0.01 .* randn(StableRNG(2), 20, 3),
                        ts = Date(2020, 1, 1) .+ Day.(0:19))
-    o = OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+    o = OnlinePortfolioSelection(; rule = ExponentiatedGradient(),
                                  set = ProgrammeAllocationSet(; slv = slv, sets = sets,
                                                               wb = WeightBoundsEstimator(;
                                                                                          lb = nothing,

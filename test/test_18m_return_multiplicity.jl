@@ -327,11 +327,11 @@ end
                                      opt = JuMPOptimiser(; pe = pr, slv = slv, ret = rets)),
           () -> RelaxedRiskBudgeting(; opt = JuMPOptimiser(; pe = pr, slv = slv, ret = one)),
           1e-5),
-         (() -> NearOptimalCentering(; r = StandardDeviation(),
-                                     opt = JuMPOptimiser(; pe = pr, slv = slv, ret = rets)),
-          () -> NearOptimalCentering(; r = StandardDeviation(),
-                                     opt = JuMPOptimiser(; pe = pr, slv = slv, ret = one)),
-          # `NearOptimalCentering` stacks four solves, so the two routes agree
+         (() -> NearOptimalCentring(; r = StandardDeviation(),
+                                    opt = JuMPOptimiser(; pe = pr, slv = slv, ret = rets)),
+          () -> NearOptimalCentring(; r = StandardDeviation(),
+                                    opt = JuMPOptimiser(; pe = pr, slv = slv, ret = one)),
+          # `NearOptimalCentring` stacks four solves, so the two routes agree
           # to solver tolerance rather than to machine precision.
           1e-3))
         res = optimise(mk())
@@ -422,11 +422,11 @@ end
     @test length(collect(eachmatch(Regex("_ub = $cap"), err.msg))) == 1
 end
 
-@testset "Frontier sweep cap: NearOptimalCentering is guarded through the same seam" begin
+@testset "Frontier sweep cap: NearOptimalCentring is guarded through the same seam" begin
     cap = PO.RESOURCE_LIMITS[].max_frontier
     ret = [ArithmeticReturn(; settings = JuMPReturnsSettings(; lb = Frontier(; N = cap))),
            ArithmeticReturn(; settings = JuMPReturnsSettings(; lb = Frontier(; N = cap)))]
-    noc = NearOptimalCentering(; opt = JuMPOptimiser(; pe = pr, slv = slv, ret = ret))
+    noc = NearOptimalCentring(; opt = JuMPOptimiser(; pe = pr, slv = slv, ret = ret))
     @test_throws DomainError optimise(noc)
 end
 
@@ -505,7 +505,7 @@ using Test, PortfolioOptimisers
 const PO = PortfolioOptimisers
 
 # The frontier sweep's flat order is load-bearing, not cosmetic (ADR 0062).
-# `NearOptimalCentering` solves its anchors as one `MeanRisk` sweep over the same two
+# `NearOptimalCentring` solves its anchors as one `MeanRisk` sweep over the same two
 # frontiers and pairs anchor `i` with sweep point `i`, so the two sweeps must enumerate
 # their points in the same order. `frontier_sweep_axes` is the one place that order is
 # stated. These tests need no solver and no model: they drive the seam on synthetic
@@ -558,7 +558,7 @@ end
 end
 
 @testset "Frontier sweep order: a sweep with no frontier still has its points" begin
-    # The unconstrained `NearOptimalCentering` sweep: no bound to write, one solve per
+    # The unconstrained `NearOptimalCentring` sweep: no bound to write, one solve per
     # anchor.
     pts = Iterators.repeated((), 4)
     @test length(pts) == 4
@@ -607,14 +607,15 @@ end
     X = [0.01 0.02 -0.01; -0.02 0.01 0.03; 0.03 -0.01 0.02; -0.01 0.02 -0.02;
          0.02 -0.03 0.01; 0.01 0.01 0.01; -0.03 0.02 -0.01; 0.02 0.01 0.02]
     pr = prior(EmpiricalPrior(), X)
-    w_min = fill(1 / 3, 3)
-    w_max = [0.7, 0.2, 0.1]
+    min_risk_w = fill(1 / 3, 3)
+    max_return_w = [0.7, 0.2, 0.1]
     front = Frontier(; N = 3)
     rs = factory([Variance(), ConditionalValueatRisk()], pr)
     registry = [(:a_ub_var, :a_ub) => (:EXPR_ONE, front, true, rs[1]),
                 (:b_ub_var, :b_ub) => (:EXPR_TWO, front, false, rs[2])]
 
-    entry = PO._rebuild_risk_frontier(pr, nothing, rs[2], registry, w_min, w_max, 2)
+    entry = PO._rebuild_risk_frontier(pr, nothing, rs[2], registry, min_risk_w,
+                                      max_return_w, 2)
     # The keys, the expression, the polarity and the owner are entry 2's own. Only the bound
     # changes. Reading the expression off entry 1 bounds the first measure twice and leaves
     # the second measure unbounded.
@@ -624,9 +625,11 @@ end
     @test entry.second[4] === rs[2]
     # The span is measure 2's own risk at the two corner portfolios.
     @test collect(entry.second[2]) ≈
-          range(expected_risk(rs[2], w_min, X), expected_risk(rs[2], w_max, X); length = 3)
+          range(expected_risk(rs[2], min_risk_w, X), expected_risk(rs[2], max_return_w, X);
+                length = 3)
 
-    entry1 = PO._rebuild_risk_frontier(pr, nothing, rs[1], registry, w_min, w_max, 1)
+    entry1 = PO._rebuild_risk_frontier(pr, nothing, rs[1], registry, min_risk_w,
+                                       max_return_w, 1)
     @test entry1.second[1] === :EXPR_ONE
     @test entry1.second[3] === true
     @test entry1.second[4] === rs[1]

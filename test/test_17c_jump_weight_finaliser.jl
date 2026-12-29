@@ -32,7 +32,7 @@ hrp(; kwargs...) = HierarchicalRiskParity(; opt = hopt(; kwargs...))
     wf = JuMPWeightFinaliser(; slv = hslv, card = 5, conc = cl)
     # The fixed point holds weights near zero, which a relative deviation divides by.
     wfa = JuMPWeightFinaliser(; slv = hslv, card = 5, conc = cl,
-                              alg = ErrorWeightFinaliser(; dev = AbsoluteWeightDeviation()))
+                              obj = ErrorWeightFinaliser(; dev = AbsoluteWeightDeviation()))
     wb = WeightBounds(; ub = 0.3)
     prs = [SchurComplementParameters(), SchurComplementParameters(; gamma = 0.2)]
     heads = [hrp(; wb, wf),
@@ -83,7 +83,7 @@ end
         dev in (RelativeWeightDeviation(), AbsoluteWeightDeviation()),
         (wbi, wi) in ((wb, w0), (wbs, ws))
 
-        alg = ErrorWeightFinaliser(; alg = norm, dev = dev)
+        alg = ErrorWeightFinaliser(; norm = norm, dev = dev)
         model = JuMP.Model()
         JuMP.@expression(model, sc, 1.0)
         JuMP.@expression(model, so, 1.0)
@@ -95,7 +95,7 @@ end
         JuMP.set_optimizer(model, Clarabel.Optimizer)
         JuMP.set_silent(model)
         JuMP.optimize!(model)
-        wf = JuMPWeightFinaliser(; slv = cslv, alg = alg)
+        wf = JuMPWeightFinaliser(; slv = cslv, obj = alg)
         @test isapprox(PO.opt_weight_bounds(wf, wbi, copy(wi)), JuMP.value.(w); atol = 1e-8)
     end
     # Weights that break no bound come back with no solve, and a slot solves for them too.
@@ -149,7 +149,7 @@ end
     @test_throws r"Schedule the finaliser" JuMPWeightFinaliser(; slv = cslv,
                                                                card = TimeDependent([2, 3]))
     @test_throws r"has no rule that binds its matrix" JuMPWeightFinaliser(; slv = cslv,
-                                                                          alg = GramProjection(;
+                                                                          obj = GramProjection(;
                                                                                                slv = cslv))
     @test_throws IsEmptyError JuMPWeightFinaliser(; slv = Solver[])
     @test_throws DomainError JuMPWeightFinaliser(; slv = cslv, sc = 0)
@@ -249,7 +249,7 @@ end
     w0 = optimise(hrp(), rd).w
     wb = WeightBounds(; ub = 0.105)
     # The entropic projection onto a cap keeps the ratios of the free weights.
-    we = PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = cslv, alg = EntropicProjection()),
+    we = PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = cslv, obj = EntropicProjection()),
                               wb, w0)
     free = we .< 0.105 - 1e-5
     @test 1 < count(free) < N
@@ -258,11 +258,11 @@ end
     @test isapprox(sum(we), 1; atol = tol)
     @test isapprox(we, PO.opt_weight_bounds(EntropicWeightFinaliser(), wb, w0); atol = 1e-5)
     @test isapprox(PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = cslv,
-                                                            alg = EuclideanProjection()),
+                                                            obj = EuclideanProjection()),
                                         wb, w0),
                    PO.opt_weight_bounds(EuclideanWeightFinaliser(), wb, w0); atol = 1e-5)
     @test_throws DomainError PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = cslv,
-                                                                      alg = EntropicProjection()),
+                                                                      obj = EntropicProjection()),
                                                   WeightBounds(; lb = -1.0, ub = 0.1), w0)
     # The Gram projection minimises the tracking variance to the input, on its own solver.
     A = prior(EmpiricalPrior(), rd).sigma
@@ -270,7 +270,7 @@ end
                            ineq = PartialLinearConstraint(; A = [-ones(1, 3) zeros(1, 7)],
                                                           B = [-0.45]))
     wg = PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = bad, lcse = lin,
-                                                  alg = GramProjection(; slv = cslv, A = A)),
+                                                  obj = GramProjection(; slv = cslv, A = A)),
                               WeightBounds(), w0)
     model = JuMP.Model(Clarabel.Optimizer)
     JuMP.set_silent(model)
@@ -282,11 +282,11 @@ end
     @test isapprox(wg, JuMP.value.(w); atol = 1e-4)
     @test sum(wg[1:3]) >= 0.45 - tol
     wd = PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = cslv, lcse = lin,
-                                                  alg = PO.DiagonalProjection(ones(N))),
+                                                  obj = PO.DiagonalProjection(ones(N))),
                               WeightBounds(), w0)
     @test isapprox(wd,
                    PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = cslv, lcse = lin,
-                                                            alg = EuclideanProjection()),
+                                                            obj = EuclideanProjection()),
                                         WeightBounds(), w0); atol = 1e-5)
 end
 
@@ -304,7 +304,7 @@ end
              kw -> Blend(; members = [iv, EqualWeighted()], kw...),
              kw -> RandomWeighted(; seed = 3, rng = StableRNG(1), kw...))
     for alg in (EntropicProjection(), TsallisProjection(), LogBarrierProjection())
-        wf = JuMPWeightFinaliser(; slv = cslv, lcse = lin, alg = alg)
+        wf = JuMPWeightFinaliser(; slv = cslv, lcse = lin, obj = alg)
         for h in heads,
             (free, zero) in ((nothing, WeightBounds(; lb = 0, ub = nothing)),
                              (WeightBounds(; lb = nothing, ub = 0.2), WeightBounds(; lb = 0, ub = 0.2)))
@@ -335,16 +335,16 @@ end
     w0 = [0.4, 0.3, 0.2, 0.1]
     # Half the squared distance plus c / 2 of the squared norm has the closed form
     # w = (w0 + c / N) / (1 + c) on the budget of one.
-    wf = JuMPWeightFinaliser(; slv = cslv, alg = EuclideanProjection(),
+    wf = JuMPWeightFinaliser(; slv = cslv, obj = EuclideanProjection(),
                              l2 = L2Regularisation(; val = 0.5,
-                                                   alg = QuadraticRiskExpression()))
+                                                   formulation = QuadraticRiskExpression()))
     w = PO.opt_weight_bounds(wf, WeightBounds(), w0)
     @test isapprox(w, (w0 .+ 1.0 / 4) ./ 2; atol = 1e-5)
     wq = JuMPWeightFinaliser(; slv = cslv,
-                             alg = ErrorWeightFinaliser(; alg = SquaredL2Norm(),
+                             obj = ErrorWeightFinaliser(; norm = SquaredL2Norm(),
                                                         dev = AbsoluteWeightDeviation()),
                              l2 = L2Regularisation(; val = 1.0,
-                                                   alg = QuadraticRiskExpression()))
+                                                   formulation = QuadraticRiskExpression()))
     @test isapprox(PO.opt_weight_bounds(wq, WeightBounds(), w0), (w0 .+ 0.25) ./ 2;
                    atol = 1e-5)
 end
@@ -370,8 +370,8 @@ end
     # A short stays without a short budget, and `sbgt` and `gbgt` cap it.
     ws0 = [0.6, 0.5, -0.4, 0.2, 0.1]
     wbs = WeightBounds(; lb = fill(-0.5, 5), ub = fill(0.6, 5))
-    alg = ErrorWeightFinaliser(; alg = L2Norm(), dev = AbsoluteWeightDeviation())
-    fin(; kw...) = PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = cslv, alg = alg, kw...),
+    alg = ErrorWeightFinaliser(; norm = L2Norm(), dev = AbsoluteWeightDeviation())
+    fin(; kw...) = PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = cslv, obj = alg, kw...),
                                         wbs, ws0)
     short(w) = sum(max.(-w, 0))
     @test isapprox(fin(; l2c = 10.0), ws0; atol = 1e-5)
@@ -390,8 +390,8 @@ end
     @test_throws ArgumentError fin(; gbgt = 0.5)
     # A mixed-integer slot keeps a short: the net budget stands alone, and the long part is
     # free.
-    algm = ErrorWeightFinaliser(; alg = L1Norm(), dev = AbsoluteWeightDeviation())
-    finm(; kw...) = PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = hslv, alg = algm,
+    algm = ErrorWeightFinaliser(; norm = L1Norm(), dev = AbsoluteWeightDeviation())
+    finm(; kw...) = PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = hslv, obj = algm,
                                                              kw...), wbs, ws0)
     for kw in ((; card = 3), (; card = 3, sbgt = 0.2))
         w = finm(; kw...)
@@ -414,7 +414,7 @@ end
     keep = setdiff(1:N, 4)
     wt = collect(range(0.05, 0.15; length = N))
     cl = ConcentrationLimitEstimator(; t = 0.2, c = 0.7, s = 1.0,
-                                     set = AssetSetsMatrixEstimator(; val = "nx_group"))
+                                     smtx = AssetSetsMatrixEstimator(; group = "nx_group"))
     A = prior(EmpiricalPrior(), rd).sigma
     # With no group row, the heads hold 0.383 to 0.389 in `g1` and up to 0.18 in `a10`. The
     # turnover ceiling lets `g1` reach 0.398, so both rows bind. The row of `a4` drops at the
@@ -426,10 +426,10 @@ end
                              gcarde = LinearConstraintEstimator(; val = "g2 <= 5",
                                                                 key = "nx_group"),
                              conc = cl),
-         JuMPWeightFinaliser(; slv = cslv, alg = GramProjection(; slv = cslv, A = A),
+         JuMPWeightFinaliser(; slv = cslv, obj = GramProjection(; slv = cslv, A = A),
                              tn = TurnoverEstimator(; w = wt, val = Dict("a1" => 0.01),
                                                     dval = 0.2)),
-         JuMPWeightFinaliser(; slv = cslv, alg = PO.DiagonalProjection(wt), lt = nothing,
+         JuMPWeightFinaliser(; slv = cslv, obj = PO.DiagonalProjection(wt), lt = nothing,
                              l2c = 0.5))
         for h in (hrp(; wf, sets, wb = WeightBounds(; ub = 0.3)),
                   EqualWeighted(; wf, sets, wb = WeightBounds(; ub = 0.3)),
@@ -452,7 +452,7 @@ end
     lgm = LinearConstraintEstimator(; val = "g1 >= 0.45", key = "nx_group")
     wfm = JuMPWeightFinaliser(; slv = hslv, card = 5, lcse = lgm)
     wfam = JuMPWeightFinaliser(; slv = hslv, card = 5, lcse = lgm,
-                               alg = ErrorWeightFinaliser(;
+                               obj = ErrorWeightFinaliser(;
                                                           dev = AbsoluteWeightDeviation()))
     wbm = WeightBounds(; ub = 0.3)
     for h in (hrp(; wb = wbm, wf = wfm, sets),
@@ -475,10 +475,10 @@ end
         @test sum(res.w[1:5]) >= 0.45 - tol
         @test isapprox(sum(res.w), 1; atol = tol)
     end
-    wf = JuMPWeightFinaliser(; slv = cslv, alg = GramProjection(; slv = cslv, A = A),
+    wf = JuMPWeightFinaliser(; slv = cslv, obj = GramProjection(; slv = cslv, A = A),
                              tn = Turnover(; w = wt, val = 0.1))
     v = PO.port_opt_view(wf, [1, 3], X)
-    @test v.alg.A == A[[1, 3], [1, 3]]
+    @test v.obj.A == A[[1, 3], [1, 3]]
     @test v.tn.w == wt[[1, 3]]
     @test PO.port_opt_view(GramProjection(; slv = cslv), 1:2).A === nothing
     # A nested head views the finaliser of its own and of its inner optimisers.
@@ -494,7 +494,7 @@ end
 end
 
 @testset "The weights of the previous fold reach the turnover ceiling" begin
-    wf = JuMPWeightFinaliser(; slv = cslv, alg = EuclideanProjection(),
+    wf = JuMPWeightFinaliser(; slv = cslv, obj = EuclideanProjection(),
                              tn = Turnover(; w = fill(0.1, N), val = 0.02))
     iv = InverseVolatility()
     heads = [hrp(; wf), InverseVolatility(; wf), EqualWeighted(; wf),
@@ -510,7 +510,7 @@ end
     cv = IndexWalkForward(60, 30)
     # Each fold measures from the book of the fold before it, and a fixed reference stays.
     function books(fixed)
-        wft = JuMPWeightFinaliser(; slv = cslv, alg = EuclideanProjection(),
+        wft = JuMPWeightFinaliser(; slv = cslv, obj = EuclideanProjection(),
                                   tn = Turnover(; w = fill(0.1, N), val = 0.002,
                                                 fixed = fixed))
         return [r.res.w for r in cross_val_predict(hrp(; wf = wft), rd, cv).pred]
@@ -610,46 +610,49 @@ end
     fees = Fees(; l = 0.0005)
     te(w, fees = nothing) = norm(calc_net_returns(w, X, fees) - b, 2) / sqrt(size(X, 1) - 1)
     err = 0.0008
-    tr = TrackingError(; tr = ReturnsTracking(; w = b), err = err, alg = L2Norm(; ddof = 1))
+    tr = TrackingError(; tr = ReturnsTracking(; B = b), err = err,
+                       norm = L2Norm(; ddof = 1))
     alg = EuclideanProjection()
-    w = optimise(hrp(; wf = JuMPWeightFinaliser(; slv = cslv, alg, tr)), rd).w
+    w = optimise(hrp(; wf = JuMPWeightFinaliser(; slv = cslv, obj = alg, tr)), rd).w
     @test isapprox(te(w), err; rtol = 1e-3)
     # Under a fee the tracked series is net of the fee.
-    res = optimise(hrp(; fees, wf = JuMPWeightFinaliser(; slv = cslv, alg, tr)), rd)
+    res = optimise(hrp(; fees, wf = JuMPWeightFinaliser(; slv = cslv, obj = alg, tr)), rd)
     @test success(res)
     @test isapprox(te(res.w, fees), err; rtol = 1e-3)
     @test te(res.w) < err
     # A fixed fee makes no programme mixed-integer without a tracking error.
     ff = Fees(; fl = 0.001)
     @test success(optimise(hrp(; fees = ff, wb = WeightBounds(; ub = 0.2),
-                               wf = JuMPWeightFinaliser(; slv = cslv, alg, l2c = 0.4)), rd))
+                               wf = JuMPWeightFinaliser(; slv = cslv, obj = alg, l2c = 0.4)),
+                           rd))
     # A benchmark of the returns data binds to the rows of the head.
     rdb = ReturnsResult(; nx = nx, X = X, nb = ["b"], B = b)
-    wfd = JuMPWeightFinaliser(; slv = cslv, alg,
+    wfd = JuMPWeightFinaliser(; slv = cslv, obj = alg,
                               tr = TrackingError(; tr = DataBenchmarkTracking(), err = err,
-                                                 alg = L2Norm(; ddof = 1)))
+                                                 norm = L2Norm(; ddof = 1)))
     @test isapprox(optimise(hrp(; wf = wfd), rdb).w, w; atol = 1e-6)
     # A tracking error of a risk measure takes the finaliser as the owner.
     sd(w) = sqrt(dot(w, pr.sigma, w))
     for rt in (IndependentVariableTracking(), DependentVariableTracking())
         te2 = RiskTrackingError(; tr = WeightsTracking(; w = wb0), r = StandardDeviation(),
-                                err = 0.0002, alg = rt)
-        res = optimise(hrp(; wf = JuMPWeightFinaliser(; slv = cslv, alg, tr = te2)), rd)
+                                err = 0.0002, tracking = rt)
+        res = optimise(hrp(; wf = JuMPWeightFinaliser(; slv = cslv, obj = alg, tr = te2)),
+                       rd)
         @test success(res)
         v = rt isa IndependentVariableTracking ? sd(res.w - wb0) : sd(res.w) - sd(wb0)
         @test v <= 0.0002 + 1e-7
     end
     # The finaliser has no sets, so it resolves the rows of a tracked variance over the sets
     # of the head, with the `strict` of the head. A head with no sets refuses them.
-    wf = JuMPWeightFinaliser(; slv = cslv, alg)
+    wf = JuMPWeightFinaliser(; slv = cslv, obj = alg)
     @test isnothing(PO.risk_contribution_constraints(Variance(), wf, pr))
     trk(rc) = RiskTrackingError(; tr = WeightsTracking(; w = wb0), r = Variance(; rc = rc),
                                 err = 1e-3)
     rce = LinearConstraintEstimator(; val = "a1 <= 0.05")
     rcv = linear_constraints(rce, sets)
     ivw(tr; kwargs...) = InverseVolatility(;
-                                           wf = JuMPWeightFinaliser(; slv = cslv, alg, tr),
-                                           kwargs...)
+                                           wf = JuMPWeightFinaliser(; slv = cslv, obj = alg,
+                                                                    tr), kwargs...)
     wv = optimise(ivw(trk(rcv)), rd).w
     for tr in (trk(rce), [trk(rce)])
         res = optimise(ivw(tr; sets), rd)
@@ -676,7 +679,7 @@ end
     # the head read them.
     b = X * fill(0.1, N)
     fees = Fees(; l = 0.001)
-    loose = TrackingError(; tr = ReturnsTracking(; w = b), err = 1e3)
+    loose = TrackingError(; tr = ReturnsTracking(; B = b), err = 1e3)
     function fit(tr, fees)
         return optimise(MeanRisk(; r = ConditionalValueatRisk(),
                                  opt = JuMPOptimiser(; slv = cslv, fees = fees, tr = tr)),
@@ -693,9 +696,9 @@ end
                                                wb = WeightBounds(; ub = 0.3),
                                                tr = TrackingError(;
                                                                   tr = ReturnsTracking(;
-                                                                                       w = b),
+                                                                                       B = b),
                                                                   err = 1e3,
-                                                                  alg = L1Norm()))), rd)
+                                                                  norm = L1Norm()))), rd)
     @test success(rf)
 end
 
@@ -972,7 +975,7 @@ end
     # its docstring advises for a sparse book. Under the relative deviation Clarabel stopped at
     # `SLOW_PROGRESS` on the CI runners, and HiGHS refuses the coefficients (row 91 of #2340).
     wfr = JuMPWeightFinaliser(; slv = cslv, cte = cc,
-                              alg = ErrorWeightFinaliser(; dev = AbsoluteWeightDeviation()))
+                              obj = ErrorWeightFinaliser(; dev = AbsoluteWeightDeviation()))
     heads = (wf -> EqualWeighted(; wf), wf -> RandomWeighted(; wf, seed = 3),
              wf -> BestConstantRebalancedPortfolio(; wf),
              wf -> Blend(; members = [EqualWeighted(), InverseVolatility()], wf))
@@ -1062,7 +1065,7 @@ ffheads = (wf -> EqualWeighted(; sets = ffsets, wf),
     tdw = JuMPWeightFinaliser(; slv = cslv, pe = TimeDependent(pes[2:3]),
                               l2 = L2Regularisation(; val = ConcentrationRadius()))
     iv = InverseVolatility()
-    ctx = TimeDependentContext(; i = 2, n = 2, rd = ffd, train_idx = [1:60, 1:80],
+    ctx = TimeDependentContext(; i = 2, n_folds = 2, rd = ffd, train_idx = [1:60, 1:80],
                                test_idx = [61:80, 81:100])
     wfpe(o) = isa(o, HierarchicalRiskParity) ? o.opt.wf.pe : o.wf.pe
     for opt in (EqualWeighted(; wf = tdw), RandomWeighted(; wf = tdw),

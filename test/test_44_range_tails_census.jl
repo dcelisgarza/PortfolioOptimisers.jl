@@ -3,11 +3,11 @@
 
     #=
     ADR 0057: a range risk measure is its base measure applied twice, once on the returns
-    and once on their negation. The method of `set_risk_constraints!` for a
-    `RangeRiskMeasure` reads the pair from `range_tails`, builds each tail, and registers
+    and once on their negation. The method of `set_risk_constraints!` for an
+    `AbstractRangeRiskMeasure` reads the pair from `range_tails`, builds each tail, and registers
     only their sum under `range_risk_key(r)`.
 
-    The throwing fallback of `range_tails` on `RangeRiskMeasure` enforces ONE direction of
+    The throwing fallback of `range_tails` on `AbstractRangeRiskMeasure` enforces ONE direction of
     that rule. A non-fused range that forgets `range_tails` throws the
     first time it is used. It cannot enforce the other direction: a FUSED range that
     wrongly declared `range_tails` would be decomposed and double-counted, and nothing
@@ -30,7 +30,7 @@
 
     #=
     Each entry decomposes: `range_tails` answers a `RangeTails` pair of point measures, and
-    the method of `set_risk_constraints!` for a `RangeRiskMeasure` sums them under the key
+    the method of `set_risk_constraints!` for an `AbstractRangeRiskMeasure` sums them under the key
     that `range_risk_key` answers.
     =#
     declaring = ["ConditionalValueatRiskRange" => ConditionalValueatRiskRange(),
@@ -41,9 +41,10 @@
                  "PowerNormValueatRiskRange" => PowerNormValueatRiskRange(),
                  "RelativisticValueatRiskRange" => RelativisticValueatRiskRange(),
                  "ValueatRiskRange/MIPValueatRisk" =>
-                     ValueatRiskRange(; alg = MIPValueatRisk()),
+                     ValueatRiskRange(; formulation = MIPValueatRisk()),
                  "OrderedWeightsArrayRange/ApproximateOrderedWeightsArray" =>
-                     OrderedWeightsArrayRange(; alg = ApproximateOrderedWeightsArray())]
+                     OrderedWeightsArrayRange(;
+                                              formulation = ApproximateOrderedWeightsArray())]
 
     #=
     Each entry fuses its two tails into one formulation and must therefore declare NO
@@ -61,19 +62,20 @@
     =#
     fused = ["Range" => Range(),
              "ValueatRiskRange/DistributionValueatRisk" =>
-                 ValueatRiskRange(; alg = DistributionValueatRisk()),
+                 ValueatRiskRange(; formulation = DistributionValueatRisk()),
              "OrderedWeightsArrayRange/ExactOrderedWeightsArray" =>
-                 OrderedWeightsArrayRange(; alg = ExactOrderedWeightsArray()),
+                 OrderedWeightsArrayRange(; formulation = ExactOrderedWeightsArray()),
              "OrderedWeightsArrayRange/SortingNetworkOrderedWeightsArray" =>
-                 OrderedWeightsArrayRange(; alg = SortingNetworkOrderedWeightsArray())]
+                 OrderedWeightsArrayRange(;
+                                          formulation = SortingNetworkOrderedWeightsArray())]
 
     # ------------------------------------------------- the population is fully covered
 
     #=
-    A list is only a gate if nothing can be added outside it. Walk `RangeRiskMeasure` for
+    A list is only a gate if nothing can be added outside it. Walk `AbstractRangeRiskMeasure` for
     every concrete range, and require that the two lists name exactly that set. A new range
     measure fails here until its author lists it. A type whose name ends in `Range` and that
-    does not subtype `RangeRiskMeasure` fails too, because the build of its tails would
+    does not subtype `AbstractRangeRiskMeasure` fails too, because the build of its tails would
     never reach it.
 
     `parentmodule(S) === PortfolioOptimisers` matters: test files share a worker, so
@@ -87,8 +89,8 @@
         return acc
     end
 
-    RangeRiskMeasure = PortfolioOptimisers.RangeRiskMeasure
-    range_types = Set(nameof(T) for T in concrete_leaves(RangeRiskMeasure))
+    AbstractRangeRiskMeasure = PortfolioOptimisers.AbstractRangeRiskMeasure
+    range_types = Set(nameof(T) for T in concrete_leaves(AbstractRangeRiskMeasure))
     named_ranges = Set(nameof(T)
                        for T in
                            concrete_leaves(PortfolioOptimisers.AbstractBaseRiskMeasure)
@@ -96,7 +98,7 @@
     listed = Set(nameof(typeof(r)) for (_, r) in vcat(declaring, fused))
     @test range_types == listed
     @test named_ranges == range_types
-    @test all(r -> isa(r, RangeRiskMeasure), last.(vcat(declaring, fused)))
+    @test all(r -> isa(r, AbstractRangeRiskMeasure), last.(vcat(declaring, fused)))
 
     # A floor, so a predicate that stopped matching cannot pass vacuously.
     @test length(range_types) >= 9
@@ -182,7 +184,7 @@
               EntropicValueatRiskRange(; alpha = 0.03, beta = 0.07),
               PowerNormValueatRiskRange(; alpha = 0.03, beta = 0.07),
               RelativisticValueatRiskRange(; alpha = 0.03, beta = 0.07),
-              ValueatRiskRange(; alpha = 0.03, beta = 0.07, alg = MIPValueatRisk()))
+              ValueatRiskRange(; alpha = 0.03, beta = 0.07, formulation = MIPValueatRisk()))
         tails = PortfolioOptimisers.range_tails(r)
         @test tails.loss.alpha == r.alpha
         @test tails.gain.alpha == r.beta
@@ -242,7 +244,7 @@
 
         tails = RangeTails(; loss = ConditionalValueatRisk(; settings = off, alpha = 0.05),
                            gain = ConditionalValueatRisk(; settings = off, alpha = 0.1))
-        # The builder of a `RangeRiskMeasure` destructures it by name.
+        # The builder of an `AbstractRangeRiskMeasure` destructures it by name.
         (; loss, gain) = tails
         @test (loss.alpha, gain.alpha) == (0.05, 0.1)
         @test RangeTails(loss, gain).gain === gain
@@ -250,9 +252,11 @@
         # side is refused there, and it stays a valid loss tail (#2328).
         for bad in (MaximumDrawdown(; settings = off), UlcerIndex(; settings = off),
                     ConditionalDrawdownatRisk(; settings = off), LowOrderMoment(; settings = off),
-                    LowOrderMoment(; settings = off, alg = MeanAbsoluteDeviation(), mu = 0.0),
-                    LowOrderMoment(; settings = off, alg = SecondMoment(; alg1 = SemiMoment())),
-                    LowOrderMoment(; settings = off, alg = EvenMoment(; alg = SemiMoment())),
+                    LowOrderMoment(; settings = off, moment = MeanAbsoluteDeviation(), mu = 0.0),
+                    LowOrderMoment(; settings = off,
+                                   moment = SecondMoment(; deviation = DownsideDeviation())),
+                    LowOrderMoment(; settings = off,
+                                   moment = EvenMoment(; deviation = DownsideDeviation())),
                     NegativeSkewness(; settings = off),
                     TurnoverRiskMeasure(; settings = off, w = [0.5, 0.5]))
             @test !PortfolioOptimisers.supports_gain_tail(bad)
@@ -267,7 +271,8 @@
         for alg in (MeanAbsoluteDeviation(), SecondMoment(), EvenMoment()),
             mu in (nothing, [0.1, 0.2])
 
-            @test RangeTails(loss, LowOrderMoment(; settings = off, alg = alg, mu = mu)).gain.mu ===
+            @test RangeTails(loss,
+                             LowOrderMoment(; settings = off, moment = alg, mu = mu)).gain.mu ===
                   mu
         end
         # A range answers for its loss tail, because that tail moves to the gain side with it.

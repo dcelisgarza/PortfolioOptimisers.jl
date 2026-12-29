@@ -116,7 +116,7 @@ ConditionalValueatRisk
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`ValueatRisk`](@ref)
   - [`DistributionallyRobustConditionalValueatRisk`](@ref)
@@ -130,7 +130,7 @@ ConditionalValueatRisk
   - $(ref_dict[:cvar]) Theorem 1, Equations 5 and 7.
   - $(ref_dict[:rockafellar2002]) Corollaries 7 and 12, and Proposition 8, Equation 25.
 """
-@propagatable @concrete struct ConditionalValueatRisk <: RiskMeasure
+@propagatable @concrete struct ConditionalValueatRisk <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -162,13 +162,13 @@ $(DocStringExtensions.TYPEDEF)
 
 Selects how the compact form of a Wasserstein-robust tail programme writes its exceedance rows.
 
-[`DistributionallyRobustConditionalValueatRisk`](@ref), [`DistributionallyRobustConditionalDrawdownatRisk`](@ref) and [`DistributionallyRobustConditionalValueatRiskRange`](@ref) hold one in the field `alg`. The compact form keeps one dual vector ``\\boldsymbol{\\gamma}_{k}`` of ``N`` entries for each piece ``k`` of the loss. Its exceedance row ``t`` reads row ``t`` of the ambiguity matrix times the difference ``\\boldsymbol{\\gamma}_{2} - \\boldsymbol{\\gamma}_{1}``. A formulation states that difference.
+[`DistributionallyRobustConditionalValueatRisk`](@ref), [`DistributionallyRobustConditionalDrawdownatRisk`](@ref) and [`DistributionallyRobustConditionalValueatRiskRange`](@ref) hold one in the field `formulation`. The compact form keeps one dual vector ``\\boldsymbol{\\gamma}_{k}`` of ``N`` entries for each piece ``k`` of the loss. Its exceedance row ``t`` reads row ``t`` of the ambiguity matrix times the difference ``\\boldsymbol{\\gamma}_{2} - \\boldsymbol{\\gamma}_{1}``. A formulation states that difference.
 
 All formulations give the same optimal value, and they differ in the size of the model. The time of the solve moves in opposite directions on an interior-point solver and on a simplex solver. An entry of the ambiguity matrix below zero puts its observation outside the support of the ball. The model then projects the sample onto the support first, see [`robust_tail_support_distance`](@ref), so the compact form and its formulation apply to every sample.
 
 At the significance levels zero and one the programme reads no difference of dual vectors. [`set_robust_mean_loss!`](@ref) and [`set_robust_worst_loss!`](@ref) write it, and the model does not read the formulation.
 
-A concrete type that states the difference of the dual vectors must subtype `RobustTailFormulation`.
+A concrete type that states the difference of the dual vectors must subtype `AbstractRobustTailFormulation`.
 
 The table gives the build and the solve of a [`MinimumRisk`](@ref) model of a long-only portfolio, with ``\\alpha = 0.05``, ``l = 1`` and ``r = 10^{-3}``. Each time is the minimum of five builds or of three solves in one process. The optimal values of the two forms differ by at most ``7 \\times 10^{-10}`` on Clarabel and ``4 \\times 10^{-18}`` on HiGHS.
 
@@ -184,7 +184,7 @@ The table gives the build and the solve of a [`MinimumRisk`](@ref) model of a lo
 
 # Interfaces
 
-To add a member of the family, subtype `RobustTailFormulation` and implement the method below. The root has no method, so a member without one fails with a `MethodError` when the model builds the exceedance rows.
+To add a member of the family, subtype `AbstractRobustTailFormulation` and implement the method below. The root has no method, so a member without one fails with a `MethodError` when the model builds the exceedance rows.
 
 ## `set_robust_tail_difference!`
 
@@ -210,13 +210,13 @@ To add a member of the family, subtype `RobustTailFormulation` and implement the
   - [`set_robust_tail_difference!`](@ref)
   - [`set_dr_conditional_compact_constraints!`](@ref)
 """
-abstract type RobustTailFormulation <: AbstractAlgorithm end
+abstract type AbstractRobustTailFormulation <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Writes the difference of the two dual vectors inside each exceedance row of the compact robust tail form.
 
-It is the default. Each of the ``T`` exceedance rows holds the ``2N`` dual terms of the difference beside the terms of the series. The formulation adds no variable and no row. It suits a simplex solver, and the table of [`RobustTailFormulation`](@ref) gives the measured times of both forms.
+It is the default. Each of the ``T`` exceedance rows holds the ``2N`` dual terms of the difference beside the terms of the series. The formulation adds no variable and no row. It suits a simplex solver, and the table of [`AbstractRobustTailFormulation`](@ref) gives the measured times of both forms.
 
 # Mathematical definition
 
@@ -239,18 +239,18 @@ Where:
 
 # Related
 
-  - [`RobustTailFormulation`](@ref)
+  - [`AbstractRobustTailFormulation`](@ref)
   - [`AuxiliaryDifferenceRobustTail`](@ref)
   - [`set_robust_tail_difference!`](@ref)
   - [`set_dr_conditional_compact_constraints!`](@ref)
 """
-struct InlineDifferenceRobustTail <: RobustTailFormulation end
+struct InlineDifferenceRobustTail <: AbstractRobustTailFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Adds a free vector for the difference of the dual vectors to the compact robust tail form.
 
-The free vector ``\\boldsymbol{d}`` has ``N`` entries, and ``N`` rows equate it to the difference. Each of the ``T`` exceedance rows then holds ``N`` dual terms in place of ``2N``. The dense block of the model falls from about ``3NT`` to ``2NT`` nonzeros. It suits an interior-point solver, and the table of [`RobustTailFormulation`](@ref) gives the measured times of both forms.
+The free vector ``\\boldsymbol{d}`` has ``N`` entries, and ``N`` rows equate it to the difference. Each of the ``T`` exceedance rows then holds ``N`` dual terms in place of ``2N``. The dense block of the model falls from about ``3NT`` to ``2NT`` nonzeros. It suits an interior-point solver, and the table of [`AbstractRobustTailFormulation`](@ref) gives the measured times of both forms.
 
 # Mathematical definition
 
@@ -275,12 +275,12 @@ Where:
 
 # Related
 
-  - [`RobustTailFormulation`](@ref)
+  - [`AbstractRobustTailFormulation`](@ref)
   - [`InlineDifferenceRobustTail`](@ref)
   - [`set_robust_tail_difference!`](@ref)
   - [`set_dr_conditional_compact_constraints!`](@ref)
 """
-struct AuxiliaryDifferenceRobustTail <: RobustTailFormulation end
+struct AuxiliaryDifferenceRobustTail <: AbstractRobustTailFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -363,7 +363,7 @@ $(DocStringExtensions.FIELDS)
         l::Num_AmbTwtCal = 1.0,
         r::Num_AmbRadCal = 0.02,
         w::Option{<:ObsWeights} = nothing,
-        alg::RobustTailFormulation = InlineDifferenceRobustTail()
+        formulation::AbstractRobustTailFormulation = InlineDifferenceRobustTail()
     ) -> DistributionallyRobustConditionalValueatRisk
 
 Keywords correspond to the struct's fields.
@@ -407,20 +407,20 @@ The robust value reads the weights and the scenario matrix, and a return series 
 ```jldoctest
 julia> DistributionallyRobustConditionalValueatRisk()
 DistributionallyRobustConditionalValueatRisk
-  settings ┼ RiskMeasureSettings
-           │   scale ┼ Float64: 1.0
-           │      ub ┼ nothing
-           │     rke ┴ Bool: true
-     alpha ┼ Float64: 0.05
-         l ┼ Float64: 1.0
-         r ┼ Float64: 0.02
-         w ┼ nothing
-       alg ┴ InlineDifferenceRobustTail()
+     settings ┼ RiskMeasureSettings
+              │   scale ┼ Float64: 1.0
+              │      ub ┼ nothing
+              │     rke ┴ Bool: true
+        alpha ┼ Float64: 0.05
+            l ┼ Float64: 1.0
+            r ┼ Float64: 0.02
+            w ┼ nothing
+  formulation ┴ InlineDifferenceRobustTail()
 ```
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`ConditionalValueatRisk`](@ref)
   - [`DistributionallyRobustConditionalValueatRiskRange`](@ref)
@@ -434,7 +434,8 @@ DistributionallyRobustConditionalValueatRisk
   - $(ref_dict[:cvar]) Theorem 1, Equation 5.
   - $(ref_dict[:drcvar]) Section 7.1, Equation 27, Corollary 5.1 and Proposition 7.2.
 """
-@propagatable @concrete struct DistributionallyRobustConditionalValueatRisk <: RiskMeasure
+@propagatable @concrete struct DistributionallyRobustConditionalValueatRisk <:
+                               AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -458,19 +459,19 @@ DistributionallyRobustConditionalValueatRisk
     """
     $(field_dict[:alg_robust_tail])
     """
-    alg
+    formulation
     function DistributionallyRobustConditionalValueatRisk(settings::RiskMeasureSettings,
                                                           alpha::Num_SigCal,
                                                           l::Num_AmbTwtCal,
                                                           r::Num_AmbRadCal,
                                                           w::Option{<:ObsWeights},
-                                                          alg::RobustTailFormulation)
+                                                          formulation::AbstractRobustTailFormulation)
         assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_gt0_finite_val(l, :l)
         assert_nonempty_nonneg_finite_val(r, :r)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(l), typeof(r), typeof(w),
-                   typeof(alg)}(settings, alpha, l, r, w, alg)
+                   typeof(formulation)}(settings, alpha, l, r, w, formulation)
     end
 end
 function DistributionallyRobustConditionalValueatRisk(;
@@ -479,8 +480,9 @@ function DistributionallyRobustConditionalValueatRisk(;
                                                       l::Num_AmbTwtCal = 1.0,
                                                       r::Num_AmbRadCal = 0.02,
                                                       w::Option{<:ObsWeights} = nothing,
-                                                      alg::RobustTailFormulation = InlineDifferenceRobustTail())::DistributionallyRobustConditionalValueatRisk
-    return DistributionallyRobustConditionalValueatRisk(settings, alpha, l, r, w, alg)
+                                                      formulation::AbstractRobustTailFormulation = InlineDifferenceRobustTail())::DistributionallyRobustConditionalValueatRisk
+    return DistributionallyRobustConditionalValueatRisk(settings, alpha, l, r, w,
+                                                        formulation)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -673,7 +675,7 @@ ConditionalValueatRiskRange
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`ConditionalValueatRisk`](@ref)
   - [`ValueatRiskRange`](@ref)
@@ -688,7 +690,7 @@ ConditionalValueatRiskRange
   - $(ref_dict[:cajas2025]) Section 7.2.3.2, Equations 7.75 and 7.77. $(ref_dict[:no_original_source])
   - $(ref_dict[:owa1])
 """
-@propagatable @concrete struct ConditionalValueatRiskRange <: RangeRiskMeasure
+@propagatable @concrete struct ConditionalValueatRiskRange <: AbstractRangeRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -777,7 +779,7 @@ $(DocStringExtensions.FIELDS)
         l_b::Num_AmbTwtCal = 1.0,
         r_b::Num_AmbRadCal = 0.02,
         w::Option{<:ObsWeights} = nothing,
-        alg::RobustTailFormulation = InlineDifferenceRobustTail()
+        formulation::AbstractRobustTailFormulation = InlineDifferenceRobustTail()
     ) -> DistributionallyRobustConditionalValueatRiskRange
 
 Keywords correspond to the struct's fields.
@@ -822,23 +824,23 @@ The robust value reads the weights and the scenario matrix, and a return series 
 ```jldoctest
 julia> DistributionallyRobustConditionalValueatRiskRange()
 DistributionallyRobustConditionalValueatRiskRange
-  settings ┼ RiskMeasureSettings
-           │   scale ┼ Float64: 1.0
-           │      ub ┼ nothing
-           │     rke ┴ Bool: true
-     alpha ┼ Float64: 0.05
-       l_a ┼ Float64: 1.0
-       r_a ┼ Float64: 0.02
-      beta ┼ Float64: 0.05
-       l_b ┼ Float64: 1.0
-       r_b ┼ Float64: 0.02
-         w ┼ nothing
-       alg ┴ InlineDifferenceRobustTail()
+     settings ┼ RiskMeasureSettings
+              │   scale ┼ Float64: 1.0
+              │      ub ┼ nothing
+              │     rke ┴ Bool: true
+        alpha ┼ Float64: 0.05
+          l_a ┼ Float64: 1.0
+          r_a ┼ Float64: 0.02
+         beta ┼ Float64: 0.05
+          l_b ┼ Float64: 1.0
+          r_b ┼ Float64: 0.02
+            w ┼ nothing
+  formulation ┴ InlineDifferenceRobustTail()
 ```
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`ConditionalValueatRiskRange`](@ref)
   - [`DistributionallyRobustConditionalValueatRisk`](@ref)
@@ -851,7 +853,7 @@ DistributionallyRobustConditionalValueatRiskRange
   - $(ref_dict[:drcvar]) Section 7.1, Equation 27.
 """
 @propagatable @concrete struct DistributionallyRobustConditionalValueatRiskRange <:
-                               RangeRiskMeasure
+                               AbstractRangeRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -887,7 +889,7 @@ DistributionallyRobustConditionalValueatRiskRange
     """
     $(field_dict[:alg_robust_tail]) Both tails read it.
     """
-    alg
+    formulation
     function DistributionallyRobustConditionalValueatRiskRange(settings::RiskMeasureSettings,
                                                                alpha::Num_SigCal,
                                                                l_a::Num_AmbTwtCal,
@@ -896,7 +898,7 @@ DistributionallyRobustConditionalValueatRiskRange
                                                                l_b::Num_AmbTwtCal,
                                                                r_b::Num_AmbRadCal,
                                                                w::Option{<:ObsWeights},
-                                                               alg::RobustTailFormulation)
+                                                               formulation::AbstractRobustTailFormulation)
         assert_closed_unit_interval(alpha, :alpha)
         assert_closed_unit_interval(beta, :beta)
         assert_nonempty_gt0_finite_val(l_a, :l_a)
@@ -905,9 +907,11 @@ DistributionallyRobustConditionalValueatRiskRange
         assert_nonempty_nonneg_finite_val(r_b, :r_b)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(l_a), typeof(r_a), typeof(beta),
-                   typeof(l_b), typeof(r_b), typeof(w), typeof(alg)}(settings, alpha, l_a,
-                                                                     r_a, beta, l_b, r_b, w,
-                                                                     alg)
+                   typeof(l_b), typeof(r_b), typeof(w), typeof(formulation)}(settings,
+                                                                             alpha, l_a,
+                                                                             r_a, beta, l_b,
+                                                                             r_b, w,
+                                                                             formulation)
     end
 end
 function DistributionallyRobustConditionalValueatRiskRange(;
@@ -919,9 +923,9 @@ function DistributionallyRobustConditionalValueatRiskRange(;
                                                            l_b::Num_AmbTwtCal = 1.0,
                                                            r_b::Num_AmbRadCal = 0.02,
                                                            w::Option{<:ObsWeights} = nothing,
-                                                           alg::RobustTailFormulation = InlineDifferenceRobustTail())::DistributionallyRobustConditionalValueatRiskRange
+                                                           formulation::AbstractRobustTailFormulation = InlineDifferenceRobustTail())::DistributionallyRobustConditionalValueatRiskRange
     return DistributionallyRobustConditionalValueatRiskRange(settings, alpha, l_a, r_a,
-                                                             beta, l_b, r_b, w, alg)
+                                                             beta, l_b, r_b, w, formulation)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -992,11 +996,13 @@ function range_tails(r::DistributionallyRobustConditionalValueatRiskRange)
     return RangeTails(DistributionallyRobustConditionalValueatRisk(; settings = settings,
                                                                    alpha = r.alpha,
                                                                    l = r.l_a, r = r.r_a,
-                                                                   w = r.w, alg = r.alg),
+                                                                   w = r.w,
+                                                                   formulation = r.formulation),
                       DistributionallyRobustConditionalValueatRisk(; settings = settings,
                                                                    alpha = r.beta,
                                                                    l = r.l_b, r = r.r_b,
-                                                                   w = r.w, alg = r.alg))
+                                                                   w = r.w,
+                                                                   formulation = r.formulation))
 end
 function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, Nothing})(x::VecNum)
     x = copy(x)
@@ -1149,7 +1155,7 @@ ConditionalDrawdownatRisk
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`DrawdownatRisk`](@ref)
   - [`DistributionallyRobustConditionalDrawdownatRisk`](@ref)
@@ -1163,7 +1169,7 @@ ConditionalDrawdownatRisk
   - $(ref_dict[:cdar]) Section 3, Definition 3.4, Equation 3.11, and Proposition 3.1.
   - $(ref_dict[:rockafellar2002]) Proposition 8, Equation 25.
 """
-@propagatable @concrete struct ConditionalDrawdownatRisk <: RiskMeasure
+@propagatable @concrete struct ConditionalDrawdownatRisk <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -1248,7 +1254,7 @@ $(DocStringExtensions.FIELDS)
         l::Num_AmbTwtCal = 1.0,
         r::Num_AmbRadCal = 0.02,
         w::Option{<:ObsWeights} = nothing,
-        alg::RobustTailFormulation = InlineDifferenceRobustTail()
+        formulation::AbstractRobustTailFormulation = InlineDifferenceRobustTail()
     ) -> DistributionallyRobustConditionalDrawdownatRisk
 
 Keywords correspond to the struct's fields.
@@ -1292,20 +1298,20 @@ The robust value reads the weights and the asset drawdowns, and a return series 
 ```jldoctest
 julia> DistributionallyRobustConditionalDrawdownatRisk()
 DistributionallyRobustConditionalDrawdownatRisk
-  settings ┼ RiskMeasureSettings
-           │   scale ┼ Float64: 1.0
-           │      ub ┼ nothing
-           │     rke ┴ Bool: true
-     alpha ┼ Float64: 0.05
-         l ┼ Float64: 1.0
-         r ┼ Float64: 0.02
-         w ┼ nothing
-       alg ┴ InlineDifferenceRobustTail()
+     settings ┼ RiskMeasureSettings
+              │   scale ┼ Float64: 1.0
+              │      ub ┼ nothing
+              │     rke ┴ Bool: true
+        alpha ┼ Float64: 0.05
+            l ┼ Float64: 1.0
+            r ┼ Float64: 0.02
+            w ┼ nothing
+  formulation ┴ InlineDifferenceRobustTail()
 ```
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`ConditionalDrawdownatRisk`](@ref)
   - [`DistributionallyRobustConditionalValueatRisk`](@ref)
@@ -1319,7 +1325,7 @@ DistributionallyRobustConditionalDrawdownatRisk
   - $(ref_dict[:drcvar]) Section 7.1, Equation 27, and Corollary 5.1.
 """
 @propagatable @concrete struct DistributionallyRobustConditionalDrawdownatRisk <:
-                               RiskMeasure
+                               AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -1343,19 +1349,19 @@ DistributionallyRobustConditionalDrawdownatRisk
     """
     $(field_dict[:alg_robust_tail])
     """
-    alg
+    formulation
     function DistributionallyRobustConditionalDrawdownatRisk(settings::RiskMeasureSettings,
                                                              alpha::Num_SigCal,
                                                              l::Num_AmbTwtCal,
                                                              r::Num_AmbRadCal,
                                                              w::Option{<:ObsWeights},
-                                                             alg::RobustTailFormulation)
+                                                             formulation::AbstractRobustTailFormulation)
         assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_gt0_finite_val(l, :l)
         assert_nonempty_nonneg_finite_val(r, :r)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(l), typeof(r), typeof(w),
-                   typeof(alg)}(settings, alpha, l, r, w, alg)
+                   typeof(formulation)}(settings, alpha, l, r, w, formulation)
     end
 end
 function DistributionallyRobustConditionalDrawdownatRisk(;
@@ -1364,8 +1370,9 @@ function DistributionallyRobustConditionalDrawdownatRisk(;
                                                          l::Num_AmbTwtCal = 1.0,
                                                          r::Num_AmbRadCal = 0.02,
                                                          w::Option{<:ObsWeights} = nothing,
-                                                         alg::RobustTailFormulation = InlineDifferenceRobustTail())::DistributionallyRobustConditionalDrawdownatRisk
-    return DistributionallyRobustConditionalDrawdownatRisk(settings, alpha, l, r, w, alg)
+                                                         formulation::AbstractRobustTailFormulation = InlineDifferenceRobustTail())::DistributionallyRobustConditionalDrawdownatRisk
+    return DistributionallyRobustConditionalDrawdownatRisk(settings, alpha, l, r, w,
+                                                           formulation)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1530,7 +1537,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the Relative Conditional Drawdown-at-Risk, the average of the worst `alpha` fraction of the compounded drawdowns.
 
-It is the [`ConditionalValueatRisk`](@ref) of the relative drawdown series. The compounded wealth is a product of linear functions of the weights, so the library states no JuMP formulation of the measure, and it is a [`HierarchicalRiskMeasure`](@ref).
+It is the [`ConditionalValueatRisk`](@ref) of the relative drawdown series. The compounded wealth is a product of linear functions of the weights, so the library states no JuMP formulation of the measure, and it is an [`AbstractHierarchicalRiskMeasure`](@ref).
 
 # Mathematical definition
 
@@ -1618,7 +1625,7 @@ RelativeConditionalDrawdownatRisk
 
 # Related
 
-  - [`HierarchicalRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
   - [`ConditionalDrawdownatRisk`](@ref)
   - [`RelativeDrawdownatRisk`](@ref)
@@ -1631,7 +1638,8 @@ RelativeConditionalDrawdownatRisk
   - $(ref_dict[:cdar]) Section 3, Definition 3.4, Equation 3.11.
   - $(ref_dict[:rockafellar2002]) Proposition 8, Equation 25.
 """
-@propagatable @concrete struct RelativeConditionalDrawdownatRisk <: HierarchicalRiskMeasure
+@propagatable @concrete struct RelativeConditionalDrawdownatRisk <:
+                               AbstractHierarchicalRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -1674,4 +1682,4 @@ export ConditionalValueatRisk, InlineDifferenceRobustTail, AuxiliaryDifferenceRo
        DistributionallyRobustConditionalValueatRisk, ConditionalValueatRiskRange,
        DistributionallyRobustConditionalValueatRiskRange, ConditionalDrawdownatRisk,
        DistributionallyRobustConditionalDrawdownatRisk, RelativeConditionalDrawdownatRisk
-public RobustTailFormulation
+public AbstractRobustTailFormulation

@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype of the rules that decide how the fit of a [`MissingDataFilter`](@ref) reads the column shares.
 
-All concrete subtypes should subtype `AbstractMissingDataFilterAlgorithm`. A member of the family goes in the `alg` field of a [`MissingDataFilter`](@ref). The family exists because the two thresholds read each other. `col_t` drops assets, and the rows that `row_t` keeps depend on the assets that stay. When the row filter drops an observation, the share of missing observations of each kept asset changes. One rule reads the column shares one time, over the whole training window. The other rule reads them again over the kept observations until no asset drops.
+All concrete subtypes should subtype `AbstractMissingDataFilterAlgorithm`. A member of the family goes in the `pass` field of a [`MissingDataFilter`](@ref). The family exists because the two thresholds read each other. `col_t` drops assets, and the rows that `row_t` keeps depend on the assets that stay. When the row filter drops an observation, the share of missing observations of each kept asset changes. One rule reads the column shares one time, over the whole training window. The other rule reads them again over the kept observations until no asset drops.
 
 # Interfaces
 
@@ -33,7 +33,7 @@ julia> PortfolioOptimisers.fit_universe(::KeepFirst, ::MissingDataFilter, ::Pric
 julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 2), [100.0 50.0; 101.0 51.0],
                      ["A", "B"]);
 
-julia> fit_preprocessing(MissingDataFilter(; alg = KeepFirst()), PricesResult(; X = X)).nx
+julia> fit_preprocessing(MissingDataFilter(; pass = KeepFirst()), PricesResult(; X = X)).nx
 1-element Vector{Symbol}:
  :A
 ```
@@ -88,7 +88,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Preprocessing estimator that drops the assets and the observations of a price window whose share of missing prices exceeds a threshold.
 
-The fit decides the asset universe. Under the default `alg = FixedPointFilter()`, an asset survives when its share of missing observations does not exceed `col_t` over the observations that the apply step keeps on the training window. Under `alg = SinglePassFilter()`, the share is read over every observation of the training window. The apply step replays that universe by name on a later window, in the fitted order, and refuses a window that lacks a fitted asset. The train weights and the test returns therefore name the same assets in the same order. The row filter reads each window alone. The apply step drops an observation when its share of missing assets, over the fitted universe, exceeds `row_t`.
+The fit decides the asset universe. Under the default `pass = FixedPointFilter()`, an asset survives when its share of missing observations does not exceed `col_t` over the observations that the apply step keeps on the training window. Under `pass = SinglePassFilter()`, the share is read over every observation of the training window. The apply step replays that universe by name on a later window, in the fitted order, and refuses a window that lacks a fitted asset. The train weights and the test returns therefore name the same assets in the same order. The row filter reads each window alone. The apply step drops an observation when its share of missing assets, over the fitted universe, exceeds `row_t`.
 
 This estimator is the only missing-data filter of the library. [`prices_to_returns`](@ref) removes no observation and no asset, because a deletion is a **Universe Policy**. A policy needs a fit on a training window and a replay by name on later windows, and a stateless conversion has no fit to replay. The factor, benchmark and implied volatility series, and the Asset Panel, follow the surviving assets and observations, because the [`PricesResult`](@ref) states one clock.
 
@@ -104,7 +104,7 @@ A share is the count of missing entries divided by the count of entries, compute
 
 ## Fit
 
- 1. Find the surviving assets with [`fit_universe`](@ref) under `alg`. It counts the missing observations of each asset column, the cells of [`asset_gap_cells`](@ref), and keeps the assets whose share does not exceed `col_t`. [`FixedPointFilter`](@ref) reads the shares again over the observations that the row filter keeps, until no asset drops. Raise an `IsEmptyError` when no asset survives, or when the row filter of a [`FixedPointFilter`](@ref) keeps no observation.
+ 1. Find the surviving assets with [`fit_universe`](@ref) under `pass`. It counts the missing observations of each asset column, the cells of [`asset_gap_cells`](@ref), and keeps the assets whose share does not exceed `col_t`. [`FixedPointFilter`](@ref) reads the shares again over the observations that the row filter keeps, until no asset drops. Raise an `IsEmptyError` when no asset survives, or when the row filter of a [`FixedPointFilter`](@ref) keeps no observation.
  2. Return a [`MissingDataFilterResult`](@ref) that holds the names of the surviving assets, in the column order of the training window, and `row_t`.
 
 ## Apply
@@ -124,7 +124,7 @@ $(DocStringExtensions.FIELDS)
     MissingDataFilter(;
         col_t::Number = 1.0,
         row_t::Number = 1.0,
-        alg::AbstractMissingDataFilterAlgorithm = FixedPointFilter(),
+        pass::AbstractMissingDataFilterAlgorithm = FixedPointFilter(),
         cache::Option{<:AbstractPartialFitState} = nothing,
     ) -> MissingDataFilter
 
@@ -137,7 +137,7 @@ Keywords correspond to the struct's fields. Both thresholds admit zero. `col_t =
 
 # Online form
 
-The column filter changes only the universe. A stepped filter counts the missing observations of every block in `cache` through [`partial_fit_transform`](@ref) and passes the rows through. [`fit_preprocessing`](@ref) with no data reads the [`MissingDataFilterResult`](@ref) of the whole history out of that count, and a [`Pipeline`](@ref) applies that universe as a view in `fit(pipe)` with no data. The row filter has an online form only at `row_t = 1`, where it drops nothing. At a lower threshold, the filter can drop a row at a later step that it kept at an earlier step, when an asset leaves the universe. [`supports_partial_fit`](@ref) answers `false` for it, and a Pipeline refuses it at warm-up with a message that names the step. With no data, the filter reads the column shares one time, over every folded observation. At `row_t = 1` that is the fixed point, so `alg` does not change the online form.
+The column filter changes only the universe. A stepped filter counts the missing observations of every block in `cache` through [`partial_fit_transform`](@ref) and passes the rows through. [`fit_preprocessing`](@ref) with no data reads the [`MissingDataFilterResult`](@ref) of the whole history out of that count, and a [`Pipeline`](@ref) applies that universe as a view in `fit(pipe)` with no data. The row filter has an online form only at `row_t = 1`, where it drops nothing. At a lower threshold, the filter can drop a row at a later step that it kept at an earlier step, when an asset leaves the universe. [`supports_partial_fit`](@ref) answers `false` for it, and a Pipeline refuses it at warm-up with a message that names the step. With no data, the filter reads the column shares one time, over every folded observation. At `row_t = 1` that is the fixed point, so `pass` does not change the online form.
 
 # Examples
 
@@ -170,7 +170,7 @@ julia> fit_preprocessing(MissingDataFilter(; col_t = 0.4, row_t = 1 // 3), pr).n
  :B
 
 julia> fit_preprocessing(MissingDataFilter(; col_t = 0.4, row_t = 1 // 3,
-                                           alg = SinglePassFilter()), pr).nx
+                                           pass = SinglePassFilter()), pr).nx
 3-element Vector{Symbol}:
  :A
  :B
@@ -190,7 +190,7 @@ julia> fit_preprocessing(MissingDataFilter(; col_t = 0.4, row_t = 1 // 3,
 """
 @concrete struct MissingDataFilter <: AbstractPricesPreprocessingEstimator
     """
-    Largest share `[0, 1]` of missing observations that an asset can have over the training window and stay in the universe. `alg` decides which observations of the training window the share counts. A gap in its implied volatility or in its own column of a per-asset benchmark is a missing observation. `0` keeps the assets with a price at every observation of the training window.
+    Largest share `[0, 1]` of missing observations that an asset can have over the training window and stay in the universe. `pass` decides which observations of the training window the share counts. A gap in its implied volatility or in its own column of a per-asset benchmark is a missing observation. `0` keeps the assets with a price at every observation of the training window.
     """
     col_t
     """
@@ -200,24 +200,24 @@ julia> fit_preprocessing(MissingDataFilter(; col_t = 0.4, row_t = 1 // 3,
     """
     Rule that decides how the fit reads the column shares, a [`FixedPointFilter`](@ref) or a [`SinglePassFilter`](@ref).
     """
-    alg
+    pass
     """
     $(field_dict[:pfcache])
     """
     cache
     function MissingDataFilter(col_t::Number, row_t::Number,
-                               alg::AbstractMissingDataFilterAlgorithm,
+                               pass::AbstractMissingDataFilterAlgorithm,
                                cache::Option{<:AbstractPartialFitState})
         assert_closed_unit_interval(col_t, :col_t)
         assert_closed_unit_interval(row_t, :row_t)
-        return new{typeof(col_t), typeof(row_t), typeof(alg), typeof(cache)}(col_t, row_t,
-                                                                             alg, cache)
+        return new{typeof(col_t), typeof(row_t), typeof(pass), typeof(cache)}(col_t, row_t,
+                                                                              pass, cache)
     end
 end
 function MissingDataFilter(; col_t::Number = 1.0, row_t::Number = 1.0,
-                           alg::AbstractMissingDataFilterAlgorithm = FixedPointFilter(),
+                           pass::AbstractMissingDataFilterAlgorithm = FixedPointFilter(),
                            cache::Option{<:AbstractPartialFitState} = nothing)::MissingDataFilter
-    return MissingDataFilter(col_t, row_t, alg, cache)
+    return MissingDataFilter(col_t, row_t, pass, cache)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -434,8 +434,8 @@ function fit_universe(::FixedPointFilter, mdf::MissingDataFilter,
 end
 function fit_preprocessing(mdf::MissingDataFilter,
                            pr::PricesResult)::MissingDataFilterResult
-    return MissingDataFilterResult(TimeSeries.colnames(pr.X)[fit_universe(mdf.alg, mdf, pr)],
-                                   mdf.row_t)
+    return MissingDataFilterResult(TimeSeries.colnames(pr.X)[fit_universe(mdf.pass, mdf,
+                                                                          pr)], mdf.row_t)
 end
 function apply_preprocessing(res::MissingDataFilterResult, pr::PricesResult)::PricesResult
     names = TimeSeries.colnames(pr.X)
@@ -745,9 +745,9 @@ $(DocStringExtensions.FIELDS)
     """
     Timestamp of the jump, the priced observation that holds the new price.
     """
-    timestamp
+    ts
     """
-    Ratio of the price at `timestamp` to the price at `previous`.
+    Ratio of the price at `ts` to the price at `previous`.
     """
     ratio
 end
@@ -802,7 +802,7 @@ julia> jumps = price_jumps(X);
 julia> length(jumps)
 1
 
-julia> (jumps[1].asset, jumps[1].previous, jumps[1].timestamp, jumps[1].ratio)
+julia> (jumps[1].asset, jumps[1].previous, jumps[1].ts, jumps[1].ratio)
 (:A, Date(\"2020-01-01\"), Date(\"2020-01-03\"), 0.19)
 ```
 

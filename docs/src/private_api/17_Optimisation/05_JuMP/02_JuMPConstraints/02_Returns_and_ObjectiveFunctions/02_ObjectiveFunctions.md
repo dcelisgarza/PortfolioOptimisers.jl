@@ -32,7 +32,7 @@ relaxation_risk_floor
 relaxation_objective_floor
 relaxation_least_value
 relaxation_minimum
-scale_ceiling(::JuMP.Model, ::ScaleCeiling{<:RiskJuMPOptimisationEstimator})
+scale_ceiling(::JuMP.Model, ::ScaleCeiling{<:AbstractRiskJuMPOptimisationEstimator})
 add_penalty_to_objective!
 set_portfolio_objective_function!
 ```

@@ -235,7 +235,7 @@ Where:
   - $(arg_dict[:me])
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for [`get_observation_weights`](@ref), where a [`DynamicAbstractWeights`](@ref) can read them. The method does not pass them to `Statistics.mean`.
+  - `kwargs...`: More keyword arguments for [`get_observation_weights`](@ref), where an [`AbstractDynamicWeights`](@ref) can read them. The method does not pass them to `Statistics.mean`.
 
 # Validation
 
@@ -275,17 +275,17 @@ julia> mean(serw, X)
   - [`Statistics.mean`](https://juliastats.org/StatsBase.jl/stable/scalarstats/#Statistics.mean)
 """
 function Statistics.mean(me::SimpleExpectedReturns, X::MatNum; dims::Int = 1,
-                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    return coverage_mean(me, me.cvg, X; dims = dims, active_mask = active_mask, kwargs...)
+                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    return coverage_mean(me, me.cvg, X; dims = dims, amsk = amsk, kwargs...)
 end
-# The fit takes `active_mask` by name, and the weights read the other keywords.
-function effective_observation_count(me::SimpleExpectedReturns, X::MatNum;
-                                     active_mask = nothing, kwargs...)
+# The fit takes `amsk` by name, and the weights read the other keywords.
+function effective_observation_count(me::SimpleExpectedReturns, X::MatNum; amsk = nothing,
+                                     kwargs...)
     return observation_weight_count(get_observation_weights(me.w, X; dims = 1, kwargs...),
                                     size(X, 1))
 end
 """
-    coverage_mean(me, cvg, X; dims::Int = 1, active_mask = nothing, kwargs...) -> ArrNum
+    coverage_mean(me, cvg, X; dims::Int = 1, amsk = nothing, kwargs...) -> ArrNum
 
 Routes a sample-mean fit to the Coverage Universe arm or to the available-case arm.
 
@@ -297,7 +297,7 @@ The `cvg` field of the estimator is the second argument, so dispatch on the poli
   - `cvg`: The policy that the estimator holds. It selects the arm.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: The active mask of the Asset Panel, `observations × assets`, or `nothing`. The Coverage Universe arm refuses an inactive cell, as it refuses a return that is not finite.
+  - `amsk`: The active mask of the Asset Panel, `observations × assets`, or `nothing`. The Coverage Universe arm refuses an inactive cell, as it refuses a return that is not finite.
   - `kwargs...`: More keyword arguments. The `Nothing` method passes them to [`get_observation_weights`](@ref). The [`CoveragePolicy`](@ref) method ignores them.
 
 # Returns
@@ -314,7 +314,7 @@ function coverage_mean end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-The `Nothing` method of [`coverage_mean`](@ref) is the Coverage Universe arm. It returns the sample mean of a window that every asset covers. This is the result that [`mean(me::SimpleExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)`](@ref) gave before the `cvg` field existed. It refuses a gapped sample with [`assert_finite_sample`](@ref). A cell is a gap when its return is not finite or when `active_mask` is `false` at that cell, so the arm refuses an inactive cell too. An estimator with no policy reads the universe through [`coverage_reduction`](@ref), which gives it a block with no gap.
+The `Nothing` method of [`coverage_mean`](@ref) is the Coverage Universe arm. It returns the sample mean of a window that every asset covers. This is the result that [`mean(me::SimpleExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)`](@ref) gave before the `cvg` field existed. It refuses a gapped sample with [`assert_finite_sample`](@ref). A cell is a gap when its return is not finite or when `amsk` is `false` at that cell, so the arm refuses an inactive cell too. An estimator with no policy reads the universe through [`coverage_reduction`](@ref), which gives it a block with no gap.
 
 # Validation
 
@@ -327,9 +327,9 @@ The `Nothing` method of [`coverage_mean`](@ref) is the Coverage Universe arm. It
   - [`assert_finite_sample`](@ref)
 """
 function coverage_mean(me::SimpleExpectedReturns, ::Nothing, X::MatNum; dims::Int = 1,
-                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                       amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
-    assert_finite_sample(X, active_mask)
+    assert_finite_sample(X, amsk)
     return sample_mean(X, fit_observation_weights(me.w, X; dims = dims, kwargs...);
                        dims = dims)
 end
@@ -353,11 +353,11 @@ Because the batch arm is the fold, the batch result and the incremental result a
   - [`partial_fit!`](@ref)
 """
 function coverage_mean(me::SimpleExpectedReturns, cvg::CoveragePolicy, X::MatNum;
-                       dims::Int = 1,
-                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                       dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                       kwargs...)
     assert_dims(dims)
     me = partial_fit!(SimpleExpectedReturns(; w = me.w, cvg = cvg), X; dims = dims,
-                      active_mask = active_mask)
+                      amsk = amsk)
     return asset_axis_moment(coverage_mean(me, cvg, partial_fit_cache(me)), dims)
 end
 """
@@ -587,8 +587,8 @@ This is the `Nothing` method of the coverage arm of [`partial_fit!`](@ref). An e
   - [`SimpleExpectedReturnsState`](@ref)
 """
 function partial_fit!(state::SimpleExpectedReturnsState, x::VecNum, ::Nothing,
-                      active_mask::Option{<:AbstractVector{<:Bool}})
-    return partial_fit!(state, inactive_as_nonfinite(x, active_mask))
+                      amsk::Option{<:AbstractVector{<:Bool}})
+    return partial_fit!(state, inactive_as_nonfinite(x, amsk))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -625,7 +625,7 @@ An asset with no observation keeps ``\\mu_j = 0`` and ``\\nu_j = 0``. `mean(me)`
   - `state`: The state to fold into. The method changes it in place.
   - `x`: One observation, with one entry for each asset.
   - `cvg`: The policy that the estimator holds.
-  - `active_mask`: The active mask of the Asset Panel at this observation, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel at this observation, or `nothing`.
 
 # Validation
 
@@ -644,12 +644,12 @@ An asset with no observation keeps ``\\mu_j = 0`` and ``\\nu_j = 0``. `mean(me)`
   - [`coverage_step!`](@ref)
 """
 function partial_fit!(state::SimpleExpectedReturnsState, x::VecNum, cvg::CoveragePolicy,
-                      active_mask::Option{<:AbstractVector{<:Bool}})
+                      amsk::Option{<:AbstractVector{<:Bool}})
     @argcheck(length(x) == length(state.mu),
               DimensionMismatch("the observation must have one entry per asset, but the state describes $(length(state.mu)) assets and `x` has $(length(x)) entries."))
     counts = state.cvg
-    valid, ni = coverage_valid(x, active_mask, counts)
-    state = fold_inactive!(cvg.alg, state, ni)
+    valid, ni = coverage_valid(x, amsk, counts)
+    state = fold_inactive!(cvg.delist, state, ni)
     counts = state.cvg
     for i in eachindex(x, valid)
         if valid[i]
@@ -658,7 +658,7 @@ function partial_fit!(state::SimpleExpectedReturnsState, x::VecNum, cvg::Coverag
             state.mu[i] += (x[i] - state.mu[i]) / nu
         end
     end
-    coverage_step!(counts, valid, active_mask)
+    coverage_step!(counts, valid, amsk)
     return SimpleExpectedReturnsState(state.n + 1, state.mu, counts)
 end
 """
@@ -695,12 +695,12 @@ This method is the block arm of the [`partial_fit!`](@ref) interface. The Welfor
   - `me`: The expected returns estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: The active mask of the Asset Panel, with the same size as `X`, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel, with the same size as `X`, or `nothing`.
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, its size is the size of `X` after the orientation. A `DimensionMismatch` is thrown otherwise.
+  - If `amsk` is not `nothing`, its size is the size of `X` after the orientation. A `DimensionMismatch` is thrown otherwise.
 
 # Returns
 
@@ -714,8 +714,8 @@ This method is the block arm of the [`partial_fit!`](@ref) interface. The Welfor
 function partial_fit!(me::SimpleExpectedReturns{<:Any, <:Any,
                                                 <:Option{<:SimpleExpectedReturnsState}},
                       X::MatNum; dims::Int = 1,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fold_rows(partial_fit!, me, X, dims, active_mask)
+                      amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return fold_rows(partial_fit!, me, X, dims, amsk)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -731,10 +731,10 @@ The [`SimpleExpectedReturns`](@ref) method of [`partial_fit!`](@ref) folds one o
 """
 function partial_fit!(me::SimpleExpectedReturns{<:Any, <:Any,
                                                 <:Option{<:SimpleExpectedReturnsState}},
-                      x::VecNum; active_mask::Option{<:AbstractVector{<:Bool}} = nothing)
+                      x::VecNum; amsk::Option{<:AbstractVector{<:Bool}} = nothing)
     assert_partial_fittable(me, me.w, "SimpleExpectedReturns")
     state = expected_returns_state_seed(me.cache, x, me.cvg)
-    return rebuild_struct(me, (; cache = partial_fit!(state, x, me.cvg, active_mask)))
+    return rebuild_struct(me, (; cache = partial_fit!(state, x, me.cvg, amsk)))
 end
 """
     expected_returns_state_seed(cache::Nothing, x::VecNum,

@@ -27,7 +27,7 @@ our defaults against the oracle's, and a forecast starts from the first observat
 the state (#1386). The calibration is the one exception: the target `Default` case states
 `cv = KFold()`, the out-of-fold calibration on five folds of the oracle's batch fit, because the
 default of the library is prequential since #1575. The oracle's integer `cv = 3` gives the
-stored `Hz3` output bit for bit, so `KFold(; n = 3)` is the route of the integer short form, as
+stored `Hz3` output bit for bit, so `KFold(; n_folds = 3)` is the route of the integer short form, as
 the `cv` docstring of `TargetReturnForecast` states (#1408).
 
 A score, a residual of a Neutralisation and a forecast are sums whose small cells come from a
@@ -53,10 +53,10 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
     pe = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
                         ce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred(),
                                                                  debias = nothing,
-                                                                 regime_lohi_mult = (0.7,
-                                                                                     1.6)))
+                                                                 regime_mult_bounds = (0.7,
+                                                                                       1.6)))
     ve = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(), debias = nothing,
-                                           regime_lohi_mult = (0.7, 1.6), min_val = 0.0)
+                                           regime_mult_bounds = (0.7, 1.6), min_val = 0.0)
     fit(rd; kw...) = prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
                                                      pe = pe, ve = ve, kw...), rd)
     desc = [Passthrough(; field = "net_income_ttm"), Passthrough(; field = "sales_ttm"),
@@ -71,7 +71,8 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
     loadv(u, c, o) = vec(load(u, c, o))
     fxs = parity_small_panel()
     fxl = parity_large_panel()
-    panels = (("Small", fxs.rd, fit(fxs.rd; minra = 5)), ("Large", fxl.rd, fit(fxl.rd)))
+    panels = (("Small", fxs.rd, fit(fxs.rd; min_assets = 5)),
+              ("Large", fxl.rd, fit(fxl.rd)))
 
     scores = ["Default" => ds(), "Group" => ds(; scoring = std2, group = "industry"),
               "Tanh" => ds(; outlier = nothing, scoring = CrossSectionalTanhShrinker()),
@@ -118,13 +119,13 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
               "Default" =>
                   TargetReturnForecast(; scores = ds(), half_life = 10.0, cv = KFold()),
               "Hz3" => TargetReturnForecast(; scores = ds(), horizon = 3, lag = 2,
-                                            cv = KFold(; n = 3), scale = 2.0),
+                                            cv = KFold(; n_folds = 3), scale = 2.0),
               "Sharpe" => TargetReturnForecast(; scores = ds(; neutralise = "style"),
                                                unit = IdiosyncraticSharpeUnit(), cv = KFold()),
               "TgtScore" => TargetReturnForecast(; scores = ds(), target_outlier = nothing,
                                                  target_scoring = CrossSectionalStandardiser(),
                                                  cv = KFold())]
-    # ADR 0186: no field takes an integer as the short form of `KFold(; n)`.
+    # ADR 0186: no field takes an integer as the short form of `KFold(; n_folds)`.
     @test_throws TypeError TargetReturnForecast(; scores = ds(), cv = 3)
     # A matrix or a forecast compares against its largest entry, a coefficient cell by cell.
     same(a, b, n) = parity_compare(a, b; scale = :array, name = n).ok
@@ -287,7 +288,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         for k in 1:3
             pr, b = sb[k].pr, sbatch[k]
             @test isequal(pr.mu, b.mu) && isequal(pr.sigma, b.sigma)
-            @test isequal(pr.fpr.X, b.fpr.X) && isequal(pr.rr.M, b.rr.M)
+            @test isequal(pr.f_pr.X, b.f_pr.X) && isequal(pr.rr.M, b.rr.M)
         end
         # A cap windows the whole fit: the call with no data is the batch fit over the last rows.
         e = online(CrossSectionalFactorPrior(; lambda = 1, style...); max_history = 120)
@@ -403,7 +404,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
             for k in 1:3
                 b = batch(pe, k)
                 @test isequal(out[k].pr.mu, b.mu) && isequal(out[k].pr.sigma, b.sigma)
-                @test isequal(out[k].pr.fpr.X, b.fpr.X)
+                @test isequal(out[k].pr.f_pr.X, b.f_pr.X)
             end
             st = out[3].pe.cache
             @test st.ne == rd.ne && isequal(po.exogenous_buffer_kwargs(st).E, rd.E)
@@ -504,7 +505,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
                 @test parity_compare(pr.mu, mu[k, :]; name = "$(case) $(src) mu $(k)").ok
                 @test parity_compare(pr.sigma, S[((k - 1) * N + 1):(k * N), :];
                                      scale = :array, name = "$(case) $(src) sigma $(k)").ok
-                @test parity_compare(pr.fpr.X, F[(r0 + 1):(r0 + n), :]; atol = 1e-15,
+                @test parity_compare(pr.f_pr.X, F[(r0 + 1):(r0 + n), :]; atol = 1e-15,
                                      name = "$(case) $(src) factor returns $(k)").ok
                 r0 += n
             end

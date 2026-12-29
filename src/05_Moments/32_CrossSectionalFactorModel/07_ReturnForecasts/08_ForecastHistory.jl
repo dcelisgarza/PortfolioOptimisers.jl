@@ -6,7 +6,7 @@ Return the factor-model block truncated to its first `tb` observations.
 
 [`forecast_history_refit`](@ref) refits a member that computes no history at each row of a grid, and the fit at a row must read nothing after that row. This function gives the block that such a fit reads. It cuts every history of the block to the rows `1:tb`, and it sets the loadings `M` to the last slice of the cut exposure history.
 
-The function keeps the per-asset summaries `b`, `esigma`, `edof` and `ediv` unchanged. They describe the assets and not the observations, and no Return Forecast Estimator reads either of them. The function drops the family re-basis `L`, its basis `fcb`, the Currency Excess Returns `fx` and the fitted forecast `rf` of the prior. A re-basis of the truncated block does not follow from the block, and an unset `L` reads back as `M`. `fx` fills the reduced axis beside `csr.f`, so it leaves with the re-basis, and no Return Forecast Estimator reads a factor return. The history of `rf` covers the rows after `tb`.
+The function keeps the per-asset summaries `b`, `esigma`, `edof` and `ediv` unchanged. They describe the assets and not the observations, and no Return Forecast Estimator reads either of them. The function drops the family re-basis `L`, its basis `fcb`, the Currency Excess Returns `fx` and the fitted forecast `forecast` of the prior. A re-basis of the truncated block does not follow from the block, and an unset `L` reads back as `M`. `fx` fills the reduced axis beside `csr.f`, so it leaves with the re-basis, and no Return Forecast Estimator reads a factor return. The history of `forecast` covers the rows after `tb`.
 
 # Algorithm
 
@@ -14,7 +14,7 @@ The function keeps the per-asset summaries `b`, `esigma`, `edof` and `ediv` unch
  2. Take the last slice of `Mb` as the loadings `M`, or keep the loadings of the block when it carries no exposure history.
  3. Cut the factor returns `f`, the residuals `eps`, the counts `n` and the intercepts `b` of the cross-sectional fit `csr` to the rows `1:tb`.
  4. Cut the variance history `vs`, the regression weight history `rw`, the benchmark weight history `bw`, the active mask history `amr`, and the row key `idx` and `ts`, to the rows `1:tb`.
- 5. Build the block from these histories, with `b`, `esigma`, `edof`, `ediv`, `nf`, `fam`, `lag` and `variance_l1mask` unchanged, and with no `L`, `fcb`, `fx` or `rf`.
+ 5. Build the block from these histories, with `b`, `esigma`, `edof`, `ediv`, `nf`, `fam`, `lag` and `variance_leverage_one_mask` unchanged, and with no `L`, `fcb`, `fx` or `forecast`.
 
 # Arguments
 
@@ -76,7 +76,7 @@ function forecast_history_block(csfm::CrossSectionalFactorModel,
                                      nf = csfm.nf, fam = csfm.fam, lag = csfm.lag,
                                      idx = nothing_scalar_array_getindex(csfm.idx, 1:tb),
                                      ts = nothing_scalar_array_getindex(csfm.ts, 1:tb),
-                                     variance_l1mask = csfm.variance_l1mask)
+                                     variance_leverage_one_mask = csfm.variance_leverage_one_mask)
 end
 """
     forecast_history_refit(rfe::AbstractReturnForecastEstimator, rd::ReturnsResult,
@@ -168,12 +168,12 @@ The function fits the member once on the whole sample. When the Result carries a
 
 # The refit is the expensive path
 
-A member that carries no history costs the first fit and one refit at each row of the grid, except the last row of the block. The grid holds every evaluation date. A `TargetReturnForecast` that carries a [`CrossValidationEstimator`](@ref) in `cv` runs its whole cross-validation at each of those fits. A larger `step` makes fewer fits. Pass the `step` of the evaluation, so that each evaluation date is a row of the grid.
+A member that carries no history costs the first fit and one refit at each row of the grid, except the last row of the block. The grid holds every evaluation date. A `TargetReturnForecast` that carries an [`AbstractCrossValidationEstimator`](@ref) in `cv` runs its whole cross-validation at each of those fits. A larger `step` makes fewer fits. Pass the `step` of the evaluation, so that each evaluation date is a row of the grid.
 
 # Algorithm
 
  1. Check that `step` is at least one.
- 2. Fit the member on the whole sample with [`return_forecast`](@ref), into `rf`.
+ 2. Fit the member on the whole sample with [`return_forecast`](@ref), into `forecast`.
  3. Return `rf.hist` when the Result carries a history.
  4. Otherwise build the history with [`forecast_history_refit`](@ref) from the forecast `rf.mu`, at the stride `step`.
 

@@ -112,7 +112,7 @@ positions are over `t`, so no linear constraint states it. The rule goes in the 
     of each asset, and its field `on` limits the rule to the assets or groups that it names.
   - `pos` says how a short position counts: [`GrossPosition`](@ref), the default,
     [`NetPosition`](@ref), [`LongPosition`](@ref) or [`ShortPosition`](@ref).
-  - `alg` says how the model states the rule. [`ExactConcentration`](@ref), the default, needs a
+  - `formulation` says how the model states the rule. [`ExactConcentration`](@ref), the default, needs a
     mixed-integer solver. [`SumLargestConcentration`](@ref) uses linear rows only, and it is
     stricter than the rule.
 
@@ -121,7 +121,8 @@ only portfolio on these 20 stocks holds 5 % of each, so we loosen them: no stock
 the stocks over 8 % at most 40 % together.
 =#
 
-rule = ConcentrationLimitEstimator(; t = 0.08, c = 0.15, alg = SumLargestConcentration())
+rule = ConcentrationLimitEstimator(; t = 0.08, c = 0.15,
+                                   formulation = SumLargestConcentration())
 res_conc = optimise(MeanRisk(; obj = MinimumRisk(),
                              opt = JuMPOptimiser(; pe = pr, slv = slv, conc = rule)))
 
@@ -150,9 +151,10 @@ sets_issuer = UniverseSets(;
                            dict = Dict("nx" => rd.nx, "nx_issuer" => rd.nx,
                                        "tech" => ["AAPL", "AMD", "MSFT"]))
 rule_tech = ConcentrationLimitEstimator(;
-                                        set = AssetSetsMatrixEstimator(; val = "nx_issuer",
-                                                                       on = "tech"))
-@assert length(concentration_margins(rule_tech, res_iv.w; sets = sets_issuer).x) == 3
+                                        smtx = AssetSetsMatrixEstimator(;
+                                                                        group = "nx_issuer",
+                                                                        on = "tech"))
+@assert length(concentration_margins(rule_tech, res_iv.w; sets = sets_issuer).position) == 3
 
 #=
 ## 3. Factor exposure constraints
@@ -328,15 +330,15 @@ A mandate can need something that no keyword covers, such as a preference for ea
 factor score, or a relation between weights that is not a linear bound. Two keywords of
 [`JuMPOptimiser`](@ref) let you write it directly into the JuMP model:
 
-  - `cobj` takes a [`CustomJuMPObjective`](@ref). You implement
+  - `cobj` takes an [`AbstractCustomJuMPObjective`](@ref). You implement
     [`add_custom_objective_term!`](@ref) to add a term for a preference, and you add the term with
     [`add_to_objective_penalty!`](@ref).
-  - `ccnt` takes a [`CustomJuMPConstraint`](@ref). You implement [`add_custom_constraint!`](@ref)
+  - `ccnt` takes an [`AbstractCustomJuMPConstraint`](@ref). You implement [`add_custom_constraint!`](@ref)
     to add a constraint to the model.
 
 Each keyword takes one estimator or a vector of estimators, and each function dispatches on the
 type of the estimator. The constraint function takes `(model, ccnt, optimiser, attrs)`. The
-objective function also takes the [`ObjectiveFunction`](@ref), before the estimator,
+objective function also takes the [`AbstractObjectiveFunction`](@ref), before the estimator,
 `(model, obj, cobj, optimiser, attrs)`. If you define a subtype and no method for it, the
 optimiser throws an error when it builds the model.
 
@@ -405,7 +407,7 @@ A clustering optimiser, such as [`HierarchicalRiskParity`](@ref), and a naive op
 [`InverseVolatility`](@ref), solve no programme, so they take no constraint keyword. Their `wf`
 keyword takes a weight finaliser, which moves the weights of the formula after the fit.
 [`JuMPWeightFinaliser`](@ref) takes every constraint keyword of a [`JuMPOptimiser`](@ref), and
-solves for the weights nearest to the weights of the formula that meet them. Its `alg` keyword
+solves for the weights nearest to the weights of the formula that meet them. Its `obj` keyword
 states the distance, such as [`EntropicProjection`](@ref). The optimiser keeps the weight bounds
 `wb` and the `sets`. We give the hierarchical risk parity portfolio the tech floor of section 2.
 =#

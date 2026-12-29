@@ -27,6 +27,6 @@ mahalanobis_bias_sums
 gap_fill_value(::RegimeAdjustedExpWeightedCovariance)
 Base.copy(x::PortfolioOptimisers.RegimeAdjustedCovarianceState)
 PortfolioOptimisers.observation_count(state::PortfolioOptimisers.RegimeAdjustedCovarianceState)
-variance_series(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+variance_series(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
 variance_series(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
 ```

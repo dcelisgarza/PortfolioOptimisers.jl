@@ -126,16 +126,16 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype of the variable tracking algorithms.
 
-A variable tracking algorithm states the quantity that a risk tracking measure compares with its benchmark. The quantity is the weights that the risk measure reads, or the risk that the risk measure returns. The norm that measures the difference is a separate choice. A tracking measure holds the norm in a different field, as a [`NormError`](@ref).
+A variable tracking algorithm states the quantity that a risk tracking measure compares with its benchmark. The quantity is the weights that the risk measure reads, or the risk that the risk measure returns. The norm that measures the difference is a separate choice. A tracking measure holds the norm in a different field, as an [`AbstractNormError`](@ref).
 
 # Related
 
   - [`AbstractAlgorithm`](@ref)
   - [`IndependentVariableTracking`](@ref)
   - [`DependentVariableTracking`](@ref)
-  - [`NormError`](@ref)
+  - [`AbstractNormError`](@ref)
 """
-abstract type VariableTracking <: AbstractAlgorithm end
+abstract type AbstractVariableTracking <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -156,7 +156,7 @@ IndependentVariableTracking()
 
 # Related
 
-  - [`VariableTracking`](@ref)
+  - [`AbstractVariableTracking`](@ref)
   - [`DependentVariableTracking`](@ref)
   - [`Variance`](@ref)
 
@@ -164,7 +164,7 @@ IndependentVariableTracking()
 
   - $(ref_dict[:roll1992]) Page 15.
 """
-struct IndependentVariableTracking <: VariableTracking end
+struct IndependentVariableTracking <: AbstractVariableTracking end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -192,10 +192,10 @@ DependentVariableTracking()
 
 # Related
 
-  - [`VariableTracking`](@ref)
+  - [`AbstractVariableTracking`](@ref)
   - [`IndependentVariableTracking`](@ref)
 """
-struct DependentVariableTracking <: VariableTracking end
+struct DependentVariableTracking <: AbstractVariableTracking end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -486,11 +486,11 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the return series of a benchmark whose weights are unknown.
 
-[`tracking_benchmark`](@ref) returns the `w` field unchanged. It reads no return matrix and applies no fee. Equation 1 of [rudolf1999](@cite) has this case. Its benchmark is the return series of an index, and the caller has only the published series. Use [`WeightsTracking`](@ref) when the benchmark allocation is known.
+[`tracking_benchmark`](@ref) returns the `B` field unchanged. It reads no return matrix and applies no fee. Equation 1 of [rudolf1999](@cite) has this case. Its benchmark is the return series of an index, and the caller has only the published series. Use [`WeightsTracking`](@ref) when the benchmark allocation is known.
 
-The `w` field holds `T` returns, one for each observation, not `N` weights. Its length must equal the number of rows of the return matrix of the model, and [`tracking_benchmark`](@ref) refuses a different length. The series is constant, so it cannot follow rows that change. The online step of an optimiser refuses it. The risk ceiling of a [`ProgrammeAllocationSet`](@ref) and a [`RiskLoss`](@ref) also refuse it. A batch cross-validation with more than one fold refuses it through [`assert_folds_track_no_series`](@ref), because each fold refits on its own rows. [`DataBenchmarkTracking`](@ref) tracks the benchmark that the returns data carries, and it follows the rows.
+The `B` field holds `T` returns, one for each observation, not `N` weights. Its length must equal the number of rows of the return matrix of the model, and [`tracking_benchmark`](@ref) refuses a different length. The series is constant, so it cannot follow rows that change. The online step of an optimiser refuses it. The risk ceiling of a [`ProgrammeAllocationSet`](@ref) and a [`RiskLoss`](@ref) also refuse it. A batch cross-validation with more than one fold refuses it through [`assert_folds_track_no_series`](@ref), because each fold refits on its own rows. [`DataBenchmarkTracking`](@ref) tracks the benchmark that the returns data carries, and it follows the rows.
 
-The series must be in the frame of the prior that the measure reads. Under a prior that states `x_src = ExcessSource()`, the portfolio series is `(X - B) * w`, so the series `w` must be an excess series too. A series equal to `B` then subtracts the benchmark two times. No check can see the frame of a series, so the table of combinations of [`AbstractTrackingAlgorithm`](@ref) states the meaning of each pair.
+The series must be in the frame of the prior that the measure reads. Under a prior that states `x_src = ExcessSource()`, the portfolio series is `(X - B) * B`, so the series `B` must be an excess series too. A series equal to `B` then subtracts the benchmark two times. No check can see the frame of a series, so the table of combinations of [`AbstractTrackingAlgorithm`](@ref) states the meaning of each pair.
 
 # Fields
 
@@ -499,21 +499,21 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ReturnsTracking(;
-        w::VecNum
+        B::VecNum
     ) -> ReturnsTracking
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `w`, through [`assert_nonempty_finite_val`](@ref): `!isempty(w)` and `all(isfinite, w)`. Every entry must be finite, so the constructor refuses `[0.01, NaN]`.
+  - `B`, through [`assert_nonempty_finite_val`](@ref): `!isempty(B)` and `all(isfinite, B)`. Every entry must be finite, so the constructor refuses `[0.01, NaN]`.
 
 # Examples
 
 ```jldoctest
-julia> ReturnsTracking(; w = [0.01, 0.02, 0.03])
+julia> ReturnsTracking(; B = [0.01, 0.02, 0.03])
 ReturnsTracking
-  w ┴ Vector{Float64}: [0.01, 0.02, 0.03]
+  B ┴ Vector{Float64}: [0.01, 0.02, 0.03]
 ```
 
 # Related
@@ -532,14 +532,14 @@ ReturnsTracking
     """
     $(field_dict[:w_bm_ret])
     """
-    w
-    function ReturnsTracking(w::VecNum)
-        assert_nonempty_finite_val(w, :w)
-        return new{typeof(w)}(w)
+    B
+    function ReturnsTracking(B::VecNum)
+        assert_nonempty_finite_val(B, :B)
+        return new{typeof(B)}(B)
     end
 end
-function ReturnsTracking(; w::VecNum)
-    return ReturnsTracking(w)
+function ReturnsTracking(; B::VecNum)
+    return ReturnsTracking(B)
 end
 """
     tracking_benchmark(tr::ReturnsTracking)
@@ -547,14 +547,14 @@ end
 
 Return the benchmark return series that a [`ReturnsTracking`](@ref) holds.
 
-The function reads no return matrix and applies no fee. The form with `X` reads only the number of rows of `X`. The series holds one return for each row, so the form refuses a matrix whose number of rows is not `length(tr.w)`. Every reader of a tracking error subtracts the series from a series of the same rows. Without the check, a three-entry `w` against a seven-row matrix fails inside the reader with a `DimensionMismatch`. The check cannot see a series of other rows whose length is correct by chance. Such a series gives a tracking error against the wrong rows.
+The function reads no return matrix and applies no fee. The form with `X` reads only the number of rows of `X`. The series holds one return for each row, so the form refuses a matrix whose number of rows is not `length(tr.B)`. Every reader of a tracking error subtracts the series from a series of the same rows. Without the check, a three-entry `B` against a seven-row matrix fails inside the reader with a `DimensionMismatch`. The check cannot see a series of other rows whose length is correct by chance. Such a series gives a tracking error against the wrong rows.
 
 The series is constant after construction, so it does not follow the rows of an online step. The online step of an optimiser refuses it. See [`partial_fit!`](@ref). Use [`DataBenchmarkTracking`](@ref) to track the benchmark that the returns data carries, or [`WeightsTracking`](@ref) to track a benchmark whose weights are known. Both read the rows that the reader holds.
 
 # Algorithm
 
- 1. Refuse `X` when its number of rows is not `length(tr.w)`.
- 2. Return `tr.w`.
+ 1. Refuse `X` when its number of rows is not `length(tr.B)`.
+ 2. Return `tr.B`.
 
 # Arguments
 
@@ -563,16 +563,16 @@ The series is constant after construction, so it does not follow the rows of an 
 
 # Validation
 
-  - `size(X, 1) == length(tr.w)`. The function throws an `ArgumentError` otherwise.
+  - `size(X, 1) == length(tr.B)`. The function throws an `ArgumentError` otherwise.
 
 # Returns
 
-  - `b::VecNum`: Benchmark portfolio returns. It is `tr.w` itself, not a copy, so `tracking_benchmark(tr) === tr.w`.
+  - `b::VecNum`: Benchmark portfolio returns. It is `tr.B` itself, not a copy, so `tracking_benchmark(tr) === tr.B`.
 
 # Examples
 
 ```jldoctest
-julia> tr = ReturnsTracking(; w = [0.01, 0.02, 0.03]);
+julia> tr = ReturnsTracking(; B = [0.01, 0.02, 0.03]);
 
 julia> PortfolioOptimisers.tracking_benchmark(tr)
 3-element Vector{Float64}:
@@ -580,7 +580,7 @@ julia> PortfolioOptimisers.tracking_benchmark(tr)
  0.02
  0.03
 
-julia> PortfolioOptimisers.tracking_benchmark(tr, zeros(3, 2)) === tr.w
+julia> PortfolioOptimisers.tracking_benchmark(tr, zeros(3, 2)) === tr.B
 true
 ```
 
@@ -592,7 +592,7 @@ true
   - [`TrackingError`](@ref)
 """
 function tracking_benchmark(tr::ReturnsTracking)
-    return tr.w
+    return tr.B
 end
 """
     obs_weights_view(tr::ReturnsTracking, i) -> ReturnsTracking
@@ -617,9 +617,9 @@ A [`ReturnsTracking`](@ref) holds one benchmark return for each observation, as 
 # Examples
 
 ```jldoctest
-julia> tr = ReturnsTracking(; w = [0.01, 0.02, 0.03]);
+julia> tr = ReturnsTracking(; B = [0.01, 0.02, 0.03]);
 
-julia> PortfolioOptimisers.obs_weights_view(tr, [true, false, true]).w
+julia> PortfolioOptimisers.obs_weights_view(tr, [true, false, true]).B
 2-element Vector{Float64}:
  0.01
  0.03
@@ -633,13 +633,13 @@ julia> PortfolioOptimisers.obs_weights_view(tr, [true, false, true]).w
   - [`shared_series_estimator`](@ref)
 """
 function obs_weights_view(tr::ReturnsTracking, i)
-    return ReturnsTracking(; w = obs_weights_index(tr.w, i))
+    return ReturnsTracking(; B = obs_weights_index(tr.B, i))
 end
 function tracking_benchmark(tr::ReturnsTracking, X::VecNum_MatNum)
     T = size(X, 1)
-    @argcheck(length(tr.w) == T,
-              ArgumentError("a `ReturnsTracking` series holds one benchmark return per row of the returns it is compared with, but `w` has $(length(tr.w)) entries and the returns have $(T) rows. The series is fixed at construction, so give it the benchmark returns of exactly these rows, track the benchmark that the returns data carries with `DataBenchmarkTracking`, or track a benchmark portfolio with `WeightsTracking`, which reads the rows themselves."))
-    return tr.w
+    @argcheck(length(tr.B) == T,
+              ArgumentError("a `ReturnsTracking` series holds one benchmark return per row of the returns it is compared with, but `w` has $(length(tr.B)) entries and the returns have $(T) rows. The series is fixed at construction, so give it the benchmark returns of exactly these rows, track the benchmark that the returns data carries with `DataBenchmarkTracking`, or track a benchmark portfolio with `WeightsTracking`, which reads the rows themselves."))
+    return tr.B
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -911,9 +911,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Bounds the deviation of the portfolio return series from a benchmark return series.
 
-`err` is an upper bound, not a computed value. [`set_tracking_error_constraints!`](@ref) writes one cone for the norm that `alg` names, and the cone holds the scaled deviation at or below `err`. The `tr` field gives the benchmark, and the `alg` field names the norm that measures the deviation.
+`err` is an upper bound, not a computed value. [`set_tracking_error_constraints!`](@ref) writes one cone for the norm that `norm` names, and the cone holds the scaled deviation at or below `err`. The `tr` field gives the benchmark, and the `norm` field names the norm that measures the deviation.
 
-The norms come from [rudolf1999](@cite) and [beasley2003](@cite). The docstring of each [`NormError`](@ref) gives the location of its norm in the source. Those works minimise the tracking error. The bound on the tracking error inside another problem follows Section 9.2 of [cajas2025](@cite).
+The norms come from [rudolf1999](@cite) and [beasley2003](@cite). The docstring of each [`AbstractNormError`](@ref) gives the location of its norm in the source. Those works minimise the tracking error. The bound on the tracking error inside another problem follows Section 9.2 of [cajas2025](@cite).
 
 # Mathematical definition
 
@@ -928,25 +928,25 @@ Where:
   - ``\\mathrm{TE}(\\boldsymbol{w})``: Tracking error.
   - ``\\boldsymbol{r}(\\boldsymbol{w})``: `T × 1` net portfolio return series.
   - ``\\boldsymbol{b}``: `T × 1` benchmark return series, from [`tracking_benchmark`](@ref) on the `tr` field.
-  - ``\\lVert \\cdot \\rVert``, ``c``: The norm and the scaling factor that `alg` names. [`norm_error`](@ref) computes the scaled norm, and [`norm_factor`](@ref) gives ``c``.
+  - ``\\lVert \\cdot \\rVert``, ``c``: The norm and the scaling factor that `norm` names. [`norm_error`](@ref) computes the scaled norm, and [`norm_factor`](@ref) gives ``c``.
   - ``\\mathrm{err}``: The `err` field.
 
 !!! warning
 
-    `err` has the units of `alg`, and [`SquaredL2Norm`](@ref) squares the norm. So one number gives two different bounds. `TrackingError(; alg = SquaredL2Norm(), err = 5e-6)` admits an [`L2Norm`](@ref) error up to `sqrt(5e-6)`. `TrackingError(; alg = L2Norm(), err = 5e-6)` admits `5e-6`. To change an `L2Norm` tolerance into a `SquaredL2Norm` tolerance, square it. Do not use the same number for both. The model, [`norm_error`](@ref) and `set_risk_constraints!` read `err` in the same way.
+    `err` has the units of `norm`, and [`SquaredL2Norm`](@ref) squares the norm. So one number gives two different bounds. `TrackingError(; norm = SquaredL2Norm(), err = 5e-6)` admits an [`L2Norm`](@ref) error up to `sqrt(5e-6)`. `TrackingError(; norm = L2Norm(), err = 5e-6)` admits `5e-6`. To change an `L2Norm` tolerance into a `SquaredL2Norm` tolerance, square it. Do not use the same number for both. The model, [`norm_error`](@ref) and `set_risk_constraints!` read `err` in the same way.
 
-The conversion does not depend on `T`. After the conversion, the two norms write the same cone bound. [`tracking_error_soc_factor`](@ref) computes that bound, and it returns one factor for `(SquaredL2Norm(), err^2)` and for `(L2Norm(), err)`. So the two models give one weight vector, and the realised deviation of the `SquaredL2Norm` model is the square of the realised deviation of the `L2Norm` model. The `ddof` field of `alg` changes that bound.
+The conversion does not depend on `T`. After the conversion, the two norms write the same cone bound. [`tracking_error_soc_factor`](@ref) computes that bound, and it returns one factor for `(SquaredL2Norm(), err^2)` and for `(L2Norm(), err)`. So the two models give one weight vector, and the realised deviation of the `SquaredL2Norm` model is the square of the realised deviation of the `L2Norm` model. The `ddof` field of `norm` changes that bound.
 
-`alg` selects the keys that the model registers, and each key ends with the index of the constraint. Every branch registers `:t_tr_` for the cone variable, `:tr_` for the deviation expression ``\\mathbf{X}\\boldsymbol{w} - \\boldsymbol{b}k``, and `:ctr_` for the row that holds the cone variable at or below the scaled tolerance. The table gives the cone of each branch, the row of the cone, and the rows that a branch adds to those three:
+`norm` selects the keys that the model registers, and each key ends with the index of the constraint. Every branch registers `:t_tr_` for the cone variable, `:tr_` for the deviation expression ``\\mathbf{X}\\boldsymbol{w} - \\boldsymbol{b}k``, and `:ctr_` for the row that holds the cone variable at or below the scaled tolerance. The table gives the cone of each branch, the row of the cone, and the rows that a branch adds to those three:
 
-| `alg`                                     | Cone                        | Cone row        | Rows the branch adds |
+| `norm`                                    | Cone                        | Cone row        | Rows the branch adds |
 |:----------------------------------------- |:--------------------------- |:--------------- |:-------------------- |
 | [`L1Norm`](@ref)                          | `JuMP.MOI.NormOneCone`      | `:ctr_noc_`     | none                 |
 | [`L2Norm`](@ref), [`SquaredL2Norm`](@ref) | `JuMP.SecondOrderCone`      | `:ctr_soc_`     | none                 |
 | [`LpNorm`](@ref)                          | `JuMP.MOI.PowerCone`        | `:ctr_pnorm_`   | `:r_tr_`, `:cstr_`   |
 | [`LInfNorm`](@ref)                        | `JuMP.MOI.NormInfinityCone` | `:ctr_infnorm_` | none                 |
 
-So `:ctr_soc_` is the key of the default `alg = L2Norm()` and of [`SquaredL2Norm`](@ref) only. The model registers no `:tracking_risk_` and no `:sq_tracking_risk_`. Those two keys belong to [`TrackingRiskMeasure`](@ref), which measures a difference of risks, not the deviation of a return series.
+So `:ctr_soc_` is the key of the default `norm = L2Norm()` and of [`SquaredL2Norm`](@ref) only. The model registers no `:tracking_risk_` and no `:sq_tracking_risk_`. Those two keys belong to [`TrackingRiskMeasure`](@ref), which measures a difference of risks, not the deviation of a return series.
 
 # Fields
 
@@ -957,7 +957,7 @@ $(DocStringExtensions.FIELDS)
     TrackingError(;
         tr::AbstractTrackingAlgorithm,
         err::Number = 0.0,
-        alg::NormError = L2Norm()
+        norm::AbstractNormError = L2Norm()
     ) -> TrackingError
 
 Keywords correspond to the struct's fields.
@@ -985,13 +985,13 @@ julia> tr = WeightsTracking(; w = [0.5, 0.5]);
 
 julia> TrackingError(; tr = tr, err = 0.01)
 TrackingError
-   tr ┼ WeightsTracking
-      │    fees ┼ nothing
-      │       w ┼ Vector{Float64}: [0.5, 0.5]
-      │   fixed ┴ Bool: false
-  err ┼ Float64: 0.01
-  alg ┼ L2Norm
-      │   ddof ┴ Int64: 1
+    tr ┼ WeightsTracking
+       │    fees ┼ nothing
+       │       w ┼ Vector{Float64}: [0.5, 0.5]
+       │   fixed ┴ Bool: false
+   err ┼ Float64: 0.01
+  norm ┼ L2Norm
+       │   ddof ┴ Int64: 1
 ```
 
 # Related
@@ -1001,7 +1001,7 @@ TrackingError
   - [`WeightsTracking`](@ref)
   - [`ReturnsTracking`](@ref)
   - [`AbstractTrackingAlgorithm`](@ref): The table of the series that each form tracks under the source of the prior.
-  - [`NormError`](@ref)
+  - [`AbstractNormError`](@ref)
   - [`L2Norm`](@ref)
   - [`SquaredL2Norm`](@ref)
   - [`L1Norm`](@ref)
@@ -1031,15 +1031,16 @@ TrackingError
     """
     $(field_dict[:tralg])
     """
-    alg
-    function TrackingError(tr::AbstractTrackingAlgorithm, err::Number, alg::NormError)
+    norm
+    function TrackingError(tr::AbstractTrackingAlgorithm, err::Number,
+                           norm::AbstractNormError)
         assert_nonempty_nonneg_finite_val(err, :err)
-        return new{typeof(tr), typeof(err), typeof(alg)}(tr, err, alg)
+        return new{typeof(tr), typeof(err), typeof(norm)}(tr, err, norm)
     end
 end
 function TrackingError(; tr::AbstractTrackingAlgorithm, err::Number = 0.0,
-                       alg::NormError = L2Norm())
-    return TrackingError(tr, err, alg)
+                       norm::AbstractNormError = L2Norm())
+    return TrackingError(tr, err, norm)
 end
 """
     needs_previous_weights(tr::AbstractTrackingAlgorithm) -> Bool

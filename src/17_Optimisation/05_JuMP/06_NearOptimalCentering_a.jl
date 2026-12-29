@@ -5,10 +5,10 @@ Abstract supertype for Near Optimal Centering algorithm variants.
 
 # Related
 
-  - [`ConstrainedNearOptimalCentering`](@ref)
-  - [`UnconstrainedNearOptimalCentering`](@ref)
+  - [`ConstrainedNearOptimalCentring`](@ref)
+  - [`UnconstrainedNearOptimalCentring`](@ref)
 """
-abstract type NearOptimalCenteringAlgorithm <: OptimisationAlgorithm end
+abstract type AbstractNearOptimalCentringAlgorithm <: AbstractOptimisationAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -16,23 +16,23 @@ Constrained Near Optimal Centering algorithm.
 
 It selects the branch whose centring model holds every constraint of `opt`. The model is built
 by the shared [`assemble_jump_model!`](@ref), so every setting of the [`JuMPOptimiser`](@ref)
-reaches it, and ``\\mathcal{W}`` of [`NearOptimalCentering`](@ref) is the whole feasible set.
+reaches it, and ``\\mathcal{W}`` of [`NearOptimalCentring`](@ref) is the whole feasible set.
 Use this variant when a setting must bind on the centring solve itself.
-[`UnconstrainedNearOptimalCentering`](@ref) lists the settings that the default variant does
+[`UnconstrainedNearOptimalCentring`](@ref) lists the settings that the default variant does
 not read.
 
 # Related
 
-  - [`NearOptimalCenteringAlgorithm`](@ref)
-  - [`UnconstrainedNearOptimalCentering`](@ref)
-  - [`assemble_near_optimal_centering_model!`](@ref)
+  - [`AbstractNearOptimalCentringAlgorithm`](@ref)
+  - [`UnconstrainedNearOptimalCentring`](@ref)
+  - [`assemble_near_optimal_centring_model!`](@ref)
 """
-struct ConstrainedNearOptimalCentering <: NearOptimalCenteringAlgorithm end
+struct ConstrainedNearOptimalCentring <: AbstractNearOptimalCentringAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Unconstrained Near Optimal Centering algorithm. This is the default `alg` of
-[`NearOptimalCentering`](@ref).
+Unconstrained Near Optimal Centering algorithm. This is the default `constraints` of
+[`NearOptimalCentring`](@ref).
 
 It selects the branch whose centring model holds a part of the constraints of `opt`. The model
 holds the weight bounds and the budgets, the risk expression, the return expression and the
@@ -44,7 +44,7 @@ have an effect. The anchor of `obj` is a [`MeanRisk`](@ref) problem that builds 
 constraint, so an omitted setting changes that anchor, and through it the bounds of the region.
 The anchors of minimum risk and of maximum return solve with the same constraints, without
 the bounds of the risk measures and of the return terms. An omitted setting reaches no model at
-all only when `w_min`, `w_opt` and `w_max` are all given, because then no sub-problem runs.
+all only when `min_risk_w`, `opt_w` and `max_return_w` are all given, because then no sub-problem runs.
 
 # Settings the centring model reads
 
@@ -57,7 +57,7 @@ weights, and not the floor that holds the cost.
 # Settings the centring model does not read
 
 `lcse`, `cte`, `card`, `gcarde`, `scard`, `sgcarde`, `smtx`, `sgmtx`, `slt`, `sst`,
-`sglt`, `sgst`, `conc`, `lt`, `st`, `xbgt`, `ss`, `tn`, `tr`, `ple`, `l2c`, `lpc`, `linfc`, `l1`,
+`sglt`, `sgst`, `conc`, `lt`, `st`, `xbgt`, `big_m`, `tn`, `tr`, `ple`, `l2c`, `lpc`, `linfc`, `l1`,
 `l2`, `linf`, `lp`, `ccnt`, `cobj`, and the fixed part of `fees`. A fixed fee is charged for
 each position held, so it needs the binary variables of `set_mip_constraints!`.
 
@@ -77,13 +77,13 @@ the ceilings and the floor of the set among them.
 
 # Related
 
-  - [`NearOptimalCenteringAlgorithm`](@ref)
-  - [`ConstrainedNearOptimalCentering`](@ref)
-  - [`assemble_near_optimal_centering_model!`](@ref)
+  - [`AbstractNearOptimalCentringAlgorithm`](@ref)
+  - [`ConstrainedNearOptimalCentring`](@ref)
+  - [`assemble_near_optimal_centring_model!`](@ref)
   - [`set_near_optimal_objective_function!`](@ref)
-  - [`near_optimal_centering_setup`](@ref)
+  - [`near_optimal_centring_setup`](@ref)
 """
-struct UnconstrainedNearOptimalCentering <: NearOptimalCenteringAlgorithm end
+struct UnconstrainedNearOptimalCentring <: AbstractNearOptimalCentringAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -97,11 +97,11 @@ A property that is a field of this type reads the field. Every other property, t
 
 # Related
 
-  - [`NearOptimalCentering`](@ref)
-  - [`RiskJuMPOptimisationResult`](@ref)
+  - [`NearOptimalCentring`](@ref)
+  - [`AbstractRiskJuMPOptimisationResult`](@ref)
   - [`JuMPOptimisationResult`](@ref)
 """
-@concrete struct NearOptimalCenteringResult <: RiskJuMPOptimisationResult
+@concrete struct NearOptimalCentringResult <: AbstractRiskJuMPOptimisationResult
     """
     Shared JuMP result core, see [`JuMPOptimisationResult`](@ref).
     """
@@ -111,17 +111,17 @@ A property that is a field of this type reads the field. Every other property, t
     """
     r::BaseRM_VecBaseRM
     """
-    $(field_dict[:w_min_retcode])
+    $(field_dict[:min_risk_w_retcode])
     """
-    w_min_retcode
+    min_risk_w_retcode
     """
-    $(field_dict[:w_opt_retcode])
+    $(field_dict[:opt_w_retcode])
     """
-    w_opt_retcode
+    opt_w_retcode
     """
-    $(field_dict[:w_max_retcode])
+    $(field_dict[:max_return_w_retcode])
     """
-    w_max_retcode
+    max_return_w_retcode
     """
     $(field_dict[:noc_retcode])
     """
@@ -130,33 +130,34 @@ A property that is a field of this type reads the field. Every other property, t
     $(field_dict[:fb_res])
     """
     fb
-    function NearOptimalCenteringResult(jr::JuMPOptimisationResult, r::BaseRM_VecBaseRM,
-                                        w_min_retcode::OptimisationReturnCode,
-                                        w_opt_retcode::OptRetCode_VecOptRetCode,
-                                        w_max_retcode::OptimisationReturnCode,
-                                        noc_retcode::OptRetCode_VecOptRetCode,
-                                        fb::Option{<:OptE_Opt_FbChain})
-        return new{typeof(jr), typeof(w_min_retcode), typeof(w_opt_retcode),
-                   typeof(w_max_retcode), typeof(noc_retcode), typeof(fb)}(jr, r,
-                                                                           w_min_retcode,
-                                                                           w_opt_retcode,
-                                                                           w_max_retcode,
-                                                                           noc_retcode, fb)
+    function NearOptimalCentringResult(jr::JuMPOptimisationResult, r::BaseRM_VecBaseRM,
+                                       min_risk_w_retcode::AbstractOptimisationReturnCode,
+                                       opt_w_retcode::OptRetCode_VecOptRetCode,
+                                       max_return_w_retcode::AbstractOptimisationReturnCode,
+                                       noc_retcode::OptRetCode_VecOptRetCode,
+                                       fb::Option{<:OptE_Opt_FbChain})
+        return new{typeof(jr), typeof(min_risk_w_retcode), typeof(opt_w_retcode),
+                   typeof(max_return_w_retcode), typeof(noc_retcode), typeof(fb)}(jr, r,
+                                                                                  min_risk_w_retcode,
+                                                                                  opt_w_retcode,
+                                                                                  max_return_w_retcode,
+                                                                                  noc_retcode,
+                                                                                  fb)
     end
 end
-function NearOptimalCenteringResult(; jr::JuMPOptimisationResult, r::BaseRM_VecBaseRM,
-                                    w_min_retcode::OptimisationReturnCode,
-                                    w_opt_retcode::OptRetCode_VecOptRetCode,
-                                    w_max_retcode::OptimisationReturnCode,
-                                    noc_retcode::OptRetCode_VecOptRetCode,
-                                    fb::Option{<:OptE_Opt_FbChain})::NearOptimalCenteringResult
-    return NearOptimalCenteringResult(jr, r, w_min_retcode, w_opt_retcode, w_max_retcode,
-                                      noc_retcode, fb)
+function NearOptimalCentringResult(; jr::JuMPOptimisationResult, r::BaseRM_VecBaseRM,
+                                   min_risk_w_retcode::AbstractOptimisationReturnCode,
+                                   opt_w_retcode::OptRetCode_VecOptRetCode,
+                                   max_return_w_retcode::AbstractOptimisationReturnCode,
+                                   noc_retcode::OptRetCode_VecOptRetCode,
+                                   fb::Option{<:OptE_Opt_FbChain})::NearOptimalCentringResult
+    return NearOptimalCentringResult(jr, r, min_risk_w_retcode, opt_w_retcode,
+                                     max_return_w_retcode, noc_retcode, fb)
 end
 """
-    set_retcode(res::NearOptimalCenteringResult, retcode::OptRetCode_VecOptRetCode)
+    set_retcode(res::NearOptimalCentringResult, retcode::OptRetCode_VecOptRetCode)
 
-Rebuild a [`NearOptimalCenteringResult`](@ref) with a different return code.
+Rebuild a [`NearOptimalCentringResult`](@ref) with a different return code.
 
 `retcode` is not a field of this result. It reads the embedded [`JuMPOptimisationResult`](@ref) `jr`, so the rebuild replaces `jr`. The return codes of the three anchor sub-problems and of the centring solve stay unchanged.
 
@@ -167,36 +168,36 @@ Rebuild a [`NearOptimalCenteringResult`](@ref) with a different return code.
 
 # Returns
 
-  - [`NearOptimalCenteringResult`](@ref): The result, with the new return code.
+  - [`NearOptimalCentringResult`](@ref): The result, with the new return code.
 
 # Related
 
   - [`set_retcode`](@ref)
   - [`mark_ruined_members`](@ref)
-  - [`NearOptimalCenteringResult`](@ref)
+  - [`NearOptimalCentringResult`](@ref)
 """
-function set_retcode(res::NearOptimalCenteringResult, retcode::OptRetCode_VecOptRetCode)
+function set_retcode(res::NearOptimalCentringResult, retcode::OptRetCode_VecOptRetCode)
     return rebuild_struct(res, (; jr = set_retcode(res.jr, retcode)))
 end
 # Each field resolves directly; every other property forwards into the embedded
 # [`JuMPOptimisationResult`](@ref) `jr` (the virtual `:w` and `jor` fall-through).
-@forward_properties NearOptimalCenteringResult begin
+@forward_properties NearOptimalCentringResult begin
     forward(jr)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return the static defaults of the [`NearOptimalCentering`](@ref) fields that can hold a [`TimeDependent`](@ref).
+Return the static defaults of the [`NearOptimalCentring`](@ref) fields that can hold a [`TimeDependent`](@ref).
 
 The check of the constructor, [`assert_time_dependent_substitution`](@ref), and [`time_dependent_field_defaults`](@ref) both read it, so the value of a field outside a fold loop is stated once. A field whose static default is `nothing` is not in the tuple.
 
 # Related
 
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
   - [`time_dependent_field_defaults`](@ref)
   - [`assert_time_dependent_substitution`](@ref)
 """
-function near_optimal_centering_td_defaults()::NamedTuple
+function near_optimal_centring_td_defaults()::NamedTuple
     return (; r = StandardDeviation(), obj = MinimumRisk())
 end
 """
@@ -204,7 +205,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Finds the analytic centre of the near optimal region around the portfolio of an objective.
 
-`NearOptimalCentering` solves three anchor portfolios as [`MeanRisk`](@ref) problems: the portfolio of minimum risk, the portfolio of maximum return, and the portfolio of `obj`. The anchors set a floor on the return and a ceiling on the risk. The portfolios that satisfy both bounds are the near optimal region. The result is the analytic centre of that region, the point that maximises the product of the margins of its inequalities.
+`NearOptimalCentring` solves three anchor portfolios as [`MeanRisk`](@ref) problems: the portfolio of minimum risk, the portfolio of maximum return, and the portfolio of `obj`. The anchors set a floor on the return and a ceiling on the risk. The portfolios that satisfy both bounds are the near optimal region. The result is the analytic centre of that region, the point that maximises the product of the margins of its inequalities.
 
 # Mathematical definition
 
@@ -245,10 +246,10 @@ A [`Frontier`](@ref) in `opt` makes `obj` give one anchor ``\\boldsymbol{w}_{\\m
 Where:
 
   - $(math_dict[:w_port])
-  - $(math_dict[:W_feas]) [`UnconstrainedNearOptimalCentering`](@ref) and [`ConstrainedNearOptimalCentering`](@ref) state which constraints of `opt` it holds.
-  - $(math_dict[:R_w]) The anchors read it with [`near_optimal_centering_risks`](@ref), which leaves out a measure with `rke = false`, as the model does.
+  - $(math_dict[:W_feas]) [`UnconstrainedNearOptimalCentring`](@ref) and [`ConstrainedNearOptimalCentring`](@ref) state which constraints of `opt` it holds.
+  - $(math_dict[:R_w]) The anchors read it with [`near_optimal_centring_risks`](@ref), which leaves out a measure with `rke = false`, as the model does.
   - $(math_dict[:ret_model]) The anchors read it with [`resolved_expected_return`](@ref).
-  - ``\\boldsymbol{w}_{\\min}``, ``\\boldsymbol{w}_{\\mathrm{opt}}``, ``\\boldsymbol{w}_{\\max}``: The anchors of minimum risk, of `obj`, and of maximum return, the fields `w_min`, `w_opt` and `w_max` when they are given.
+  - ``\\boldsymbol{w}_{\\min}``, ``\\boldsymbol{w}_{\\mathrm{opt}}``, ``\\boldsymbol{w}_{\\max}``: The anchors of minimum risk, of `obj`, and of maximum return, the fields `min_risk_w`, `opt_w` and `max_return_w` when they are given.
   - ``m``: Number of bins, `bins`. The default is ``T / N``, so a wider universe or a shorter history gives a wider region.
   - ``w_{l,i}``, ``w_{u,i}``: Lower and upper weight bounds of asset ``i``, from `opt.wb`.
   - ``\\mathcal{L}``, ``\\mathcal{U}``: The assets whose lower bound, and whose upper bound, is finite and differs from the other bound, see [`barrier_weight_bounds`](@ref).
@@ -260,32 +261,32 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    NearOptimalCentering(;
+    NearOptimalCentring(;
         opt::JuMPOptimiser,
         r::TD{<:RM_VecRM} = StandardDeviation(),
-        obj::TD_Option{<:ObjectiveFunction} = MinimumRisk(),
+        obj::TD_Option{<:AbstractObjectiveFunction} = MinimumRisk(),
         bins::Option{<:Number} = nothing,
-        w_min::TD_Option{<:VecNum} = nothing,
-        w_min_ini::TD_Option{<:VecNum} = nothing,
-        w_opt::TD_Option{<:VecNum_VecVecNum} = nothing,
-        w_opt_ini::TD_Option{<:VecNum_VecVecNum} = nothing,
-        w_max::TD_Option{<:VecNum} = nothing,
-        w_max_ini::TD_Option{<:VecNum} = nothing,
-        alg::NearOptimalCenteringAlgorithm = UnconstrainedNearOptimalCentering(),
+        min_risk_w::TD_Option{<:VecNum} = nothing,
+        min_risk_w_ini::TD_Option{<:VecNum} = nothing,
+        opt_w::TD_Option{<:VecNum_VecVecNum} = nothing,
+        opt_w_ini::TD_Option{<:VecNum_VecVecNum} = nothing,
+        max_return_w::TD_Option{<:VecNum} = nothing,
+        max_return_w_ini::TD_Option{<:VecNum} = nothing,
+        constraints::AbstractNearOptimalCentringAlgorithm = UnconstrainedNearOptimalCentring(),
         fb::TDO_Option{<:OptE_Opt} = nothing
-    ) -> NearOptimalCentering
+    ) -> NearOptimalCentring
 
-Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. The risk measures, the objective, the anchor weights, the initial weights and the fallback define the problem, so a cross-validation fold loop resolves them for each fold. An `optimise` outside a fold loop uses the static default of each field. `bins` and `alg` control the solve, and they stay static.
+Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. The risk measures, the objective, the anchor weights, the initial weights and the fallback define the problem, so a cross-validation fold loop resolves them for each fold. An `optimise` outside a fold loop uses the static default of each field. `bins` and `constraints` control the solve, and they stay static.
 
 ## Validation
 
   - If `r` is a vector: `!isempty(r)`.
-  - If `w_min` is a vector: `!isempty(w_min)`.
-  - If `w_min_ini` is a vector: `!isempty(w_min_ini)`.
-  - If `w_opt` is a vector: `!isempty(w_opt)`.
-  - If `w_opt_ini` is a vector: `!isempty(w_opt_ini)`.
-  - If `w_max` is a vector: `!isempty(w_max)`.
-  - If `w_max_ini` is a vector: `!isempty(w_max_ini)`.
+  - If `min_risk_w` is a vector: `!isempty(min_risk_w)`.
+  - If `min_risk_w_ini` is a vector: `!isempty(min_risk_w_ini)`.
+  - If `opt_w` is a vector: `!isempty(opt_w)`.
+  - If `opt_w_ini` is a vector: `!isempty(opt_w_ini)`.
+  - If `max_return_w` is a vector: `!isempty(max_return_w)`.
+  - If `max_return_w_ini` is a vector: `!isempty(max_return_w_ini)`.
   - If `bins` is a number: `isfinite(bins) && bins > 0`.
   - A schedule in `fb`: `bind !== :nearest`.
   - The constructor refuses a risk expression that is identically zero, and a return expression that is identically zero. The barrier reads both expressions, see [`assert_risk_measure_required`](@ref) and [`assert_return_term_required`](@ref).
@@ -304,23 +305,23 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
 
 ## View parameters
 
-`NearOptimalCentering` defines its own [`port_opt_view`](@ref) method. It does not derive one from the field tags.
+`NearOptimalCentring` defines its own [`port_opt_view`](@ref) method. It does not derive one from the field tags.
 
   - The method reads the returns matrix `X` as its third argument. When `opt.pe` holds a prior result, the method uses `opt.pe.X` in place of `X`. So the views of the children read the observations of the prior, and not the matrix of the caller.
   - `opt` and `r` recurse through [`port_opt_view`](@ref) with that matrix.
   - `fb` recurses through [`view_child`](@ref) with that matrix.
-  - The six weight vectors `w_min`, `w_min_ini`, `w_opt`, `w_opt_ini`, `w_max` and `w_max_ini` are sliced to the selected assets.
-  - `obj`, `bins` and `alg` pass through unchanged.
+  - The six weight vectors `min_risk_w`, `min_risk_w_ini`, `opt_w`, `opt_w_ini`, `max_return_w` and `max_return_w_ini` are sliced to the selected assets.
+  - `obj`, `bins` and `constraints` pass through unchanged.
 
 # Related
 
   - [`optimise`](@ref)
-  - [`NearOptimalCenteringResult`](@ref)
-  - [`RiskJuMPOptimisationEstimator`](@ref)
+  - [`NearOptimalCentringResult`](@ref)
+  - [`AbstractRiskJuMPOptimisationEstimator`](@ref)
   - [`MeanRisk`](@ref)
-  - [`NearOptimalCenteringAlgorithm`](@ref)
-  - [`near_optimal_centering_setup`](@ref)
-  - [`set_near_optimal_centering_constraints!`](@ref)
+  - [`AbstractNearOptimalCentringAlgorithm`](@ref)
+  - [`near_optimal_centring_setup`](@ref)
+  - [`set_near_optimal_centring_constraints!`](@ref)
   - [`NearOptimalSetup`](@ref)
   - [`factory`](@ref)
   - [`port_opt_view`](@ref)
@@ -332,7 +333,7 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
   - $(ref_dict[:cajas2025]) Section 11.4, Equations 11.30 to 11.32. $(ref_dict[:no_original_source])
   - $(ref_dict[:boydvandenberghe2004]) Section 8.5.3, Problem 8.18.
 """
-@propagatable @concrete struct NearOptimalCentering <: RiskJuMPOptimisationEstimator
+@propagatable @concrete struct NearOptimalCentring <: AbstractRiskJuMPOptimisationEstimator
     """
     $(field_dict[:opt_jmp])
     """
@@ -350,51 +351,51 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
     """
     bins
     """
-    $(field_dict[:w_min_noc])
+    $(field_dict[:min_risk_w_noc])
     """
-    w_min
+    min_risk_w
     """
-    $(field_dict[:w_min_ini])
+    $(field_dict[:min_risk_w_ini])
     """
-    w_min_ini
+    min_risk_w_ini
     """
-    $(field_dict[:w_opt_noc])
+    $(field_dict[:opt_w_noc])
     """
-    w_opt
+    opt_w
     """
-    $(field_dict[:w_opt_ini])
+    $(field_dict[:opt_w_ini])
     """
-    w_opt_ini
+    opt_w_ini
     """
-    $(field_dict[:w_max_noc])
+    $(field_dict[:max_return_w_noc])
     """
-    w_max
+    max_return_w
     """
-    $(field_dict[:w_max_ini])
+    $(field_dict[:max_return_w_ini])
     """
-    w_max_ini
+    max_return_w_ini
     """
-    Near Optimal Centering algorithm variant. It selects the constraints that the centring model builds, so it selects the settings of `opt` that the model reads. [`ConstrainedNearOptimalCentering`](@ref) reads all of them. The default [`UnconstrainedNearOptimalCentering`](@ref) reads the settings that its docstring lists.
+    Near Optimal Centering algorithm variant. It selects the constraints that the centring model builds, so it selects the settings of `opt` that the model reads. [`ConstrainedNearOptimalCentring`](@ref) reads all of them. The default [`UnconstrainedNearOptimalCentring`](@ref) reads the settings that its docstring lists.
     """
-    alg
+    constraints
     """
     $(field_dict[:fb])
     """
     @fprop fb
-    function NearOptimalCentering(opt::JuMPOptimiser, r::TD{<:RM_VecRM},
-                                  obj::TD_Option{<:ObjectiveFunction},
-                                  bins::Option{<:Number}, w_min::TD_Option{<:VecNum},
-                                  w_min_ini::TD_Option{<:VecNum},
-                                  w_opt::TD_Option{<:VecNum_VecVecNum},
-                                  w_opt_ini::TD_Option{<:VecNum_VecVecNum},
-                                  w_max::TD_Option{<:VecNum},
-                                  w_max_ini::TD_Option{<:VecNum},
-                                  alg::NearOptimalCenteringAlgorithm,
-                                  fb::TDO_Option{<:OptE_Opt})
-        assert_no_nearest_bind_optimiser_schedule(fb, :fb, :NearOptimalCentering)
-        assert_risk_measure_required(r, :NearOptimalCentering;
+    function NearOptimalCentring(opt::JuMPOptimiser, r::TD{<:RM_VecRM},
+                                 obj::TD_Option{<:AbstractObjectiveFunction},
+                                 bins::Option{<:Number}, min_risk_w::TD_Option{<:VecNum},
+                                 min_risk_w_ini::TD_Option{<:VecNum},
+                                 opt_w::TD_Option{<:VecNum_VecVecNum},
+                                 opt_w_ini::TD_Option{<:VecNum_VecVecNum},
+                                 max_return_w::TD_Option{<:VecNum},
+                                 max_return_w_ini::TD_Option{<:VecNum},
+                                 constraints::AbstractNearOptimalCentringAlgorithm,
+                                 fb::TDO_Option{<:OptE_Opt})
+        assert_no_nearest_bind_optimiser_schedule(fb, :fb, :NearOptimalCentring)
+        assert_risk_measure_required(r, :NearOptimalCentring;
                                      flag = zero_risk_expression_flag)
-        assert_return_term_required(opt.ret, :NearOptimalCentering)
+        assert_return_term_required(opt.ret, :NearOptimalCentring)
         if isa(r, AbstractVector)
             @argcheck(!isempty(r), IsEmptyError("r cannot be empty"))
             if any(x -> isa(x, QuadExpressionRiskMeasures), r)
@@ -405,59 +406,62 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
             @warn("Risk measures that produce JuMP.QuadExpr risk expressions are not guaranteed to work. The variance with SDP constraints works because the risk measure is the trace of a matrix, an affine expression.",
                   maxlog = log_limit(:warn), _id = @log_id(typeof(r)))
         end
-        if isa(w_min, AbstractVector)
-            @argcheck(!isempty(w_min), IsEmptyError("w_min cannot be empty"))
+        if isa(min_risk_w, AbstractVector)
+            @argcheck(!isempty(min_risk_w), IsEmptyError("min_risk_w cannot be empty"))
         end
-        if isa(w_min_ini, AbstractVector)
-            @argcheck(!isempty(w_min_ini), IsEmptyError("w_min_ini cannot be empty"))
+        if isa(min_risk_w_ini, AbstractVector)
+            @argcheck(!isempty(min_risk_w_ini),
+                      IsEmptyError("min_risk_w_ini cannot be empty"))
         end
-        if isa(w_opt, AbstractVector)
-            @argcheck(!isempty(w_opt), IsEmptyError("w_opt cannot be empty"))
+        if isa(opt_w, AbstractVector)
+            @argcheck(!isempty(opt_w), IsEmptyError("opt_w cannot be empty"))
         end
-        if isa(w_opt_ini, AbstractVector)
-            @argcheck(!isempty(w_opt_ini), IsEmptyError("w_opt_ini cannot be empty"))
+        if isa(opt_w_ini, AbstractVector)
+            @argcheck(!isempty(opt_w_ini), IsEmptyError("opt_w_ini cannot be empty"))
         end
-        if isa(w_max, AbstractVector)
-            @argcheck(!isempty(w_max), IsEmptyError("w_max cannot be empty"))
+        if isa(max_return_w, AbstractVector)
+            @argcheck(!isempty(max_return_w), IsEmptyError("max_return_w cannot be empty"))
         end
-        if isa(w_max_ini, AbstractVector)
-            @argcheck(!isempty(w_max_ini), IsEmptyError("w_max_ini cannot be empty"))
+        if isa(max_return_w_ini, AbstractVector)
+            @argcheck(!isempty(max_return_w_ini),
+                      IsEmptyError("max_return_w_ini cannot be empty"))
         end
         if isa(bins, Number)
             @argcheck(isfinite(bins) && bins > 0,
                       DomainError(bins, "bins must be finite and > 0"))
         end
-        assert_time_dependent_substitution(NearOptimalCentering,
-                                           (; opt, r, obj, bins, w_min, w_min_ini, w_opt,
-                                            w_opt_ini, w_max, w_max_ini, alg, fb),
-                                           near_optimal_centering_td_defaults())
-        assert_data_benchmark_prior(r, opt.pe, :r, :NearOptimalCentering, "opt.pe")
-        fs = (opt, r, obj, bins, w_min, w_min_ini, w_opt, w_opt_ini, w_max, w_max_ini, alg,
-              fb)
+        assert_time_dependent_substitution(NearOptimalCentring,
+                                           (; opt, r, obj, bins, min_risk_w, min_risk_w_ini,
+                                            opt_w, opt_w_ini, max_return_w,
+                                            max_return_w_ini, constraints, fb),
+                                           near_optimal_centring_td_defaults())
+        assert_data_benchmark_prior(r, opt.pe, :r, :NearOptimalCentring, "opt.pe")
+        fs = (opt, r, obj, bins, min_risk_w, min_risk_w_ini, opt_w, opt_w_ini, max_return_w,
+              max_return_w_ini, constraints, fb)
         est = new{map(typeof, fs)...}(fs...)
         warn_raw_readers(est)
         return est
     end
 end
-function NearOptimalCentering(; opt::JuMPOptimiser, r::TD{<:RM_VecRM} = StandardDeviation(),
-                              obj::TD_Option{<:ObjectiveFunction} = MinimumRisk(),
-                              bins::Option{<:Number} = nothing,
-                              w_min::TD_Option{<:VecNum} = nothing,
-                              w_min_ini::TD_Option{<:VecNum} = nothing,
-                              w_opt::TD_Option{<:VecNum_VecVecNum} = nothing,
-                              w_opt_ini::TD_Option{<:VecNum_VecVecNum} = nothing,
-                              w_max::TD_Option{<:VecNum} = nothing,
-                              w_max_ini::TD_Option{<:VecNum} = nothing,
-                              alg::NearOptimalCenteringAlgorithm = UnconstrainedNearOptimalCentering(),
-                              fb::TDO_Option{<:OptE_Opt} = nothing)::NearOptimalCentering
-    return NearOptimalCentering(opt, r, obj, bins, w_min, w_min_ini, w_opt, w_opt_ini,
-                                w_max, w_max_ini, alg, fb)
+function NearOptimalCentring(; opt::JuMPOptimiser, r::TD{<:RM_VecRM} = StandardDeviation(),
+                             obj::TD_Option{<:AbstractObjectiveFunction} = MinimumRisk(),
+                             bins::Option{<:Number} = nothing,
+                             min_risk_w::TD_Option{<:VecNum} = nothing,
+                             min_risk_w_ini::TD_Option{<:VecNum} = nothing,
+                             opt_w::TD_Option{<:VecNum_VecVecNum} = nothing,
+                             opt_w_ini::TD_Option{<:VecNum_VecVecNum} = nothing,
+                             max_return_w::TD_Option{<:VecNum} = nothing,
+                             max_return_w_ini::TD_Option{<:VecNum} = nothing,
+                             constraints::AbstractNearOptimalCentringAlgorithm = UnconstrainedNearOptimalCentring(),
+                             fb::TDO_Option{<:OptE_Opt} = nothing)::NearOptimalCentring
+    return NearOptimalCentring(opt, r, obj, bins, min_risk_w, min_risk_w_ini, opt_w,
+                               opt_w_ini, max_return_w, max_return_w_ini, constraints, fb)
 end
-function time_dependent_field_defaults(::NearOptimalCentering)::NamedTuple
-    return near_optimal_centering_td_defaults()
+function time_dependent_field_defaults(::NearOptimalCentring)::NamedTuple
+    return near_optimal_centring_td_defaults()
 end
 # `solve_noc!` sweeps every frontier of the model.
-function assert_frontier_sweep_owner(::JuMP.Model, ::NearOptimalCentering)::Nothing
+function assert_frontier_sweep_owner(::JuMP.Model, ::NearOptimalCentring)::Nothing
     return nothing
 end
 """
@@ -469,10 +473,10 @@ The parts are each field that holds a [`TimeDependent`](@ref) schedule, the JuMP
 
 # Related
 
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
   - [`PreviousWeightsFunction`](@ref)
 """
-function needs_previous_weights(opt::NearOptimalCentering)
+function needs_previous_weights(opt::NearOptimalCentring)
     return (any(f -> needs_previous_weights(getfield(opt, f)),
                 time_dependent_fields(opt)) ||
             needs_previous_weights(opt.opt) ||
@@ -482,40 +486,41 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return a copy of [`NearOptimalCentering`](@ref) for the assets `i`.
+Return a copy of [`NearOptimalCentring`](@ref) for the assets `i`.
 
 # Algorithm
 
  1. If `noc.opt.pe` holds a prior result, replace `X` with its matrix `noc.opt.pe.X`.
  2. View `opt` and `r` through [`port_opt_view`](@ref), and `fb` through [`view_child`](@ref), with that matrix.
- 3. Slice the six weight vectors `w_min`, `w_min_ini`, `w_opt`, `w_opt_ini`, `w_max` and `w_max_ini` to `i`.
- 4. Build the estimator, with `obj`, `bins` and `alg` unchanged.
+ 3. Slice the six weight vectors `min_risk_w`, `min_risk_w_ini`, `opt_w`, `opt_w_ini`, `max_return_w` and `max_return_w_ini` to `i`.
+ 4. Build the estimator, with `obj`, `bins` and `constraints` unchanged.
 
 # Related
 
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
   - [`port_opt_view`](@ref)
 """
-function port_opt_view(noc::NearOptimalCentering, i, X::MatNum,
-                       args...)::NearOptimalCentering
+function port_opt_view(noc::NearOptimalCentring, i, X::MatNum, args...)::NearOptimalCentring
     X = isa(noc.opt.pe, AbstractPriorResult) ? noc.opt.pe.X : X
     opt = port_opt_view(noc.opt, i, X)
     r = port_opt_view(noc.r, i, X)
-    w_min = nothing_scalar_array_view(noc.w_min, i)
-    w_min_ini = nothing_scalar_array_view(noc.w_min_ini, i)
-    w_opt = nothing_scalar_array_view(noc.w_opt, i)
-    w_opt_ini = nothing_scalar_array_view(noc.w_opt_ini, i)
-    w_max = nothing_scalar_array_view(noc.w_max, i)
-    w_max_ini = nothing_scalar_array_view(noc.w_max_ini, i)
-    return NearOptimalCentering(; alg = noc.alg, r = r, obj = noc.obj, opt = opt,
-                                bins = noc.bins, w_min = w_min, w_min_ini = w_min_ini,
-                                w_opt = w_opt, w_opt_ini = w_opt_ini, w_max = w_max,
-                                w_max_ini = w_max_ini, fb = view_child(noc.fb, i, X))
+    min_risk_w = nothing_scalar_array_view(noc.min_risk_w, i)
+    min_risk_w_ini = nothing_scalar_array_view(noc.min_risk_w_ini, i)
+    opt_w = nothing_scalar_array_view(noc.opt_w, i)
+    opt_w_ini = nothing_scalar_array_view(noc.opt_w_ini, i)
+    max_return_w = nothing_scalar_array_view(noc.max_return_w, i)
+    max_return_w_ini = nothing_scalar_array_view(noc.max_return_w_ini, i)
+    return NearOptimalCentring(; constraints = noc.constraints, r = r, obj = noc.obj,
+                               opt = opt, bins = noc.bins, min_risk_w = min_risk_w,
+                               min_risk_w_ini = min_risk_w_ini, opt_w = opt_w,
+                               opt_w_ini = opt_w_ini, max_return_w = max_return_w,
+                               max_return_w_ini = max_return_w_ini,
+                               fb = view_child(noc.fb, i, X))
 end
 """
-    near_optimal_centering_risks(scalariser, r, pr, fees, slv, w_min, w_opt, w_max)
+    near_optimal_centring_risks(scalariser, r, pr, fees, slv, min_risk_w, opt_w, max_return_w)
 
-Return the risk of the three anchor portfolios of [`NearOptimalCentering`](@ref).
+Return the risk of the three anchor portfolios of [`NearOptimalCentring`](@ref).
 
 The barrier compares these values with the model's `:risk` expression, so each value has the units of that expression. The model drops the combination weight `scale` of a single measure, so the method for one measure does not apply it. The model combines a vector of measures with their weights, so the method for a vector applies each `scale` and then the scalariser. The model leaves out a measure whose `settings.rke` is `false`, and so does the method for a vector.
 
@@ -523,61 +528,62 @@ The barrier compares these values with the model's `:risk` expression, so each v
 
  1. For a vector of measures, leave out each measure whose `settings.rke` is `false`.
  2. Fit the measures to the prior and the solvers with [`factory`](@ref).
- 3. For one measure, return the risk of `w_min`, of `w_opt` and of `w_max` from [`expected_risk`](@ref).
+ 3. For one measure, return the risk of `min_risk_w`, of `opt_w` and of `max_return_w` from [`expected_risk`](@ref).
  4. For a vector of measures, compute the three risks of each measure times its `settings.scale`, and combine the measures with `scalariser`.
 
 # Arguments
 
-  - `scalariser`: Scalariser of a vector of measures, such as [`SumScalariser`](@ref). The method for one measure does not read it.
+  - `scalariser`: AbstractScalariser of a vector of measures, such as [`SumScalariser`](@ref). The method for one measure does not read it.
   - `r`: Risk measure or vector of risk measures.
   - `pr`: Prior result.
   - `fees`: Fees, or `nothing`.
   - `slv`: Solver or vector of solvers.
-  - $(arg_dict[:w_min])
-  - $(arg_dict[:w_opt])
-  - $(arg_dict[:w_max])
+  - $(arg_dict[:min_risk_w])
+  - $(arg_dict[:opt_w])
+  - $(arg_dict[:max_return_w])
 
 # Returns
 
-  - `(risk_min, risk_opt, risk_max)`: The risks of the three anchors. `risk_opt` is a vector when `w_opt` holds one anchor for each point of a frontier sweep.
+  - `(min_risk_rk, risk_opt, max_return_rk)`: The risks of the three anchors. `risk_opt` is a vector when `opt_w` holds one anchor for each point of a frontier sweep.
 
 # Related
 
-  - [`NearOptimalCentering`](@ref)
-  - [`near_optimal_centering_setup`](@ref)
+  - [`NearOptimalCentring`](@ref)
+  - [`near_optimal_centring_setup`](@ref)
 """
-function near_optimal_centering_risks(::Any, r::RiskMeasure, pr::AbstractPriorResult,
-                                      fees::Option{<:Fees}, slv::Slv_VecSlv, w_min::VecNum,
-                                      w_opt::VecNum_VecVecNum, w_max::VecNum)
+function near_optimal_centring_risks(::Any, r::AbstractRiskMeasure, pr::AbstractPriorResult,
+                                     fees::Option{<:Fees}, slv::Slv_VecSlv,
+                                     min_risk_w::VecNum, opt_w::VecNum_VecVecNum,
+                                     max_return_w::VecNum)
     X = pr.X
     r = factory(r, pr, slv)
     # No `scale` here. The barrier compares these targets against the model's `:risk`
     # expression, and the model drops a lone measure's combination weight, so the two sides
     # must agree. The vector method below does apply it, because there the measures combine.
-    risk_min = expected_risk(r, w_min, X, fees)
-    risk_opt = expected_risk(r, w_opt, X, fees)
-    risk_max = expected_risk(r, w_max, X, fees)
-    return risk_min, risk_opt, risk_max
+    min_risk_rk = expected_risk(r, min_risk_w, X, fees)
+    risk_opt = expected_risk(r, opt_w, X, fees)
+    max_return_rk = expected_risk(r, max_return_w, X, fees)
+    return min_risk_rk, risk_opt, max_return_rk
 end
-function near_optimal_centering_risks(sca::Option{<:Scalariser}, rs::VecRM,
-                                      pr::AbstractPriorResult, fees::Option{<:Fees},
-                                      slv::Option{<:Slv_VecSlv}, w_min::VecNum,
-                                      w_opt::VecNum_VecVecNum, w_max::VecNum)
+function near_optimal_centring_risks(sca::Option{<:AbstractScalariser}, rs::VecRM,
+                                     pr::AbstractPriorResult, fees::Option{<:Fees},
+                                     slv::Option{<:Slv_VecSlv}, min_risk_w::VecNum,
+                                     opt_w::VecNum_VecVecNum, max_return_w::VecNum)
     X = pr.X
     # The model leaves a measure with `rke = false` out of `:risk`. The constructor refuses a
     # vector with no other measure, so one is left.
     rs = factory(filter(r -> r.settings.rke, rs), pr, slv)
     return scalarise(sca, rs) do r
         scale = r.settings.scale
-        return (expected_risk(r, w_min, X, fees) * scale,
-                expected_risk(r, w_opt, X, fees) * scale,
-                expected_risk(r, w_max, X, fees) * scale)
+        return (expected_risk(r, min_risk_w, X, fees) * scale,
+                expected_risk(r, opt_w, X, fees) * scale,
+                expected_risk(r, max_return_w, X, fees) * scale)
     end
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
-The data that [`near_optimal_centering_setup`](@ref) computes before the centring model of [`NearOptimalCentering`](@ref) is built.
+The data that [`near_optimal_centring_setup`](@ref) computes before the centring model of [`NearOptimalCentring`](@ref) is built.
 
 It holds the three anchors, the bounds ``\\epsilon_{1}`` and ``\\epsilon_{2}`` of the near optimal region, the returns of the anchors, the risk measures and the optimiser that the centring model reads, and the return codes of the anchor sub-problems.
 
@@ -587,14 +593,14 @@ $(DocStringExtensions.FIELDS)
 
 # Related
 
-  - [`NearOptimalCentering`](@ref)
-  - [`near_optimal_centering_setup`](@ref)
+  - [`NearOptimalCentring`](@ref)
+  - [`near_optimal_centring_setup`](@ref)
 """
 @concrete struct NearOptimalSetup <: AbstractResult
     """
-    $(field_dict[:w_opt])
+    $(field_dict[:opt_w])
     """
-    w_opt
+    opt_w
     """
     $(field_dict[:rk_opt])
     """
@@ -612,25 +618,25 @@ $(DocStringExtensions.FIELDS)
     """
     rt_delta
     """
-    $(field_dict[:rt_min])
+    $(field_dict[:min_risk_rt])
     """
-    rt_min
+    min_risk_rt
     """
-    $(field_dict[:rt_max])
+    $(field_dict[:max_return_rt])
     """
-    rt_max
+    max_return_rt
     """
     $(field_dict[:rt_ends])
     """
     rt_ends
     """
-    $(field_dict[:w_min])
+    $(field_dict[:min_risk_w])
     """
-    w_min
+    min_risk_w
     """
-    $(field_dict[:w_max])
+    $(field_dict[:max_return_w])
     """
-    w_max
+    max_return_w
     """
     $(field_dict[:r_opt])
     """
@@ -644,69 +650,72 @@ $(DocStringExtensions.FIELDS)
     """
     attrs
     """
-    $(field_dict[:w_min_retcode])
+    $(field_dict[:min_risk_w_retcode])
     """
-    w_min_retcode
+    min_risk_w_retcode
     """
-    $(field_dict[:w_opt_retcode])
+    $(field_dict[:opt_w_retcode])
     """
-    w_opt_retcode
+    opt_w_retcode
     """
-    $(field_dict[:w_max_retcode])
+    $(field_dict[:max_return_w_retcode])
     """
-    w_max_retcode
+    max_return_w_retcode
     # Weight and target fields take frontier-safe unions: the sub-problem weights may be a
     # single vector or (in frontier mode) a vector of vectors, and the risk/return targets
     # may likewise be a scalar or a vector.
-    function NearOptimalSetup(w_opt::VecNum_VecVecNum, rk_opt::Union{Number, VecNum},
+    function NearOptimalSetup(opt_w::VecNum_VecVecNum, rk_opt::Union{Number, VecNum},
                               rt_opt::Union{Number, VecNum},
                               rk_delta::Union{Number, VecNum},
                               rt_delta::Union{Number, VecNum},
-                              rt_min::Union{Number, VecNum}, rt_max::Union{Number, VecNum},
-                              rt_ends::Option{<:VecPair}, w_min::VecNum_VecVecNum,
-                              w_max::VecNum_VecVecNum, r::RM_VecRM, opt::JuMPOptimiser,
-                              attrs::ResolvedJuMPOptimiser,
-                              w_min_retcode::OptimisationReturnCode,
-                              w_opt_retcode::OptRetCode_VecOptRetCode,
-                              w_max_retcode::OptimisationReturnCode)
-        fs = (w_opt, rk_opt, rt_opt, rk_delta, rt_delta, rt_min, rt_max, rt_ends, w_min,
-              w_max, r, opt, attrs, w_min_retcode, w_opt_retcode, w_max_retcode)
+                              min_risk_rt::Union{Number, VecNum},
+                              max_return_rt::Union{Number, VecNum},
+                              rt_ends::Option{<:VecPair}, min_risk_w::VecNum_VecVecNum,
+                              max_return_w::VecNum_VecVecNum, r::RM_VecRM,
+                              opt::JuMPOptimiser, attrs::ResolvedJuMPOptimiser,
+                              min_risk_w_retcode::AbstractOptimisationReturnCode,
+                              opt_w_retcode::OptRetCode_VecOptRetCode,
+                              max_return_w_retcode::AbstractOptimisationReturnCode)
+        fs = (opt_w, rk_opt, rt_opt, rk_delta, rt_delta, min_risk_rt, max_return_rt,
+              rt_ends, min_risk_w, max_return_w, r, opt, attrs, min_risk_w_retcode,
+              opt_w_retcode, max_return_w_retcode)
         return new{map(typeof, fs)...}(fs...)
     end
 end
-function NearOptimalSetup(; w_opt::VecNum_VecVecNum, rk_opt::Union{Number, VecNum},
+function NearOptimalSetup(; opt_w::VecNum_VecVecNum, rk_opt::Union{Number, VecNum},
                           rt_opt::Union{Number, VecNum}, rk_delta::Union{Number, VecNum},
-                          rt_delta::Union{Number, VecNum}, rt_min::Union{Number, VecNum},
-                          rt_max::Union{Number, VecNum},
-                          rt_ends::Option{<:VecPair} = nothing, w_min::VecNum_VecVecNum,
-                          w_max::VecNum_VecVecNum, r::RM_VecRM, opt::JuMPOptimiser,
-                          attrs::ResolvedJuMPOptimiser,
-                          w_min_retcode::OptimisationReturnCode,
-                          w_opt_retcode::OptRetCode_VecOptRetCode,
-                          w_max_retcode::OptimisationReturnCode)::NearOptimalSetup
-    return NearOptimalSetup(w_opt, rk_opt, rt_opt, rk_delta, rt_delta, rt_min, rt_max,
-                            rt_ends, w_min, w_max, r, opt, attrs, w_min_retcode,
-                            w_opt_retcode, w_max_retcode)
+                          rt_delta::Union{Number, VecNum},
+                          min_risk_rt::Union{Number, VecNum},
+                          max_return_rt::Union{Number, VecNum},
+                          rt_ends::Option{<:VecPair} = nothing,
+                          min_risk_w::VecNum_VecVecNum, max_return_w::VecNum_VecVecNum,
+                          r::RM_VecRM, opt::JuMPOptimiser, attrs::ResolvedJuMPOptimiser,
+                          min_risk_w_retcode::AbstractOptimisationReturnCode,
+                          opt_w_retcode::OptRetCode_VecOptRetCode,
+                          max_return_w_retcode::AbstractOptimisationReturnCode)::NearOptimalSetup
+    return NearOptimalSetup(opt_w, rk_opt, rt_opt, rk_delta, rt_delta, min_risk_rt,
+                            max_return_rt, rt_ends, min_risk_w, max_return_w, r, opt, attrs,
+                            min_risk_w_retcode, opt_w_retcode, max_return_w_retcode)
 end
 """
-    near_optimal_centering_setup(noc::NearOptimalCentering, rd::Option{<:ReturnsResult};
+    near_optimal_centring_setup(noc::NearOptimalCentring, rd::Option{<:ReturnsResult};
                                  blocks::Tuple = (), kwargs...)
 
-Solve the anchors of [`NearOptimalCentering`](@ref), and compute the bounds of its near optimal region.
+Solve the anchors of [`NearOptimalCentring`](@ref), and compute the bounds of its near optimal region.
 
 # Algorithm
 
  1. Process the optimiser into its attributes with [`resolve_jump_optimiser`](@ref), with the blocks of `blocks`, reduce `noc` and `rd` to the investable universe, bind a data benchmark to the rows of the view, and fit the uncertainty sets of the risk measures on them with [`ucs_risk_measure`](@ref). Give the blocks after the first of the bundle to every anchor sub-problem below, viewed at the investable universe, with [`constraint_block_steps`](@ref).
- 2. If an anchor of minimum risk or of maximum return is missing, if the variant is [`UnconstrainedNearOptimalCentering`](@ref), or if a return term holds a [`Frontier`](@ref), make the copies of the risk measures and of the optimiser without bounds. The copies keep their uncertainty sets, so every anchor and the centring model read the same worst case.
+ 2. If an anchor of minimum risk or of maximum return is missing, if the variant is [`UnconstrainedNearOptimalCentring`](@ref), or if a return term holds a [`Frontier`](@ref), make the copies of the risk measures and of the optimiser without bounds. The copies keep their uncertainty sets, so every anchor and the centring model read the same worst case.
  3. Solve each missing anchor as a [`MeanRisk`](@ref) problem. The anchors of minimum risk and of maximum return solve with the copies without bounds, and the anchor of `obj` solves with `r` and `opt` as they are.
  4. For the unconstrained variant, replace `r` and `opt` with the copies without bounds, which the centring model reads.
- 5. Compute the risks of the anchors with [`near_optimal_centering_risks`](@ref) on `r`, and their returns with [`resolved_expected_return`](@ref) on the return terms of `opt`. Thus each anchor is a value of the expression that the centring model bounds. A term with a fitted uncertainty set gives its worst-case return, through [`ucs_expected_return`](@ref).
+ 5. Compute the risks of the anchors with [`near_optimal_centring_risks`](@ref) on `r`, and their returns with [`resolved_expected_return`](@ref) on the return terms of `opt`. Thus each anchor is a value of the expression that the centring model bounds. A term with a fitted uncertainty set gives its worst-case return, through [`ucs_expected_return`](@ref).
  6. For each return term that holds a [`Frontier`](@ref), compute its span with [`return_term_ends`](@ref).
  7. Compute ``\\epsilon_{2} = R(\\boldsymbol{w}_{\\mathrm{opt}}) + (R(\\boldsymbol{w}_{\\max}) - R(\\boldsymbol{w}_{\\min})) / m`` and ``\\epsilon_{1} = \\mathrm{ret}(\\boldsymbol{w}_{\\mathrm{opt}}) - (\\mathrm{ret}(\\boldsymbol{w}_{\\max}) - \\mathrm{ret}(\\boldsymbol{w}_{\\min})) / m``, with ``m = T / N`` when `bins` is `nothing`.
 
 # Arguments
 
-  - `noc::NearOptimalCentering`: The estimator.
+  - `noc::NearOptimalCentring`: The estimator.
   - $(arg_dict[:rd])
   - `blocks`: The blocks after the block of `noc.opt`, the keyword `blocks` of [`resolve_jump_optimiser`](@ref).
   - `kwargs...`: Keyword arguments passed to [`resolve_jump_optimiser`](@ref).
@@ -717,30 +726,29 @@ Solve the anchors of [`NearOptimalCentering`](@ref), and compute the bounds of i
 
 # Related
 
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
   - [`NearOptimalSetup`](@ref)
-  - [`near_optimal_centering_risks`](@ref)
+  - [`near_optimal_centring_risks`](@ref)
 """
-function near_optimal_centering_setup(noc::NearOptimalCentering,
-                                      rd::Option{<:ReturnsResult}; blocks::Tuple = (),
-                                      kwargs...)
-    w_min = noc.w_min
-    w_opt = noc.w_opt
-    w_max = noc.w_max
-    w_min_flag = isnothing(w_min)
-    w_opt_flag = isnothing(w_opt)
-    w_max_flag = isnothing(w_max)
-    w_min_retcode = OptimisationSuccess()
-    w_opt_retcode = OptimisationSuccess()
-    w_max_retcode = OptimisationSuccess()
-    unconstrained = isa(noc.alg, UnconstrainedNearOptimalCentering)
+function near_optimal_centring_setup(noc::NearOptimalCentring, rd::Option{<:ReturnsResult};
+                                     blocks::Tuple = (), kwargs...)
+    min_risk_w = noc.min_risk_w
+    opt_w = noc.opt_w
+    max_return_w = noc.max_return_w
+    w_min_flag = isnothing(min_risk_w)
+    w_opt_flag = isnothing(opt_w)
+    w_max_flag = isnothing(max_return_w)
+    min_risk_w_retcode = OptimisationSuccess()
+    opt_w_retcode = OptimisationSuccess()
+    max_return_w_retcode = OptimisationSuccess()
+    unconstrained = isa(noc.constraints, UnconstrainedNearOptimalCentring)
     attrs = resolve_jump_optimiser(noc.opt, rd; blocks = blocks, kwargs...)
     # An optimiser holds one block, so the other blocks reach each corner solve as the
     # keyword of its entry, reduced to the universe of the bundle.
     sblocks = constraint_block_steps(blocks, attrs)
     # The corner solves below run the head's own `opt`, `r` and anchor weights against
     # `rd`, so the head is reduced before any of them, and before the optimiser is
-    # repackaged from the bundle. `_optimise` takes the same view of its own locals.
+    # repackaged from the bundle. `optimise_once` takes the same view of its own locals.
     noc, rd = investable_view(noc, rd, attrs.pr, attrs.imsk)
     # A data benchmark binds to the rows of the view, and the set of an uncertainty-set
     # variance fits on them, before the corner solves and the risks of the corners read
@@ -759,24 +767,24 @@ function near_optimal_centering_setup(noc::NearOptimalCentering,
     end
     if w_min_flag
         res_min = batch_optimise(MeanRisk(; r = nb_r, obj = MinimumRisk(), opt = nb_opt,
-                                          wi = noc.w_min_ini), rd; save = false,
+                                          w_ini = noc.min_risk_w_ini), rd; save = false,
                                  blocks = sblocks)
-        w_min_retcode = res_min.retcode
-        w_min = res_min.w
+        min_risk_w_retcode = res_min.retcode
+        min_risk_w = res_min.w
     end
     if w_opt_flag
         res_opt = batch_optimise(MeanRisk(; r = r, obj = noc.obj, opt = opt,
-                                          wi = noc.w_opt_ini), rd; save = false,
+                                          w_ini = noc.opt_w_ini), rd; save = false,
                                  blocks = sblocks)
-        w_opt_retcode = res_opt.retcode
-        w_opt = res_opt.w
+        opt_w_retcode = res_opt.retcode
+        opt_w = res_opt.w
     end
     if w_max_flag
         res_max = batch_optimise(MeanRisk(; r = nb_r, obj = MaximumReturn(), opt = nb_opt,
-                                          wi = noc.w_max_ini), rd; save = false,
+                                          w_ini = noc.max_return_w_ini), rd; save = false,
                                  blocks = sblocks)
-        w_max_retcode = res_max.retcode
-        w_max = res_max.w
+        max_return_w_retcode = res_max.retcode
+        max_return_w = res_max.w
     end
     # The anchors are values of the expressions that the centring model bounds. The
     # unconstrained model reads the copies without bounds, so its anchors read them too.
@@ -786,18 +794,19 @@ function near_optimal_centering_setup(noc::NearOptimalCentering,
     pr = opt.pe
     fees = opt.fees
     ret = opt.ret
-    rk_min, rk_opt, rk_max = near_optimal_centering_risks(opt.sca, r, pr, fees, opt.slv,
-                                                          w_min, w_opt, w_max)
+    min_risk_rk, rk_opt, max_return_rk = near_optimal_centring_risks(opt.sca, r, pr, fees,
+                                                                     opt.slv, min_risk_w,
+                                                                     opt_w, max_return_w)
     # The solve has reduced the prior and the fees already.
     rret = factory(ret, pr)
-    rt_min = resolved_expected_return(rret, w_min, w_min, pr.X, fees)
-    rt_opt = resolved_expected_return(rret, w_opt, w_opt, pr.X, fees)
-    rt_max = resolved_expected_return(rret, w_max, w_max, pr.X, fees)
+    min_risk_rt = resolved_expected_return(rret, min_risk_w, min_risk_w, pr.X, fees)
+    rt_opt = resolved_expected_return(rret, opt_w, opt_w, pr.X, fees)
+    max_return_rt = resolved_expected_return(rret, max_return_w, max_return_w, pr.X, fees)
     rt_ends = if isempty(swept)
         nothing
     else
-        return_term_ends(swept, attrs.ret, nb_r, nb_opt, rd, pr, fees, w_min, noc.w_max_ini;
-                         blocks = sblocks)
+        return_term_ends(swept, attrs.ret, nb_r, nb_opt, rd, pr, fees, min_risk_w,
+                         noc.max_return_w_ini; blocks = sblocks)
     end
     ibins = if isnothing(noc.bins)
         T, N = size(pr.X)
@@ -805,16 +814,18 @@ function near_optimal_centering_setup(noc::NearOptimalCentering,
     else
         inv(noc.bins)
     end
-    rk_delta = (rk_max - rk_min) * ibins
-    rt_delta = (rt_max - rt_min) * ibins
+    rk_delta = (max_return_rk - min_risk_rk) * ibins
+    rt_delta = (max_return_rt - min_risk_rt) * ibins
     rk_opt = rk_opt ⊕ rk_delta
     rt_opt = rt_opt ⊖ rt_delta
-    return NearOptimalSetup(; w_opt = w_opt, rk_opt = rk_opt, rt_opt = rt_opt,
-                            rk_delta = rk_delta, rt_delta = rt_delta, rt_min = rt_min,
-                            rt_max = rt_max, rt_ends = rt_ends, w_min = w_min,
-                            w_max = w_max, r = r, opt = opt, attrs = attrs,
-                            w_min_retcode = w_min_retcode, w_opt_retcode = w_opt_retcode,
-                            w_max_retcode = w_max_retcode)
+    return NearOptimalSetup(; opt_w = opt_w, rk_opt = rk_opt, rt_opt = rt_opt,
+                            rk_delta = rk_delta, rt_delta = rt_delta,
+                            min_risk_rt = min_risk_rt, max_return_rt = max_return_rt,
+                            rt_ends = rt_ends, min_risk_w = min_risk_w,
+                            max_return_w = max_return_w, r = r, opt = opt, attrs = attrs,
+                            min_risk_w_retcode = min_risk_w_retcode,
+                            opt_w_retcode = opt_w_retcode,
+                            max_return_w_retcode = max_return_w_retcode)
 end
 """
     frontier_return_terms(ret)
@@ -829,18 +840,18 @@ solve and is not in the answer. An empty answer means that no corner solve runs.
   - [`return_term_ends`](@ref)
   - [`JuMPReturnsSettings`](@ref)
 """
-function frontier_return_terms(ret::JuMPReturnsEstimator)
+function frontier_return_terms(ret::AbstractJuMPReturnsEstimator)
     return isa(ret.settings.lb, Frontier) ? [1] : Int[]
 end
 function frontier_return_terms(ret::VecJRE)
     return [i for (i, r) in enumerate(ret) if isa(r.settings.lb, Frontier)]
 end
 """
-    return_term_ends(swept, ret, nb_r, nb_opt, rd, pr, fees, w_min, w_ini; blocks = ())
+    return_term_ends(swept, ret, nb_r, nb_opt, rd, pr, fees, min_risk_w, w_ini; blocks = ())
 
 Return the span of each return term that holds a [`Frontier`](@ref).
 
-The low end of the span of term ``i`` is its return at the anchor of minimum risk `w_min`.
+The low end of the span of term ``i`` is its return at the anchor of minimum risk `min_risk_w`.
 The high end is its return at the portfolio that maximises term ``i`` alone, so each term
 costs one solve. The anchor of maximum return maximises the combined return, so its value
 of term ``i`` depends on the `scale` of the other terms, and it can be below the low end.
@@ -848,7 +859,7 @@ of term ``i`` depends on the `scale` of the other terms, and it can be below the
 # Algorithm
 
  1. For each index ``i`` in `swept`, solve a [`MeanRisk`](@ref) problem with the objective [`MaximumElementReturn`](@ref)`(i)`, the risk measures `nb_r`, the optimiser `nb_opt`, the initial weights `w_ini` and the blocks `blocks`.
- 2. Make the pair `i => (rt_min_i, rt_max_i)` of the returns of term ``i`` at `w_min` and at that solution.
+ 2. Make the pair `i => (rt_min_i, rt_max_i)` of the returns of term ``i`` at `min_risk_w` and at that solution.
 
 # Arguments
 
@@ -859,7 +870,7 @@ of term ``i`` depends on the `scale` of the other terms, and it can be below the
   - $(arg_dict[:rd])
   - `pr::AbstractPriorResult`: Prior result.
   - `fees`: Fees, or `nothing`.
-  - `w_min::VecNum`: Anchor of minimum risk.
+  - `min_risk_w::VecNum`: Anchor of minimum risk.
   - `w_ini`: Initial weights of each solve, or `nothing`.
   - `blocks`: The blocks after the block of `nb_opt`, on the reduced universe, from [`constraint_block_steps`](@ref).
 
@@ -879,17 +890,18 @@ of term ``i`` depends on the `scale` of the other terms, and it can be below the
 """
 function return_term_ends(swept::VecInt, ret::JRE_VecJRE, nb_r, nb_opt::JuMPOptimiser,
                           rd::Option{<:ReturnsResult}, pr::AbstractPriorResult,
-                          fees::Option{<:Fees}, w_min::VecNum, w_ini; blocks::Tuple = ())
+                          fees::Option{<:Fees}, min_risk_w::VecNum, w_ini;
+                          blocks::Tuple = ())
     ends = Pair{Int, Tuple{Number, Number}}[]
     for i in swept
         rt = factory(return_term(ret, i), pr)
         res = batch_optimise(MeanRisk(; r = nb_r, obj = MaximumElementReturn(i),
-                                      opt = nb_opt, wi = w_ini), rd; save = false,
+                                      opt = nb_opt, w_ini = w_ini), rd; save = false,
                              blocks = blocks)
         @argcheck(isa(res.retcode, OptimisationSuccess),
                   ArgumentError("maximum-return solve for return term $i failed with retcode $(res.retcode)"))
         push!(ends,
-              i => (resolved_expected_return(rt, w_min, w_min, pr.X, fees),
+              i => (resolved_expected_return(rt, min_risk_w, min_risk_w, pr.X, fees),
                     resolved_expected_return(rt, res.w, res.w, pr.X, fees)))
     end
     return ends
@@ -898,7 +910,7 @@ end
     barrier_weight_bounds(w_lb::VecNum, w_ub::VecNum)
 
 Return the assets whose lower bound and whose upper bound enter the barrier of
-[`NearOptimalCentering`](@ref).
+[`NearOptimalCentring`](@ref).
 
 A weight bound is an inequality of the near optimal region, so its margin is a term of the
 barrier. An infinite bound states no inequality, and it has no term. An asset with
@@ -923,7 +935,7 @@ have no finite value.
 
 # Related
 
-  - [`set_near_optimal_centering_constraints!`](@ref)
+  - [`set_near_optimal_centring_constraints!`](@ref)
   - [`WeightBounds`](@ref)
 """
 function barrier_weight_bounds(w_lb::VecNum, w_ub::VecNum)
@@ -932,14 +944,14 @@ function barrier_weight_bounds(w_lb::VecNum, w_ub::VecNum)
     return il, iu
 end
 """
-    set_near_optimal_centering_constraints!(model::JuMP.Model, wb::WeightBounds, m_rk::Number,
+    set_near_optimal_centring_constraints!(model::JuMP.Model, wb::WeightBounds, m_rk::Number,
                                             m_rt::Number)
 
-Add the logarithmic barrier of [`NearOptimalCentering`](@ref) to the model, and return it.
+Add the logarithmic barrier of [`NearOptimalCentring`](@ref) to the model, and return it.
 
 Each logarithm is a variable bounded above by an exponential cone, so the barrier is a conic objective. The objective maximises each of these variables, so at the optimum each one equals its logarithm. The barrier reads the risk ceiling `noc_rk` and the return floor `noc_rt` that the caller registers, and [`barrier_weight_bounds`](@ref) selects the weight bounds that have a term.
 
-The two anchor cones divide their slack by a scale, ``m_{R}`` and ``m_{\\mathrm{ret}}``. This subtracts the constant ``\\ln m`` from each logarithm, so the optimum does not move. The scales are the widths `rk_delta` and `rt_delta` of [`NearOptimalSetup`](@ref), which are the slacks of the anchor cones at the anchor of the objective, so each slack is of order one near the centre. [`anchor_cone_scale`](@ref) computes them, and it takes one when the region is degenerate. A slack in the units of the risk is small against the other entries of the cone. With the [`EntropicValueatRisk`](@ref) ceiling of a [`ConstrainedNearOptimalCentering`](@ref) on 5 assets, with Clarabel at its default settings, the undivided cones stopped at `ALMOST_SOLVED` and broke the ceiling by `1.3 %`, or failed. The cones divided by the size of the anchor broke it by `1.4e-5`, or failed. The cones divided by the widths reached `OPTIMAL` at 25, 50 and 75 % of the span of the ceiling, and held it.
+The two anchor cones divide their slack by a scale, ``m_{R}`` and ``m_{\\mathrm{ret}}``. This subtracts the constant ``\\ln m`` from each logarithm, so the optimum does not move. The scales are the widths `rk_delta` and `rt_delta` of [`NearOptimalSetup`](@ref), which are the slacks of the anchor cones at the anchor of the objective, so each slack is of order one near the centre. [`anchor_cone_scale`](@ref) computes them, and it takes one when the region is degenerate. A slack in the units of the risk is small against the other entries of the cone. With the [`EntropicValueatRisk`](@ref) ceiling of a [`ConstrainedNearOptimalCentring`](@ref) on 5 assets, with Clarabel at its default settings, the undivided cones stopped at `ALMOST_SOLVED` and broke the ceiling by `1.3 %`, or failed. The cones divided by the size of the anchor broke it by `1.4e-5`, or failed. The cones divided by the widths reached `OPTIMAL` at 25, 50 and 75 % of the span of the ceiling, and held it.
 
 !!! note
 
@@ -989,11 +1001,11 @@ Where:
 
 # Related
 
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
   - [`set_near_optimal_objective_function!`](@ref)
 """
-function set_near_optimal_centering_constraints!(model::JuMP.Model, wb::WeightBounds,
-                                                 m_rk::Number, m_rt::Number)
+function set_near_optimal_centring_constraints!(model::JuMP.Model, wb::WeightBounds,
+                                                m_rk::Number, m_rt::Number)
     w = get_w(model)
     sc = get_constraint_scale(model)
     w_lb = wb.lb
@@ -1031,31 +1043,31 @@ end
 
 Set the Near Optimal Centering objective function in the JuMP model.
 
-The objective minimises ``s_{o}`` times the barrier of [`set_near_optimal_centering_constraints!`](@ref). For [`ConstrainedNearOptimalCentering`](@ref), it also holds the [Objective Penalty](@ref add_to_objective_penalty!), which holds the Custom Objective Terms of `opt.cobj`.
+The objective minimises ``s_{o}`` times the barrier of [`set_near_optimal_centring_constraints!`](@ref). For [`ConstrainedNearOptimalCentring`](@ref), it also holds the [Objective Penalty](@ref add_to_objective_penalty!), which holds the Custom Objective Terms of `opt.cobj`.
 
 The middle of the constrained variant, [`assemble_jump_model!`](@ref), adds the Custom Objective Terms to the Objective Penalty, with the objective [`MinimumRisk`](@ref) of the assembly, and not `noc.obj`. The centring solve minimises the barrier, and `noc.obj` is the objective of the anchor sub-problem.
 
-The middle of [`UnconstrainedNearOptimalCentering`](@ref) calls no [`add_custom_objective_term!`](@ref), and its objective calls no [`add_penalty_to_objective!`](@ref), so `opt.cobj` prices the anchor sub-problems and not the centring solve. No builder of that variant adds to the Objective Penalty, so the penalty is empty, and its omission changes no number.
+The middle of [`UnconstrainedNearOptimalCentring`](@ref) calls no [`add_custom_objective_term!`](@ref), and its objective calls no [`add_penalty_to_objective!`](@ref), so `opt.cobj` prices the anchor sub-problems and not the centring solve. No builder of that variant adds to the Objective Penalty, so the penalty is empty, and its omission changes no number.
 
 # Algorithm
 
- 1. Add the barrier with [`set_near_optimal_centering_constraints!`](@ref).
- 2. For [`ConstrainedNearOptimalCentering`](@ref), add the Objective Penalty with [`add_penalty_to_objective!`](@ref).
+ 1. Add the barrier with [`set_near_optimal_centring_constraints!`](@ref).
+ 2. For [`ConstrainedNearOptimalCentring`](@ref), add the Objective Penalty with [`add_penalty_to_objective!`](@ref).
  3. Set the objective to minimise ``s_{o}`` times that expression, where ``s_{o}`` is the objective scale `so`.
 
 # JuMP formulation
 
 ## Objective
 
-  - ``\\min\\; s_{o}\\, b``, where ``b`` is `obj_expr` of [`set_near_optimal_centering_constraints!`](@ref). For [`ConstrainedNearOptimalCentering`](@ref), ``b`` also holds the Custom Objective Terms and the Objective Penalty.
+  - ``\\min\\; s_{o}\\, b``, where ``b`` is `obj_expr` of [`set_near_optimal_centring_constraints!`](@ref). For [`ConstrainedNearOptimalCentring`](@ref), ``b`` also holds the Custom Objective Terms and the Objective Penalty.
 
 # Arguments
 
-  - `alg`: [`UnconstrainedNearOptimalCentering`](@ref) or [`ConstrainedNearOptimalCentering`](@ref).
+  - `alg`: [`UnconstrainedNearOptimalCentring`](@ref) or [`ConstrainedNearOptimalCentring`](@ref).
   - $(arg_dict[:model])
-  - `noc::NearOptimalCentering`: The estimator. The method reads no field of it.
+  - `noc::NearOptimalCentring`: The estimator. The method reads no field of it.
   - `attrs::ResolvedJuMPOptimiser`: The resolved bundle of the optimiser.
-  - `m_rk::Number`, `m_rt::Number`: The scales of the anchor cones of [`set_near_optimal_centering_constraints!`](@ref).
+  - `m_rk::Number`, `m_rt::Number`: The scales of the anchor cones of [`set_near_optimal_centring_constraints!`](@ref).
 
 # Returns
 
@@ -1063,25 +1075,25 @@ The middle of [`UnconstrainedNearOptimalCentering`](@ref) calls no [`add_custom_
 
 # Related
 
-  - [`NearOptimalCentering`](@ref)
-  - [`set_near_optimal_centering_constraints!`](@ref)
+  - [`NearOptimalCentring`](@ref)
+  - [`set_near_optimal_centring_constraints!`](@ref)
   - [`solve_noc!`](@ref)
 """
-function set_near_optimal_objective_function!(::UnconstrainedNearOptimalCentering,
-                                              model::JuMP.Model, ::NearOptimalCentering,
+function set_near_optimal_objective_function!(::UnconstrainedNearOptimalCentring,
+                                              model::JuMP.Model, ::NearOptimalCentring,
                                               attrs::ResolvedJuMPOptimiser, m_rk::Number,
                                               m_rt::Number)
     so = get_objective_scale(model)
-    obj_expr = set_near_optimal_centering_constraints!(model, attrs.wb, m_rk, m_rt)
+    obj_expr = set_near_optimal_centring_constraints!(model, attrs.wb, m_rk, m_rt)
     JuMP.@objective(model, Min, so * obj_expr)
     return nothing
 end
-function set_near_optimal_objective_function!(::ConstrainedNearOptimalCentering,
-                                              model::JuMP.Model, ::NearOptimalCentering,
+function set_near_optimal_objective_function!(::ConstrainedNearOptimalCentring,
+                                              model::JuMP.Model, ::NearOptimalCentring,
                                               attrs::ResolvedJuMPOptimiser, m_rk::Number,
                                               m_rt::Number)
     so = get_objective_scale(model)
-    obj_expr = set_near_optimal_centering_constraints!(model, attrs.wb, m_rk, m_rt)
+    obj_expr = set_near_optimal_centring_constraints!(model, attrs.wb, m_rk, m_rt)
     obj_expr = add_penalty_to_objective!(model, 1, obj_expr)
     JuMP.@objective(model, Min, so * obj_expr)
     return nothing
@@ -1091,7 +1103,7 @@ end
 
 Register the bounds of the near optimal region, set the barrier objective, and solve the centring model.
 
-`s_rk` and `s_rt` divide the anchor cones of the barrier, see [`set_near_optimal_centering_constraints!`](@ref).
+`s_rk` and `s_rt` divide the anchor cones of the barrier, see [`set_near_optimal_centring_constraints!`](@ref).
 
 # Algorithm
 
@@ -1099,8 +1111,8 @@ The method dispatches on the type of the bounds, on the variant, and on the fron
 
  1. With one risk ceiling and one return floor, register them as the constant expressions `noc_rk` and `noc_rt`, set the objective with [`set_near_optimal_objective_function!`](@ref), and solve once.
  2. With a vector of bounds, one for each point of a sweep, register `noc_rk` and `noc_rt` as parameters with [`set_noc_anchor_parameters!`](@ref).
- 3. For [`UnconstrainedNearOptimalCentering`](@ref), solve once for each point, with the bounds of that point. A point whose bounds are not finite fails with no solve, see [`set_noc_anchor!`](@ref).
- 4. For [`ConstrainedNearOptimalCentering`](@ref), resolve the return frontier with [`compute_ret_lbs`](@ref) and the risk frontier with [`compute_risk_ubs`](@ref), make their parameters, and solve once for each point of the product of the two axes, with the bounds of that point, as in step 3.
+ 3. For [`UnconstrainedNearOptimalCentring`](@ref), solve once for each point, with the bounds of that point. A point whose bounds are not finite fails with no solve, see [`set_noc_anchor!`](@ref).
+ 4. For [`ConstrainedNearOptimalCentring`](@ref), resolve the return frontier with [`compute_ret_lbs`](@ref) and the risk frontier with [`compute_risk_ubs`](@ref), make their parameters, and solve once for each point of the product of the two axes, with the bounds of that point, as in step 3.
 
 # JuMP formulation
 
@@ -1113,13 +1125,13 @@ The method dispatches on the type of the bounds, on the variant, and on the fron
 
 # Arguments
 
-  - `noc::NearOptimalCentering`: The estimator.
+  - `noc::NearOptimalCentring`: The estimator.
   - $(arg_dict[:model])
   - `rk_opt`: Risk ceiling ``\\epsilon_{2}``, or one for each point of a sweep.
   - `rt_opt`: Return floor ``\\epsilon_{1}``, or one for each point of a sweep.
   - `s_rk::Number`: The [`anchor_cone_scale`](@ref) of `rk_delta` of [`NearOptimalSetup`](@ref), which divides the risk cone of the barrier.
   - `s_rt::Number`: The [`anchor_cone_scale`](@ref) of `rt_delta` of [`NearOptimalSetup`](@ref), which divides the return cone of the barrier.
-  - `opt::BaseJuMPOptimisationEstimator`: The optimiser of the centring model.
+  - `opt::AbstractBaseJuMPOptimisationEstimator`: The optimiser of the centring model.
   - `attrs::ResolvedJuMPOptimiser`: The resolved bundle of the optimiser.
   - `args...`: For the constrained variant, the returns of the anchors, the spans of [`return_term_ends`](@ref), the anchors of minimum risk and of maximum return, and one `Val` flag for each frontier registry.
 
@@ -1129,24 +1141,24 @@ The method dispatches on the type of the bounds, on the variant, and on the fron
 
 # Related
 
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
   - [`set_near_optimal_objective_function!`](@ref)
-  - [`near_optimal_centering_setup`](@ref)
+  - [`near_optimal_centring_setup`](@ref)
 """
-function solve_noc!(noc::NearOptimalCentering, model::JuMP.Model, rk_opt::Number,
+function solve_noc!(noc::NearOptimalCentring, model::JuMP.Model, rk_opt::Number,
                     rt_opt::Number, s_rk::Number, s_rt::Number,
-                    opt::BaseJuMPOptimisationEstimator, attrs::ResolvedJuMPOptimiser,
-                    args...)
+                    opt::AbstractBaseJuMPOptimisationEstimator,
+                    attrs::ResolvedJuMPOptimiser, args...)
     JuMP.@expression(model, noc_rk, rk_opt)
     JuMP.@expression(model, noc_rt, rt_opt)
-    set_near_optimal_objective_function!(noc.alg, model, noc, attrs, s_rk, s_rt)
+    set_near_optimal_objective_function!(noc.constraints, model, noc, attrs, s_rk, s_rt)
     return optimise_JuMP_model!(model, noc)
 end
-function solve_noc!(noc::NearOptimalCentering{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any,
-                                              <:Any, <:Any, <:Any, <:Any,
-                                              <:UnconstrainedNearOptimalCentering},
+function solve_noc!(noc::NearOptimalCentring{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any,
+                                             <:Any, <:Any, <:Any, <:Any,
+                                             <:UnconstrainedNearOptimalCentring},
                     model::JuMP.Model, rk_opts::VecNum, rt_opts::VecNum, s_rk::Number,
-                    s_rt::Number, opt::BaseJuMPOptimisationEstimator,
+                    s_rt::Number, opt::AbstractBaseJuMPOptimisationEstimator,
                     attrs::ResolvedJuMPOptimiser, args...)
     p_rk, p_rt, rk_units, rt_units = set_noc_anchor_parameters!(model, noc, attrs, rk_opts,
                                                                 rt_opts, s_rk, s_rt)
@@ -1183,7 +1195,7 @@ The constant is the [`bound_scale`](@ref) of the bounds, so each parameter takes
 # Arguments
 
   - $(arg_dict[:model])
-  - `noc::NearOptimalCentering`: The estimator, which selects the objective.
+  - `noc::NearOptimalCentring`: The estimator, which selects the objective.
   - `attrs::ResolvedJuMPOptimiser`: The resolved bundle of the optimiser.
   - `rk_opts::VecNum`: The risk ceilings, one for each point of the sweep.
   - `rt_opts::VecNum`: The return floors, one for each point of the sweep.
@@ -1200,7 +1212,7 @@ The constant is the [`bound_scale`](@ref) of the bounds, so each parameter takes
   - [`solve_noc!`](@ref)
   - [`bound_scale`](@ref)
 """
-function set_noc_anchor_parameters!(model::JuMP.Model, noc::NearOptimalCentering,
+function set_noc_anchor_parameters!(model::JuMP.Model, noc::NearOptimalCentring,
                                     attrs::ResolvedJuMPOptimiser, rk_opts::VecNum,
                                     rt_opts::VecNum, s_rk::Number, s_rt::Number)
     m_rk, m_rt = bound_scale(rk_opts), bound_scale(rt_opts)
@@ -1210,7 +1222,7 @@ function set_noc_anchor_parameters!(model::JuMP.Model, noc::NearOptimalCentering
                           set = JuMP.Parameter(zero(eltype(rt_opts))))
     JuMP.@expression(model, noc_rk, m_rk * p_rk)
     JuMP.@expression(model, noc_rt, m_rt * p_rt)
-    set_near_optimal_objective_function!(noc.alg, model, noc, attrs, s_rk, s_rt)
+    set_near_optimal_objective_function!(noc.constraints, model, noc, attrs, s_rk, s_rt)
     return p_rk, p_rt, rk_opts ./ m_rk, rt_opts ./ m_rt
 end
 """
@@ -1218,7 +1230,7 @@ end
 
 Set the risk ceiling and the return floor of the centring model to those of sweep point `i`.
 
-It is the hook that [`frontier_sweep!`](@ref) calls before each solve of a swept `NearOptimalCentering`. [`near_optimal_centering_setup`](@ref) computes the bounds of point `i` from the anchor of `obj` at point `i` of the same sweep, and `i` is the flat index that [`frontier_sweep_axes`](@ref) counts. So each point is centred on the near optimal region of its own anchor.
+It is the hook that [`frontier_sweep!`](@ref) calls before each solve of a swept `NearOptimalCentring`. [`near_optimal_centring_setup`](@ref) computes the bounds of point `i` from the anchor of `obj` at point `i` of the same sweep, and `i` is the flat index that [`frontier_sweep_axes`](@ref) counts. So each point is centred on the near optimal region of its own anchor.
 
 A point whose anchor did not solve has no near optimal region: its bounds are not finite. The hook then writes nothing and returns a failure, so the sweep does not solve that point, and the other points do not change.
 
@@ -1238,7 +1250,7 @@ A point whose anchor did not solve has no near optimal region: its bounds are no
 
   - [`set_noc_anchor_parameters!`](@ref)
   - [`frontier_sweep!`](@ref)
-  - [`near_optimal_centering_setup`](@ref)
+  - [`near_optimal_centring_setup`](@ref)
 """
 function set_noc_anchor!(p_rk, p_rt, rk_units::VecNum, rt_units::VecNum, i::Integer)
     rk, rt = rk_units[i], rt_units[i]
@@ -1253,7 +1265,7 @@ end
 """
     compute_ret_lbs(ret_frontier::VecPair, ::Nothing)
 
-Return a `NearOptimalCentering` return frontier unchanged.
+Return a `NearOptimalCentring` return frontier unchanged.
 
 `nothing` means that no return term holds a [`Frontier`](@ref). Each term states its levels
 as a vector of numbers, so there is no span to resolve.
@@ -1270,7 +1282,7 @@ as a vector of numbers, so there is no span to resolve.
 # Related
 
   - [`compute_ret_lbs`](@ref)
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
   - [`solve_noc!`](@ref)
 """
 function compute_ret_lbs(ret_frontier::VecPair, ::Nothing)
@@ -1280,10 +1292,10 @@ end
 """
     compute_ret_lbs(ret_frontier::VecPair, rt_ends::VecPair)
 
-Resolve the return frontier of a `NearOptimalCentering` from the spans of its setup.
+Resolve the return frontier of a `NearOptimalCentring` from the spans of its setup.
 
 Unlike the method of [`MeanRisk`](@ref), this method solves no corner.
-[`near_optimal_centering_setup`](@ref) already solved the anchor of minimum risk and one
+[`near_optimal_centring_setup`](@ref) already solved the anchor of minimum risk and one
 maximum-return problem for each term that holds a [`Frontier`](@ref), so this method only
 turns each span into its levels.
 
@@ -1309,7 +1321,7 @@ turns each span into its levels.
 # Related
 
   - [`return_term_ends`](@ref)
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
   - [`solve_noc!`](@ref)
 """
 function compute_ret_lbs(ret_frontier::VecPair, rt_ends::VecPair)
@@ -1321,17 +1333,18 @@ function compute_ret_lbs(ret_frontier::VecPair, rt_ends::VecPair)
         end
         idx = findfirst(x -> x.first == i, rt_ends)
         @argcheck(!isnothing(idx),
-                  ArgumentError("no return span was computed for return term $i; `near_optimal_centering_setup` and `set_return_bounds!` disagree about which terms are swept"))
-        rt_min, rt_max = rt_ends[idx].second
-        ret_frontier[j] = rtf.first => (expr, range(rt_min, rt_max; length = front.N), i)
+                  ArgumentError("no return span was computed for return term $i; `near_optimal_centring_setup` and `set_return_bounds!` disagree about which terms are swept"))
+        min_risk_rt, max_return_rt = rt_ends[idx].second
+        ret_frontier[j] = rtf.first =>
+            (expr, range(min_risk_rt, max_return_rt; length = front.N), i)
     end
     return ret_frontier
 end
-function solve_noc!(noc::NearOptimalCentering{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any,
-                                              <:Any, <:Any, <:Any, <:Any,
-                                              <:ConstrainedNearOptimalCentering},
+function solve_noc!(noc::NearOptimalCentring{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any,
+                                             <:Any, <:Any, <:Any, <:Any,
+                                             <:ConstrainedNearOptimalCentring},
                     model::JuMP.Model, rk_opts::VecNum, rt_opts::VecNum, s_rk::Number,
-                    s_rt::Number, opt::BaseJuMPOptimisationEstimator,
+                    s_rt::Number, opt::AbstractBaseJuMPOptimisationEstimator,
                     attrs::ResolvedJuMPOptimiser, ::Any, ::Any, rt_ends::Option{<:VecPair},
                     ::Any, ::Any, ::Val{true}, ::Val{false}, args...)
     ret_frontier = compute_ret_lbs(shared_get(model, :ret_frontier), rt_ends)
@@ -1341,20 +1354,20 @@ function solve_noc!(noc::NearOptimalCentering{<:Any, <:Any, <:Any, <:Any, <:Any,
     return frontier_sweep!(model, noc, frontier_sweep_axes(ret_axis, nothing),
                            i -> set_noc_anchor!(p_rk, p_rt, rk_units, rt_units, i))
 end
-function rebuild_risk_frontier(noc::NearOptimalCentering{<:Any, <:Any, <:Any, <:Any, <:Any,
-                                                         <:Any, <:Any, <:Any, <:Any, <:Any,
-                                                         <:ConstrainedNearOptimalCentering},
+function rebuild_risk_frontier(noc::NearOptimalCentring{<:Any, <:Any, <:Any, <:Any, <:Any,
+                                                        <:Any, <:Any, <:Any, <:Any, <:Any,
+                                                        <:ConstrainedNearOptimalCentring},
                                pr::AbstractPriorResult, fees::Option{<:Fees},
-                               risk_frontier::VecPair, w_min::VecNum, w_max::VecNum,
-                               idx::VecInt, args...)
+                               risk_frontier::VecPair, min_risk_w::VecNum,
+                               max_return_w::VecNum, idx::VecInt, args...)
     risk_frontier = copy(risk_frontier)
     for i in idx
         r = factory(risk_frontier[i].second[4], pr, noc.opt.slv)
-        risk_frontier[i] = _rebuild_risk_frontier(pr, fees, r, risk_frontier, w_min, w_max,
-                                                  i)
+        risk_frontier[i] = _rebuild_risk_frontier(pr, fees, r, risk_frontier, min_risk_w,
+                                                  max_return_w, i)
     end
     return risk_frontier
 end
 
-export NearOptimalCentering, UnconstrainedNearOptimalCentering,
-       ConstrainedNearOptimalCentering, NearOptimalCenteringResult
+export NearOptimalCentring, UnconstrainedNearOptimalCentring,
+       ConstrainedNearOptimalCentring, NearOptimalCentringResult

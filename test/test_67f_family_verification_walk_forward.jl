@@ -74,11 +74,11 @@ and is held to the family's promises:
               "PassiveAggressiveMeanReversion(quadratic)" =>
                   PassiveAggressiveMeanReversion(; slack = QuadraticSlack()),
               "UniversalPortfolio" => UniversalPortfolio(; N = N, n_experts = 6, seed = 3),
-              "ExpertMixture(EG over CRPs)" =>
-                  ExpertMixture(; experts = crps, alg = ExponentiatedGradient(; eta = 0.5)),
+              "ExpertMixture(EG over CRPs)" => ExpertMixture(; experts = crps,
+                                                             weighting = ExponentiatedGradient(; eta = 0.5)),
               "ExpertMixture(BlendPoint)" =>
                   ExpertMixture(; experts = [ExponentiatedGradient(), GradientProjection()],
-                                alg = ExponentiatedGradient(), grad = BlendPoint()),
+                                weighting = ExponentiatedGradient(), grad = BlendPoint()),
               "MovingAverageReversion" => MovingAverageReversion(),
               "ExponentialMovingAverageReversion" => ExponentialMovingAverageReversion(),
               "RobustMedianReversion" => RobustMedianReversion(),
@@ -123,7 +123,8 @@ and is held to the family's promises:
               "MirrorDescent(RiskLoss)" => MirrorDescent(; obj = RiskLoss(; window = 5)),
               "FollowTheLeader" => FollowTheLeader(),
               "FollowTheLeader(gamma)" => FollowTheLeader(; gamma = 0.3),
-              "FollowTheLeader(LastRows)" => FollowTheLeader(; sel = LastRows(; W = 5)),
+              "FollowTheLeader(LastRows)" =>
+                  FollowTheLeader(; sel = LastRows(; window = 5)),
               "FollowTheLeader(HistogramMatch)" =>
                   FollowTheLeader(; sel = HistogramMatch(; window = 2)),
               "FollowTheLeader(KernelMatch)" =>
@@ -134,9 +135,9 @@ and is held to the family's promises:
                   FollowTheLeader(; sel = CorrelationMatch(; window = 2)),
               "FollowTheLeader(ClusterMatch)" => FollowTheLeader(;
                                                                  sel = ClusterMatch(; window = 2,
-                                                                                    clusterer = ClustersEstimator(;
-                                                                                                                  alg = KMeansAlgorithm(;
-                                                                                                                                        seed = 1)))),
+                                                                                    cle = ClustersEstimator(;
+                                                                                                            alg = KMeansAlgorithm(;
+                                                                                                                                  seed = 1)))),
               "ShortTermLossControlPortfolio" => ShortTermLossControlPortfolio(; slv = slv),
               "LowDimensionEnsemblePortfolio" =>
                   LowDimensionEnsemblePortfolio(; N = N, slv = slv,
@@ -149,8 +150,8 @@ and is held to the family's promises:
                   GradientProjection(; eta = HintResidualRate(),
                                      predictor = ForecastGradient(; me = me_ew)),
               "SwitchingPortfolio" => SwitchingPortfolio(; N = N),
-              "Ader" => Ader(; eta_min = 0.05, K = 3, eps = 0.3),
-              "Sword" => Sword(; eta_min = 0.05, K = 3, eps = 0.3)]
+              "Ader" => Ader(; min_eta = 0.05, K = 3, eps = 0.3),
+              "Sword" => Sword(; min_eta = 0.05, K = 3, eps = 0.3)]
 
     function stepped(opt, r, blocks)
         o = opt
@@ -169,7 +170,9 @@ and is held to the family's promises:
         rdt = cut(rd, 21:T)
         bcrp = predict(optimise(BestConstantRebalancedPortfolio(), rdt), rdt)
         best_stock = Pipeline(;
-                              steps = (ScoreSelector(; score = MeanReturn(; flag = true),
+                              steps = (ScoreSelector(;
+                                                     score = MeanReturn(;
+                                                                        log_returns = true),
                                                      rule = RankRule(; best = 1)),
                                        EqualWeighted()))
         stock = predict(fit(best_stock, rdt), rdt)
@@ -178,9 +181,9 @@ and is held to the family's promises:
                                HindsightSplit(; start = 21))
         @test hs.mrd.ts == rdt.ts
         for (name, alg) in roster[1:23]
-            opt = OPS(; alg = alg, fees = fees)
+            opt = OPS(; rule = alg, fees = fees)
             pred = cross_val_predict(opt, rd, cv)
-            free = cross_val_predict(OPS(; alg = alg), rd, cv)
+            free = cross_val_predict(OPS(; rule = alg), rd, cv)
             @test length(pred.pred) == T - 20
             @test pred.mrd.ts == rdt.ts
             @test all(isfinite, pred.mrd.X)
@@ -197,7 +200,7 @@ and is held to the family's promises:
                 @test isapprox(lr.regret, sum(lr.difference); atol = 1e-12)
             end
             ps = performance_summary(pred; benchmark = vec(bcrp.rd.X))
-            @test isfinite(ps.excess_ret) && isfinite(ps.turnover)
+            @test isfinite(ps.excess_return) && isfinite(ps.turnover)
         end
     end
 end

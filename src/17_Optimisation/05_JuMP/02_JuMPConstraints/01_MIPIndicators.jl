@@ -20,7 +20,7 @@ Asset-space MIP constraints: indicators gate the portfolio weights `w` directly.
 
 The space carries two Model State namespaces. The rows of one call, such as the gates of its bounds, its thresholds and its cardinality, take `prefix`. The big-M constant that they read takes it too ([`mip_ss_space`](@ref)). The bits of the weights take `owner`, the namespace that owns the weights under `prefix` ([`weights_prefix`](@ref)), because one bit for each asset is a fact of the weights and not of one call. [`mip_bit_space`](@ref) gives the space of the bits. With the empty `prefix` of a head, both are empty, and the model keys are the bare names (`:ib`, `:i_mip`, `:w_mip_lt`, ...).
 
-A [`CustomJuMPConstraint`](@ref) that gates a row with a binary passes `AssetMIPSpace(prefix)` to [`declare_mip_gate!`](@ref), with a `prefix` of its own, such as `:pick_`, so that the keys of its binaries and gates do not collide with the keys of the library.
+An [`AbstractCustomJuMPConstraint`](@ref) that gates a row with a binary passes `AssetMIPSpace(prefix)` to [`declare_mip_gate!`](@ref), with a `prefix` of its own, such as `:pick_`, so that the keys of its binaries and gates do not collide with the keys of the library.
 
 # Constructors
 
@@ -680,7 +680,7 @@ end
 
 Return the weights, the bounds and the gates of the gate row of one side of the bounds, in the space of `sp`.
 
-The gate row ties a binary variable to its weight through a finite bound. An infinite entry has no finite big-M, so its row would hold an `Inf` coefficient, and with no row the binary binds nothing: a cardinality, a threshold or a fixed fee on it then constrains nothing. So an infinite entry needs another row that binds its binary. The rows that pin the long and short parts of the weights do that, with the big-M `ss` ([`pin_decomposition!`](@ref)). A long-short or a sign bundle binds both sides this way. A held bundle binds the side that the bounds of each entry open, because the gate of the pin on that side is the held bit ([`set_exact_budget_constraints!`](@ref)), and the bounds keep the other side at zero.
+The gate row ties a binary variable to its weight through a finite bound. An infinite entry has no finite big-M, so its row would hold an `Inf` coefficient, and with no row the binary binds nothing: a cardinality, a threshold or a fixed fee on it then constrains nothing. So an infinite entry needs another row that binds its binary. The rows that pin the long and short parts of the weights do that, with the big-M `big_m` ([`pin_decomposition!`](@ref)). A long-short or a sign bundle binds both sides this way. A held bundle binds the side that the bounds of each entry open, because the gate of the pin on that side is the held bit ([`set_exact_budget_constraints!`](@ref)), and the bounds keep the other side at zero.
 
 In a sub-group space, the index of an entry in the message of the error is the index of a group.
 
@@ -820,7 +820,7 @@ Declare `N` binaries and the gate of each one, and return both.
 
 The gate is the product of the binary and the budget scale ``k``. When ``k`` is a number, it is 1, so the gate is the binary itself, and the function adds no gate variable and no row. When ``k`` is a variable, the product is a continuous variable, and big-M rows link it to the binary. Every builder that gates a row with a binary calls this function, so the link has one form in the library. The rows that the caller writes on the gate give the binary its meaning.
 
-A [`CustomJuMPConstraint`](@ref) that gates a row with a binary calls it too, with an [`AssetMIPSpace`](@ref) of a prefix of its own, so that its keys do not collide with the keys of the library. Its big-M constant takes that prefix too, so its `ss` is its own ([`mip_ss_space`](@ref)). It writes its rows on the gate `g`, such as ``y_i \\leq u_i g_i``, and counts with the binaries `z`.
+An [`AbstractCustomJuMPConstraint`](@ref) that gates a row with a binary calls it too, with an [`AssetMIPSpace`](@ref) of a prefix of its own, so that its keys do not collide with the keys of the library. Its big-M constant takes that prefix too, so its `ss` is its own ([`mip_ss_space`](@ref)). It writes its rows on the gate `g`, such as ``y_i \\leq u_i g_i``, and counts with the binaries `z`.
 
 It passes the largest coefficient of its rows on the gate as `s`, here ``u_i``. That coefficient scales the check of a Gate Leak ([`gate_leak`](@ref)). A row that counts the binaries gates no term, so it adds nothing to `s`. A row on `b * get_k(model)` is bilinear, and a row on `M * b` alone does not hold when ``k`` is a variable. With `ss` not a number, `nothing` or a [`BoundBigM`](@ref), the big-M constant reads the default ceiling of ``k``, as the gates of the library do.
 

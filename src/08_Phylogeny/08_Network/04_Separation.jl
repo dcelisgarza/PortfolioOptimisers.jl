@@ -252,20 +252,20 @@ This function is one of the three kernels that a member of [`AbstractSeparationA
 
 `d` is the matrix that [`separation_matrix`](@ref) made. A member can observe its budget from the graph, and not take it from the configuration. The diameter of the graph is such a budget, and the member reads it from `d` with no second traversal. This is why the argument is the matrix, and not a diameter. The largest finite entry is a reduction over `assets²` entries, and a diameter argument makes [`HopCount`](@ref) pay for a reduction that it does not read. With `d`, only [`PathLength`](@ref), the member that needs the reduction, does it.
 
-The shipped members do not read `nte`. It lets the budget of an extension read the estimator that owns it. [`separation_decay`](@ref) has a similar argument, because only one of its four members reads `dmax`.
+The shipped members do not read `nte`. It lets the budget of an extension read the estimator that owns it. [`separation_decay`](@ref) has a similar argument, because only one of its four members reads `max_d`.
 
 # The observed diameter is a ceiling, not only a default
 
-[`PathLength`](@ref) puts the observed diameter in place of `dmax = nothing`. It also clamps a stated `dmax` to the observed diameter. The clamp removes no pair, because no pair is beyond the diameter. It corrects the top of the scale, and only [`LinearDecay`](@ref), the one decay that reads the budget, shows it. Without the clamp, `dmax = 100` on a graph of diameter `3.5` moves every score near to one constant, and refuses no pair.
+[`PathLength`](@ref) puts the observed diameter in place of `max_d = nothing`. It also clamps a stated `max_d` to the observed diameter. The clamp removes no pair, because no pair is beyond the diameter. It corrects the top of the scale, and only [`LinearDecay`](@ref), the one decay that reads the budget, shows it. Without the clamp, `max_d = 100` on a graph of diameter `3.5` moves every score near to one constant, and refuses no pair.
 
 # Algorithm
 
- 1. Refuse a separation whose budget is not resolved. A [`HopCount`](@ref) that holds a [`FractionOf`](@ref) or a [`HopCountAlgorithm`](@ref), and a [`PathLength`](@ref) that holds a [`FractionOf`](@ref) or a [`PathLengthAlgorithm`](@ref), each throw here.
+ 1. Refuse a separation whose budget is not resolved. A [`HopCount`](@ref) that holds a [`FractionOf`](@ref) or an [`AbstractHopCountAlgorithm`](@ref), and a [`PathLength`](@ref) that holds a [`FractionOf`](@ref) or an [`AbstractPathLengthAlgorithm`](@ref), each throw here.
 
  2. Return the budget, through the branch that `sep` selects.
 
       + [`HopCount`](@ref): `sep.n.val`, the number of hops of its [`CountOf`](@ref). The method does not read `d`.
-      + [`PathLength`](@ref): find `delta`, the largest entry of `d` that [`is_reachable`](@ref) admits. It is the observed diameter. Return `delta` when `sep.dmax` is `nothing`, and the smaller of `sep.dmax` and `delta` otherwise.
+      + [`PathLength`](@ref): find `delta`, the largest entry of `d` that [`is_reachable`](@ref) admits. It is the observed diameter. Return `delta` when `sep.max_d` is `nothing`, and the smaller of `sep.max_d` and `delta` otherwise.
 
 # Arguments
 
@@ -279,7 +279,7 @@ The shipped members do not read `nte`. It lets the budget of an extension read t
 
 # Returns
 
-  - `dmax::Number`: Separation budget, in the units of `sep`. The unit is the hop for [`HopCount`](@ref), and the unit of the distance estimator for [`PathLength`](@ref). A consumer compares it only with entries of `d`.
+  - `max_d::Number`: Separation budget, in the units of `sep`. The unit is the hop for [`HopCount`](@ref), and the unit of the distance estimator for [`PathLength`](@ref). A consumer compares it only with entries of `d`.
 
 # Related
 
@@ -307,18 +307,18 @@ function separation_budget(sep::PathLength, ::AbstractNetworkEstimator, d::MatNu
             delta = dij
         end
     end
-    return isnothing(sep.dmax) ? delta : min(sep.dmax, delta)
+    return isnothing(sep.max_d) ? delta : min(sep.max_d, delta)
 end
 # An unresolved budget is a fraction or a rule, and neither can be compared against an entry
 # of `d`. Returning it would put a wrapper or a function where every caller expects a number,
-# so it is refused here rather than three frames later inside `d .<= dmax`.
+# so it is refused here rather than three frames later inside `d .<= max_d`.
 function separation_budget(sep::HopCount{<:Union{HopCountRule, FractionOf}},
                            ::AbstractNetworkEstimator, ::MatNum)
     return throw(ArgumentError("separation_budget needs a resolved separation, and this HopCount carries the budget $(typeof(sep.n)) in `n`.\nCall resolve_separation(sep, nte, X) first; every shipped consumer of a network already does."))
 end
 function separation_budget(sep::PathLength{<:Union{PathLengthRule, FractionOf}},
                            ::AbstractNetworkEstimator, ::MatNum)
-    return throw(ArgumentError("separation_budget needs a resolved separation, and this PathLength carries the budget $(typeof(sep.dmax)) in `dmax`.\nCall resolve_separation(sep, nte, X) first; every shipped consumer of a network already does."))
+    return throw(ArgumentError("separation_budget needs a resolved separation, and this PathLength carries the budget $(typeof(sep.max_d)) in `max_d`.\nCall resolve_separation(sep, nte, X) first; every shipped consumer of a network already does."))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -349,7 +349,7 @@ The function removes an unreachable pair from the population with [`is_reachable
 
 # Returns
 
-  - `dmax::Number`: The `q`-quantile of the reachable off-diagonal separations.
+  - `max_d::Number`: The `q`-quantile of the reachable off-diagonal separations.
 
 # Related
 
@@ -418,9 +418,9 @@ A [`WalkProfilePanel`](@ref) reads a [`HopCount`](@ref) budget over the Exogenou
 
 # The check of the return value runs at run time, and it must
 
-The return type of a functor is not part of its signature, so the type system cannot make a [`HopCountAlgorithm`](@ref) return an `Integer`. This kernel checks the value, and throws if it is not an `Integer`. The check is necessary. Three readers use `0:n.val` as a count of matrix powers, and `0:1.5` removes a power with no error.
+The return type of a functor is not part of its signature, so the type system cannot make an [`AbstractHopCountAlgorithm`](@ref) return an `Integer`. This kernel checks the value, and throws if it is not an `Integer`. The check is necessary. Three readers use `0:n.val` as a count of matrix powers, and `0:1.5` removes a power with no error.
 
-The kernel builds the resolved member through its usual constructor, which wraps a hop count in a [`CountOf`](@ref). The answer of a fraction or a rule meets the same checks as a stated budget: `n.val >= 1`, `n.val <= RESOURCE_LIMITS[].max_hop_count` and `dmax > 0`. For this reason, the resource cap needs no second check here. The same `assert_resource_cap` refuses a hop count that is too large, from a rule or from the caller.
+The kernel builds the resolved member through its usual constructor, which wraps a hop count in a [`CountOf`](@ref). The answer of a fraction or a rule meets the same checks as a stated budget: `n.val >= 1`, `n.val <= RESOURCE_LIMITS[].max_hop_count` and `max_d > 0`. For this reason, the resource cap needs no second check here. The same `assert_resource_cap` refuses a hop count that is too large, from a rule or from the caller.
 
 # Algorithm
 
@@ -445,8 +445,8 @@ The kernel builds the resolved member through its usual constructor, which wraps
 
 # Validation
 
-  - A [`HopCountAlgorithm`](@ref) or `Function` in `HopCount`'s `n` must return an `Integer`.
-  - A [`PathLengthAlgorithm`](@ref) or `Function` in `PathLength`'s `dmax` must return a `Number`. `nothing` is a stated budget, not a computed one.
+  - An [`AbstractHopCountAlgorithm`](@ref) or `Function` in `HopCount`'s `n` must return an `Integer`.
+  - An [`AbstractPathLengthAlgorithm`](@ref) or `Function` in `PathLength`'s `max_d` must return a `Number`. `nothing` is a stated budget, not a computed one.
   - A fraction needs at least one reachable pair of distinct assets. [`separation_quantile`](@ref) throws an `ArgumentError` otherwise. On a walk, it needs one pair of an asset and another node that the walk reaches.
 
 # Returns
@@ -458,8 +458,8 @@ The kernel builds the resolved member through its usual constructor, which wraps
   - [`AbstractSeparationAlgorithm`](@ref)
   - [`HopCount`](@ref)
   - [`PathLength`](@ref)
-  - [`HopCountAlgorithm`](@ref)
-  - [`PathLengthAlgorithm`](@ref)
+  - [`AbstractHopCountAlgorithm`](@ref)
+  - [`AbstractPathLengthAlgorithm`](@ref)
   - [`FractionOf`](@ref)
   - [`separation_quantile`](@ref)
   - [`separation_graph`](@ref)
@@ -481,12 +481,12 @@ end
 function resolve_separation(sep::PathLength{<:PathLengthRule},
                             nte::AbstractNetworkEstimator, X::MatNum, g::Gr_AVG;
                             dims::Int = 1, kwargs...)::PathLength
-    dmax = sep.dmax(nte, X, budget_graph(g); dims = dims, kwargs...)
+    max_d = sep.max_d(nte, X, budget_graph(g); dims = dims, kwargs...)
     # `nothing` is a stated budget rather than a computed one, so it is not an admissible
     # answer here -- see `PathLengthValue`.
-    @argcheck(isa(dmax, Number),
-              ArgumentError("a path length rule must return a Number.\nGot $(dmax)::$(typeof(dmax)) from $(typeof(sep.dmax))."))
-    return PathLength(dmax)
+    @argcheck(isa(max_d, Number),
+              ArgumentError("a path length rule must return a Number.\nGot $(max_d)::$(typeof(max_d)) from $(typeof(sep.max_d))."))
+    return PathLength(max_d)
 end
 # `separation_matrix` dispatches on the separation's *type* and reads no field of it, so `sep`
 # itself, with its budget unresolved, measures the separations it is to be resolved over. `g`
@@ -500,7 +500,7 @@ end
 function resolve_separation(sep::PathLength{<:FractionOf}, ::AbstractNetworkEstimator,
                             ::MatNum, g::Gr_AVG; kwargs...)::PathLength
     d = separation_matrix(sep, g)
-    return PathLength(separation_quantile(sep, d, sep.dmax.val))
+    return PathLength(separation_quantile(sep, d, sep.max_d.val))
 end
 # The resolved case takes the wrapper too, and builds nothing: a stated budget must not pay
 # for a structure to be told that it is already a value.

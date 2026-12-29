@@ -174,7 +174,7 @@ function cokurtosis_residuals(sigma::MatNum, X::MatNum,
     return kt_res
 end
 """
-    cokurtosis_processor(kte::CokurtosisEstimator) -> Option{<:AbstractMatrixProcessingEstimator}
+    cokurtosis_processor(kte::AbstractCokurtosisEstimator) -> Option{<:AbstractMatrixProcessingEstimator}
     cokurtosis_processor(kte::Cokurtosis) -> AbstractMatrixProcessingEstimator
     cokurtosis_processor(kte::WindowedCokurtosis) -> Option{<:AbstractMatrixProcessingEstimator}
 
@@ -184,7 +184,7 @@ The prior processes the lifted cokurtosis with this estimator. Under `rsd = true
 
 # Interfaces
 
-A subtype of [`CokurtosisEstimator`](@ref) that goes into a [`HighOrderFactorPriorEstimator`](@ref) adds a method of this verb. The method returns `nothing` when the subtype needs no processing. The prior then does not process the lifted cokurtosis, and does not repair the sum. The constructor of the prior calls `assert_cokurtosis_processor` on `kte`.
+A subtype of [`AbstractCokurtosisEstimator`](@ref) that goes into a [`HighOrderFactorPriorEstimator`](@ref) adds a method of this verb. The method returns `nothing` when the subtype needs no processing. The prior then does not process the lifted cokurtosis, and does not repair the sum. The constructor of the prior calls `assert_cokurtosis_processor` on `kte`.
 
 # Algorithm
 
@@ -208,13 +208,13 @@ The method that Julia selects is the algorithm.
 
 # Related
 
-  - [`CokurtosisEstimator`](@ref)
+  - [`AbstractCokurtosisEstimator`](@ref)
   - [`coskewness_processor`](@ref)
   - [`matrix_processing_posdef`](@ref)
   - [`assert_cokurtosis_processor`](@ref)
   - [`HighOrderFactorPriorEstimator`](@ref)
 """
-function cokurtosis_processor(kte::CokurtosisEstimator)
+function cokurtosis_processor(kte::AbstractCokurtosisEstimator)
     return throw(ArgumentError("`cokurtosis_processor` is not defined for `$(nameof(typeof(kte)))`. A HighOrderFactorPriorEstimator processes the cokurtosis that it lifts under the matrix processing estimator of `kte`, and under rsd = true it repairs the sum with the residual cokurtosis. Add a method `PortfolioOptimisers.cokurtosis_processor(kte::$(nameof(typeof(kte))))` that returns an `AbstractMatrixProcessingEstimator`, or `nothing` to skip the processing and the repair."))
 end
 function cokurtosis_processor(kte::Cokurtosis)
@@ -224,7 +224,7 @@ function cokurtosis_processor(kte::WindowedCokurtosis)
     return cokurtosis_processor(kte.kte)
 end
 """
-    cokurtosis_expected_returns(kte::CokurtosisEstimator) -> AbstractExpectedReturnsEstimator
+    cokurtosis_expected_returns(kte::AbstractCokurtosisEstimator) -> AbstractExpectedReturnsEstimator
     cokurtosis_expected_returns(kte::Cokurtosis) -> AbstractExpectedReturnsEstimator
     cokurtosis_expected_returns(kte::WindowedCokurtosis) -> AbstractExpectedReturnsEstimator
 
@@ -234,7 +234,7 @@ Give the expected returns estimator with which [`HighOrderFactorPriorEstimator`]
 
 # Interfaces
 
-A subtype of [`CokurtosisEstimator`](@ref) that goes into a [`HighOrderFactorPriorEstimator`](@ref) with `rsd = true` adds a method of this verb.
+A subtype of [`AbstractCokurtosisEstimator`](@ref) that goes into a [`HighOrderFactorPriorEstimator`](@ref) with `rsd = true` adds a method of this verb.
 
 # Algorithm
 
@@ -263,7 +263,7 @@ The method that Julia selects is the algorithm.
   - [`assert_factor_comoment_residuals`](@ref)
   - [`HighOrderFactorPriorEstimator`](@ref)
 """
-function cokurtosis_expected_returns(kte::CokurtosisEstimator)
+function cokurtosis_expected_returns(kte::AbstractCokurtosisEstimator)
     return throw(ArgumentError("`cokurtosis_expected_returns` is not defined for `$(nameof(typeof(kte)))`. A HighOrderFactorPriorEstimator with rsd = true averages the residual moments of its cokurtosis under the expected returns estimator of `kte`. Add a method `PortfolioOptimisers.cokurtosis_expected_returns(kte::$(nameof(typeof(kte))))` that returns an `AbstractExpectedReturnsEstimator`, or set rsd = false."))
 end
 function cokurtosis_expected_returns(kte::Cokurtosis)
@@ -273,7 +273,7 @@ function cokurtosis_expected_returns(kte::WindowedCokurtosis)
     return cokurtosis_expected_returns(kte.kte)
 end
 """
-    coskewness_expected_returns(ske::CoskewnessEstimator) -> AbstractExpectedReturnsEstimator
+    coskewness_expected_returns(ske::AbstractCoskewnessEstimator) -> AbstractExpectedReturnsEstimator
     coskewness_expected_returns(ske::Coskewness) -> AbstractExpectedReturnsEstimator
     coskewness_expected_returns(ske::WindowedCoskewness) -> AbstractExpectedReturnsEstimator
 
@@ -283,7 +283,7 @@ Give the expected returns estimator with which [`HighOrderFactorPriorEstimator`]
 
 # Interfaces
 
-A subtype of [`CoskewnessEstimator`](@ref) that goes into a [`HighOrderFactorPriorEstimator`](@ref) with `rsd = true` adds a method of this verb.
+A subtype of [`AbstractCoskewnessEstimator`](@ref) that goes into a [`HighOrderFactorPriorEstimator`](@ref) with `rsd = true` adds a method of this verb.
 
 # Algorithm
 
@@ -312,7 +312,7 @@ The method that Julia selects is the algorithm.
   - [`assert_factor_comoment_residuals`](@ref)
   - [`HighOrderFactorPriorEstimator`](@ref)
 """
-function coskewness_expected_returns(ske::CoskewnessEstimator)
+function coskewness_expected_returns(ske::AbstractCoskewnessEstimator)
     return throw(ArgumentError("`coskewness_expected_returns` is not defined for `$(nameof(typeof(ske)))`. A HighOrderFactorPriorEstimator with rsd = true averages the residual moments of its coskewness under the expected returns estimator of `ske`. Add a method `PortfolioOptimisers.coskewness_expected_returns(ske::$(nameof(typeof(ske))))` that returns an `AbstractExpectedReturnsEstimator`, or set rsd = false."))
 end
 function coskewness_expected_returns(ske::Coskewness)
@@ -323,7 +323,7 @@ function coskewness_expected_returns(ske::WindowedCoskewness)
 end
 """
     assert_cokurtosis_processor(kte::Nothing) -> nothing
-    assert_cokurtosis_processor(kte::CokurtosisEstimator) -> nothing
+    assert_cokurtosis_processor(kte::AbstractCokurtosisEstimator) -> nothing
 
 Check at construction that a [`HighOrderFactorPriorEstimator`](@ref) can read the processor of its cokurtosis estimator `kte`.
 
@@ -332,7 +332,7 @@ The prior processes the lifted cokurtosis for each value of `rsd`, so the check 
 # Algorithm
 
  1. For `nothing`, return `nothing`. The prior lifts no cokurtosis.
- 2. For a [`CokurtosisEstimator`](@ref), get its processor from [`cokurtosis_processor`](@ref). The fallback of that verb refuses a type with no method of its own.
+ 2. For an [`AbstractCokurtosisEstimator`](@ref), get its processor from [`cokurtosis_processor`](@ref). The fallback of that verb refuses a type with no method of its own.
  3. Check that the processor is `nothing` or an [`AbstractMatrixProcessingEstimator`](@ref).
 
 # Arguments
@@ -358,15 +358,15 @@ The prior processes the lifted cokurtosis for each value of `rsd`, so the check 
 function assert_cokurtosis_processor(::Nothing)
     return nothing
 end
-function assert_cokurtosis_processor(kte::CokurtosisEstimator)
+function assert_cokurtosis_processor(kte::AbstractCokurtosisEstimator)
     mp = cokurtosis_processor(kte)
     @argcheck(isa(mp, Option{<:AbstractMatrixProcessingEstimator}),
               ArgumentError("`cokurtosis_processor(::$(nameof(typeof(kte))))` must return `nothing` or an `AbstractMatrixProcessingEstimator`. Got\nmp => $(mp)::$(typeof(mp))."))
     return nothing
 end
 """
-    assert_factor_comoment_residuals(kte::Option{<:CokurtosisEstimator},
-                                     ske::Option{<:CoskewnessEstimator}) -> nothing
+    assert_factor_comoment_residuals(kte::Option{<:AbstractCokurtosisEstimator},
+                                     ske::Option{<:AbstractCoskewnessEstimator}) -> nothing
 
 Check at construction that a [`HighOrderFactorPriorEstimator`](@ref) with `rsd = true` can read from `kte` and `ske` what its residual corrections need.
 
@@ -400,8 +400,8 @@ With this check, a co-moment estimator with no method fails in the constructor, 
   - [`assert_matrix_processing_posdef`](@ref)
   - [`HighOrderFactorPriorEstimator`](@ref)
 """
-function assert_factor_comoment_residuals(kte::Option{<:CokurtosisEstimator},
-                                          ske::Option{<:CoskewnessEstimator})
+function assert_factor_comoment_residuals(kte::Option{<:AbstractCokurtosisEstimator},
+                                          ske::Option{<:AbstractCoskewnessEstimator})
     if !isnothing(kte)
         me = cokurtosis_expected_returns(kte)
         @argcheck(isa(me, AbstractExpectedReturnsEstimator),
@@ -430,8 +430,8 @@ $(DocStringExtensions.FIELDS)
 
     HighOrderFactorPriorEstimator(;
         pe::AbstractLowOrderPriorEstimator_Factor_AssetFactor = FactorPrior(),
-        kte::Option{<:CokurtosisEstimator} = Cokurtosis(; alg = FullMoment()),
-        ske::Option{<:CoskewnessEstimator} = Coskewness(; alg = FullMoment()),
+        kte::Option{<:AbstractCokurtosisEstimator} = Cokurtosis(; deviation = FullDeviation()),
+        ske::Option{<:AbstractCoskewnessEstimator} = Coskewness(; deviation = FullDeviation()),
         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
         rsd::Bool = true,
         cache::Option{<:AbstractPartialFitState} = nothing,
@@ -473,43 +473,43 @@ HighOrderFactorPriorEstimator
         │         pe ┼ EmpiricalPrior
         │            │           ce ┼ PortfolioOptimisersCovariance
         │            │              │   ce ┼ Covariance
-        │            │              │      │    me ┼ SimpleExpectedReturns
-        │            │              │      │       │   w ┴ nothing
-        │            │              │      │    ce ┼ GeneralCovariance
-        │            │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-        │            │              │      │       │    w ┴ nothing
-        │            │              │      │   alg ┼ FullMoment()
-        │            │              │      │     w ┴ nothing
+        │            │              │      │          me ┼ SimpleExpectedReturns
+        │            │              │      │             │   w ┴ nothing
+        │            │              │      │          ce ┼ GeneralCovariance
+        │            │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+        │            │              │      │             │    w ┴ nothing
+        │            │              │      │   deviation ┼ FullDeviation()
+        │            │              │      │           w ┴ nothing
         │            │              │   mp ┼ MatrixProcessing
-        │            │              │      │     pdm ┼ PositiveDefinite
-        │            │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │            │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │            │              │      │      dn ┼ nothing
-        │            │              │      │      dt ┼ nothing
-        │            │              │      │     alg ┼ nothing
-        │            │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+        │            │              │      │      pdm ┼ PositiveDefinite
+        │            │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │            │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │            │              │      │       dn ┼ nothing
+        │            │              │      │       dt ┼ nothing
+        │            │              │      │   custom ┼ nothing
+        │            │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
         │            │           me ┼ SimpleExpectedReturns
         │            │              │   w ┴ nothing
         │            │      horizon ┼ nothing
         │            │   fill_limit ┼ nothing
         │            │        x_src ┴ nothing
         │         mp ┼ MatrixProcessing
-        │            │     pdm ┼ PositiveDefinite
-        │            │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │            │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │            │      dn ┼ nothing
-        │            │      dt ┼ nothing
-        │            │     alg ┼ nothing
-        │            │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+        │            │      pdm ┼ PositiveDefinite
+        │            │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │            │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │            │       dn ┼ nothing
+        │            │       dt ┼ nothing
+        │            │   custom ┼ nothing
+        │            │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
         │         re ┼ StepwiseRegression
-        │            │       crit ┼ PValue
-        │            │            │   t ┴ Float64: 0.05
-        │            │        alg ┼ ForwardSelection()
-        │            │        tgt ┼ LinearModel
-        │            │            │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │            │     choice ┼ BatchChoice()
-        │            │   included ┼ nothing
-        │            │      x_src ┴ nothing
+        │            │        crit ┼ PValue
+        │            │             │   alpha ┴ Float64: 0.05
+        │            │   direction ┼ ForwardSelection()
+        │            │      target ┼ LinearModel
+        │            │             │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │            │      choice ┼ BatchChoice()
+        │            │    included ┼ nothing
+        │            │       x_src ┴ nothing
         │         ve ┼ SimpleVariance
         │            │          me ┼ SimpleExpectedReturns
         │            │             │   w ┴ nothing
@@ -519,33 +519,33 @@ HighOrderFactorPriorEstimator
         │   mtx_sqrt ┼ EigenFallbackSquareRoot()
         │      x_src ┴ nothing
     kte ┼ Cokurtosis
-        │      me ┼ SimpleExpectedReturns
-        │         │   w ┴ nothing
-        │      mp ┼ MatrixProcessing
-        │         │     pdm ┼ PositiveDefinite
-        │         │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │         │      dn ┼ nothing
-        │         │      dt ┼ nothing
-        │         │     alg ┼ nothing
-        │         │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-        │     alg ┼ FullMoment()
-        │       w ┼ nothing
-        │   cache ┴ nothing
+        │          me ┼ SimpleExpectedReturns
+        │             │   w ┴ nothing
+        │          mp ┼ MatrixProcessing
+        │             │      pdm ┼ PositiveDefinite
+        │             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │             │       dn ┼ nothing
+        │             │       dt ┼ nothing
+        │             │   custom ┼ nothing
+        │             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+        │   deviation ┼ FullDeviation()
+        │           w ┼ nothing
+        │       cache ┴ nothing
     ske ┼ Coskewness
-        │      me ┼ SimpleExpectedReturns
-        │         │   w ┴ nothing
-        │      mp ┼ MatrixProcessing
-        │         │     pdm ┼ PositiveDefinite
-        │         │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │         │      dn ┼ nothing
-        │         │      dt ┼ nothing
-        │         │     alg ┼ nothing
-        │         │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-        │     alg ┼ FullMoment()
-        │       w ┼ nothing
-        │   cache ┴ nothing
+        │          me ┼ SimpleExpectedReturns
+        │             │   w ┴ nothing
+        │          mp ┼ MatrixProcessing
+        │             │      pdm ┼ PositiveDefinite
+        │             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │             │       dn ┼ nothing
+        │             │       dt ┼ nothing
+        │             │   custom ┼ nothing
+        │             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+        │   deviation ┼ FullDeviation()
+        │           w ┼ nothing
+        │       cache ┴ nothing
      ex ┼ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
     rsd ┼ Bool: true
   x_src ┴ nothing
@@ -561,8 +561,8 @@ This prior has no exact incremental recursion, and it takes the online step by a
 
   - [`AbstractHighOrderPriorEstimator_Factor`](@ref)
   - [`FactorPrior`](@ref)
-  - [`CokurtosisEstimator`](@ref)
-  - [`CoskewnessEstimator`](@ref)
+  - [`AbstractCokurtosisEstimator`](@ref)
+  - [`AbstractCoskewnessEstimator`](@ref)
   - [`HighOrderPrior`](@ref)
   - [`factory`](@ref)
   - [`port_opt_view`](@ref)
@@ -603,8 +603,8 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     x_src
     function HighOrderFactorPriorEstimator(pe::AbstractLowOrderPriorEstimator_Factor_AssetFactor,
-                                           kte::Option{<:CokurtosisEstimator},
-                                           ske::Option{<:CoskewnessEstimator},
+                                           kte::Option{<:AbstractCokurtosisEstimator},
+                                           ske::Option{<:AbstractCoskewnessEstimator},
                                            ex::FLoops.Transducers.Executor, rsd::Bool,
                                            cache::Option{<:AbstractPartialFitState},
                                            x_src::Option{<:AbstractReturnsSource})
@@ -622,10 +622,10 @@ This prior has no exact incremental recursion, and it takes the online step by a
 end
 function HighOrderFactorPriorEstimator(;
                                        pe::AbstractLowOrderPriorEstimator_Factor_AssetFactor = FactorPrior(),
-                                       kte::Option{<:CokurtosisEstimator} = Cokurtosis(;
-                                                                                       alg = FullMoment()),
-                                       ske::Option{<:CoskewnessEstimator} = Coskewness(;
-                                                                                       alg = FullMoment()),
+                                       kte::Option{<:AbstractCokurtosisEstimator} = Cokurtosis(;
+                                                                                               deviation = FullDeviation()),
+                                       ske::Option{<:AbstractCoskewnessEstimator} = Coskewness(;
+                                                                                               deviation = FullDeviation()),
                                        ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                                        rsd::Bool = true,
                                        cache::Option{<:AbstractPartialFitState} = nothing,
@@ -676,7 +676,7 @@ Compute the high order prior of the asset returns through a factor model.
 
 !!! warning
 
-    The method computes the co-moments from `F` as the caller gives it. So they describe the factor distribution **before** the views, for each Black-Litterman prior under this estimator. [`FactorBlackLittermanPrior`](@ref) and [`BayesianBlackLittermanPrior`](@ref) give a *posterior* factor block. Under them, the orders of the nested `fpr` do not agree. `fpr.mu` and `fpr.sigma` hold the views, and `fpr.kt`, `fpr.sk` and `fpr.V` do not. The invariant `fpr.pr === pr.fpr` still holds, because both routes get the same posterior low order block. The views stop at the second order.
+    The method computes the co-moments from `F` as the caller gives it. So they describe the factor distribution **before** the views, for each Black-Litterman prior under this estimator. [`FactorBlackLittermanPrior`](@ref) and [`BayesianBlackLittermanPrior`](@ref) give a *posterior* factor block. Under them, the orders of the nested `f_pr` do not agree. `f_pr.mu` and `f_pr.sigma` hold the views, and `f_pr.kt`, `f_pr.sk` and `f_pr.V` do not. The invariant `f_pr.pr === pr.f_pr` still holds, because both routes get the same posterior low order block. The views stop at the second order.
 
     The cause is that Black-Litterman has no update for the third and fourth moments. The method discards no value. [`BlackLittermanPrior`](@ref) behaves in the same way. Its low order factor block is also before the views, so all the orders of its prior result agree.
 
@@ -698,8 +698,8 @@ Where:
   - ``\\hat{\\mathbf{\\Sigma}}_4``: ``N^2 \\times N^2`` asset square cokurtosis matrix, `kt`.
   - ``\\hat{\\mathbf{M}}_3``: ``N \\times N^2`` asset coskewness matrix, `sk`.
   - ``\\mathbf{B}``: ``N \\times K`` factor loadings matrix, `pr.rr.M`.
-  - ``\\hat{\\mathbf{\\Sigma}}_{4,f}``: ``K^2 \\times K^2`` factor square cokurtosis matrix, `fpr.kt`.
-  - ``\\hat{\\mathbf{M}}_{3,f}``: ``K \\times K^2`` factor coskewness matrix, `fpr.sk`.
+  - ``\\hat{\\mathbf{\\Sigma}}_{4,f}``: ``K^2 \\times K^2`` factor square cokurtosis matrix, `f_pr.kt`.
+  - ``\\hat{\\mathbf{M}}_{3,f}``: ``K \\times K^2`` factor coskewness matrix, `f_pr.sk`.
   - ``\\hat{\\mathbf{\\Sigma}}_{4,\\varepsilon}``: Residual cokurtosis from [`cokurtosis_residuals`](@ref). It is present only when `rsd` is `true`.
   - ``\\hat{\\mathbf{M}}_{3,\\varepsilon}``: Residual coskewness from [`coskewness_residuals`](@ref). It is present only when `rsd` is `true`.
   - ``\\otimes``: Kronecker product.
@@ -710,7 +710,7 @@ Where:
 
  1. Orient `X` and `F` to `observations × variables` with [`dims_oriented`](@ref). Orient the keywords with [`dims_oriented_keywords`](@ref).
  2. Compute the low order block `pr` with `pe.pe`. When `pr` prices no asset, see [`prices_no_asset`](@ref), return a [`HighOrderPrior`](@ref) over `pr` with no co-moment, the `NaN` estimate of the low order block. A wrapped [`FactorPrior`](@ref) over a factor prior in its warm-up prices no asset. Otherwise, check that `pr` holds a regression result, and derive the Investable Mask from it with [`investable_mask`](@ref). Cut the whole prior result to the investable universe with [`port_opt_view`](@ref), and call the result `rpr`. `X` is an argument and not a block of the prior result, so cut it in the same way, and call it `Xr`. Take the reconstructed returns `posterior_X = rpr.X` and the loadings `M = rpr.rr.M`. When every asset is investable, the mask is `nothing`, the method cuts nothing, and the steps below run on `pr`. The cut comes **before** the lift, because the lift spreads a non-investable asset much further. One `NaN` row of loadings makes a full `NaN` band of `kron(M, M)`, and the projection spreads it over most of the cokurtosis. [`posdef!`](@ref) then refuses the matrix with a LAPACK error that does not name the asset.
- 3. Read the probabilities `w = pr.w` of the scenarios. Cut `F` to the rows `Fw` that `w` weighs, with [`scenario_rows`](@ref). The mean estimator of `pe.kte` or `pe.ske` can need more observations than `Fw` holds. Under `pe.rsd`, the mean estimator of the residuals of step 6 can need more than the rows of `Xr`. In both cases, return the `NaN` estimate with a warning that names the cause, see [`factor_comoment_rows_message`](@ref). Read the counts `T_sk` and `T_kt` of `factory(pe.ske, w)` and `factory(pe.kte, w)` over `Fw` with [`high_order_observation_count`](@ref). Compute the factor square cokurtosis `f_kt` with `factory(pe.kte, w)`, and the factor coskewness `f_sk` and its negative spectral form `f_V` with `factory(pe.ske, w)`, both on `Fw`. The factor co-moments get the keyword `strict` alone. The other keywords, such as `active_mask`, `estimation_mask`, `iv`, `ivpa` and `nx`, are keyed by asset. A factor co-moment whose mean estimator gives no finite value has no finite entry. When the factor co-moments price no factor, return the `NaN` estimate with a warning that names the cause, see [`comoment_no_asset_message`](@ref). When `f_kt` is not `nothing`, build `kM = kron(M, M)`, and project `posterior_kt = kM * f_kt * transpose(kM)`. Process `posterior_kt` with the estimator that [`cokurtosis_processor`](@ref)`(pe.kte)` gives, through [`sample_matrix_processing!`](@ref) at the count `T_kt`.
+ 3. Read the probabilities `w = pr.w` of the scenarios. Cut `F` to the rows `Fw` that `w` weighs, with [`scenario_rows`](@ref). The mean estimator of `pe.kte` or `pe.ske` can need more observations than `Fw` holds. Under `pe.rsd`, the mean estimator of the residuals of step 6 can need more than the rows of `Xr`. In both cases, return the `NaN` estimate with a warning that names the cause, see [`factor_comoment_rows_message`](@ref). Read the counts `T_sk` and `T_kt` of `factory(pe.ske, w)` and `factory(pe.kte, w)` over `Fw` with [`high_order_observation_count`](@ref). Compute the factor square cokurtosis `f_kt` with `factory(pe.kte, w)`, and the factor coskewness `f_sk` and its negative spectral form `f_V` with `factory(pe.ske, w)`, both on `Fw`. The factor co-moments get the keyword `strict` alone. The other keywords, such as `amsk`, `emsk`, `iv`, `ivpa` and `nx`, are keyed by asset. A factor co-moment whose mean estimator gives no finite value has no finite entry. When the factor co-moments price no factor, return the `NaN` estimate with a warning that names the cause, see [`comoment_no_asset_message`](@ref). When `f_kt` is not `nothing`, build `kM = kron(M, M)`, and project `posterior_kt = kM * f_kt * transpose(kM)`. Process `posterior_kt` with the estimator that [`cokurtosis_processor`](@ref)`(pe.kte)` gives, through [`sample_matrix_processing!`](@ref) at the count `T_kt`.
  4. When `f_sk` is not `nothing`, build `kM` if step 3 did not, and project `posterior_sk = M * f_sk * transpose(kM)`.
  5. Build the structure matrices with [`dup_elim_sum_matrices`](@ref) two times. Build `D2`, `L2` and `S2` at the **full** asset count, and `f_D2`, `f_L2` and `f_S2` at the factor count. The asset count is the full count, because step 12 expands the co-moments, and the constructor checks the matrices against `length(pr.mu)`. At both dimensions, the method selects the matrices by the rule of `prior(::HighOrderPriorEstimator, …)`.
  6. When `pe.rsd` is `true`, take the reconstruction error `err = Xr - posterior_X`. Under a Scenario Cap, `posterior_X` holds only the last rows. Then the method uses `F * transpose(M) .+ transpose(b)` over every row in place of `posterior_X`, as the residual block of `sigma` does.
@@ -720,8 +720,8 @@ Where:
 10. Under `pe.rsd`, add [`cokurtosis_residuals`](@ref)`(sigma, err, me, pe.ex)` to `posterior_kt`. `me` comes from [`cokurtosis_expected_returns`](@ref)`(pe.kte)`. Repair the sum with [`posdef!`](@ref), under the estimator that [`matrix_processing_posdef`](@ref) gives for the processor of step 3.
 11. When step 4 gave a `posterior_sk`, compute `posterior_V` from it with [`negative_spectral_coskewness`](@ref), at the count `T_sk`. `V` then describes the corrected coskewness, and not the projected coskewness.
 12. Expand `posterior_kt`, `posterior_sk` and `posterior_V` to the full asset universe with [`expand_moment`](@ref). The entries outside the investable block are `NaN`. The method expands `V` and does not compute it again, because `V` is a spectral value of the cut coskewness, and the full frame holds no cut returns. A `nothing` mask needs no branch of its own. For a `nothing` mask, [`expand_moment`](@ref) returns the block with no change, for each count of arguments.
-13. Build the nested factor prior result `fpr` over `pr.fpr`, from the factor moments of steps 3 to 5. When `f_kt` and `f_sk` are both `nothing`, `fpr` is `nothing`. Steps 2 and 12 do not change the factor block, because the mask is on the asset axis and these co-moments are on the factor axis.
-14. Build the asset [`HighOrderPrior`](@ref) with its keyword constructor, over the **full** `pr` and not the cut `rpr`, because every prior result covers the full asset universe. Both it and `fpr` state the counts `(T_sk, T_kt)` of step 3 in `eoc`.
+13. Build the nested factor prior result `f_pr` over `pr.f_pr`, from the factor moments of steps 3 to 5. When `f_kt` and `f_sk` are both `nothing`, `f_pr` is `nothing`. Steps 2 and 12 do not change the factor block, because the mask is on the asset axis and these co-moments are on the factor axis.
+14. Build the asset [`HighOrderPrior`](@ref) with its keyword constructor, over the **full** `pr` and not the cut `rpr`, because every prior result covers the full asset universe. Both it and `f_pr` state the counts `(T_sk, T_kt)` of step 3 in `eoc`.
 15. Warn with [`assert_matched_coverage`](@ref) when the co-moments hold fewer assets than the low order block.
 
 The order of steps 9 and 10 is necessary. [`cokurtosis_residuals`](@ref) reads the systematic covariance. So step 9 must remove the residual block that the lift of the wrapped estimator added, before step 10 adds the residual cokurtosis.
@@ -743,7 +743,7 @@ The order of steps 9 and 10 is necessary. [`cokurtosis_residuals`](@ref) reads t
 
 # Returns
 
-  - `pr::HighOrderPrior`: Result that holds the asset returns, the mean, the covariance, the coskewness, the square cokurtosis and the factor moments, on the **full** asset universe. An asset that the wrapped prior did not estimate holds `NaN` in `mu`, on the diagonal of `sigma`, and at each index of `kt`, `sk` and `V` that names it. [`HighOrderPriorEstimator`](@ref) makes the same prior result on the same panel with gaps, and [`port_opt_view`](@ref) cuts the `NaN` entries out of it. Its `fpr` is a nested [`HighOrderPrior`](@ref) over the factor block of the wrapped prior, so `fpr.pr === pr.fpr`. Both routes give one distribution for the factor co-moments and the low order factor moments. When the low order block prices no asset, `kt`, `sk`, `V` and `fpr` are `nothing`. A solve of [`optimise`](@ref) over the result then fails, and its fallback chain runs.
+  - `pr::HighOrderPrior`: Result that holds the asset returns, the mean, the covariance, the coskewness, the square cokurtosis and the factor moments, on the **full** asset universe. An asset that the wrapped prior did not estimate holds `NaN` in `mu`, on the diagonal of `sigma`, and at each index of `kt`, `sk` and `V` that names it. [`HighOrderPriorEstimator`](@ref) makes the same prior result on the same panel with gaps, and [`port_opt_view`](@ref) cuts the `NaN` entries out of it. Its `f_pr` is a nested [`HighOrderPrior`](@ref) over the factor block of the wrapped prior, so `f_pr.pr === pr.f_pr`. Both routes give one distribution for the factor co-moments and the low order factor moments. When the low order block prices no asset, `kt`, `sk`, `V` and `f_pr` are `nothing`. A solve of [`optimise`](@ref) over the result then fails, and its fallback chain runs.
 
 # Related
 
@@ -869,7 +869,7 @@ function prior(pe::HighOrderFactorPriorEstimator, X::MatNum, F::MatNum,
     end
     # The same all-or-none branching the asset block gets, at the factor dimension: the
     # nested prior result validates its own `kt`/`L2`/`S2` triple against
-    # `length(pr.fpr.mu)`.
+    # `length(pr.f_pr.mu)`.
     # The structure matrices are sized from the *full* asset count, not from the reduced
     # `posterior_X`: the co-moments are expanded before the prior result is assembled, so
     # the triple the constructor validates against `length(pr.mu)` has to describe that
@@ -963,20 +963,20 @@ function prior(pe::HighOrderFactorPriorEstimator, X::MatNum, F::MatNum,
         posterior_sk, posterior_V = expand_moment((posterior_sk, posterior_V), imsk)
     end
     # The nested block's `pr` is the wrapped prior's own factor block, which is what the
-    # `fpr.pr === pr.fpr` invariant asks for — the factor co-moments and the factor
+    # `f_pr.pr === pr.f_pr` invariant asks for — the factor co-moments and the factor
     # low-order moments describe one distribution, reachable by either route.
-    fpr = if isnothing(f_kt) && isnothing(f_sk)
+    f_pr = if isnothing(f_kt) && isnothing(f_sk)
         nothing
     else
-        HighOrderPrior(; pr = pr.fpr, kt = f_kt, D2 = f_D2, L2 = f_L2, S2 = f_S2, sk = f_sk,
-                       V = f_V,
+        HighOrderPrior(; pr = pr.f_pr, kt = f_kt, D2 = f_D2, L2 = f_L2, S2 = f_S2,
+                       sk = f_sk, V = f_V,
                        skmp = isnothing(f_sk) ? nothing : coskewness_processor(pe.ske),
                        eoc = eoc)
     end
     hop = HighOrderPrior(; pr = pr, kt = posterior_kt, D2 = D2, L2 = L2, S2 = S2,
                          sk = posterior_sk, V = posterior_V,
                          skmp = isnothing(f_sk) ? nothing : coskewness_processor(pe.ske),
-                         eoc = eoc, fpr = fpr)
+                         eoc = eoc, f_pr = f_pr)
     # The posterior co-moments run through this estimator's own `ske` and `kte`, so a policy
     # set on the low order alone narrows the Investable Mask here exactly as it does for a
     # plain high order prior. The fit is the one place that says so.

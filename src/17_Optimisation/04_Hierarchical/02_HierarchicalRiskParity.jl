@@ -19,7 +19,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Allocates weights by recursively bisecting the dendrogram's leaf order and splitting each part's weight in inverse proportion to the risk of its two halves.
 
-This is the Hierarchical Risk Parity algorithm. It orders the assets with the seriation `ser`, then splits that order until every part holds one asset. The default seriation clusters the assets and orders the leaves of the dendrogram, as [lopezdeprado2016](@cite) does. A [`SpectralSeriation`](@ref) orders them with no tree, and a [`FixedSeriationResult`](@ref) states the order. The split is stage 3 of [lopezdeprado2016](@cite), recursive bisection, which measures the risk of a half as a variance. Section 12.1.3 of [cajas2025](@cite) extends it to any risk measure, and so does this type. It solves no optimisation problem, so it accepts a risk measure that is not convex. The resolved weight bounds clamp the weights of the two halves at every split, and the weight finaliser of `opt` acts on the result. [`_optimise`](@ref) states the steps.
+This is the Hierarchical Risk Parity algorithm. It orders the assets with the seriation `ser`, then splits that order until every part holds one asset. The default seriation clusters the assets and orders the leaves of the dendrogram, as [lopezdeprado2016](@cite) does. A [`SpectralSeriation`](@ref) orders them with no tree, and a [`FixedSeriationResult`](@ref) states the order. The split is stage 3 of [lopezdeprado2016](@cite), recursive bisection, which measures the risk of a half as a variance. Section 12.1.3 of [cajas2025](@cite) extends it to any risk measure, and so does this type. It solves no optimisation problem, so it accepts a risk measure that is not convex. The resolved weight bounds clamp the weights of the two halves at every split, and the weight finaliser of `opt` acts on the result. [`optimise_once`](@ref) states the steps.
 
 # Mathematical definition
 
@@ -63,7 +63,7 @@ $(DocStringExtensions.FIELDS)
         opt::HierarchicalOptimiser = HierarchicalOptimiser(),
         ser::TD{<:SerE_SerR} = HierarchicalSeriation(),
         r::TD{<:OptRM_VecOptRM} = Variance(),
-        sca::TD_Option{<:Scalariser} = nothing,
+        sca::TD_Option{<:AbstractScalariser} = nothing,
         fb::TDO_Option{<:OptE_Opt} = nothing
     ) -> HierarchicalRiskParity
 
@@ -109,21 +109,21 @@ HierarchicalRiskParity
       │       pe ┼ EmpiricalPrior
       │          │           ce ┼ PortfolioOptimisersCovariance
       │          │              │   ce ┼ Covariance
-      │          │              │      │    me ┼ SimpleExpectedReturns
-      │          │              │      │       │   w ┴ nothing
-      │          │              │      │    ce ┼ GeneralCovariance
-      │          │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-      │          │              │      │       │    w ┴ nothing
-      │          │              │      │   alg ┼ FullMoment()
-      │          │              │      │     w ┴ nothing
+      │          │              │      │          me ┼ SimpleExpectedReturns
+      │          │              │      │             │   w ┴ nothing
+      │          │              │      │          ce ┼ GeneralCovariance
+      │          │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+      │          │              │      │             │    w ┴ nothing
+      │          │              │      │   deviation ┼ FullDeviation()
+      │          │              │      │           w ┴ nothing
       │          │              │   mp ┼ MatrixProcessing
-      │          │              │      │     pdm ┼ PositiveDefinite
-      │          │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-      │          │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-      │          │              │      │      dn ┼ nothing
-      │          │              │      │      dt ┼ nothing
-      │          │              │      │     alg ┼ nothing
-      │          │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+      │          │              │      │      pdm ┼ PositiveDefinite
+      │          │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+      │          │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+      │          │              │      │       dn ┼ nothing
+      │          │              │      │       dt ┼ nothing
+      │          │              │      │   custom ┼ nothing
+      │          │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
       │          │           me ┼ SimpleExpectedReturns
       │          │              │   w ┴ nothing
       │          │      horizon ┼ nothing
@@ -136,57 +136,57 @@ HierarchicalRiskParity
       │     fees ┼ nothing
       │     sets ┼ nothing
       │       wf ┼ IterativeWeightFinaliser
-      │          │   iter ┴ Int64: 100
+      │          │   max_iters ┴ Int64: 100
       │   strict ┴ Bool: false
   ser ┼ HierarchicalSeriation
       │   cle ┼ ClustersEstimator
       │       │      ce ┼ PortfolioOptimisersCovariance
       │       │         │   ce ┼ Covariance
-      │       │         │      │    me ┼ SimpleExpectedReturns
-      │       │         │      │       │   w ┴ nothing
-      │       │         │      │    ce ┼ GeneralCovariance
-      │       │         │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-      │       │         │      │       │    w ┴ nothing
-      │       │         │      │   alg ┼ FullMoment()
-      │       │         │      │     w ┴ nothing
+      │       │         │      │          me ┼ SimpleExpectedReturns
+      │       │         │      │             │   w ┴ nothing
+      │       │         │      │          ce ┼ GeneralCovariance
+      │       │         │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+      │       │         │      │             │    w ┴ nothing
+      │       │         │      │   deviation ┼ FullDeviation()
+      │       │         │      │           w ┴ nothing
       │       │         │   mp ┼ MatrixProcessing
-      │       │         │      │     pdm ┼ PositiveDefinite
-      │       │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-      │       │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-      │       │         │      │      dn ┼ nothing
-      │       │         │      │      dt ┼ nothing
-      │       │         │      │     alg ┼ nothing
-      │       │         │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+      │       │         │      │      pdm ┼ PositiveDefinite
+      │       │         │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+      │       │         │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+      │       │         │      │       dn ┼ nothing
+      │       │         │      │       dt ┼ nothing
+      │       │         │      │   custom ┼ nothing
+      │       │         │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
       │       │      de ┼ Distance
-      │       │         │   power ┼ nothing
-      │       │         │     alg ┴ CanonicalDistance()
+      │       │         │       power ┼ nothing
+      │       │         │   transform ┴ CanonicalDistance()
       │       │     alg ┼ HierarchicalClusteringAlgorithm
       │       │         │       linkage ┼ WardLinkage
       │       │         │               │   presquared ┴ Bool: false
       │       │         │   branchorder ┴ OptimalLeafOrder()
       │       │     onc ┼ OptimalNumberClusters
       │       │         │   max_k ┼ nothing
-      │       │         │     alg ┼ SecondOrderDifference
-      │       │         │         │      alg ┼ StandardisedValue
-      │       │         │         │          │   mv ┼ MeanValue
-      │       │         │         │          │      │   w ┴ nothing
-      │       │         │         │          │   sv ┼ StandardDeviationValue
-      │       │         │         │          │      │           w ┼ nothing
-      │       │         │         │          │      │   corrected ┴ Bool: true
-      │       │         │         │   centre ┴ Bool: false
+      │       │         │       k ┼ SecondOrderDifference
+      │       │         │         │   measure ┼ StandardisedValue
+      │       │         │         │           │   mv ┼ MeanValue
+      │       │         │         │           │      │   w ┴ nothing
+      │       │         │         │           │   sv ┼ StandardDeviationValue
+      │       │         │         │           │      │           w ┼ nothing
+      │       │         │         │           │      │   corrected ┴ Bool: true
+      │       │         │         │   central ┴ Bool: false
       │       │   x_src ┴ nothing
     r ┼ Variance
-      │    settings ┼ RiskMeasureSettings
-      │             │   scale ┼ Float64: 1.0
-      │             │      ub ┼ nothing
-      │             │     rke ┴ Bool: true
-      │       sigma ┼ nothing
-      │        chol ┼ nothing
-      │          rc ┼ nothing
-      │         alg ┼ SquaredSOCRiskExpression()
-      │    mtx_sqrt ┼ EigenFallbackSquareRoot()
-      │   ratio_alg ┼ SquareRootRatio()
-      │      corner ┴ nothing
+      │            settings ┼ RiskMeasureSettings
+      │                     │   scale ┼ Float64: 1.0
+      │                     │      ub ┼ nothing
+      │                     │     rke ┴ Bool: true
+      │               sigma ┼ nothing
+      │                chol ┼ nothing
+      │                  rc ┼ nothing
+      │         formulation ┼ SquaredSOCRiskExpression()
+      │            mtx_sqrt ┼ EigenFallbackSquareRoot()
+      │   ratio_formulation ┼ SquareRootRatio()
+      │              corner ┴ nothing
   sca ┼ nothing
    fb ┴ nothing
 ```
@@ -195,7 +195,7 @@ HierarchicalRiskParity
 
   - [`optimise`](@ref)
   - [`HierarchicalRiskParityResult`](@ref)
-  - [`ClusteringOptimisationEstimator`](@ref)
+  - [`AbstractClusteringOptimisationEstimator`](@ref)
   - [`HierarchicalOptimiser`](@ref)
   - [`HierarchicalEqualRiskContribution`](@ref)
   - [`SchurComplementHierarchicalRiskParity`](@ref)
@@ -209,7 +209,8 @@ HierarchicalRiskParity
   - $(ref_dict[:lopezdeprado2016]) Online supplementary materials, Stage 3 and Appendix A.2.
   - $(ref_dict[:cajas2025]) Section 12.1.3.
 """
-@propagatable @concrete struct HierarchicalRiskParity <: ClusteringOptimisationEstimator
+@propagatable @concrete struct HierarchicalRiskParity <:
+                               AbstractClusteringOptimisationEstimator
     """
     $(field_dict[:opt_hier])
     """
@@ -231,7 +232,8 @@ HierarchicalRiskParity
     """
     @fprop fb
     function HierarchicalRiskParity(opt::HierarchicalOptimiser, ser::TD{<:SerE_SerR},
-                                    r::TD{<:OptRM_VecOptRM}, sca::TD_Option{<:Scalariser},
+                                    r::TD{<:OptRM_VecOptRM},
+                                    sca::TD_Option{<:AbstractScalariser},
                                     fb::TDO_Option{<:OptE_Opt})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :HierarchicalRiskParity)
         if isa(r, AbstractVector)
@@ -250,7 +252,7 @@ end
 function HierarchicalRiskParity(; opt::HierarchicalOptimiser = HierarchicalOptimiser(),
                                 ser::TD{<:SerE_SerR} = HierarchicalSeriation(),
                                 r::TD{<:OptRM_VecOptRM} = Variance(),
-                                sca::TD_Option{<:Scalariser} = nothing,
+                                sca::TD_Option{<:AbstractScalariser} = nothing,
                                 fb::TDO_Option{<:OptE_Opt} = nothing)::HierarchicalRiskParity
     return HierarchicalRiskParity(opt, ser, r, sca, fb)
 end
@@ -567,11 +569,12 @@ Recursive bisection splits the leaf order of the dendrogram, so that order is an
   - [`HierarchicalRiskParity`](@ref)
   - [`UncertaintySetVariance`](@ref)
   - [`optimise`](@ref)
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
 """
-function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:OptimisationRiskMeasure},
-                   rd::Option{<:ReturnsResult} = nothing; rmsk::Option{BitVector} = nothing,
-                   kwargs...)
+function optimise_once(hrp::HierarchicalRiskParity{<:Any, <:Any,
+                                                   <:AbstractOptimisationRiskMeasure},
+                       rd::Option{<:ReturnsResult} = nothing;
+                       rmsk::Option{BitVector} = nothing, kwargs...)
     hrp = reset_time_dependent_estimator(hrp)
     pr = prior(hrp.opt.pe, rd)
     # Resolve the fee on the caller's universe before `investable_reduction` narrows `sets`.
@@ -615,11 +618,13 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:OptimisationRiskM
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rd, hrp.opt.strict)
     if ser isa DistanceReaderRefusalError || rwf isa DistanceReaderRefusalError
         err = ser isa DistanceReaderRefusalError ? ser : rwf
-        return _optimise(rebuild_struct(hrp0,
-                                        (; opt = rebuild_struct(hrp0.opt, (; pe = pr0)))),
-                         rd0;
-                         rmsk = distance_reader_refusal_mask(err, imsk, rd0,
-                                                             hrp0.opt.strict), kwargs...)
+        return optimise_once(rebuild_struct(hrp0,
+                                            (;
+                                             opt = rebuild_struct(hrp0.opt, (; pe = pr0)))),
+                             rd0;
+                             rmsk = distance_reader_refusal_mask(err, imsk, rd0,
+                                                                 hrp0.opt.strict),
+                             kwargs...)
     end
     assert_seriation_universe(ser, size(X, 2))
     r = resolve_ucs_measure(hrp.r, pr, hrp.opt.slv, rd)
@@ -641,11 +646,11 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:OptimisationRiskM
                                         ser = ser, r = r, sca = hrp.sca, fb = nothing)
 end
 """
-    hrp_scalarised_risk(sca::Option{<:Scalariser}, wu::MatNum, rkus::VecVecNum, lc::VecNum,
+    hrp_scalarised_risk(sca::Option{<:AbstractScalariser}, wu::MatNum, rkus::VecVecNum, lc::VecNum,
                         rc::VecNum, rs::VecOptRM, X::MatNum,
                         fees::Option{<:Fees}) -> Tuple
-    hrp_scalarised_risk(sca::Option{<:Scalariser}, wu::MatNum, rku::VecNum, lc::VecNum,
-                        rc::VecNum, r::OptimisationRiskMeasure, X::MatNum,
+    hrp_scalarised_risk(sca::Option{<:AbstractScalariser}, wu::MatNum, rku::VecNum, lc::VecNum,
+                        rc::VecNum, r::AbstractOptimisationRiskMeasure, X::MatNum,
                         fees::Option{<:Fees}) -> Tuple
 
 Combine several risk measures into the one left and one right risk that a bisection step needs.
@@ -703,16 +708,16 @@ The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`Minim
   - [`unitary_expected_risks`](@ref)
   - [`herc_intra_cluster_weights`](@ref)
 """
-function hrp_scalarised_risk(sca::Option{<:Scalariser}, wu::MatNum, rkus::VecVecNum,
+function hrp_scalarised_risk(sca::Option{<:AbstractScalariser}, wu::MatNum, rkus::VecVecNum,
                              lc::VecNum, rc::VecNum, rs::VecOptRM, X::MatNum,
                              fees::Option{<:Fees})
     return scalarise(sca, zip(rs, rkus); by = p -> p[1] + p[2]) do (r, rku)
         return hrp_scalarised_risk(sca, wu, rku, lc, rc, r, X, fees) .* r.settings.scale
     end
 end
-function hrp_scalarised_risk(::Option{<:Scalariser}, wu::MatNum, rku::VecNum, lc::VecNum,
-                             rc::VecNum, r::OptimisationRiskMeasure, X::MatNum,
-                             fees::Option{<:Fees})
+function hrp_scalarised_risk(::Option{<:AbstractScalariser}, wu::MatNum, rku::VecNum,
+                             lc::VecNum, rc::VecNum, r::AbstractOptimisationRiskMeasure,
+                             X::MatNum, fees::Option{<:Fees})
     fill!(wu, zero(eltype(wu)))
     lrk = view(rku, lc)
     rrk = view(rku, rc)
@@ -722,7 +727,7 @@ function hrp_scalarised_risk(::Option{<:Scalariser}, wu::MatNum, rku::VecNum, lc
            expected_risk(r, view(wu, :, 2), X, fees), one(eltype(X))
 end
 """
-    hrp_weights(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
+    hrp_weights(sca::Option{<:AbstractScalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
                 wb::WeightBounds, order::VecInt, X::MatNum, fees::Option{<:Fees},
                 wl::Option{<:WeightLevels} = nothing) -> VecNum
 
@@ -755,9 +760,9 @@ Runs the recursive bisection of Hierarchical Risk Parity, for one risk measure o
   - [`HierarchicalRiskParity`](@ref)
   - [`hrp_levels`](@ref)
 """
-function hrp_weights(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
-                     wb::WeightBounds, order::VecInt, X::MatNum, fees::Option{<:Fees},
-                     wl::Option{<:WeightLevels} = nothing)
+function hrp_weights(sca::Option{<:AbstractScalariser}, r::OptRM_VecOptRM,
+                     rku::AbstractVector, wb::WeightBounds, order::VecInt, X::MatNum,
+                     fees::Option{<:Fees}, wl::Option{<:WeightLevels} = nothing)
     N = size(X, 2)
     wu = Matrix{eltype(X)}(undef, N, 2)
     w = ones(eltype(X), N)
@@ -778,7 +783,7 @@ function hrp_weights(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::Abstract
     return w / s
 end
 """
-    hrp_levels(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
+    hrp_levels(sca::Option{<:AbstractScalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
                wb::WeightBounds, order::VecInt, X::MatNum, fees::Option{<:Fees})
         -> WeightLevels
 
@@ -799,8 +804,9 @@ A second run of [`hrp_weights`](@ref) fills them. A head calls it through [`zero
   - [`split_part_levels!`](@ref)
   - [`HierarchicalRiskParity`](@ref)
 """
-function hrp_levels(sca::Option{<:Scalariser}, r::OptRM_VecOptRM, rku::AbstractVector,
-                    wb::WeightBounds, order::VecInt, X::MatNum, fees::Option{<:Fees})
+function hrp_levels(sca::Option{<:AbstractScalariser}, r::OptRM_VecOptRM,
+                    rku::AbstractVector, wb::WeightBounds, order::VecInt, X::MatNum,
+                    fees::Option{<:Fees})
     wl = WeightLevels(ones(eltype(X), size(X, 2)), zeros(Int, size(X, 2)))
     hrp_weights(sca, r, rku, wb, order, X, fees, wl)
     return wl
@@ -830,11 +836,11 @@ Run the Hierarchical Risk Parity optimisation for a vector of risk measures, sca
   - [`HierarchicalRiskParity`](@ref)
   - [`hrp_scalarised_risk`](@ref)
   - [`optimise`](@ref)
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
 """
-function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
-                   rd::Option{<:ReturnsResult} = nothing; rmsk::Option{BitVector} = nothing,
-                   kwargs...)
+function optimise_once(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
+                       rd::Option{<:ReturnsResult} = nothing;
+                       rmsk::Option{BitVector} = nothing, kwargs...)
     hrp = reset_time_dependent_estimator(hrp)
     pr = prior(hrp.opt.pe, rd)
     # Resolve the fee on the caller's universe before `investable_reduction` narrows `sets`.
@@ -878,11 +884,13 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rd, hrp.opt.strict)
     if ser isa DistanceReaderRefusalError || rwf isa DistanceReaderRefusalError
         err = ser isa DistanceReaderRefusalError ? ser : rwf
-        return _optimise(rebuild_struct(hrp0,
-                                        (; opt = rebuild_struct(hrp0.opt, (; pe = pr0)))),
-                         rd0;
-                         rmsk = distance_reader_refusal_mask(err, imsk, rd0,
-                                                             hrp0.opt.strict), kwargs...)
+        return optimise_once(rebuild_struct(hrp0,
+                                            (;
+                                             opt = rebuild_struct(hrp0.opt, (; pe = pr0)))),
+                             rd0;
+                             rmsk = distance_reader_refusal_mask(err, imsk, rd0,
+                                                                 hrp0.opt.strict),
+                             kwargs...)
     end
     assert_seriation_universe(ser, size(X, 2))
     r = resolve_ucs_measure(hrp.r, pr, hrp.opt.slv, rd)

@@ -9,10 +9,10 @@ Every concrete risk measure is a functor, a callable struct that computes its ri
 
 # Related
 
-  - [`NonOptimisationRiskMeasure`](@ref)
-  - [`OptimisationRiskMeasure`](@ref)
-  - [`RiskMeasure`](@ref)
-  - [`HierarchicalRiskMeasure`](@ref)
+  - [`AbstractNonOptimisationRiskMeasure`](@ref)
+  - [`AbstractOptimisationRiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
 """
 abstract type AbstractBaseRiskMeasure <: AbstractEstimator end
 """
@@ -83,7 +83,7 @@ A vector is scalarised into **one** number by the `sca` keyword, which defaults 
   - [`VecBaseRM`](@ref)
   - [`JRE_VecJRE`](@ref)
   - [`expected_risk`](@ref)
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
 """
 const BaseRM_VecBaseRM = Union{AbstractBaseRiskMeasure, VecBaseRM}
 """
@@ -142,7 +142,7 @@ Each concrete [`AbstractBaseRiskMeasure`](@ref) declares its kind via [`risk_inp
   - [`risk_input_kind`](@ref)
   - [`expected_risk`](@ref)
 """
-abstract type RiskInputKind end
+abstract type AbstractRiskInputKind end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -150,11 +150,11 @@ Input kind for risk measures whose expected risk is computed on net returns (ret
 
 # Related
 
-  - [`RiskInputKind`](@ref)
+  - [`AbstractRiskInputKind`](@ref)
   - [`risk_input_kind`](@ref)
   - [`calc_net_returns`](@ref)
 """
-struct NetReturnsInput <: RiskInputKind end
+struct NetReturnsInput <: AbstractRiskInputKind end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -162,10 +162,10 @@ Input kind for risk measures whose expected risk depends on weights, the returns
 
 # Related
 
-  - [`RiskInputKind`](@ref)
+  - [`AbstractRiskInputKind`](@ref)
   - [`risk_input_kind`](@ref)
 """
-struct WeightsReturnsFeesInput <: RiskInputKind end
+struct WeightsReturnsFeesInput <: AbstractRiskInputKind end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -173,14 +173,14 @@ Input kind for risk measures whose expected risk depends only on portfolio weigh
 
 # Related
 
-  - [`RiskInputKind`](@ref)
+  - [`AbstractRiskInputKind`](@ref)
   - [`risk_input_kind`](@ref)
 """
-struct WeightsInput <: RiskInputKind end
+struct WeightsInput <: AbstractRiskInputKind end
 """
-    risk_input_kind(r::AbstractBaseRiskMeasure) -> RiskInputKind
+    risk_input_kind(r::AbstractBaseRiskMeasure) -> AbstractRiskInputKind
 
-Return the [`RiskInputKind`](@ref) of risk measure `r`, declaring what its functor consumes when [`expected_risk`](@ref) evaluates it.
+Return the [`AbstractRiskInputKind`](@ref) of risk measure `r`, declaring what its functor consumes when [`expected_risk`](@ref) evaluates it.
 
 There is no default. Every concrete [`AbstractBaseRiskMeasure`](@ref) declares its kind beside its type definition, as one of [`NetReturnsInput`](@ref), [`WeightsReturnsFeesInput`](@ref) or [`WeightsInput`](@ref). The composite measures that their own `expected_risk` methods route are the exception. An undeclared measure throws, so it never reaches the wrong input shape.
 
@@ -190,11 +190,11 @@ There is no default. Every concrete [`AbstractBaseRiskMeasure`](@ref) declares i
 
 # Returns
 
-  - `RiskInputKind`: the declared input kind.
+  - `AbstractRiskInputKind`: the declared input kind.
 
 # Related
 
-  - [`RiskInputKind`](@ref)
+  - [`AbstractRiskInputKind`](@ref)
   - [`expected_risk`](@ref)
 """
 function risk_input_kind(r::AbstractBaseRiskMeasure)
@@ -239,12 +239,12 @@ Resolve the observation weights of a risk measure against its data, and check th
 
 The rows of `X`, or the entries of a return series `X`, are the observations. A risk measure reads one weight for each of them, and a weighted quantile reads the weights through the sort permutation of the returns. A weight vector with the wrong length therefore gives a wrong value in silence, or an error that does not name the weights. This function names them.
 
-A risk measure divides by the sum of its observation weights, so it has no value over a window where no weight is above zero. Such weights are a value of the window. A view that cuts fixed weights to the observations that it keeps can give them, see [`obs_weights_view`](@ref). A [`DynamicAbstractWeights`](@ref) that resolves to zeros gives them too. The constructor of the measure therefore accepts them, and this function raises a [`SingularFitError`](@ref). A solve of [`optimise`](@ref) catches it and runs its fallback chain, see [`covered_solve`](@ref).
+A risk measure divides by the sum of its observation weights, so it has no value over a window where no weight is above zero. Such weights are a value of the window. A view that cuts fixed weights to the observations that it keeps can give them, see [`obs_weights_view`](@ref). An [`AbstractDynamicWeights`](@ref) that resolves to zeros gives them too. The constructor of the measure therefore accepts them, and this function raises a [`SingularFitError`](@ref). A solve of [`optimise`](@ref) catches it and runs its fallback chain, see [`covered_solve`](@ref).
 
 # Algorithm
 
  1. Resolve `w` with [`get_observation_weights`](@ref). `nothing` stays `nothing`.
- 2. Validate the values of the resolved weights with [`assert_nonempty_nonneg_finite_val`](@ref). A `StatsBase.AbstractWeights` was validated by the constructor of its measure, but a [`DynamicAbstractWeights`](@ref) and the weights of a prior result were not.
+ 2. Validate the values of the resolved weights with [`assert_nonempty_nonneg_finite_val`](@ref). A `StatsBase.AbstractWeights` was validated by the constructor of its measure, but an [`AbstractDynamicWeights`](@ref) and the weights of a prior result were not.
  3. Check that the length of the weights equals `size(X, 1)`.
  4. Return the weights through [`fit_observation_weights`](@ref), which checks that an entry is above zero. A weighted fit of a moment reads the same rule.
 
@@ -408,7 +408,7 @@ function positive_weight_rows(w::VecNum, ::Integer)
 end
 """
     supports_precomputed_returns(r::AbstractBaseRiskMeasure,
-                                 rk::RiskInputKind = risk_input_kind(r)) -> Bool
+                                 rk::AbstractRiskInputKind = risk_input_kind(r)) -> Bool
 
 Return whether risk measure `r` has a *precomputed-returns* form, that is, whether the
 functor `r(x::VecNum)` can evaluate its expected risk on a net-return series `x` alone.
@@ -453,7 +453,7 @@ makes the omission fail in CI.
 
   - [`expected_risk_from_returns`](@ref)
   - [`risk_input_kind`](@ref)
-  - [`RiskInputKind`](@ref)
+  - [`AbstractRiskInputKind`](@ref)
   - [`WeightsReturnsFeesInput`](@ref)
   - [`weight_independent_target`](@ref)
 """
@@ -559,63 +559,63 @@ These risk measures serve analysis, reports and diagnostics. No optimiser takes 
 # Related
 
   - [`AbstractBaseRiskMeasure`](@ref)
-  - [`OptimisationRiskMeasure`](@ref)
-  - [`RiskMeasure`](@ref)
-  - [`HierarchicalRiskMeasure`](@ref)
+  - [`AbstractOptimisationRiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
 """
-abstract type NonOptimisationRiskMeasure <: AbstractBaseRiskMeasure end
+abstract type AbstractNonOptimisationRiskMeasure <: AbstractBaseRiskMeasure end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for risk measures that are intended for use in portfolio optimisation routines.
 
-Every concrete risk measure that an optimiser takes as an objective or as a constraint subtypes `OptimisationRiskMeasure`, through [`RiskMeasure`](@ref) or [`HierarchicalRiskMeasure`](@ref).
+Every concrete risk measure that an optimiser takes as an objective or as a constraint subtypes `AbstractOptimisationRiskMeasure`, through [`AbstractRiskMeasure`](@ref) or [`AbstractHierarchicalRiskMeasure`](@ref).
 
 # Related
 
-  - [`RiskMeasure`](@ref)
-  - [`HierarchicalRiskMeasure`](@ref)
-  - [`NonOptimisationRiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
+  - [`AbstractNonOptimisationRiskMeasure`](@ref)
   - [`AbstractBaseRiskMeasure`](@ref)
 """
-abstract type OptimisationRiskMeasure <: AbstractBaseRiskMeasure end
+abstract type AbstractOptimisationRiskMeasure <: AbstractBaseRiskMeasure end
 """
-    const VecOptRM = AbstractVector{<:OptimisationRiskMeasure}
+    const VecOptRM = AbstractVector{<:AbstractOptimisationRiskMeasure}
 
-Alias for an abstract vector of [`OptimisationRiskMeasure`](@ref) elements.
+Alias for an abstract vector of [`AbstractOptimisationRiskMeasure`](@ref) elements.
 
 # Related
 
-  - [`OptimisationRiskMeasure`](@ref)
+  - [`AbstractOptimisationRiskMeasure`](@ref)
   - [`OptRM_VecOptRM`](@ref)
   - [`VecRM`](@ref)
 """
-const VecOptRM = AbstractVector{<:OptimisationRiskMeasure}
+const VecOptRM = AbstractVector{<:AbstractOptimisationRiskMeasure}
 """
-    const OptRM_VecOptRM = Union{OptimisationRiskMeasure, VecOptRM}
+    const OptRM_VecOptRM = Union{AbstractOptimisationRiskMeasure, VecOptRM}
 
-Union type accepting a single [`OptimisationRiskMeasure`](@ref) or a vector of them.
+Union type accepting a single [`AbstractOptimisationRiskMeasure`](@ref) or a vector of them.
 
 # Related
 
-  - [`OptimisationRiskMeasure`](@ref)
+  - [`AbstractOptimisationRiskMeasure`](@ref)
   - [`VecOptRM`](@ref)
 """
-const OptRM_VecOptRM = Union{OptimisationRiskMeasure, VecOptRM}
+const OptRM_VecOptRM = Union{AbstractOptimisationRiskMeasure, VecOptRM}
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for standard risk measures used in portfolio optimisation.
 
-Subtype `RiskMeasure` for a concrete risk measure that a `JuMP` optimiser builds into its model, as an objective or as a constraint. A clustering optimiser accepts it too.
+Subtype `AbstractRiskMeasure` for a concrete risk measure that a `JuMP` optimiser builds into its model, as an objective or as a constraint. A clustering optimiser accepts it too.
 
 # Interfaces
 
-To implement a new risk measure, subtype `RiskMeasure` with a `settings::RiskMeasureSettings` field, and implement the methods below. `set_risk_expression!` reads the `scale` and the `rke` of the field, `set_risk_upper_bound!` reads its `ub`, and [`expected_risk`](@ref) reads its `scale` when several measures combine.
+To implement a new risk measure, subtype `AbstractRiskMeasure` with a `settings::RiskMeasureSettings` field, and implement the methods below. `set_risk_expression!` reads the `scale` and the `rke` of the field, `set_risk_upper_bound!` reads its `ub`, and [`expected_risk`](@ref) reads its `scale` when several measures combine.
 
 ## `risk_input_kind`
 
-  - `risk_input_kind(r::MyRiskMeasure) -> RiskInputKind`: Declare which of the three functor shapes the measure exposes. There is no default: an undeclared measure throws rather than routing to the wrong input shape.
+  - `risk_input_kind(r::MyRiskMeasure) -> AbstractRiskInputKind`: Declare which of the three functor shapes the measure exposes. There is no default: an undeclared measure throws rather than routing to the wrong input shape.
 
 ### Arguments
 
@@ -623,7 +623,7 @@ To implement a new risk measure, subtype `RiskMeasure` with a `settings::RiskMea
 
 ### Returns
 
-  - `kind::RiskInputKind`: One of `NetReturnsInput()`, `WeightsReturnsFeesInput()` or `WeightsInput()`.
+  - `kind::AbstractRiskInputKind`: One of `NetReturnsInput()`, `WeightsReturnsFeesInput()` or `WeightsInput()`.
 
 ## The functor
 
@@ -651,22 +651,22 @@ Each has a fallback on [`AbstractBaseRiskMeasure`](@ref):
 
   - `needs_previous_weights(r::MyRiskMeasure) -> Bool`: `true` for a measure that reads the previous weights; the fallback answers `false`.
   - `bigger_is_better(r::MyRiskMeasure) -> Bool`: `true` for a measure a caller maximises; the fallback answers `false`.
-  - `supports_gain_tail(r::MyRiskMeasure) -> Bool`: `true` for a measure that can be the gain tail of a range. Its method of `set_risk_constraints!` then takes a keyword `loss::Bool = true`, and reads the negated portfolio when it is `false`. The fallback on `RiskMeasure` answers `false`.
+  - `supports_gain_tail(r::MyRiskMeasure) -> Bool`: `true` for a measure that can be the gain tail of a range. Its method of `set_risk_constraints!` then takes a keyword `loss::Bool = true`, and reads the negated portfolio when it is `false`. The fallback on `AbstractRiskMeasure` answers `false`.
   - [`factory`](@ref): rebuild the measure against a prior result before it is evaluated, for a measure whose slots are filled from the prior.
 
-A Range variant subtypes [`RangeRiskMeasure`](@ref), whose `# Interfaces` section states two more methods.
+A Range variant subtypes [`AbstractRangeRiskMeasure`](@ref), whose `# Interfaces` section states two more methods.
 
 # Related
 
-  - [`OptimisationRiskMeasure`](@ref)
-  - [`HierarchicalRiskMeasure`](@ref)
-  - [`RangeRiskMeasure`](@ref)
+  - [`AbstractOptimisationRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
+  - [`AbstractRangeRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`risk_input_kind`](@ref)
   - [`expected_risk`](@ref)
   - [`set_risk_constraints!`](@ref)
 """
-abstract type RiskMeasure <: OptimisationRiskMeasure end
+abstract type AbstractRiskMeasure <: AbstractOptimisationRiskMeasure end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -676,22 +676,22 @@ A range penalises the spread between the two tails of the net portfolio returns.
 
 # Interfaces
 
-A range is a [`RiskMeasure`](@ref), so it implements the methods of that `# Interfaces` section. Its `set_risk_constraints!` comes from one of two forms.
+A range is an [`AbstractRiskMeasure`](@ref), so it implements the methods of that `# Interfaces` section. Its `set_risk_constraints!` comes from one of two forms.
 
 ## A formulation that decomposes
 
-Implement the two methods below. The method of [`set_risk_constraints!`](@ref) for a `RangeRiskMeasure` then builds the range: it builds `loss` with `loss = true` and `gain` with `loss = false`, and it registers their sum once. When the range is itself the gain tail of a range, the two sides exchange: it builds `loss` with `loss = false` and `gain` with `loss = true`.
+Implement the two methods below. The method of [`set_risk_constraints!`](@ref) for an `AbstractRangeRiskMeasure` then builds the range: it builds `loss` with `loss = true` and `gain` with `loss = false`, and it registers their sum once. When the range is itself the gain tail of a range, the two sides exchange: it builds `loss` with `loss = false` and `gain` with `loss = true`.
 
   - `range_tails(r::MyRange) -> RangeTails`: The two measures of the range, the **Range Tails**. Each tail carries `rke = false`, and [`supports_gain_tail`](@ref) is `true` for the gain tail.
   - `range_risk_key(r::MyRange) -> Symbol`: The Model State key of the sum, by the convention `<base>_range_risk_`.
 
 ## A formulation that fuses
 
-Implement a method of [`set_risk_constraints!`](@ref) for the formulation, and declare no `range_tails`. Its method is more specific than the method for a `RangeRiskMeasure`. `range_tails` then throws an `ArgumentError` that names the type. A formulation that can be the gain tail of a range declares [`supports_gain_tail`](@ref) too. When its [`risk_input_kind`](@ref) is [`WeightsReturnsFeesInput`](@ref), it also declares a method of [`gain_tail_risk`](@ref), which gives its value on the negated portfolio. A fee keeps its sign when the weights change sign, so the library has no generic value of such a range as a gain tail. A [`Frontier`](@ref) on the gain tail reads that value at its corners.
+Implement a method of [`set_risk_constraints!`](@ref) for the formulation, and declare no `range_tails`. Its method is more specific than the method for an `AbstractRangeRiskMeasure`. `range_tails` then throws an `ArgumentError` that names the type. A formulation that can be the gain tail of a range declares [`supports_gain_tail`](@ref) too. When its [`risk_input_kind`](@ref) is [`WeightsReturnsFeesInput`](@ref), it also declares a method of [`gain_tail_risk`](@ref), which gives its value on the negated portfolio. A fee keeps its sign when the weights change sign, so the library has no generic value of such a range as a gain tail. A [`Frontier`](@ref) on the gain tail reads that value at its corners.
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`range_tails`](@ref)
   - [`RangeTails`](@ref)
   - [`supports_gain_tail`](@ref)
@@ -699,15 +699,15 @@ Implement a method of [`set_risk_constraints!`](@ref) for the formulation, and d
   - [`range_risk_key`](@ref)
   - [`set_risk_constraints!`](@ref)
 """
-abstract type RangeRiskMeasure <: RiskMeasure end
+abstract type AbstractRangeRiskMeasure <: AbstractRiskMeasure end
 """
-    range_tails(r::RangeRiskMeasure) -> RangeTails
+    range_tails(r::AbstractRangeRiskMeasure) -> RangeTails
 
 Decompose a range risk measure into the two point measures it is the sum of.
 
 A range measure is its base measure applied twice: once to the losses at level `alpha`, and once to the gains at the second level the range carries (`beta`, `owa_hi`, …). The two point measures are the whole content of that statement, so a range declares them here once and both of its consumers read them from this one place:
 
-  - The method of [`set_risk_constraints!`](@ref) for a [`RangeRiskMeasure`](@ref) builds `loss` with `loss = true` and `gain` with `loss = false`, then sums the two expressions. When the range is itself a gain tail, it exchanges the two sides.
+  - The method of [`set_risk_constraints!`](@ref) for an [`AbstractRangeRiskMeasure`](@ref) builds `loss` with `loss = true` and `gain` with `loss = false`, then sums the two expressions. When the range is itself a gain tail, it exchanges the two sides.
   - The measure's own `r(x::VecNum)` functor is the value-level twin of the same sum, `loss(x) + gain(-x)`.
 
 The tails carry `RiskMeasureSettings(; rke = false)`: an upper bound and a risk-expression contribution belong to the range as a whole, which registers them once from the composite expression. The objective still reads the expression of each tail, so the builder gives the tails its own settings in the keyword `term`. A range that *fuses* its two tails into a shared formulation rather than duplicating one ([`Range`](@ref), [`ValueatRiskRange`](@ref) under [`DistributionValueatRisk`](@ref), and [`OrderedWeightsArrayRange`](@ref) under [`ExactOrderedWeightsArray`](@ref) or [`SortingNetworkOrderedWeightsArray`](@ref)) declares no tails, because there are no two sub-models to build.
@@ -728,13 +728,13 @@ There is no default. A range that fuses throws rather than returning a decomposi
 
 # Related
 
-  - [`RangeRiskMeasure`](@ref)
+  - [`AbstractRangeRiskMeasure`](@ref)
   - [`RangeTails`](@ref)
   - [`range_risk_key`](@ref)
   - [`GenericValueatRiskRange`](@ref)
   - [`RiskMeasureSettings`](@ref)
 """
-function range_tails(r::RangeRiskMeasure)
+function range_tails(r::AbstractRangeRiskMeasure)
     return throw(ArgumentError("`range_tails` is not defined for `$(typeof(r))`. Only a range risk measure that is the sum of two point measures decomposes; a measure that fuses its two tails into one formulation declares none. To use such a range as the gain tail of a range, declare `PortfolioOptimisers.supports_gain_tail(::$(nameof(typeof(r)))) = true`. A range that reads the weights, the returns and the fees also declares a method `PortfolioOptimisers.gain_tail_risk(r::$(nameof(typeof(r))), w, X, fees, ::PortfolioOptimisers.WeightsReturnsFeesInput)` that gives its value on the negated portfolio."))
 end
 """
@@ -750,14 +750,14 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    RangeTails(loss::RiskMeasure, gain::RiskMeasure) -> RangeTails
-    RangeTails(; loss::RiskMeasure, gain::RiskMeasure) -> RangeTails
+    RangeTails(loss::AbstractRiskMeasure, gain::AbstractRiskMeasure) -> RangeTails
+    RangeTails(; loss::AbstractRiskMeasure, gain::AbstractRiskMeasure) -> RangeTails
 
 # Validation
 
   - `loss.settings.rke` and `gain.settings.rke` are `false`. Otherwise an `ArgumentError` is raised.
   - `supports_gain_tail(gain)`. Otherwise an `ArgumentError` is raised.
-  - The keyword constructor refuses a tail that is not a [`RiskMeasure`](@ref) with a `TypeError`. The positional constructor checks only a pair of `RiskMeasure`s: the generic positional method that `@concrete` adds takes any other pair with no check.
+  - The keyword constructor refuses a tail that is not an [`AbstractRiskMeasure`](@ref) with a `TypeError`. The positional constructor checks only a pair of `AbstractRiskMeasure`s: the generic positional method that `@concrete` adds takes any other pair with no check.
 
 # Examples
 
@@ -786,7 +786,7 @@ Stacktrace:
 
   - [`range_tails`](@ref)
   - [`supports_gain_tail`](@ref)
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`GenericValueatRiskRange`](@ref)
 """
@@ -799,7 +799,7 @@ Stacktrace:
     The point measure of the gains, read on the negated returns at the second level of the range.
     """
     gain
-    function RangeTails(loss::RiskMeasure, gain::RiskMeasure)
+    function RangeTails(loss::AbstractRiskMeasure, gain::AbstractRiskMeasure)
         @argcheck(!loss.settings.rke && !gain.settings.rke,
                   ArgumentError("Each tail of a range carries `rke = false`, because the range registers its risk expression once. Got\nloss.settings.rke => $(loss.settings.rke)\ngain.settings.rke => $(gain.settings.rke)"))
         @argcheck(supports_gain_tail(gain),
@@ -807,46 +807,46 @@ Stacktrace:
         return new{typeof(loss), typeof(gain)}(loss, gain)
     end
 end
-function RangeTails(; loss::RiskMeasure, gain::RiskMeasure)::RangeTails
+function RangeTails(; loss::AbstractRiskMeasure, gain::AbstractRiskMeasure)::RangeTails
     return RangeTails(loss, gain)
 end
 """
-    const VecRM = AbstractVector{<:RiskMeasure}
+    const VecRM = AbstractVector{<:AbstractRiskMeasure}
 
-Alias for an abstract vector of [`RiskMeasure`](@ref) elements.
+Alias for an abstract vector of [`AbstractRiskMeasure`](@ref) elements.
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RM_VecRM`](@ref)
   - [`VecOptRM`](@ref)
 """
-const VecRM = AbstractVector{<:RiskMeasure}
+const VecRM = AbstractVector{<:AbstractRiskMeasure}
 """
-    const RM_VecRM = Union{RiskMeasure, VecRM}
+    const RM_VecRM = Union{AbstractRiskMeasure, VecRM}
 
-Union type accepting a single [`RiskMeasure`](@ref) or a vector of them.
+Union type accepting a single [`AbstractRiskMeasure`](@ref) or a vector of them.
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`VecRM`](@ref)
 """
-const RM_VecRM = Union{RiskMeasure, VecRM}
+const RM_VecRM = Union{AbstractRiskMeasure, VecRM}
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for hierarchical risk measures used in portfolio optimisation.
 
-Subtype `HierarchicalRiskMeasure` to implement risk measures that operate on hierarchical or clustered portfolio structures. These measures are designed for use as objectives or constraints in optimisation problems that leverage asset clustering, hierarchical risk parity, or similar techniques.
+Subtype `AbstractHierarchicalRiskMeasure` to implement risk measures that operate on hierarchical or clustered portfolio structures. These measures are designed for use as objectives or constraints in optimisation problems that leverage asset clustering, hierarchical risk parity, or similar techniques.
 
 # Interfaces
 
-A hierarchical measure is only ever evaluated at the value level, through [`expected_risk`](@ref), so it builds no `JuMP` model and needs no model builder. To implement a new one, subtype `HierarchicalRiskMeasure` with a `settings::HierarchicalRiskMeasureSettings` field, and implement the methods below. [`expected_risk`](@ref) reads the `scale` of the field when several measures combine.
+A hierarchical measure is only ever evaluated at the value level, through [`expected_risk`](@ref), so it builds no `JuMP` model and needs no model builder. To implement a new one, subtype `AbstractHierarchicalRiskMeasure` with a `settings::HierarchicalRiskMeasureSettings` field, and implement the methods below. [`expected_risk`](@ref) reads the `scale` of the field when several measures combine.
 
 ## `risk_input_kind`
 
-  - `risk_input_kind(r::MyRiskMeasure) -> RiskInputKind`: Declare which of the three functor shapes the measure exposes. There is no default: an undeclared measure throws rather than routing to the wrong input shape.
+  - `risk_input_kind(r::MyRiskMeasure) -> AbstractRiskInputKind`: Declare which of the three functor shapes the measure exposes. There is no default: an undeclared measure throws rather than routing to the wrong input shape.
 
 ### Arguments
 
@@ -854,7 +854,7 @@ A hierarchical measure is only ever evaluated at the value level, through [`expe
 
 ### Returns
 
-  - `kind::RiskInputKind`: One of `NetReturnsInput()`, `WeightsReturnsFeesInput()` or `WeightsInput()`.
+  - `kind::AbstractRiskInputKind`: One of `NetReturnsInput()`, `WeightsReturnsFeesInput()` or `WeightsInput()`.
 
 ## The functor
 
@@ -878,13 +878,13 @@ Each has a fallback on [`AbstractBaseRiskMeasure`](@ref):
 
 # Related
 
-  - [`OptimisationRiskMeasure`](@ref)
-  - [`RiskMeasure`](@ref)
+  - [`AbstractOptimisationRiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
   - [`risk_input_kind`](@ref)
   - [`expected_risk`](@ref)
 """
-abstract type HierarchicalRiskMeasure <: OptimisationRiskMeasure end
+abstract type AbstractHierarchicalRiskMeasure <: AbstractOptimisationRiskMeasure end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -907,7 +907,7 @@ To implement a new concrete settings type, subtype `AbstractRiskMeasureSettings`
 
 # Related
 
-  - [`JuMPRiskMeasureSettings`](@ref)
+  - [`AbstractJuMPRiskMeasureSettings`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
 """
@@ -917,7 +917,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for risk measure settings used in JuMP-based optimisation routines.
 
-Every concrete settings type that a `JuMP` optimisation reads subtypes `JuMPRiskMeasureSettings`. [`RiskMeasureSettings`](@ref) and [`MaximisationRiskMeasureSettings`](@ref) are the two that the library defines.
+Every concrete settings type that a `JuMP` optimisation reads subtypes `AbstractJuMPRiskMeasureSettings`. [`RiskMeasureSettings`](@ref) and [`MaximisationRiskMeasureSettings`](@ref) are the two that the library defines.
 
 # Related
 
@@ -925,7 +925,7 @@ Every concrete settings type that a `JuMP` optimisation reads subtypes `JuMPRisk
   - [`RiskMeasureSettings`](@ref)
   - [`MaximisationRiskMeasureSettings`](@ref)
 """
-abstract type JuMPRiskMeasureSettings <: AbstractRiskMeasureSettings end
+abstract type AbstractJuMPRiskMeasureSettings <: AbstractRiskMeasureSettings end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -935,7 +935,7 @@ A bound and the risk expression it bounds are not always in the same units. A co
 
 # Interfaces
 
-To implement a new bound transformation, subtype `FrontierBoundEstimator` and implement:
+To implement a new bound transformation, subtype `AbstractFrontierBoundEstimator` and implement:
 
 ## Required method name
 
@@ -960,7 +960,7 @@ The [`Frontier`](@ref) arm of `variance_risk_bounds_val` is generic and needs no
   - [`variance_risk_bounds_val`](@ref)
   - [`Frontier`](@ref)
 """
-abstract type FrontierBoundEstimator <: AbstractEstimator end
+abstract type AbstractFrontierBoundEstimator <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -970,12 +970,12 @@ The conversion is `sqrt(ub)`. The caller writes the bound against the **measure*
 
 # Related
 
-  - [`FrontierBoundEstimator`](@ref)
+  - [`AbstractFrontierBoundEstimator`](@ref)
   - [`LinearBound`](@ref)
   - [`SquaredBound`](@ref)
   - [`variance_risk_bounds_val`](@ref)
 """
-struct SquareRootBound <: FrontierBoundEstimator end
+struct SquareRootBound <: AbstractFrontierBoundEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -985,12 +985,12 @@ The conversion is `ub` itself. The caller writes the bound against the **measure
 
 # Related
 
-  - [`FrontierBoundEstimator`](@ref)
+  - [`AbstractFrontierBoundEstimator`](@ref)
   - [`SquareRootBound`](@ref)
   - [`SquaredBound`](@ref)
   - [`variance_risk_bounds_val`](@ref)
 """
-struct LinearBound <: FrontierBoundEstimator end
+struct LinearBound <: AbstractFrontierBoundEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -1000,12 +1000,12 @@ The conversion is `ub^2`. The caller writes the bound against the **measure**, a
 
 # Related
 
-  - [`FrontierBoundEstimator`](@ref)
+  - [`AbstractFrontierBoundEstimator`](@ref)
   - [`LinearBound`](@ref)
   - [`SquareRootBound`](@ref)
   - [`variance_risk_bounds_val`](@ref)
 """
-struct SquaredBound <: FrontierBoundEstimator end
+struct SquaredBound <: AbstractFrontierBoundEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -1042,12 +1042,12 @@ $(DocStringExtensions.FIELDS)
 
     Frontier(;
         N::Integer = 20,
-        bound::FrontierBoundEstimator = LinearBound()
+        bound::AbstractFrontierBoundEstimator = LinearBound()
     ) -> Frontier
 
 Creates a `Frontier` with `N` points, a scaling factor of `1`, and the specified `bound` strategy. Used to set appropriate frontier bounds in [`variance_risk_bounds_val`](@ref) and [`second_moment_bound_val`](@ref).
 
-    Frontier(N::Integer, factor::Number = 1, bound::FrontierBoundEstimator = LinearBound()) -> Frontier
+    Frontier(N::Integer, factor::Number = 1, bound::AbstractFrontierBoundEstimator = LinearBound()) -> Frontier
 
 Creates a `Frontier` whose `factor` and `bound` a formulation chose. The keyword form pins `factor` to `1`, because a caller states a bound in the units of the measure and knows nothing of the internal scaling of the model. A formulation does know: it reads the `Frontier` of the caller, keeps its `N`, and rebuilds it with the conversion that its own risk expression needs, as [`variance_risk_bounds_val`](@ref) and [`second_moment_bound_val`](@ref) do. The sweep values come later, in [`rebuild_risk_frontier`](@ref), once the two corner portfolios are known: `bound` transforms each end of the span, `factor` multiplies both, and `range` divides the result into `N` levels.
 
@@ -1068,7 +1068,7 @@ Frontier
 
 # Related
 
-  - [`FrontierBoundEstimator`](@ref)
+  - [`AbstractFrontierBoundEstimator`](@ref)
   - [`LinearBound`](@ref)
   - [`SquareRootBound`](@ref)
   - [`SquaredBound`](@ref)
@@ -1094,7 +1094,7 @@ Frontier
     """
     bound
     function Frontier(N::Integer, factor::Number = 1,
-                      bound::FrontierBoundEstimator = LinearBound())::Frontier
+                      bound::AbstractFrontierBoundEstimator = LinearBound())::Frontier
         @argcheck(N > one(N),
                   DomainError(N,
                               "N must be > 1: the sweep runs from the minimum-risk end to the maximum-return end, and one point cannot hold both. To solve at one bound, give the bound as a number."))
@@ -1105,7 +1105,7 @@ Frontier
     end
 end
 function Frontier(; N::Integer = 20,
-                  bound::FrontierBoundEstimator = LinearBound())::Frontier
+                  bound::AbstractFrontierBoundEstimator = LinearBound())::Frontier
     return Frontier(N, 1, bound)
 end
 """
@@ -1143,13 +1143,13 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     TrackedRiskBound(prefix::Symbol, rke::Bool, level::Number, exact::Bool, factor::Number = 1,
-                     bound::FrontierBoundEstimator = LinearBound(),
+                     bound::AbstractFrontierBoundEstimator = LinearBound(),
                      ub::Option{<:Union{Num_VecNum, Frontier}} = nothing) -> TrackedRiskBound
 
 Creates the request of a tracking builder or of a range builder.
 
     TrackedRiskBound(ub::TrackedRiskBound, factor::Number,
-                     bound::FrontierBoundEstimator) -> TrackedRiskBound
+                     bound::AbstractFrontierBoundEstimator) -> TrackedRiskBound
 
 Creates the request that a builder converted.
 
@@ -1183,7 +1183,7 @@ Creates the request that a builder converted.
     """
     factor
     """
-    `bound`: The conversion from the units of the risk to the units of the expression, a [`FrontierBoundEstimator`](@ref).
+    `bound`: The conversion from the units of the risk to the units of the expression, an [`AbstractFrontierBoundEstimator`](@ref).
     """
     bound
     """
@@ -1192,7 +1192,7 @@ Creates the request that a builder converted.
     ub
     function TrackedRiskBound(prefix::Symbol, rke::Bool, level::Number, exact::Bool,
                               factor::Number = 1,
-                              bound::FrontierBoundEstimator = LinearBound(),
+                              bound::AbstractFrontierBoundEstimator = LinearBound(),
                               ub::Option{<:Union{Num_VecNum, Frontier}} = nothing)
         return new{typeof(prefix), typeof(rke), typeof(level), typeof(exact),
                    typeof(factor), typeof(bound), typeof(ub)}(prefix, rke, level, exact,
@@ -1200,7 +1200,7 @@ Creates the request that a builder converted.
     end
 end
 function TrackedRiskBound(ub::TrackedRiskBound, factor::Number,
-                          bound::FrontierBoundEstimator)
+                          bound::AbstractFrontierBoundEstimator)
     return TrackedRiskBound(ub.prefix, ub.rke, ub.level, ub.exact, factor, bound, ub.ub)
 end
 """
@@ -1288,8 +1288,8 @@ RiskMeasureSettings
 
 # Related
 
-  - [`JuMPRiskMeasureSettings`](@ref)
-  - [`RiskMeasure`](@ref)
+  - [`AbstractJuMPRiskMeasureSettings`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`Frontier`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
   - [`MaximisationRiskMeasureSettings`](@ref)
@@ -1300,7 +1300,7 @@ RiskMeasureSettings
   - $(ref_dict[:markowitz1952]) Page 82.
   - $(ref_dict[:cajas2025]) Section 8.2.2, Equation 8.10.
 """
-@concrete struct RiskMeasureSettings <: JuMPRiskMeasureSettings
+@concrete struct RiskMeasureSettings <: AbstractJuMPRiskMeasureSettings
     """
     $(field_dict[:scale_rm])
     """
@@ -1329,7 +1329,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Weights a hierarchical risk measure inside an aggregate, and carries no bound.
 
-A clustering optimiser computes each cluster's risk as a number rather than building one model over the whole universe, so there is no risk expression for a bound to constrain and no `ub` field to hold one. `scale` is the only setting a [`HierarchicalRiskMeasure`](@ref) has, and it means what it means everywhere else: the measure's weight against its siblings when several are given.
+A clustering optimiser computes each cluster's risk as a number rather than building one model over the whole universe, so there is no risk expression for a bound to constrain and no `ub` field to hold one. `scale` is the only setting an [`AbstractHierarchicalRiskMeasure`](@ref) has, and it means what it means everywhere else: the measure's weight against its siblings when several are given.
 
 # Fields
 
@@ -1358,7 +1358,7 @@ HierarchicalRiskMeasureSettings
 # Related
 
   - [`AbstractRiskMeasureSettings`](@ref)
-  - [`HierarchicalRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
 """
 @concrete struct HierarchicalRiskMeasureSettings <: AbstractRiskMeasureSettings
@@ -1408,7 +1408,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for scalarisation strategies used to combine multiple risk measures into a single scalar value for optimisation.
 
-Subtype `Scalariser` to implement different methods for aggregating risk measures. These strategies are used in portfolio optimisation routines that require a single risk value from multiple risk measures.
+Subtype `AbstractScalariser` to implement different methods for aggregating risk measures. These strategies are used in portfolio optimisation routines that require a single risk value from multiple risk measures.
 
 Section 4.7.4 of [boydvandenberghe2004](@cite) states the weighted sum as a scalarisation of a vector objective. No copy of the work that first states it was found. The family ports the `cvxpy.transforms.scalarize` module of [diamondboyd2016](@cite), which adds the maximum and the log-sum-exp.
 
@@ -1416,10 +1416,10 @@ Section 4.7.4 of [boydvandenberghe2004](@cite) states the weighted sum as a scal
 
 A scalariser is read at two levels, and they are not equally permissive.
 
-  - **The model level.** A `JuMP` optimiser builds the aggregation into the model as an expression, so the strategy must have a convex form. [`NonHierarchicalScalariser`](@ref) and [`HierarchicalScalariser`](@ref) separate the strategies on this property. The two subtypes name the **consumers** that can build a strategy, not a property of the number it gives. `JuMPOptimiser.sca` is bounded to `NonHierarchicalScalariser`, so it refuses the hierarchical half. The clustering optimisers compute the risk of each cluster separately and accept either half.
-  - **The value level.** [`expected_risk`](@ref) and the readers around it evaluate the measures first and combine the **numbers** they give. Nothing convex is built, so no strategy is refused for its form. Every `sca` keyword and every `sca` result field at this level is bounded to [`Scalariser`](@ref), and **all four scalarisers are admitted**, [`MinimumScalariser`](@ref) included.
+  - **The model level.** A `JuMP` optimiser builds the aggregation into the model as an expression, so the strategy must have a convex form. [`AbstractNonHierarchicalScalariser`](@ref) and [`AbstractHierarchicalScalariser`](@ref) separate the strategies on this property. The two subtypes name the **consumers** that can build a strategy, not a property of the number it gives. `JuMPOptimiser.sca` is bounded to `AbstractNonHierarchicalScalariser`, so it refuses the hierarchical half. The clustering optimisers compute the risk of each cluster separately and accept either half.
+  - **The value level.** [`expected_risk`](@ref) and the readers around it evaluate the measures first and combine the **numbers** they give. Nothing convex is built, so no strategy is refused for its form. Every `sca` keyword and every `sca` result field at this level is bounded to [`AbstractScalariser`](@ref), and **all four scalarisers are admitted**, [`MinimumScalariser`](@ref) included.
 
-So a `HierarchicalScalariser` on a value-level call is correct. The word "hierarchical" in the name of the subtype says which estimators accept the strategy, not where its number has a meaning.
+So an `AbstractHierarchicalScalariser` on a value-level call is correct. The word "hierarchical" in the name of the subtype says which estimators accept the strategy, not where its number has a meaning.
 
 ## The weights are the measures' own `scale`
 
@@ -1435,7 +1435,7 @@ The bound that the model **enforces** does not change. An `ub` on the aggregate 
 
 # Interfaces
 
-To implement a new scalarisation strategy, subtype [`NonHierarchicalScalariser`](@ref) when the aggregation has a convex `JuMP` form and [`HierarchicalScalariser`](@ref) when it does not, then implement:
+To implement a new scalarisation strategy, subtype [`AbstractNonHierarchicalScalariser`](@ref) when the aggregation has a convex `JuMP` form and [`AbstractHierarchicalScalariser`](@ref) when it does not, then implement:
 
 ## Required method name
 
@@ -1452,14 +1452,14 @@ To implement a new scalarisation strategy, subtype [`NonHierarchicalScalariser`]
 
   - The combined value, with the same shape as the values `f` returns.
 
-## Required for a `NonHierarchicalScalariser`
+## Required for an `AbstractNonHierarchicalScalariser`
 
-  - `scalarise_risk_expression!(model::JuMP.Model, sca::MyScalariser)`: Collapse the model's `risk_vec` array into the single `risk` expression. A [`HierarchicalScalariser`](@ref) declares no such method, which is what the split means.
+  - `scalarise_risk_expression!(model::JuMP.Model, sca::MyScalariser)`: Collapse the model's `risk_vec` array into the single `risk` expression. An [`AbstractHierarchicalScalariser`](@ref) declares no such method, which is what the split means.
 
 # Related
 
-  - [`NonHierarchicalScalariser`](@ref)
-  - [`HierarchicalScalariser`](@ref)
+  - [`AbstractNonHierarchicalScalariser`](@ref)
+  - [`AbstractHierarchicalScalariser`](@ref)
   - [`scalarise`](@ref)
   - [`scalarise_risk_expression!`](@ref)
 
@@ -1468,41 +1468,41 @@ To implement a new scalarisation strategy, subtype [`NonHierarchicalScalariser`]
   - $(ref_dict[:boydvandenberghe2004]) Section 4.7.4, page 178. $(ref_dict[:no_original_source])
   - $(ref_dict[:diamondboyd2016]) Module `cvxpy.transforms.scalarize`.
 """
-abstract type Scalariser <: AbstractEstimator end
+abstract type AbstractScalariser <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for scalarisation strategies that combine multiple risk measures into a single scalar value, and that **every** optimisation estimator can build.
 
-Subtype `NonHierarchicalScalariser` when the aggregation has a convex `JuMP` form, so a `JuMP` optimiser can build it into the model as well as a clustering optimiser can compute it per cluster. `JuMPOptimiser.sca` is bounded here.
+Subtype `AbstractNonHierarchicalScalariser` when the aggregation has a convex `JuMP` form, so a `JuMP` optimiser can build it into the model as well as a clustering optimiser can compute it per cluster. `JuMPOptimiser.sca` is bounded here.
 
-The split names a **consumer**, not a property of the number. It does not restrict the value-level readers, which admit all four scalarisers, as [`Scalariser`](@ref) states.
+The split names a **consumer**, not a property of the number. It does not restrict the value-level readers, which admit all four scalarisers, as [`AbstractScalariser`](@ref) states.
 
 # Related
 
   - [`SumScalariser`](@ref)
   - [`MaximumScalariser`](@ref)
   - [`LogSumExpScalariser`](@ref)
-  - [`Scalariser`](@ref)
-  - [`HierarchicalScalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
+  - [`AbstractHierarchicalScalariser`](@ref)
 """
-abstract type NonHierarchicalScalariser <: Scalariser end
+abstract type AbstractNonHierarchicalScalariser <: AbstractScalariser end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for scalarisation strategies that combine multiple risk measures into a single scalar value, and that **only the clustering optimisation estimators** can build.
 
-Subtype `HierarchicalScalariser` when the aggregation has no convex `JuMP` form. `JuMPOptimiser.sca` is bounded [`NonHierarchicalScalariser`](@ref) and refuses this half; the clustering optimisers compute each cluster's risk separately and accept it.
+Subtype `AbstractHierarchicalScalariser` when the aggregation has no convex `JuMP` form. `JuMPOptimiser.sca` is bounded [`AbstractNonHierarchicalScalariser`](@ref) and refuses this half; the clustering optimisers compute each cluster's risk separately and accept it.
 
-The split names a **consumer**, not a property of the number. The value level evaluates the measures first and the strategy combines plain numbers, so nothing is built and all four scalarisers are admitted, as [`Scalariser`](@ref) states.
+The split names a **consumer**, not a property of the number. The value level evaluates the measures first and the strategy combines plain numbers, so nothing is built and all four scalarisers are admitted, as [`AbstractScalariser`](@ref) states.
 
 # Related
 
   - [`MinimumScalariser`](@ref)
-  - [`Scalariser`](@ref)
-  - [`NonHierarchicalScalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
+  - [`AbstractNonHierarchicalScalariser`](@ref)
 """
-abstract type HierarchicalScalariser <: Scalariser end
+abstract type AbstractHierarchicalScalariser <: AbstractScalariser end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -1527,7 +1527,7 @@ Where:
 
 # Related
 
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
   - [`MaximumScalariser`](@ref)
   - [`MinimumScalariser`](@ref)
   - [`LogSumExpScalariser`](@ref)
@@ -1540,13 +1540,13 @@ Where:
   - $(ref_dict[:boydvandenberghe2004]) Section 4.7.4, page 178, Equation 4.60. $(ref_dict[:no_original_source])
   - $(ref_dict[:diamondboyd2016]) `cvxpy.transforms.scalarize.weighted_sum`.
 """
-struct SumScalariser <: NonHierarchicalScalariser end
+struct SumScalariser <: AbstractNonHierarchicalScalariser end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Reports the largest of the scaled risk measures, so the aggregate is the worst of them.
 
-The model form is a free variable held above every entry of `risk_vec`, and the objective pushes it down onto the largest entry. Under a minimum-risk objective the model agrees with [`expected_risk`](@ref). Under a maximum-return objective it reports an upper bound, as [`Scalariser`](@ref) states for every strategy. A clustering optimisation computes the risk of each cluster separately, so a different measure can be the largest in each cluster.
+The model form is a free variable held above every entry of `risk_vec`, and the objective pushes it down onto the largest entry. Under a minimum-risk objective the model agrees with [`expected_risk`](@ref). Under a maximum-return objective it reports an upper bound, as [`AbstractScalariser`](@ref) states for every strategy. A clustering optimisation computes the risk of each cluster separately, so a different measure can be the largest in each cluster.
 
 # Mathematical definition
 
@@ -1575,7 +1575,7 @@ $(val_dict[:relax])
 
 # Related
 
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
   - [`SumScalariser`](@ref)
   - [`MinimumScalariser`](@ref)
   - [`LogSumExpScalariser`](@ref)
@@ -1587,7 +1587,7 @@ $(val_dict[:relax])
 
   - $(ref_dict[:diamondboyd2016]) `cvxpy.transforms.scalarize.max`. $(ref_dict[:no_original_source])
 """
-struct MaximumScalariser <: NonHierarchicalScalariser end
+struct MaximumScalariser <: AbstractNonHierarchicalScalariser end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -1595,7 +1595,7 @@ Reports the smallest of the scaled risk measures, so the aggregate is the mildes
 
 This library adds it. The source family has a weighted sum, a maximum and a log-sum-exp, and no minimum. A clustering optimisation computes the risk of each cluster separately, so a different measure can be the smallest in each cluster.
 
-It is the one [`HierarchicalScalariser`](@ref), because the minimisation of a minimum is not convex and a `JuMP` optimiser cannot build it. That restriction applies to the **model** only. At the value level the measures are already numbers, so every `sca` keyword and every `sca` result field there admits `MinimumScalariser`, as it admits the other three.
+It is the one [`AbstractHierarchicalScalariser`](@ref), because the minimisation of a minimum is not convex and a `JuMP` optimiser cannot build it. That restriction applies to the **model** only. At the value level the measures are already numbers, so every `sca` keyword and every `sca` result field there admits `MinimumScalariser`, as it admits the other three.
 
 # Mathematical definition
 
@@ -1614,14 +1614,14 @@ Where:
 
 # Related
 
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
   - [`SumScalariser`](@ref)
   - [`MaximumScalariser`](@ref)
   - [`LogSumExpScalariser`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
 """
-struct MinimumScalariser <: HierarchicalScalariser end
+struct MinimumScalariser <: AbstractHierarchicalScalariser end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -1653,7 +1653,7 @@ The aggregate is never below the maximum and never more than ``\\log N / \\gamma
 \\end{align}
 ```
 
-Section 3.1.5 of [boydvandenberghe2004](@cite) states the bound for ``\\gamma = 1``. No earlier source of it was found. So a large ``\\gamma`` gives the maximum. Under a minimum-risk objective the model agrees with [`expected_risk`](@ref), which states the smoothed maximum. Under a maximum-return objective it reports an upper bound, as [`Scalariser`](@ref) states for every strategy.
+Section 3.1.5 of [boydvandenberghe2004](@cite) states the bound for ``\\gamma = 1``. No earlier source of it was found. So a large ``\\gamma`` gives the maximum. Under a minimum-risk objective the model agrees with [`expected_risk`](@ref), which states the smoothed maximum. Under a maximum-return objective it reports an upper bound, as [`AbstractScalariser`](@ref) states for every strategy.
 
 !!! warning
 
@@ -1702,7 +1702,7 @@ LogSumExpScalariser
 
 # Related
 
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
   - [`SumScalariser`](@ref)
   - [`MaximumScalariser`](@ref)
   - [`MinimumScalariser`](@ref)
@@ -1715,7 +1715,7 @@ LogSumExpScalariser
   - $(ref_dict[:boydvandenberghe2004]) Section 3.1.5, page 72. $(ref_dict[:no_original_source])
   - $(ref_dict[:diamondboyd2016]) `cvxpy.transforms.scalarize.log_sum_exp`. $(ref_dict[:no_original_source])
 """
-@concrete struct LogSumExpScalariser <: NonHierarchicalScalariser
+@concrete struct LogSumExpScalariser <: AbstractNonHierarchicalScalariser
     """
     $(field_dict[:gamma])
     """
@@ -1780,7 +1780,7 @@ function scalarise_logsumexp(vs::AbstractVector{<:Tuple})
     return ntuple(k -> scalarise_logsumexp([v[k] for v in vs]), Val(length(first(vs))))
 end
 """
-    scalarise(f, sca::Option{<:Scalariser}, itr; by = nothing)
+    scalarise(f, sca::Option{<:AbstractScalariser}, itr; by = nothing)
 
 Reduce per-risk-measure values into a single scalarised value.
 
@@ -1820,7 +1820,7 @@ The combining rules are:
 
 # Related
 
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
   - [`scalarise_combine`](@ref)
   - [`scalarise_map`](@ref)
   - [`scalarise_logsumexp`](@ref)
@@ -1868,20 +1868,20 @@ function scalarise(f, sca::LogSumExpScalariser, itr; by = nothing)
     return scalarise_map(x -> x / sca.gamma, scalarise_logsumexp(vs))
 end
 """
-    const Sca_VecToScaM = Union{Scalariser, VectorToScalarMeasure, Function}
+    const Sca_VecToScaM = Union{AbstractScalariser, AbstractVectorToScalarMeasure, Function}
 
-Union of the reductions that a score of a vector of risk measures accepts: a [`Scalariser`](@ref), a [`VectorToScalarMeasure`](@ref) or a plain function from a vector to a number.
+Union of the reductions that a score of a vector of risk measures accepts: an [`AbstractScalariser`](@ref), an [`AbstractVectorToScalarMeasure`](@ref) or a plain function from a vector to a number.
 
-A score reduces numbers that are already computed, so it needs no convex form and no derivative. So it admits the two families and a function, as [`Num_VecToScaM`](@ref) admits a reduction or a function. The readers of a risk, such as [`expected_risk`](@ref), keep the bound [`Scalariser`](@ref). Each slot takes `Option` of its bound, and `nothing` gives the rule of [`SumScalariser`](@ref).
+A score reduces numbers that are already computed, so it needs no convex form and no derivative. So it admits the two families and a function, as [`Num_VecToScaM`](@ref) admits a reduction or a function. The readers of a risk, such as [`expected_risk`](@ref), keep the bound [`AbstractScalariser`](@ref). Each slot takes `Option` of its bound, and `nothing` gives the rule of [`SumScalariser`](@ref).
 
 # Related
 
-  - [`Scalariser`](@ref)
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractScalariser`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`Num_VecToScaM`](@ref)
   - [`oriented_score`](@ref)
 """
-const Sca_VecToScaM = Union{Scalariser, VectorToScalarMeasure, Function}
+const Sca_VecToScaM = Union{AbstractScalariser, AbstractVectorToScalarMeasure, Function}
 """
     nothing_scalar_array_selector(risk_variable::Nothing, prior_variable::Nothing)
     nothing_scalar_array_selector(risk_variable::Num_ArrNum_VectorScalar_DynWeights, ::Any)
@@ -1966,8 +1966,8 @@ The union exists because no supertype already answers the question: [`AbstractCo
   - [`resolve_slot`](@ref)
 """
 const DeferredQuantity = Union{AbstractExpectedReturnsEstimator,
-                               StatsBase.CovarianceEstimator, CoskewnessEstimator,
-                               CokurtosisEstimator, AbstractPriorEstimator}
+                               StatsBase.CovarianceEstimator, AbstractCoskewnessEstimator,
+                               AbstractCokurtosisEstimator, AbstractPriorEstimator}
 """
     const MuSlot = Union{Num_VecNum_VectorScalar, AbstractExpectedReturnsEstimator, AbstractPriorEstimator}
 
@@ -1992,7 +1992,7 @@ Field bound for a covariance slot: the matrix itself, or the Estimator that comp
 """
 const SigmaSlot = Union{MatNum, StatsBase.CovarianceEstimator, AbstractPriorEstimator}
 """
-    const KtSlot = Union{MatNum, CokurtosisEstimator, AbstractPriorEstimator}
+    const KtSlot = Union{MatNum, AbstractCokurtosisEstimator, AbstractPriorEstimator}
 
 Field bound for a cokurtosis slot: the matrix itself, or the Estimator that computes it. See [`DeferredQuantity`](@ref).
 
@@ -2001,9 +2001,9 @@ Field bound for a cokurtosis slot: the matrix itself, or the Estimator that comp
   - [`DeferredQuantity`](@ref)
   - [`resolve_slot`](@ref)
 """
-const KtSlot = Union{MatNum, CokurtosisEstimator, AbstractPriorEstimator}
+const KtSlot = Union{MatNum, AbstractCokurtosisEstimator, AbstractPriorEstimator}
 """
-    const SkSlot = Union{MatNum, CoskewnessEstimator, AbstractPriorEstimator}
+    const SkSlot = Union{MatNum, AbstractCoskewnessEstimator, AbstractPriorEstimator}
 
 Field bound for a coskewness slot: the matrix itself, or the Estimator that computes it. See [`DeferredQuantity`](@ref).
 
@@ -2012,7 +2012,7 @@ Field bound for a coskewness slot: the matrix itself, or the Estimator that comp
   - [`DeferredQuantity`](@ref)
   - [`resolve_slot`](@ref)
 """
-const SkSlot = Union{MatNum, CoskewnessEstimator, AbstractPriorEstimator}
+const SkSlot = Union{MatNum, AbstractCoskewnessEstimator, AbstractPriorEstimator}
 """
     deferred_factors(pr::AbstractPriorResult)
 
@@ -2024,12 +2024,12 @@ Return the factor returns matrix carried by prior result `pr`, or `nothing` when
   - [`LowOrderPrior`](@ref)
 """
 function deferred_factors(pr::AbstractPriorResult)
-    return isnothing(pr.fpr) ? nothing : pr.fpr.X
+    return isnothing(pr.f_pr) ? nothing : pr.f_pr.X
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Holds the fit of a [`CoskewnessEstimator`](@ref) in a **Deferred Quantity**: the coskewness matrix, its negative spectral part and the processor that built that part.
+Holds the fit of an [`AbstractCoskewnessEstimator`](@ref) in a **Deferred Quantity**: the coskewness matrix, its negative spectral part and the processor that built that part.
 
 `sk` and `V` come out of one call of [`coskewness`](@ref), and `V` never travels without `sk`. [`fit_deferred_quantity`](@ref) returns it, and [`deferred_quantity`](@ref) and [`deferred_derived_quantity`](@ref) read its fields by the name of the slot.
 
@@ -2068,7 +2068,7 @@ The estimator sees `pr.original_X`, the returns that the **caller** supplied, sl
 
 `pr.original_X` rather than `pr.X`, because the two differ on a factor route. [`FactorPrior`](@ref), [`FactorBlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref) all overwrite `X` with the reconstruction `F * transpose(M) .+ transpose(b)`, which spans only the factors: it has rank `size(F, 2)`, and it carries no residual. Fitting a covariance estimator on it returns a **singular** matrix whenever there are more assets than factors, and a prior estimator in a slot could not regress it against those same factors. Off a factor route `original_X === X`, so nothing moves.
 
-A [`CokurtosisEstimator`](@ref) gives its tensor. A [`CoskewnessEstimator`](@ref) gives the **pair** `(sk, V)` and the matrix-processing estimator that built `V`, as a [`CoskewnessFit`](@ref). `V` is derived from `sk` and never travels on its own. See [`coskewness_processor`](@ref). A co-moment estimator takes its tensor about the centre of its own `me`.
+An [`AbstractCokurtosisEstimator`](@ref) gives its tensor. An [`AbstractCoskewnessEstimator`](@ref) gives the **pair** `(sk, V)` and the matrix-processing estimator that built `V`, as a [`CoskewnessFit`](@ref). `V` is derived from `sk` and never travels on its own. See [`coskewness_processor`](@ref). A co-moment estimator takes its tensor about the centre of its own `me`.
 
 A Deferred Quantity is a reader outside the prior of the solve. It can need more observations than the window holds, as a robust scatter does, see [`fit_rows_message`](@ref). A moment estimator reads that limit before its fit, through [`checked_deferred_estimator`](@ref). A prior estimator reads its own limit, and gives the `NaN` estimate with a warning that names the cause.
 
@@ -2115,11 +2115,11 @@ function fit_deferred_quantity(dq::AbstractPriorEstimator, pr::AbstractPriorResu
               NoInvestableAssetError("the prior estimator of a Deferred Quantity of a risk measure prices no asset of the window, so the measure has no value over it. The warning of the prior names the cause."))
     return fitted
 end
-function fit_deferred_quantity(dq::CokurtosisEstimator, pr::AbstractPriorResult)
+function fit_deferred_quantity(dq::AbstractCokurtosisEstimator, pr::AbstractPriorResult)
     kte = checked_deferred_estimator(dq, pr)
     return cokurtosis(kte, pr.original_X)
 end
-function fit_deferred_quantity(dq::CoskewnessEstimator, pr::AbstractPriorResult)
+function fit_deferred_quantity(dq::AbstractCoskewnessEstimator, pr::AbstractPriorResult)
     ske = checked_deferred_estimator(dq, pr)
     sk, V = coskewness(ske, pr.original_X)
     return CoskewnessFit(sk, V, coskewness_processor(ske))
@@ -2163,19 +2163,19 @@ function checked_deferred_estimator(dq, pr::AbstractPriorResult)
     return est
 end
 """
-    coskewness_processor(ske::CoskewnessEstimator)
+    coskewness_processor(ske::AbstractCoskewnessEstimator)
     coskewness_processor(ske::Coskewness)
     coskewness_processor(ske::WindowedCoskewness)
 
-Return the matrix-processing estimator that a [`CoskewnessEstimator`](@ref) uses to build `V`, or `nothing` when the estimator names none.
+Return the matrix-processing estimator that an [`AbstractCoskewnessEstimator`](@ref) uses to build `V`, or `nothing` when the estimator names none.
 
 `V = negative_spectral_coskewness(sk, X, mp)`, so building `V` always names a processor. When a coskewness estimator stands in a [`NegativeSkewness`](@ref) `sk` slot, **that** estimator's processor is the one that built the `V` it hands back, and the measure records it in place of its own `mp` so that a later rebuild uses the same one. This mirrors [`HighOrderPrior`](@ref)'s `skmp`.
 
-The [`CoskewnessEstimator`](@ref) interface does not require an `mp` field, so the default answers `nothing` and the measure keeps the processor it already holds. Declare a method for an estimator that names one. A [`WindowedCoskewness`](@ref) answers the processor of its inner estimator, which builds its `V`.
+The [`AbstractCoskewnessEstimator`](@ref) interface does not require an `mp` field, so the default answers `nothing` and the measure keeps the processor it already holds. Declare a method for an estimator that names one. A [`WindowedCoskewness`](@ref) answers the processor of its inner estimator, which builds its `V`.
 
 # Related
 
-  - [`CoskewnessEstimator`](@ref)
+  - [`AbstractCoskewnessEstimator`](@ref)
   - [`Coskewness`](@ref)
   - [`WindowedCoskewness`](@ref)
   - [`NegativeSkewness`](@ref)
@@ -2183,7 +2183,7 @@ The [`CoskewnessEstimator`](@ref) interface does not require an `mp` field, so t
   - [`negative_spectral_coskewness`](@ref)
   - [`HighOrderPrior`](@ref)
 """
-function coskewness_processor(::CoskewnessEstimator)
+function coskewness_processor(::AbstractCoskewnessEstimator)
     return nothing
 end
 function coskewness_processor(ske::Coskewness)
@@ -2197,7 +2197,7 @@ end
 
 Read the quantity named by `key` off what [`fit_deferred_quantity`](@ref) produced.
 
-A moment estimator produced the quantity itself, so it is returned and `key` is inert. A [`CoskewnessEstimator`](@ref) produced a [`CoskewnessFit`](@ref), because `sk` and `V` come out of one call. An [`AbstractPriorEstimator`](@ref) produced a prior result, so `key` picks the one wanted from the several it computed.
+A moment estimator produced the quantity itself, so it is returned and `key` is inert. An [`AbstractCoskewnessEstimator`](@ref) produced a [`CoskewnessFit`](@ref), because `sk` and `V` come out of one call. An [`AbstractPriorEstimator`](@ref) produced a prior result, so `key` picks the one wanted from the several it computed.
 
 # Validation
 
@@ -2840,33 +2840,33 @@ _ctx(a::Slv_VecSlv, args...) = a
 _ctx(::Any, args...) = _ctx(args...)
 """
     expected_risk(r, args...; kwargs...)
-    expected_risk(sca::Option{<:Scalariser}, r, args...; kwargs...)
+    expected_risk(sca::Option{<:AbstractScalariser}, r, args...; kwargs...)
 
 Compute the expected value of a risk measure.
 
 Generic function extended by concrete risk measure types. Each method computes the risk value associated with its risk measure type, given a portfolio (or its return distribution).
 
-A vector of measures takes a [`Scalariser`](@ref) `sca`. The keyword form takes it as a keyword and calls the positional form, which takes it first. A single measure ignores it.
+A vector of measures takes an [`AbstractScalariser`](@ref) `sca`. The keyword form takes it as a keyword and calls the positional form, which takes it first. A single measure ignores it.
 
 # Related
 
   - [`AbstractBaseRiskMeasure`](@ref)
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
 """
 function expected_risk end
 """
     expected_risk_from_returns(r, X; kwargs...)
-    expected_risk_from_returns(sca::Option{<:Scalariser}, r, X; kwargs...)
+    expected_risk_from_returns(sca::Option{<:AbstractScalariser}, r, X; kwargs...)
 
 Compute the expected risk of a measure from a precomputed net-return series.
 
-Generic function extended by concrete risk measure types that support the precomputed-returns contract. Only a measure with `supports_precomputed_returns(r) == true` implements a method. A vector of measures takes a [`Scalariser`](@ref) `sca`, as [`expected_risk`](@ref) does.
+Generic function extended by concrete risk measure types that support the precomputed-returns contract. Only a measure with `supports_precomputed_returns(r) == true` implements a method. A vector of measures takes an [`AbstractScalariser`](@ref) `sca`, as [`expected_risk`](@ref) does.
 
 # Related
 
   - [`AbstractBaseRiskMeasure`](@ref)
   - [`supports_precomputed_returns`](@ref)
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
 """
 function expected_risk_from_returns end
 """
@@ -2874,7 +2874,7 @@ function expected_risk_from_returns end
 
 Return a copy of risk measure `r` with no bound, and with its `scale` and its risk-expression flag kept.
 
-Generic function extended by concrete risk measure types. It builds no model. A [`HierarchicalRiskMeasure`](@ref) and a [`NonOptimisationRiskMeasure`](@ref) return unchanged.
+Generic function extended by concrete risk measure types. It builds no model. An [`AbstractHierarchicalRiskMeasure`](@ref) and an [`AbstractNonOptimisationRiskMeasure`](@ref) return unchanged.
 
 # Related
 
@@ -2887,7 +2887,7 @@ function no_bounds_risk_measure end
 
 Return a copy of risk measure `r` with no bound, with its risk-expression flag disabled and with a unit `scale`.
 
-Generic function extended by concrete risk measure types. It builds no model. A [`HierarchicalRiskMeasure`](@ref) and a [`NonOptimisationRiskMeasure`](@ref) return unchanged.
+Generic function extended by concrete risk measure types. It builds no model. An [`AbstractHierarchicalRiskMeasure`](@ref) and an [`AbstractNonOptimisationRiskMeasure`](@ref) return unchanged.
 
 # Related
 
@@ -2900,7 +2900,7 @@ function no_bounds_no_risk_expr_risk_measure end
 
 Return a copy of risk measure `r` with its risk-expression flag disabled, and with its bound and its `scale` kept.
 
-Generic function extended by concrete risk measure types. A [`HierarchicalRiskMeasure`](@ref) and a [`NonOptimisationRiskMeasure`](@ref) return unchanged.
+Generic function extended by concrete risk measure types. An [`AbstractHierarchicalRiskMeasure`](@ref) and an [`AbstractNonOptimisationRiskMeasure`](@ref) return unchanged.
 
 # Related
 
@@ -2915,7 +2915,7 @@ function no_risk_expr_risk_measure end
 
 Return a copy of risk measure `r` with its bound set to `ub`.
 
-Generic function extended by concrete risk measure types. The bound is the `ub` of a [`RiskMeasureSettings`](@ref), and the `lb` of a [`MaximisationRiskMeasureSettings`](@ref). A [`HierarchicalRiskMeasure`](@ref) and a [`NonOptimisationRiskMeasure`](@ref) return unchanged.
+Generic function extended by concrete risk measure types. The bound is the `ub` of a [`RiskMeasureSettings`](@ref), and the `lb` of a [`MaximisationRiskMeasureSettings`](@ref). An [`AbstractHierarchicalRiskMeasure`](@ref) and an [`AbstractNonOptimisationRiskMeasure`](@ref) return unchanged.
 
 # Related
 
@@ -2928,17 +2928,17 @@ function bounds_risk_measure end
 
 export Frontier, RiskMeasureSettings, HierarchicalRiskMeasureSettings, SumScalariser,
        MaximumScalariser, MinimumScalariser, LogSumExpScalariser, expected_risk,
-       expected_risk_from_returns, RiskMeasure, HierarchicalRiskMeasure, SquareRootBound,
-       LinearBound, SquaredBound
-# The verbs the `# Interfaces` sections of `RiskMeasure` and `HierarchicalRiskMeasure` name
+       expected_risk_from_returns, AbstractRiskMeasure, AbstractHierarchicalRiskMeasure,
+       SquareRootBound, LinearBound, SquaredBound
+# The verbs the `# Interfaces` sections of `AbstractRiskMeasure` and `AbstractHierarchicalRiskMeasure` name
 # (ADR 0154, #1775). Public, not exported: they are only ever extended, and an extension must
 # qualify them as `PortfolioOptimisers.risk_input_kind` and so on anyway.
 public risk_input_kind, supports_precomputed_returns, bigger_is_better, range_tails,
-       RangeTails, RangeRiskMeasure
+       RangeTails, AbstractRangeRiskMeasure
 # The `# Interfaces`-marked types and verbs of #1137 (ADR 0154): AbstractRiskMeasureSettings
-# names required fields only; FrontierBoundEstimator and Scalariser each name the verb(s) an
+# names required fields only; AbstractFrontierBoundEstimator and AbstractScalariser each name the verb(s) an
 # extension must implement.
-public AbstractRiskMeasureSettings, FrontierBoundEstimator, variance_risk_bounds_val,
-       Scalariser, scalarise, scalarise_risk_expression!
-# The `# Interfaces` section of `CoskewnessEstimator` names this verb (#1776).
+public AbstractRiskMeasureSettings, AbstractFrontierBoundEstimator,
+       variance_risk_bounds_val, AbstractScalariser, scalarise, scalarise_risk_expression!
+# The `# Interfaces` section of `AbstractCoskewnessEstimator` names this verb (#1776).
 public coskewness_processor

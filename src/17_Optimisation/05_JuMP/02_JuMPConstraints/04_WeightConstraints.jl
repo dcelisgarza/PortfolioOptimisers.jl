@@ -178,8 +178,8 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:wb_arg])
-  - `bgt`: Optional total budget constraint. A number, a [`BudgetRange`](@ref), or a [`BudgetCostEstimator`](@ref), which is the whole of [`JuMPOptimiser`](@ref)'s own `bgt` bound.
-  - `sbgt`: Optional short-side budget constraint. A [`BudgetCostEstimator`](@ref) `bgt` forbids one, so the pair never meets here.
+  - `bgt`: Optional total budget constraint. A number, a [`BudgetRange`](@ref), or an [`AbstractBudgetCostEstimator`](@ref), which is the whole of [`JuMPOptimiser`](@ref)'s own `bgt` bound.
+  - `sbgt`: Optional short-side budget constraint. An [`AbstractBudgetCostEstimator`](@ref) `bgt` forbids one, so the pair never meets here.
   - `gbgt`: Optional gross (leverage) budget constraint, applied only when the weight bounds admit shorts. See [`set_gross_budget_constraints!`](@ref).
   - $(arg_dict[:prefix_kw])
 
@@ -468,7 +468,7 @@ end
 function budget_upper_bound(bgt::BudgetRange)
     return isnothing(bgt.ub) ? Inf : bgt.ub
 end
-function budget_upper_bound(bgt::BudgetCostEstimator)
+function budget_upper_bound(bgt::AbstractBudgetCostEstimator)
     return budget_upper_bound(bgt.bgt)
 end
 function budget_upper_bound(args...)
@@ -500,7 +500,7 @@ end
 function budget_lower_bound(bgt::BudgetRange)
     return bgt.lb
 end
-function budget_lower_bound(::Option{<:BudgetCostEstimator})
+function budget_lower_bound(::Option{<:AbstractBudgetCostEstimator})
     return nothing
 end
 """
@@ -524,7 +524,7 @@ A [`BudgetCosts`](@ref) and a [`BudgetMarketImpact`](@ref) write the trade of ea
   - [`set_trade_bound_constraints!`](@ref)
   - [`weight_box`](@ref)
 """
-function trade_bounds(bgt::BudgetCostEstimator, i::Integer)
+function trade_bounds(bgt::AbstractBudgetCostEstimator, i::Integer)
     w = bgt.w[i]
     return w - nothing_scalar_array_getindex(bgt.un, i),
            w + nothing_scalar_array_getindex(bgt.up, i)
@@ -730,7 +730,7 @@ With no short budget, [`set_long_short_budget_constraints!`](@ref) writes the lo
 
 The message gives a short budget for a short-only book. For a number, `sbgt = abs(bgt)` gives the net budget `bgt`. For a range, [`short_budget_hint`](@ref) gives a range that keeps the range of the net budget, with or without `lb`. A number in `sbgt` fixes the net budget at its negative.
 
-The general method asserts nothing, and it takes the types of the slots of `bgt` and `sbgt`. Any other type is a `MethodError`. A short budget sets the sum of the long parts to the net budget plus the short budget. A [`BudgetCostEstimator`](@ref) writes no row on the long parts. A [`TimeDependent`](@ref) schedule is reached through [`assert_time_dependent_substitution`](@ref), which checks each entry as a static budget.
+The general method asserts nothing, and it takes the types of the slots of `bgt` and `sbgt`. Any other type is a `MethodError`. A short budget sets the sum of the long parts to the net budget plus the short budget. An [`AbstractBudgetCostEstimator`](@ref) writes no row on the long parts. A [`TimeDependent`](@ref) schedule is reached through [`assert_time_dependent_substitution`](@ref), which checks each entry as a static budget.
 
 # Arguments
 
@@ -1088,7 +1088,7 @@ Hold each asset on a side that the linear rows of the model leave open, when the
 
 The rows of [`set_held_parts_constraints!`](@ref) read the weight bounds of each call. A linear row other than a bound can close a side too, such as a linear constraint ``w_i \\geq 0`` or a short budget of zero. Its bit has no book, as the bit of a side that a bound closes. [`assemble_jump_model!`](@ref) calls this function once, after every row of every block, so a presolve can read each row.
 
-The method for a [`WeightsFromParts`](@ref) contract with `held = true` passes its rule `dc.alg`, a [`HeldSideFormulation`](@ref), in place of the contract, so the method of the rule runs. A contract with `held = false`, another contract, and the rule [`WeightBoundsHeldSide`](@ref) add no row and solve no programme. Under [`LinearRelaxationHeldSide`](@ref), the presolve runs on the assets whose bounds, in each call, open both sides, because an asset with a side that a bound closes is held on its other side already. A book whose bounds close a side of each asset, such as a long-only book, pays nothing. [`linear_open_sides`](@ref) solves two linear programmes for each such asset, with the solvers `alg.slv`, or the solvers of the head when `alg.slv` is `nothing`.
+The method for a [`WeightsFromParts`](@ref) contract with `held = true` passes its rule `dc.held_side`, an [`AbstractHeldSideFormulation`](@ref), in place of the contract, so the method of the rule runs. A contract with `held = false`, another contract, and the rule [`WeightBoundsHeldSide`](@ref) add no row and solve no programme. Under [`LinearRelaxationHeldSide`](@ref), the presolve runs on the assets whose bounds, in each call, open both sides, because an asset with a side that a bound closes is held on its other side already. A book whose bounds close a side of each asset, such as a long-only book, pays nothing. [`linear_open_sides`](@ref) solves two linear programmes for each such asset, with the solvers `alg.slv`, or the solvers of the head when `alg.slv` is `nothing`.
 
 # Rule and proof
 
@@ -1106,7 +1106,7 @@ When the linear relaxation has no point with ``w_i > 0``, no feasible point of t
   - `slv::Slv_VecSlv`: The solvers of the head.
   - `wbs::Tuple`: The weight bounds of each block.
   - `dc`: The contract of the head, from [`decomposition_contract`](@ref). The method for a contract other than [`WeightsFromParts`](@ref) adds no row.
-  - `alg`: The rule `dc.alg` of a contract with `held = true`, in place of `dc`.
+  - `alg`: The rule `dc.held_side` of a contract with `held = true`, in place of `dc`.
 
 # Returns
 
@@ -1114,7 +1114,7 @@ When the linear relaxation has no point with ``w_i > 0``, no feasible point of t
 
 # Related
 
-  - [`HeldSideFormulation`](@ref)
+  - [`AbstractHeldSideFormulation`](@ref)
   - [`linear_open_sides`](@ref)
   - [`set_held_parts_constraints!`](@ref)
   - [`set_open_side_row!`](@ref)
@@ -1128,7 +1128,7 @@ function set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tup
     if !dc.held
         return nothing
     end
-    return set_held_side_constraints!(model, slv, wbs, dc.alg)
+    return set_held_side_constraints!(model, slv, wbs, dc.held_side)
 end
 function set_held_side_constraints!(::JuMP.Model, ::Slv_VecSlv, ::Tuple,
                                     ::WeightBoundsHeldSide)

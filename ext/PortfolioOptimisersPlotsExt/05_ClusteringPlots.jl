@@ -170,7 +170,8 @@ function PortfolioOptimisers.plot_centrality(cte::AbstractCentralityEstimator,
                                                kwargs...)
 end
 function PortfolioOptimisers.plot_centrality(cte::AbstractCentralityEstimator,
-                                             res::OptimisationResult, rd::ReturnsResult;
+                                             res::AbstractOptimisationResult,
+                                             rd::ReturnsResult;
                                              N::Option{<:Number} = nothing,
                                              percentage::Bool = true, kwargs...)
     nx = isnothing(rd.nx) ? (1:length(res.w)) : rd.nx

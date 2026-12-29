@@ -14,7 +14,7 @@ A subtype sets the method that reduces the factors of a [`DimensionReductionRegr
   - [`prep_dim_red_reg`](@ref)
   - [`dimension_reduction_map`](@ref)
 """
-abstract type DimensionReductionTarget <: AbstractRegressionAlgorithm end
+abstract type AbstractDimensionReductionTarget <: AbstractRegressionAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -46,7 +46,7 @@ PCA
 
 # Related
 
-  - [`DimensionReductionTarget`](@ref)
+  - [`AbstractDimensionReductionTarget`](@ref)
   - [`DimensionReductionRegression`](@ref)
   - [`PPCA`](@ref)
 
@@ -56,7 +56,7 @@ PCA
   - $(ref_dict[:hotelling1933])
   - $(ref_dict[:fekedulegn2002]) Equation 34. $(ref_dict[:no_original_source])
 """
-@concrete struct PCA <: DimensionReductionTarget
+@concrete struct PCA <: AbstractDimensionReductionTarget
     """
     Keyword arguments that the fit passes to `fit(MultivariateStats.PCA, X; kwargs...)`.
     """
@@ -69,18 +69,18 @@ function PCA(; kwargs::NamedTuple = (;))::PCA
     return PCA(kwargs)
 end
 """
-    StatsAPI.fit(drtgt::PCA, X::MatNum)
+    StatsAPI.fit(dr_target::PCA, X::MatNum)
 
-Fits a principal component analysis model of `MultivariateStats` to the data matrix `X`, with the keyword arguments of `drtgt`.
+Fits a principal component analysis model of `MultivariateStats` to the data matrix `X`, with the keyword arguments of `dr_target`.
 
 # Algorithm
 
- 1. Read `drtgt.kwargs`, which sets the retained width through `pratio` and `maxoutdim`.
+ 1. Read `dr_target.kwargs`, which sets the retained width through `pratio` and `maxoutdim`.
  2. Call [`MultivariateStats.fit`](https://juliastats.org/MultivariateStats.jl/stable/pca/#StatsAPI.fit) on `MultivariateStats.PCA` with `X` and those keyword arguments, and return the fitted model.
 
 # Arguments
 
-  - `drtgt`: [`PCA`](@ref) target that holds the keyword arguments of the fit.
+  - `dr_target`: [`PCA`](@ref) target that holds the keyword arguments of the fit.
   - `X`: Data matrix `factors × observations`, which the caller standardises.
 
 # Returns
@@ -90,12 +90,12 @@ Fits a principal component analysis model of `MultivariateStats` to the data mat
 # Related
 
   - [`PCA`](@ref)
-  - [`DimensionReductionTarget`](@ref)
+  - [`AbstractDimensionReductionTarget`](@ref)
   - [`DimensionReductionRegression`](@ref)
   - [`prep_dim_red_reg`](@ref)
 """
-function StatsAPI.fit(drtgt::PCA, X::MatNum)
-    return StatsAPI.fit(MultivariateStats.PCA, X; drtgt.kwargs...)
+function StatsAPI.fit(dr_target::PCA, X::MatNum)
+    return StatsAPI.fit(MultivariateStats.PCA, X; dr_target.kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -132,7 +132,7 @@ PPCA
 
 # Related
 
-  - [`DimensionReductionTarget`](@ref)
+  - [`AbstractDimensionReductionTarget`](@ref)
   - [`DimensionReductionRegression`](@ref)
   - [`PCA`](@ref)
 
@@ -140,7 +140,7 @@ PPCA
 
   - $(ref_dict[:tipping1999]) Section 3.2, Equations 7-8.
 """
-@concrete struct PPCA <: DimensionReductionTarget
+@concrete struct PPCA <: AbstractDimensionReductionTarget
     """
     Keyword arguments that the fit passes to `fit(MultivariateStats.PPCA, X; kwargs...)`.
     """
@@ -153,24 +153,24 @@ function PPCA(; kwargs::NamedTuple = (;))::PPCA
     return PPCA(kwargs)
 end
 """
-    StatsAPI.fit(drtgt::PPCA, X::MatNum)
+    StatsAPI.fit(dr_target::PPCA, X::MatNum)
 
-Fits a probabilistic principal component analysis model of `MultivariateStats` to the data matrix `X`, with the keyword arguments of `drtgt`.
+Fits a probabilistic principal component analysis model of `MultivariateStats` to the data matrix `X`, with the keyword arguments of `dr_target`.
 
 # Algorithm
 
- 1. Read `drtgt.kwargs`, which sets the retained width through `maxoutdim`.
+ 1. Read `dr_target.kwargs`, which sets the retained width through `maxoutdim`.
  2. If `maxoutdim` is present, check it against the number of factors, `size(X, 1)`.
  3. Call [`MultivariateStats.fit`](https://juliastats.org/MultivariateStats.jl/stable/pca/#StatsAPI.fit) on `MultivariateStats.PPCA` with `X` and those keyword arguments, and return the fitted model.
 
 # Arguments
 
-  - `drtgt`: [`PPCA`](@ref) target that holds the keyword arguments of the fit.
+  - `dr_target`: [`PPCA`](@ref) target that holds the keyword arguments of the fit.
   - `X`: Data matrix `factors × observations`, which the caller standardises.
 
 # Validation
 
-  - If `drtgt.kwargs` holds a `maxoutdim` entry, `0 < drtgt.kwargs.maxoutdim < size(X, 1)` must hold. `MultivariateStats` caps a probabilistic PCA at one latent dimension fewer than the number of factors. Its own fit accepts the full width and returns a model whose weights are `NaN`. Without this check, the failure reaches the caller later, inside [`prep_dim_red_reg`](@ref), with a message that names neither the cause nor the keyword.
+  - If `dr_target.kwargs` holds a `maxoutdim` entry, `0 < dr_target.kwargs.maxoutdim < size(X, 1)` must hold. `MultivariateStats` caps a probabilistic PCA at one latent dimension fewer than the number of factors. Its own fit accepts the full width and returns a model whose weights are `NaN`. Without this check, the failure reaches the caller later, inside [`prep_dim_red_reg`](@ref), with a message that names neither the cause nor the keyword.
 
 # Returns
 
@@ -179,29 +179,29 @@ Fits a probabilistic principal component analysis model of `MultivariateStats` t
 # Related
 
   - [`PPCA`](@ref)
-  - [`DimensionReductionTarget`](@ref)
+  - [`AbstractDimensionReductionTarget`](@ref)
   - [`DimensionReductionRegression`](@ref)
   - [`prep_dim_red_reg`](@ref)
 """
-function StatsAPI.fit(drtgt::PPCA, X::MatNum)
-    if haskey(drtgt.kwargs, :maxoutdim)
-        maxoutdim = drtgt.kwargs.maxoutdim
+function StatsAPI.fit(dr_target::PPCA, X::MatNum)
+    if haskey(dr_target.kwargs, :maxoutdim)
+        maxoutdim = dr_target.kwargs.maxoutdim
         @argcheck(zero(maxoutdim) < maxoutdim < size(X, 1),
                   DomainError(maxoutdim,
                               "MultivariateStats caps a probabilistic PCA at one latent dimension fewer than the number of factors, so 0 < kwargs.maxoutdim < size(X, 1) must hold. Got\nkwargs.maxoutdim => $maxoutdim\nsize(X, 1) => $(size(X, 1))"))
     end
-    return StatsAPI.fit(MultivariateStats.PPCA, X; drtgt.kwargs...)
+    return StatsAPI.fit(MultivariateStats.PPCA, X; dr_target.kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Estimates a loadings matrix by regressing each asset on the leading components of the factors.
 
-`drtgt` maps the standardised factors to a basis of orthogonal components, and `retgt` fits each asset in that basis. The basis is smaller than the factor set only when `drtgt` retains fewer components than factors. The method then maps the coefficients back to the original factors. `ve` gives the standard deviation by which that map divides, and [`standardisation_mean`](@ref) gives the mean. A [`SimpleVariance`](@ref) and a [`Covariance`](@ref) state their own mean estimator in `ve.me`, and a [`PortfolioOptimisersCovariance`](@ref) takes the one of its `ce`. Every other `ve` takes the mean under the observation weights of `retgt`. Every asset keeps every factor, which is not true of [`StepwiseRegression`](@ref).
+`dr_target` maps the standardised factors to a basis of orthogonal components, and `target` fits each asset in that basis. The basis is smaller than the factor set only when `dr_target` retains fewer components than factors. The method then maps the coefficients back to the original factors. `ve` gives the standard deviation by which that map divides, and [`standardisation_mean`](@ref) gives the mean. A [`SimpleVariance`](@ref) and a [`Covariance`](@ref) state their own mean estimator in `ve.me`, and a [`PortfolioOptimisersCovariance`](@ref) takes the one of its `ce`. Every other `ve` takes the mean under the observation weights of `target`. Every asset keeps every factor, which is not true of [`StepwiseRegression`](@ref).
 
 The standardisation and the recovery read the same statistics. [`prep_dim_red_reg`](@ref) computes them from `ve`, and `_regression` recovers the coefficients with the pair that it returns. So a weighted `ve`, which [`factory`](@ref) builds from the observation weights, gives its weights to both steps. Equations 8, 11, 12, 35 and 36 of [fekedulegn2002](@cite) need this. That work fits the regression on the principal components of the standardised factors, with the eigenvectors of their correlation matrix. A probabilistic target puts the matrix of Equation 9 of [tipping1999](@cite) in place of the eigenvectors, and neither source states this composition.
 
-A penalised `retgt`, such as [`ElasticNet`](@ref), keeps the fit and the recovery in agreement. The estimator names the column of ones with [`InterceptColumn`](@ref), so the target does not penalise the intercept. The intercept is then the weighted mean of the residual of the slopes. The components have a weighted mean of zero, so the intercept is the weighted mean of the response, which the recovery rebuilds. The condition is the same as for an unpenalised target: the mean that [`standardisation_mean`](@ref) gives carries the weights of `retgt`. The penalty shrinks the coefficients of the components, which are in the units of the standardised factors. The degrees of freedom of the residuals count one for each column of the reduced design, and a penalised fit has fewer.
+A penalised `target`, such as [`ElasticNet`](@ref), keeps the fit and the recovery in agreement. The estimator names the column of ones with [`InterceptColumn`](@ref), so the target does not penalise the intercept. The intercept is then the weighted mean of the residual of the slopes. The components have a weighted mean of zero, so the intercept is the weighted mean of the response, which the recovery rebuilds. The condition is the same as for an unpenalised target: the mean that [`standardisation_mean`](@ref) gives carries the weights of `target`. The penalty shrinks the coefficients of the components, which are in the units of the standardised factors. The degrees of freedom of the residuals count one for each column of the reduced design, and a penalised fit has fewer.
 
 The reduction reads every observation, so a fit over more observations can reduce to other components. `proj` fixes the components as linear combinations of the original factors, and the fit then makes no reduction. `choice` states whether the online step of a prior that fits this regression writes the components of the first fit into `proj`. A batch fit gives the same answer under both rules.
 
@@ -213,8 +213,8 @@ $(DocStringExtensions.FIELDS)
 
     DimensionReductionRegression(;
         ve::StatsBase.CovarianceEstimator = SimpleVariance(),
-        drtgt::DimensionReductionTarget = PCA(),
-        retgt::AbstractRegressionTarget = LinearModel(),
+        dr_target::AbstractDimensionReductionTarget = PCA(),
+        target::AbstractRegressionTarget = LinearModel(),
         choice::AbstractChoiceRule = BatchChoice(),
         proj::Option{<:MatNum} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
@@ -224,8 +224,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `retgt` states its observation weights through [`regression_target_weights`](@ref), which returns `retgt.kwargs.weights` for a [`LinearModel`](@ref) or a [`GeneralisedLinearModel`](@ref). The constructor raises an `ArgumentError` for a target of the caller that has no such method.
-  - If `regression_target_weights(retgt)` is not `nothing`, it must be an `ObsWeights` and, when it is a vector, not empty.
+  - `target` states its observation weights through [`regression_target_weights`](@ref), which returns `target.kwargs.weights` for a [`LinearModel`](@ref) or a [`GeneralisedLinearModel`](@ref). The constructor raises an `ArgumentError` for a target of the caller that has no such method.
+  - If `regression_target_weights(target)` is not `nothing`, it must be an `ObsWeights` and, when it is a vector, not empty.
   - If `proj` is not `nothing`, `!isempty(proj)`, and every entry of `proj` is finite, as [`assert_nonempty_finite_val`](@ref) checks.
   - `x_src in ALL_RETURNS_SOURCES`, as [`assert_returns_source`](@ref) checks. A regression reader admits every source.
 
@@ -234,8 +234,8 @@ Keywords correspond to the struct's fields.
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
   - `ve`: Recursively updated through [`factory`](@ref).
-  - `drtgt`: Recursively updated through [`factory`](@ref).
-  - `retgt`: Recursively updated through [`factory`](@ref).
+  - `dr_target`: Recursively updated through [`factory`](@ref).
+  - `target`: Recursively updated through [`factory`](@ref).
 
 ## View parameters
 
@@ -248,18 +248,18 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> DimensionReductionRegression()
 DimensionReductionRegression
-      ve ┼ SimpleVariance
-         │          me ┼ SimpleExpectedReturns
-         │             │   w ┴ nothing
-         │           w ┼ nothing
-         │   corrected ┴ Bool: true
-   drtgt ┼ PCA
-         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-   retgt ┼ LinearModel
-         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-  choice ┼ BatchChoice()
-    proj ┼ nothing
-   x_src ┴ nothing
+         ve ┼ SimpleVariance
+            │          me ┼ SimpleExpectedReturns
+            │             │   w ┴ nothing
+            │           w ┼ nothing
+            │   corrected ┴ Bool: true
+  dr_target ┼ PCA
+            │   kwargs ┴ @NamedTuple{}: NamedTuple()
+     target ┼ LinearModel
+            │   kwargs ┴ @NamedTuple{}: NamedTuple()
+     choice ┼ BatchChoice()
+       proj ┼ nothing
+      x_src ┴ nothing
 ```
 
 # Related
@@ -267,7 +267,7 @@ DimensionReductionRegression
   - [`AbstractTimeSeriesRegressionEstimator`](@ref)
   - [`AbstractVarianceEstimator`](@ref)
   - [`library_covariance_estimator`](@ref)
-  - [`DimensionReductionTarget`](@ref)
+  - [`AbstractDimensionReductionTarget`](@ref)
   - [`AbstractRegressionTarget`](@ref)
   - [`regression_target_weights`](@ref)
   - [`StepwiseRegression`](@ref)
@@ -290,19 +290,19 @@ DimensionReductionRegression
     """
     @fprop @vprop ve
     """
-    $(field_dict[:drtgt])
+    $(field_dict[:dr_target])
     """
-    @fprop drtgt
+    @fprop dr_target
     """
     $(field_dict[:dretgt])
     """
-    @fprop retgt
+    @fprop target
     """
     Choice Rule of the components. Under [`BatchChoice`](@ref), the default, each fit reduces the factors again over every observation. Under [`PinnedChoice`](@ref), the online step of a prior that fits this regression writes the components of the first fit into `proj` of the estimator that it returns. The two agree in a batch fit. An entropy pooling prior refits the prior under the posterior weights. It holds the regression of the fit that its views read, so its refits agree too.
     """
     choice
     """
-    Components as linear combinations of the original factors, `factors × components`, or `nothing`. Column `k` holds the weight of each factor in component `k`, after the fit subtracts the mean of the factors. A matrix makes the fit regress each asset on these components and make no reduction. `nothing` makes the fit reduce the factors with `drtgt`.
+    Components as linear combinations of the original factors, `factors × components`, or `nothing`. Column `k` holds the weight of each factor in component `k`, after the fit subtracts the mean of the factors. A matrix makes the fit regress each asset on these components and make no reduction. `nothing` makes the fit reduce the factors with `dr_target`.
     """
     proj
     """
@@ -310,33 +310,33 @@ DimensionReductionRegression
     """
     x_src
     function DimensionReductionRegression(ve::StatsBase.CovarianceEstimator,
-                                          drtgt::DimensionReductionTarget,
-                                          retgt::AbstractRegressionTarget,
+                                          dr_target::AbstractDimensionReductionTarget,
+                                          target::AbstractRegressionTarget,
                                           choice::AbstractChoiceRule,
                                           proj::Option{<:MatNum},
                                           x_src::Option{<:AbstractReturnsSource})
-        w = regression_target_weights(retgt)
+        w = regression_target_weights(target)
         if !isnothing(w)
             @argcheck(isa(w, ObsWeights),
-                      ArgumentError("The weights of retgt, which regression_target_weights(retgt) returns and which a LinearModel or a GeneralisedLinearModel keeps in retgt.kwargs.weights, must be a vector of observation weights, one element per observation, of type ObsWeights = Union{DynamicAbstractWeights, StatsBase.AbstractWeights}. Got\nregression_target_weights(retgt) => $(typeof(w))"))
+                      ArgumentError("The weights of target, which regression_target_weights(target) returns and which a LinearModel or a GeneralisedLinearModel keeps in target.kwargs.weights, must be a vector of observation weights, one element per observation, of type ObsWeights = Union{AbstractDynamicWeights, StatsBase.AbstractWeights}. Got\nregression_target_weights(target) => $(typeof(w))"))
             if isa(w, AbstractVector)
                 @argcheck(!isempty(w), IsEmptyError)
             end
         end
         assert_nonempty_finite_val(proj, :proj)
         assert_returns_source(x_src, ALL_RETURNS_SOURCES, :DimensionReductionRegression)
-        return new{typeof(ve), typeof(drtgt), typeof(retgt), typeof(choice), typeof(proj),
-                   typeof(x_src)}(ve, drtgt, retgt, choice, proj, x_src)
+        return new{typeof(ve), typeof(dr_target), typeof(target), typeof(choice),
+                   typeof(proj), typeof(x_src)}(ve, dr_target, target, choice, proj, x_src)
     end
 end
 function DimensionReductionRegression(;
                                       ve::StatsBase.CovarianceEstimator = SimpleVariance(),
-                                      drtgt::DimensionReductionTarget = PCA(),
-                                      retgt::AbstractRegressionTarget = LinearModel(),
+                                      dr_target::AbstractDimensionReductionTarget = PCA(),
+                                      target::AbstractRegressionTarget = LinearModel(),
                                       choice::AbstractChoiceRule = BatchChoice(),
                                       proj::Option{<:MatNum} = nothing,
                                       x_src::Option{<:AbstractReturnsSource} = nothing)::DimensionReductionRegression
-    return DimensionReductionRegression(ve, drtgt, retgt, choice, proj, x_src)
+    return DimensionReductionRegression(ve, dr_target, target, choice, proj, x_src)
 end
 """
     standardisation_mean(ve::StatsBase.CovarianceEstimator, w::Option{<:ObsWeights})
@@ -403,12 +403,12 @@ A constant factor has a standard deviation of exactly zero, and its standardised
 
 The method that Julia selects is the algorithm.
 
- 1. Read the expected returns estimator of `re.ve` and the weights of `re.retgt` with [`standardisation_mean`](@ref), and call it `me`.
+ 1. Read the expected returns estimator of `re.ve` and the weights of `re.target` with [`standardisation_mean`](@ref), and call it `me`.
  2. Take the mean of each column of `X` under `me`, and call it `mu`.
  3. `re.proj` is `nothing`:
      1. Take the standard deviation of each column of `X` under `re.ve`, through [`library_covariance_estimator`](@ref), and call it `sigma`. Record in `flat` the factors with an entry of zero. Then raise every entry to at least `eps(eltype(sigma))`, so that a constant factor does not cause a division by zero.
      2. Centre `X` with [`demean_returns`](@ref) at `mu`, divide each column by its entry of `sigma`, and transpose. Call the result `X_std`.
-     3. Fit `re.drtgt` to `X_std`, and call the fit `model`.
+     3. Fit `re.dr_target` to `X_std`, and call the fit `model`.
      4. Project `X_std` through `model` and transpose. Call the result `Xp`, the factors in the reduced basis.
      5. Read the matrix of the projection of `model` with [`dimension_reduction_map`](@ref), and call it `Vp`. Write zero into the row of each factor of `flat`.
  4. `re.proj` is a matrix:
@@ -449,13 +449,13 @@ The method that Julia selects is the algorithm.
 function prep_dim_red_reg(re::DimensionReductionRegression{<:Any, <:Any, <:Any, <:Any,
                                                            Nothing}, X::MatNum)
     N = size(X, 1)
-    me = standardisation_mean(re.ve, regression_target_weights(re.retgt))
+    me = standardisation_mean(re.ve, regression_target_weights(re.target))
     sigma = vec(Statistics.std(library_covariance_estimator(re.ve), X; dims = 1))
     flat = iszero.(sigma)
     sigma .= max.(sigma, eps(eltype(sigma)))
     mu = Statistics.mean(me, X; dims = 1)
     X_std = permutedims(demean_returns(X, me; dims = 1, mean = mu) ./ transpose(sigma))
-    model = StatsAPI.fit(re.drtgt, X_std)
+    model = StatsAPI.fit(re.dr_target, X_std)
     Xp = transpose(StatsAPI.predict(model, X_std))
     Vp = dimension_reduction_map(model)
     if any(flat)
@@ -469,7 +469,7 @@ function prep_dim_red_reg(re::DimensionReductionRegression{<:Any, <:Any, <:Any, 
                                                            <:MatNum}, X::MatNum)
     @argcheck(size(re.proj, 1) == size(X, 2),
               DimensionMismatch("re.proj holds one row per factor. Got\nsize(re.proj, 1) => $(size(re.proj, 1))\nsize(X, 2) => $(size(X, 2))"))
-    me = standardisation_mean(re.ve, regression_target_weights(re.retgt))
+    me = standardisation_mean(re.ve, regression_target_weights(re.target))
     mu = Statistics.mean(me, X; dims = 1)
     Xp = demean_returns(X, me; dims = 1, mean = mu) * re.proj
     x1 = [ones(eltype(X), size(X, 1)) Xp]
@@ -515,7 +515,7 @@ The method that Julia selects is the algorithm.
 
 # Arguments
 
-  - `model`: Fitted dimension reduction model, from `StatsAPI.fit` of a [`DimensionReductionTarget`](@ref).
+  - `model`: Fitted dimension reduction model, from `StatsAPI.fit` of an [`AbstractDimensionReductionTarget`](@ref).
 
 # Returns
 
@@ -524,7 +524,7 @@ The method that Julia selects is the algorithm.
 # Related
 
   - [`prep_dim_red_reg`](@ref)
-  - [`DimensionReductionTarget`](@ref)
+  - [`AbstractDimensionReductionTarget`](@ref)
   - [`PCA`](@ref)
   - [`PPCA`](@ref)
 
@@ -606,8 +606,8 @@ Where:
 # Algorithm
 
  1. On the second method, cut `re` to `rows` with [`shared_series_estimator`](@ref), take `mu_r` as the mean of the rows `rows` of `F` under the mean estimator of the standardisation of the cut `re`, and do the steps below on `y[rows]`, `x1[rows, :]` and `mu_r`.
- 2. Read the weights of `re.retgt` with [`regression_target_weights`](@ref), and resolve them against `x1` with [`fit_observation_weights`](@ref), as the fit of step 3 resolves them. Call them `w`. Take the mean of `y`, weighted by `w` when it is not `nothing`, and call it `mean_y`.
- 3. Fit `re.retgt` to `x1` and `y` with [`asset_fit_coefficients`](@ref), with the leading column of ones named to it by `factory(re.retgt, InterceptColumn(1))`, and drop the leading coefficient. Call the rest `beta_pc`. A Saturated Fit, which leaves less than one residual degree of freedom, gets the intercept alone and a warning, so its `beta_pc` is zero. A constant response has a `beta_pc` of exactly zero too, under a target that is [`is_constant_preserving`](@ref).
+ 2. Read the weights of `re.target` with [`regression_target_weights`](@ref), and resolve them against `x1` with [`fit_observation_weights`](@ref), as the fit of step 3 resolves them. Call them `w`. Take the mean of `y`, weighted by `w` when it is not `nothing`, and call it `mean_y`.
+ 3. Fit `re.target` to `x1` and `y` with [`asset_fit_coefficients`](@ref), with the leading column of ones named to it by `factory(re.target, InterceptColumn(1))`, and drop the leading coefficient. Call the rest `beta_pc`. A Saturated Fit, which leaves less than one residual degree of freedom, gets the intercept alone and a warning, so its `beta_pc` is zero. A constant response has a `beta_pc` of exactly zero too, under a target that is [`is_constant_preserving`](@ref).
  4. Map `beta_pc` through `Vp` and divide by `sigma`. Call the result `beta`, the coefficients in the original factor space.
  5. Subtract the `mu_r`-weighted sum of `beta` from `mean_y`, and call the result `beta0`.
  6. Prepend `beta0` to `beta`.
@@ -650,11 +650,11 @@ Where:
 """
 function _regression(re::DimensionReductionRegression, y::VecNum, mu::VecNum, sigma::VecNum,
                      x1::MatNum, Vp::MatNum, i::Integer, mu_r::VecNum = mu)
-    # The weights resolve against the design, as the fit of the target resolves them, so a
-    # `DynamicAbstractWeights` weights the mean too (#2725).
-    w = fit_observation_weights(regression_target_weights(re.retgt), x1)
+    # The weights resolve against the design, as the fit of the target resolves them, so an
+    # `AbstractDynamicWeights` weights the mean too (#2725).
+    w = fit_observation_weights(regression_target_weights(re.target), x1)
     mean_y = sample_mean(y, w)
-    params, nu = asset_fit_coefficients(factory(re.retgt, InterceptColumn(1)), x1, y, i)
+    params, nu = asset_fit_coefficients(factory(re.target, InterceptColumn(1)), x1, y, i)
     beta_pc = params[2:end]
     beta = Vp * beta_pc ./ sigma
     beta0 = mean_y - LinearAlgebra.dot(beta, mu_r)
@@ -664,23 +664,23 @@ end
 function _regression(re::DimensionReductionRegression, y::VecNum, mu::VecNum, sigma::VecNum,
                      x1::MatNum, Vp::MatNum, i::Integer, F::MatNum, rows::VecInt)
     re = shared_series_estimator(re, rows, length(y))
-    me = standardisation_mean(re.ve, regression_target_weights(re.retgt))
+    me = standardisation_mean(re.ve, regression_target_weights(re.target))
     mu_r = vec(Statistics.mean(me, view(F, rows, :); dims = 1))
     return _regression(re, view(y, rows), mu, sigma, view(x1, rows, :), Vp, i, mu_r)
 end
 """
     regression(re::DimensionReductionRegression, X::MatNum, F::MatNum;
-               active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+               amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
 
 Reduces the factors once and regresses every asset on the same reduced basis.
 
 The method fits the reduction on `F` alone. So the reduction does not depend on the assets, and the response of one asset cannot change the loadings of another.
 
-An asset fits on the observations where its return is finite and `active_mask` is `true`, as [`asset_fit_rows`](@ref) states, in the basis that every observation of `F` gives. So an asset that lists late gets the loadings of its own history in the same basis as the other assets, and a gap changes no other asset. An asset with no more of those observations than the retained components plus the intercept is a Saturated Fit. It gets the model with the intercept alone and a warning, as [`asset_fit_coefficients`](@ref) states. On a sample of `T` observations a reduction retains at most `T - 1` components, so a short sample can saturate every asset.
+An asset fits on the observations where its return is finite and `amsk` is `true`, as [`asset_fit_rows`](@ref) states, in the basis that every observation of `F` gives. So an asset that lists late gets the loadings of its own history in the same basis as the other assets, and a gap changes no other asset. An asset with no more of those observations than the retained components plus the intercept is a Saturated Fit. It gets the model with the intercept alone and a warning, as [`asset_fit_coefficients`](@ref) states. On a sample of `T` observations a reduction retains at most `T - 1` components, so a short sample can saturate every asset.
 
 # Algorithm
 
- 1. Find the observations of the fit of each asset with [`asset_fit_rows`](@ref), in one pass over `X` and `active_mask`.
+ 1. Find the observations of the fit of each asset with [`asset_fit_rows`](@ref), in one pass over `X` and `amsk`.
  2. Allocate `rr`, a dense `assets × (factors + 1)` buffer of zeros.
  3. Reduce `F` with [`prep_dim_red_reg`](@ref), and call the results `f1`, `Vp`, `mu` and `sigma`.
  4. For each asset `i`, fit that column of `X` on its observations in the reduced basis with `_regression`, map the coefficients back, and write the result into row `i` of `rr`. Write the residual count of the fit into `edof[i]`.
@@ -697,12 +697,12 @@ An asset fits on the observations where its return is finite and `active_mask` i
 
 # Keyword Arguments
 
-  - `active_mask`: The active mask of `X`, of the shape of `X`, or `nothing`. A cell that it turns off is a gap of its asset.
+  - `amsk`: The active mask of `X`, of the shape of `X`, or `nothing`. A cell that it turns off is a gap of its asset.
 
 # Validation
 
   - The rules of [`assert_finite_factor_rows`](@ref) for `F`.
-  - The rules of [`asset_fit_rows`](@ref): `active_mask` has the size of `X`, and every asset carries at least two finite and active returns.
+  - The rules of [`asset_fit_rows`](@ref): `amsk` has the size of `X`, and every asset carries at least two finite and active returns.
 
 # Returns
 
@@ -724,9 +724,9 @@ An asset fits on the observations where its return is finite and `active_mask` i
   - $(ref_dict[:fekedulegn2002]) Pages 4-7 and 21-22, Equations 8, 11-12, 20-23 and 34-36.
 """
 function regression(re::DimensionReductionRegression, X::MatNum, F::MatNum;
-                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     assert_finite_factor_rows(F)
-    fit_rows = asset_fit_rows(X, active_mask)
+    fit_rows = asset_fit_rows(X, amsk)
     cols = size(F, 2) + 1
     rr = zeros(promote_type(eltype(F), eltype(X)), size(X, 2), cols)
     f1, Vp, mu, sigma = prep_dim_red_reg(re, F)
@@ -760,7 +760,7 @@ end
 
 Writes the components of the first fit into `proj` of a dimension reduction regression under a [`PinnedChoice`](@ref).
 
-The online step of a prior calls it after the fold, over the rows of the buffer of the prior. The reduction reads `F` alone, so the components that it writes are the components that the fit over the same rows uses. A prior that refits the regression under observation weights, as [`OpinionPoolingPrior`](@ref) refits `pe2`, gives those weights as `w`, and the reduction reads them as that fit does.
+The online step of a prior calls it after the fold, over the rows of the buffer of the prior. The reduction reads `F` alone, so the components that it writes are the components that the fit over the same rows uses. A prior that refits the regression under observation weights, as [`OpinionPoolingPrior`](@ref) refits `pe`, gives those weights as `w`, and the reduction reads them as that fit does.
 
 The method writes the components in the units of the original factors. That is the matrix of the projection, with each row divided by the scale that standardised its factor. A later fit centres the factors at their mean over its own rows and multiplies them by `proj`. So the components keep the weights of the first fit, and the intercept of each asset is still its mean less the part that the factors explain. A regression whose `proj` is a matrix, and a regression under [`BatchChoice`](@ref), get the generic method, which returns `re` unchanged.
 
@@ -809,7 +809,7 @@ function pending_choice(::DimensionReductionRegression{<:Any, <:Any, <:Any, <:Pi
 end
 # A method of `is_constant_preserving`, which `src/05_Moments/20_Base_Regression.jl` documents.
 function is_constant_preserving(re::DimensionReductionRegression)::Bool
-    return is_constant_preserving(factory(re.retgt, InterceptColumn(1)))
+    return is_constant_preserving(factory(re.target, InterceptColumn(1)))
 end
 # A method of `adopt_pinned_choice`, which `src/10_Prior/12_PriorPartialFit_b.jl` documents. It
 # lives beside the pin whose choice it writes.

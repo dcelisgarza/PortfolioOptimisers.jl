@@ -41,7 +41,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     TargetRegression(;
-        tgt::AbstractRegressionTarget = LinearModel(),
+        target::AbstractRegressionTarget = LinearModel(),
         choice::AbstractChoiceRule = BatchChoice()
     ) -> TargetRegression
 
@@ -49,20 +49,20 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - The rules of [`assert_target_kwargs_weights`](@ref) for the weights of `tgt`.
+  - The rules of [`assert_target_kwargs_weights`](@ref) for the weights of `target`.
 
 ## Propagated parameters
 
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
-  - `tgt`: Recursively updated through [`factory`](@ref).
+  - `target`: Recursively updated through [`factory`](@ref).
 
 # Examples
 
 ```jldoctest
 julia> TargetRegression()
 TargetRegression
-     tgt ┼ LinearModel
+  target ┼ LinearModel
          │   kwargs ┴ @NamedTuple{}: NamedTuple()
   choice ┴ BatchChoice()
 
@@ -96,36 +96,36 @@ julia> rr.edof
 """
 @propagatable @concrete struct TargetRegression <: AbstractTimeSeriesRegressionEstimator
     """
-    $(field_dict[:retgt])
+    $(field_dict[:target])
     """
-    @fprop tgt
+    @fprop target
     """
     Choice Rule of the regression. The fit takes every factor and makes no choice of its own. [`BatchChoice`](@ref), the default, and [`PinnedChoice`](@ref) therefore give the same loadings, in a batch fit and at each online step.
     """
     choice
-    function TargetRegression(tgt::AbstractRegressionTarget, choice::AbstractChoiceRule)
-        assert_target_kwargs_weights(tgt)
-        return new{typeof(tgt), typeof(choice)}(tgt, choice)
+    function TargetRegression(target::AbstractRegressionTarget, choice::AbstractChoiceRule)
+        assert_target_kwargs_weights(target)
+        return new{typeof(target), typeof(choice)}(target, choice)
     end
 end
-function TargetRegression(; tgt::AbstractRegressionTarget = LinearModel(),
+function TargetRegression(; target::AbstractRegressionTarget = LinearModel(),
                           choice::AbstractChoiceRule = BatchChoice())::TargetRegression
-    return TargetRegression(tgt, choice)
+    return TargetRegression(target, choice)
 end
 """
     regression(re::TargetRegression, X::MatNum, F::MatNum;
-               active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+               amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
 
 Fits the regression target to every asset on all the factors, and assembles the loadings matrix from the fits.
 
-An asset fits on the observations where its return is finite and `active_mask` is `true`, as [`asset_fit_rows`](@ref) states. An asset that lists late gets the loadings of its own history, and a gap changes no other asset. A fit that leaves less than one residual degree of freedom is a Saturated Fit. That asset gets the model with the intercept alone and a warning, as [`asset_fit_coefficients`](@ref) states. A penalised target states its own residual count, so it can fit an asset with fewer observations than factors.
+An asset fits on the observations where its return is finite and `amsk` is `true`, as [`asset_fit_rows`](@ref) states. An asset that lists late gets the loadings of its own history, and a gap changes no other asset. A fit that leaves less than one residual degree of freedom is a Saturated Fit. That asset gets the model with the intercept alone and a warning, as [`asset_fit_coefficients`](@ref) states. A penalised target states its own residual count, so it can fit an asset with fewer observations than factors.
 
 # Algorithm
 
- 1. Find the observations of the fit of each asset with [`asset_fit_rows`](@ref), in one pass over `X` and `active_mask`.
- 2. Build `x1`, the design of every asset, from a column of ones and the columns of `F`. Name the first column to the target with `factory(re.tgt, InterceptColumn(1))`, and call the result `tgt`.
+ 1. Find the observations of the fit of each asset with [`asset_fit_rows`](@ref), in one pass over `X` and `amsk`.
+ 2. Build `x1`, the design of every asset, from a column of ones and the columns of `F`. Name the first column to the target with `factory(re.target, InterceptColumn(1))`, and call the result `target`.
  3. Allocate `rr`, a dense `assets × (factors + 1)` buffer.
- 4. For each asset `i`, fit `tgt` on its observations with [`target_asset_fit!`](@ref), which writes row `i` of `rr` and returns the residual count of the asset. Collect the counts in `edof`, whose element type is the type of the counts.
+ 4. For each asset `i`, fit `target` on its observations with [`target_asset_fit!`](@ref), which writes row `i` of `rr` and returns the residual count of the asset. Collect the counts in `edof`, whose element type is the type of the counts.
  5. Build a [`Regression`](@ref) from the first column of `rr`, its remaining columns, and `edof`.
 
 # Arguments
@@ -133,12 +133,12 @@ An asset fits on the observations where its return is finite and `active_mask` i
   - `re`: Regression estimator that gives the regression target.
   - $(arg_dict[:X])
   - $(arg_dict[:F])
-  - `active_mask`: The active mask of `X`, of the shape of `X`, or `nothing`. A cell that it turns off is a gap of its asset.
+  - `amsk`: The active mask of `X`, of the shape of `X`, or `nothing`. A cell that it turns off is a gap of its asset.
 
 # Validation
 
   - The rules of [`assert_finite_factor_rows`](@ref) for `F`.
-  - The rules of [`asset_fit_rows`](@ref): `active_mask` has the size of `X`, and every asset carries at least two finite and active returns.
+  - The rules of [`asset_fit_rows`](@ref): `amsk` has the size of `X`, and every asset carries at least two finite and active returns.
 
 # Returns
 
@@ -157,11 +157,11 @@ An asset fits on the observations where its return is finite and `active_mask` i
   - [`Regression`](@ref)
 """
 function regression(re::TargetRegression, X::MatNum, F::MatNum;
-                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     assert_finite_factor_rows(F)
-    rows = asset_fit_rows(X, active_mask)
+    rows = asset_fit_rows(X, amsk)
     x1 = [range(one(eltype(F)), one(eltype(F)); length = size(F, 1)) F]
-    tgt = factory(re.tgt, InterceptColumn(1))
+    tgt = factory(re.target, InterceptColumn(1))
     rr = Matrix{promote_type(eltype(F), eltype(X))}(undef, size(X, 2), size(x1, 2))
     edof = [target_asset_fit!(rr, tgt, x1, view(X, :, i), i, rows[i]) for i in axes(X, 2)]
     return Regression(; b = view(rr, :, 1), M = view(rr, :, 2:size(rr, 2)), edof = edof)
@@ -219,7 +219,7 @@ function target_asset_fit!(rr::MatNum, tgt::AbstractRegressionTarget, x1::MatNum
 end
 # A method of `is_constant_preserving`, which `src/05_Moments/20_Base_Regression.jl` documents.
 function is_constant_preserving(re::Union{StepwiseRegression, TargetRegression})::Bool
-    return is_constant_preserving(factory(re.tgt, InterceptColumn(1)))
+    return is_constant_preserving(factory(re.target, InterceptColumn(1)))
 end
 
 export TargetRegression

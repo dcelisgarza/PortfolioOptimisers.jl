@@ -4,9 +4,9 @@
 
 Return the cross-sectional weight history the Pearson information coefficient reads, after a check against the forecast.
 
-It is the counterpart of [`cs_exposure_weights`](@ref) on the observation-by-asset axis. An absent weight history means equal weights. The function resolves the absent case once, into a history of ones, so the kernel reads one matrix and carries no branch.
+It is the counterpart of [`cross_sectional_exposure_weights`](@ref) on the observation-by-asset axis. An absent weight history means equal weights. The function resolves the absent case once, into a history of ones, so the kernel reads one matrix and carries no branch.
 
-A weight of zero excludes the asset from the observation, and so does a weight that is not finite, because [`cs_weighted_correlation`](@ref) reads only a finite positive weight. [`forecast_coverage`](@ref) reads the same rule. The function does not refuse such a weight. [`InverseIdiosyncraticVarianceMetric`](@ref) gives `NaN` to a Leverage-One Pair, and `Inf` to any other asset whose idiosyncratic variance is zero.
+A weight of zero excludes the asset from the observation, and so does a weight that is not finite, because [`cross_sectional_weighted_correlation`](@ref) reads only a finite positive weight. [`forecast_coverage`](@ref) reads the same rule. The function does not refuse such a weight. [`InverseIdiosyncraticVarianceMetric`](@ref) gives `NaN` to a Leverage-One Pair, and `Inf` to any other asset whose idiosyncratic variance is zero.
 
 # Arguments
 
@@ -26,7 +26,7 @@ A weight of zero excludes the asset from the observation, and so does a weight t
 
   - [`forecast_ic`](@ref)
   - [`forecast_coverage`](@ref)
-  - [`cs_exposure_weights`](@ref)
+  - [`cross_sectional_exposure_weights`](@ref)
 """
 function forecast_ic_weights(alpha::MatNum, ::Nothing)
     return ones(real(eltype(alpha)), size(alpha, 1), size(alpha, 2))
@@ -51,7 +51,7 @@ The information coefficient is the cross-sectional correlation between the forec
 
 The function answers two coefficients, one per column, because each scores a different claim and a caller compares them. The Spearman coefficient correlates the ranks. It reads no weights, and one asset with an extreme forecast moves it no more than one ordinary asset does. The Pearson coefficient correlates the levels under the cross-sectional weights. It falls below the Spearman one when the forecast orders the assets well and spaces them badly.
 
-The Spearman column ranks a tie by the rule in `fe.ties`, as [`cs_ranks`](@ref) states. Under the default `:average`, equal values share the mean of their ranks, so the order of the assets does not move the coefficient. At a date where the forecast gives every asset the same value, both columns are then `NaN`. Under `:ordinal`, equal values take consecutive ranks in the order of the asset axis. That order then sets part of the Spearman coefficient, and a constant forecast can score `1` or `-1`.
+The Spearman column ranks a tie by the rule in `fe.ties`, as [`cross_sectional_ranks`](@ref) states. Under the default `:average`, equal values share the mean of their ranks, so the order of the assets does not move the coefficient. At a date where the forecast gives every asset the same value, both columns are then `NaN`. Under `:ordinal`, equal values take consecutive ranks in the order of the asset axis. That order then sets part of the Spearman coefficient, and a constant forecast can score `1` or `-1`.
 
 # Mathematical definition
 
@@ -73,24 +73,24 @@ Where:
 # Algorithm
 
  1. Resolve the weight history with [`forecast_ic_weights`](@ref).
- 2. At each evaluation date, correlate the forecast against the target with [`cs_spearman_correlation`](@ref) under `fe.ties` for the first column, and with [`cs_weighted_correlation`](@ref) for the second.
+ 2. At each evaluation date, correlate the forecast against the target with [`cross_sectional_spearman_correlation`](@ref) under `fe.ties` for the first column, and with [`cross_sectional_weighted_correlation`](@ref) for the second.
 
 # Arguments
 
   - `fe`: The evaluation, from [`forecast_evaluation`](@ref).
   - `w`: Cross-sectional weight history `observations × assets`, on the axis of `fe.alpha`, or `nothing` for equal weights. The rank column reads no weights.
   - `csfm`: The fitted factor-model block the evaluation was built on. It supplies the weight history the metric names.
-  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history of the Pearson column, and [`cs_diagnostic_weights`](@ref) resolves it over the whole observation axis. The default reads equal weights.
+  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history of the Pearson column, and [`cross_sectional_diagnostic_weights`](@ref) resolves it over the whole observation axis. The default reads equal weights.
   - `min_count`: Least number of assets a cross-section needs before the function reports a coefficient of it. It defaults to the threshold the evaluation carries. A caller overrides it to read the same pairing at a second threshold.
 
 # Validation
 
   - `min_count >= 1`. Raises a `DomainError`.
-  - The rules of [`forecast_ic_weights`](@ref) and, for the block method, of [`cs_diagnostic_weights`](@ref).
+  - The rules of [`forecast_ic_weights`](@ref) and, for the block method, of [`cross_sectional_diagnostic_weights`](@ref).
 
 # Returns
 
-  - `ic::Matrix{<:Real}`: `dates × 2`, in the promotion of the element types of `fe.alpha`, `fe.y` and the weight history. Row `j` scores the evaluation date `fe.dates[j]`. The first column carries the Spearman coefficient and the second the Pearson one. The Spearman column is `NaN` at a date where fewer than `min_count` assets, or fewer than two, carry both a finite forecast and a finite target. The Pearson column is `NaN` where fewer than `min_count` of those assets also carry a finite positive weight. It is also `NaN` where the forecast or the target is constant over them, which [`cs_weighted_correlation`](@ref) reads as a denominator of at most `1e-12`.
+  - `ic::Matrix{<:Real}`: `dates × 2`, in the promotion of the element types of `fe.alpha`, `fe.y` and the weight history. Row `j` scores the evaluation date `fe.idx[j]`. The first column carries the Spearman coefficient and the second the Pearson one. The Spearman column is `NaN` at a date where fewer than `min_count` assets, or fewer than two, carry both a finite forecast and a finite target. The Pearson column is `NaN` where fewer than `min_count` of those assets also carry a finite positive weight. It is also `NaN` where the forecast or the target is constant over them, which [`cross_sectional_weighted_correlation`](@ref) reads as a denominator of at most `1e-12`.
 
 # Examples
 
@@ -112,9 +112,9 @@ julia> forecast_ic(forecast_evaluation(alpha, y))
   - [`forecast_coverage`](@ref)
   - [`forecast_evaluation`](@ref)
   - [`ForecastEvaluationResult`](@ref)
-  - [`cs_spearman_correlation`](@ref)
-  - [`cs_weighted_correlation`](@ref)
-  - [`cs_ranks`](@ref)
+  - [`cross_sectional_spearman_correlation`](@ref)
+  - [`cross_sectional_weighted_correlation`](@ref)
+  - [`cross_sectional_ranks`](@ref)
   - [`exposure_ic`](@ref)
 """
 function forecast_ic(fe::ForecastEvaluationResult, w::Option{<:MatNum} = nothing;
@@ -122,7 +122,7 @@ function forecast_ic(fe::ForecastEvaluationResult, w::Option{<:MatNum} = nothing
     @argcheck(min_count >= one(min_count), DomainError(min_count, "min_count must be >= 1"))
     alpha::MatNum = fe.alpha
     y::MatNum = fe.y
-    dates::AbstractVector{<:Integer} = fe.dates
+    dates::AbstractVector{<:Integer} = fe.idx
     ties::Symbol = fe.ties
     u = forecast_ic_weights(alpha, w)
     Tf = promote_type(real(eltype(alpha)), real(eltype(y)), real(eltype(u)))
@@ -130,15 +130,18 @@ function forecast_ic(fe::ForecastEvaluationResult, w::Option{<:MatNum} = nothing
     for (j, t) in enumerate(dates)
         a = view(alpha, t, :)
         b = view(y, t, :)
-        ic[j, 1] = Tf(cs_spearman_correlation(a, b; min_count = min_count, ties = ties))
-        ic[j, 2] = Tf(cs_weighted_correlation(a, b, view(u, t, :); min_count = min_count))
+        ic[j, 1] = Tf(cross_sectional_spearman_correlation(a, b; min_count = min_count,
+                                                           ties = ties))
+        ic[j, 2] = Tf(cross_sectional_weighted_correlation(a, b, view(u, t, :);
+                                                           min_count = min_count))
     end
     return ic
 end
 function forecast_ic(fe::ForecastEvaluationResult, csfm::CrossSectionalFactorModel;
                      weighting::Option{<:AbstractOrthogonalityMetric} = nothing,
                      min_count::Integer = fe.min_count)
-    return forecast_ic(fe, cs_diagnostic_weights(weighting, csfm); min_count = min_count)
+    return forecast_ic(fe, cross_sectional_diagnostic_weights(weighting, csfm);
+                       min_count = min_count)
 end
 """
     forecast_ic_lags(horizon::Integer, step::Integer) -> Int
@@ -273,9 +276,9 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     InformationCoefficientSummaryResult(mean_ic::Real, std_ic::Real, ic_ir::Real, t_stat::Real, p_value::Real,
-                    mean_ci_lower::Real, mean_ci_upper::Real, hit_rate::Real)
+                    mean_ci_lb::Real, mean_ci_ub::Real, hit_rate::Real)
     InformationCoefficientSummaryResult(; mean_ic::Real, std_ic::Real, ic_ir::Real, t_stat::Real,
-                    p_value::Real, mean_ci_lower::Real, mean_ci_upper::Real,
+                    p_value::Real, mean_ci_lb::Real, mean_ci_ub::Real,
                     hit_rate::Real)
 
 The positional constructor checks the values. The keyword constructor takes each field by name, with no default, and calls it.
@@ -284,7 +287,7 @@ The positional constructor checks the values. The keyword constructor takes each
 
   - `std_ic` is `NaN` or not negative. Otherwise, the constructor raises a `DomainError`.
   - `p_value` and `hit_rate` are each `NaN` or in ``[0, 1]``. Otherwise, the constructor raises a `DomainError`.
-  - `mean_ci_lower <= mean_ci_upper` when both bounds are numbers. Otherwise, the constructor raises a `DomainError`. A `NaN` bound passes.
+  - `mean_ci_lb <= mean_ci_ub` when both bounds are numbers. Otherwise, the constructor raises a `DomainError`. A `NaN` bound passes.
 
 # Examples
 
@@ -292,8 +295,8 @@ The positional constructor checks the values. The keyword constructor takes each
 julia> s = PortfolioOptimisers.InformationCoefficientSummaryResult(; mean_ic = 0.05, std_ic = 0.1,
                                                                    ic_ir = 0.5, t_stat = 2.5,
                                                                    p_value = 0.02,
-                                                                   mean_ci_lower = 0.01,
-                                                                   mean_ci_upper = 0.09,
+                                                                   mean_ci_lb = 0.01,
+                                                                   mean_ci_ub = 0.09,
                                                                    hit_rate = 0.6);
 
 julia> (s.mean_ic, s.hit_rate)
@@ -339,36 +342,36 @@ count(x -> !(isnan(x) || 0 <= x <= 1), hit_rate) => 1
     """
     Lower bound of the confidence interval of the mean at the level of the Mean Test.
     """
-    mean_ci_lower
+    mean_ci_lb
     """
     Upper bound of the confidence interval of the mean at the level of the Mean Test.
     """
-    mean_ci_upper
+    mean_ci_ub
     """
     Fraction of the same observations at which the information coefficient is positive.
     """
     hit_rate
     function InformationCoefficientSummaryResult(mean_ic::Real, std_ic::Real, ic_ir::Real,
                                                  t_stat::Real, p_value::Real,
-                                                 mean_ci_lower::Real, mean_ci_upper::Real,
+                                                 mean_ci_lb::Real, mean_ci_ub::Real,
                                                  hit_rate::Real)
-        assert_ic_summary_values(std_ic, p_value, mean_ci_lower, mean_ci_upper, hit_rate)
+        assert_ic_summary_values(std_ic, p_value, mean_ci_lb, mean_ci_ub, hit_rate)
         return new{typeof(mean_ic), typeof(std_ic), typeof(ic_ir), typeof(t_stat),
-                   typeof(p_value), typeof(mean_ci_lower), typeof(mean_ci_upper),
-                   typeof(hit_rate)}(mean_ic, std_ic, ic_ir, t_stat, p_value, mean_ci_lower,
-                                     mean_ci_upper, hit_rate)
+                   typeof(p_value), typeof(mean_ci_lb), typeof(mean_ci_ub),
+                   typeof(hit_rate)}(mean_ic, std_ic, ic_ir, t_stat, p_value, mean_ci_lb,
+                                     mean_ci_ub, hit_rate)
     end
 end
 function InformationCoefficientSummaryResult(; mean_ic::Real, std_ic::Real, ic_ir::Real,
-                                             t_stat::Real, p_value::Real,
-                                             mean_ci_lower::Real, mean_ci_upper::Real,
+                                             t_stat::Real, p_value::Real, mean_ci_lb::Real,
+                                             mean_ci_ub::Real,
                                              hit_rate::Real)::InformationCoefficientSummaryResult
     return InformationCoefficientSummaryResult(mean_ic, std_ic, ic_ir, t_stat, p_value,
-                                               mean_ci_lower, mean_ci_upper, hit_rate)
+                                               mean_ci_lb, mean_ci_ub, hit_rate)
 end
 """
     assert_ic_summary_values(std_ic::Num_ArrNum, p_value::Num_ArrNum,
-                             mean_ci_lower::Num_ArrNum, mean_ci_upper::Num_ArrNum,
+                             mean_ci_lb::Num_ArrNum, mean_ci_ub::Num_ArrNum,
                              hit_rate::Num_ArrNum)
 
 Check the values of the summary of an information coefficient series, as numbers or as vectors with one entry per factor.
@@ -379,8 +382,8 @@ Check the values of the summary of an information coefficient series, as numbers
 
   - `std_ic`: The standard deviation of each series.
   - `p_value`: The p-value of the mean of each series.
-  - `mean_ci_lower`: The lower bound of the interval of each mean.
-  - `mean_ci_upper`: The upper bound of the interval of each mean.
+  - `mean_ci_lb`: The lower bound of the interval of each mean.
+  - `mean_ci_ub`: The upper bound of the interval of each mean.
   - `hit_rate`: The hit rate of each series.
 
 # Validation
@@ -397,12 +400,12 @@ Check the values of the summary of an information coefficient series, as numbers
   - [`ExposureInformationCoefficientSummaryResult`](@ref)
 """
 function assert_ic_summary_values(std_ic::Num_ArrNum, p_value::Num_ArrNum,
-                                  mean_ci_lower::Num_ArrNum, mean_ci_upper::Num_ArrNum,
+                                  mean_ci_lb::Num_ArrNum, mean_ci_ub::Num_ArrNum,
                                   hit_rate::Num_ArrNum)::Nothing
     assert_nan_or_nonneg(std_ic, :std_ic)
     assert_nan_or_closed_unit_interval(p_value, :p_value)
     assert_nan_or_closed_unit_interval(hit_rate, :hit_rate)
-    assert_ordered_bounds(mean_ci_lower, mean_ci_upper, :mean_ci_lower, :mean_ci_upper)
+    assert_ordered_bounds(mean_ci_lb, mean_ci_ub, :mean_ci_lb, :mean_ci_ub)
     return nothing
 end
 """
@@ -589,11 +592,11 @@ Where:
   - `fe`: The evaluation, from [`forecast_evaluation`](@ref). Its `umsk` is the universe of the share.
   - `w`: Cross-sectional weight history `observations × assets`, on the axis of `fe.alpha`, or `nothing` for every asset of the universe.
   - `csfm`: The fitted factor-model block the evaluation was built on. It supplies the weight history the metric names.
-  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history that narrows the universe, and [`cs_diagnostic_weights`](@ref) resolves it over the whole observation axis.
+  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history that narrows the universe, and [`cross_sectional_diagnostic_weights`](@ref) resolves it over the whole observation axis.
 
 # Validation
 
-  - The rules of [`forecast_ic_weights`](@ref) and, for the block method, of [`cs_diagnostic_weights`](@ref).
+  - The rules of [`forecast_ic_weights`](@ref) and, for the block method, of [`cross_sectional_diagnostic_weights`](@ref).
 
 # Returns
 
@@ -643,7 +646,7 @@ function forecast_coverage(fe::ForecastEvaluationResult, w::Option{<:MatNum} = n
     alpha::MatNum = fe.alpha
     y::MatNum = fe.y
     umsk::AbstractMatrix{Bool} = fe.umsk
-    dates::AbstractVector{<:Integer} = fe.dates
+    dates::AbstractVector{<:Integer} = fe.idx
     u = forecast_ic_weights(alpha, w)
     Tf = promote_type(real(eltype(alpha)), real(eltype(y)), real(eltype(u)))
     c = Vector{Tf}(undef, length(dates))
@@ -662,7 +665,7 @@ function forecast_coverage(fe::ForecastEvaluationResult, w::Option{<:MatNum} = n
 end
 function forecast_coverage(fe::ForecastEvaluationResult, csfm::CrossSectionalFactorModel;
                            weighting::Option{<:AbstractOrthogonalityMetric} = nothing)
-    return forecast_coverage(fe, cs_diagnostic_weights(weighting, csfm))
+    return forecast_coverage(fe, cross_sectional_diagnostic_weights(weighting, csfm))
 end
 
 export InformationCoefficientSummaryResult, ForecastInformationCoefficientSummaryResult,

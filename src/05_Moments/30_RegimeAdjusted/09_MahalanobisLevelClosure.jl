@@ -98,7 +98,7 @@ it, and a barycentric interpolant reads it at each count.
 
 # Arguments
 
-  - `method::RegimeAdjustedMethod`: Regime adjustment method, which names the moment.
+  - `method::AbstractRegimeAdjustedMethod`: Regime adjustment method, which names the moment.
   - `decay::Number`: Decay of the weights.
   - `Ks::AbstractVector{<:Integer}`: Counts of observations.
   - `n::Integer`: Count of assets that contribute to the statistic, at least two.
@@ -116,14 +116,15 @@ it, and a barycentric interpolant reads it at each count.
   - [`mahalanobis_bias_nodes`](@ref)
   - [`level_closure_factors`](@ref)
 """
-function mahalanobis_recursion_ratio(::MeanLevelRecursion, ::RegimeAdjustedMethod, ::Number,
-                                     ::AbstractVector{<:Integer}, ::Integer, ::Integer,
-                                     ::Integer)
+function mahalanobis_recursion_ratio(::MeanLevelRecursion, ::AbstractRegimeAdjustedMethod,
+                                     ::Number, ::AbstractVector{<:Integer}, ::Integer,
+                                     ::Integer, ::Integer)
     return nothing
 end
-function mahalanobis_recursion_ratio(::GaussianLevelRecursion, method::RegimeAdjustedMethod,
-                                     decay::Number, Ks::AbstractVector{<:Integer},
-                                     n::Integer, start::Integer, Ksat::Integer)
+function mahalanobis_recursion_ratio(::GaussianLevelRecursion,
+                                     method::AbstractRegimeAdjustedMethod, decay::Number,
+                                     Ks::AbstractVector{<:Integer}, n::Integer,
+                                     start::Integer, Ksat::Integer)
     # The kernel of the closure is a difference of two near-equal terms, which a type narrower
     # than Float64 loses to round-off (#1827). The maintainer ruled that the closure runs in
     # Float64 at least, and the docstring of `GaussianLevelRecursion` states it.
@@ -433,8 +434,8 @@ function level_closure_kernel(tab::LevelClosureTable, ::Type{T},
     xs = tab.x0 .+ tab.h .* (0:(length(tab.R) - 1))
     isat = findfirst(i -> tab.R[i] * exp(xs[i]) >= lim - lim / 10^4 && xs[i] > -6,
                      eachindex(xs))
-    xhi = clamp(ceil(isnothing(isat) ? 30 * one(T) : xs[isat]) + 3, one(T), 30 * one(T))
-    xc = range(-6 * one(T), xhi; step = one(T))
+    x_hi = clamp(ceil(isnothing(isat) ? 30 * one(T) : xs[isat]) + 3, one(T), 30 * one(T))
+    xc = range(-6 * one(T), x_hi; step = one(T))
     sc = exp.(xc)
     # Each pair is built by hand: a slice of a tuple has a length that the analysis cannot bound.
     f = map(sc) do s

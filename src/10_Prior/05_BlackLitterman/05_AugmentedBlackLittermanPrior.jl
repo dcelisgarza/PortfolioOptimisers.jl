@@ -76,7 +76,7 @@ Where:
   - ``\\mathbf{P}_f``, ``\\boldsymbol{q}_f``, ``\\boldsymbol{\\Omega}_f``: The same three over the factor axis.
   - ``\\mathbf{P}_{aug}``, ``\\boldsymbol{q}_{aug}``, ``\\boldsymbol{\\Omega}_{aug}``: The same three stacked over the augmented axis, the asset rows above the factor rows.
   - ``\\hat{\\boldsymbol{\\mu}}``, ``\\hat{\\mathbf{\\Sigma}}``: ``N \\times 1`` and ``N \\times N`` posterior asset moments, `pr.mu` and `pr.sigma`.
-  - ``\\hat{\\boldsymbol{\\mu}}_f``, ``\\hat{\\mathbf{\\Sigma}}_f``: ``K \\times 1`` and ``K \\times K`` posterior factor moments, `pr.fpr.mu` and `pr.fpr.sigma`.
+  - ``\\hat{\\boldsymbol{\\mu}}_f``, ``\\hat{\\mathbf{\\Sigma}}_f``: ``K \\times 1`` and ``K \\times K`` posterior factor moments, `pr.f_pr.mu` and `pr.f_pr.sigma`.
   - ``\\lambda``, ``\\boldsymbol{w}``: The risk-aversion coefficient `pe.l` and the equilibrium weights `pe.w`. [`equilibrium_mu`](@ref) reads them, and only when `pe.l` is set.
   - ``r_{f}``: Risk-free rate. [`apply_rf`](@ref) adds it once, to the equilibrium mean. It is absent when `pe.l` is `nothing`, because the wrapped means are total returns already.
 
@@ -116,17 +116,17 @@ Keywords correspond to the struct's fields.
 
 This estimator **merges two** priors and builds its prior result directly. It does not forward one prior along its own axis. A posterior field still replaces the prior field of the same name, and a structural field still forwards whole. The estimator solves one augmented Black-Litterman system over `[assets; factors]`, and it gives both halves:
 
-  - `mu` and `sigma` are the asset half of the augmented posterior. The factor block `fpr` is the **factor half**, so both blocks are posterior. The estimator drops `chol` on both blocks, because the posterior covariances replace the covariances that `chol` factorises.
-  - `w`, `ens`, `kld` and `ow` come from the **asset** prior. The same fields of `fpr` come from the **factor** prior. Two priors with different observation weights are a valid configuration, and the nested block keeps the two weightings apart.
+  - `mu` and `sigma` are the asset half of the augmented posterior. The factor block `f_pr` is the **factor half**, so both blocks are posterior. The estimator drops `chol` on both blocks, because the posterior covariances replace the covariances that `chol` factorises.
+  - `w`, `ens`, `kld` and `ow` come from the **asset** prior. The same fields of `f_pr` come from the **factor** prior. Two priors with different observation weights are a valid configuration, and the nested block keeps the two weightings apart.
   - `pc`, the cache of an opinion pool, comes from the asset prior only. The cache of the factor prior holds factor returns, and it does not describe the asset axis.
 
 !!! warning
 
-    The returned `mu` and `sigma` are the augmented posterior, but `w` is the observation weighting of the **asset prior**, forwarded with no change. `fpr.w` is the weighting of the factor prior. Black-Litterman gives no posterior over the observations, so no weighting that agrees with the posterior exists. If the estimator drops `w`, the unweighted empirical distribution takes its place, and that is further from the weights that the caller computed. So `pr.w`, `pr.ens`, `pr.kld` and `pr.ow` describe the asset prior, not the posterior. With an entropy pooling prior on each axis, these four fields equal those of the asset prior. `pr.fpr.w` equals the weighting of the factor prior, and it differs from `pr.w`.
+    The returned `mu` and `sigma` are the augmented posterior, but `w` is the observation weighting of the **asset prior**, forwarded with no change. `f_pr.w` is the weighting of the factor prior. Black-Litterman gives no posterior over the observations, so no weighting that agrees with the posterior exists. If the estimator drops `w`, the unweighted empirical distribution takes its place, and that is further from the weights that the caller computed. So `pr.w`, `pr.ens`, `pr.kld` and `pr.ow` describe the asset prior, not the posterior. With an entropy pooling prior on each axis, these four fields equal those of the asset prior. `pr.f_pr.w` equals the weighting of the factor prior, and it differs from `pr.w`.
 
 !!! warning
 
-    `pr.mu != pr.rr.M * pr.fpr.mu + pr.rr.b`, but **both** blocks are posterior. The update opens the gap in two ways.
+    `pr.mu != pr.rr.M * pr.f_pr.mu + pr.rr.b`, but **both** blocks are posterior. The update opens the gap in two ways.
 
     **Idiosyncratic variance, on every branch.** The augmented covariance stacks the full asset covariance `sigma_a` against the cross-covariance `M * sigma_f`. `sigma_a` holds factor *and* residual variance, but `M * sigma_f` holds factor variance alone. So the update moves the asset half by `tau * sigma_a * P'(…)` and the factor half by `tau * sigma_f * M' * P'(…)`. The two halves stay related by `M` only if `sigma_a == M * sigma_f * M'`, and that holds only on an exact factor model. This part grows with the residual variance, and both view sets add to it.
 
@@ -136,7 +136,7 @@ This estimator **merges two** priors and builds its prior result directly. It do
 
     Before the update, the two *priors* satisfy the identity only when both means are the plain sample mean. Least squares with an intercept sets the **unweighted** residual mean to zero. One shared *non-uniform* weighting is not enough, because the weighted residual mean is not zero. Two different weightings make the gap larger. On an exact factor model, a shared non-uniform weighting satisfies the identity, because no residual exists.
 
-    [`FactorBlackLittermanPrior`](@ref) and [`BayesianBlackLittermanPrior`](@ref) satisfy the identity exactly. They update the factor distribution alone, and they *project* it onto the assets. They do not update an asset block next to it. [`BlackLittermanPrior`](@ref) takes asset views only, and it computes no posterior factor distribution. When it wraps a prior with no factor block, `pr.fpr` is `nothing`, and the right side of the identity does not exist. When it wraps a [`FactorPrior`](@ref), `pr.fpr` is the prior factor block, and the gap on the same sample is `1.7e-3`.
+    [`FactorBlackLittermanPrior`](@ref) and [`BayesianBlackLittermanPrior`](@ref) satisfy the identity exactly. They update the factor distribution alone, and they *project* it onto the assets. They do not update an asset block next to it. [`BlackLittermanPrior`](@ref) takes asset views only, and it computes no posterior factor distribution. When it wraps a prior with no factor block, `pr.f_pr` is `nothing`, and the right side of the identity does not exist. When it wraps a [`FactorPrior`](@ref), `pr.f_pr` is the prior factor block, and the gap on the same sample is `1.7e-3`.
 
 ## One sets, two axes
 
@@ -196,21 +196,21 @@ AugmentedBlackLittermanPrior
           a_pe ┼ EmpiricalPrior
                │           ce ┼ PortfolioOptimisersCovariance
                │              │   ce ┼ Covariance
-               │              │      │    me ┼ SimpleExpectedReturns
-               │              │      │       │   w ┴ nothing
-               │              │      │    ce ┼ GeneralCovariance
-               │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-               │              │      │       │    w ┴ nothing
-               │              │      │   alg ┼ FullMoment()
-               │              │      │     w ┴ nothing
+               │              │      │          me ┼ SimpleExpectedReturns
+               │              │      │             │   w ┴ nothing
+               │              │      │          ce ┼ GeneralCovariance
+               │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+               │              │      │             │    w ┴ nothing
+               │              │      │   deviation ┼ FullDeviation()
+               │              │      │           w ┴ nothing
                │              │   mp ┼ MatrixProcessing
-               │              │      │     pdm ┼ PositiveDefinite
-               │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-               │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-               │              │      │      dn ┼ nothing
-               │              │      │      dt ┼ nothing
-               │              │      │     alg ┼ nothing
-               │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+               │              │      │      pdm ┼ PositiveDefinite
+               │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+               │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │              │      │       dn ┼ nothing
+               │              │      │       dt ┼ nothing
+               │              │      │   custom ┼ nothing
+               │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
                │           me ┼ SimpleExpectedReturns
                │              │   w ┴ nothing
                │      horizon ┼ nothing
@@ -219,43 +219,43 @@ AugmentedBlackLittermanPrior
           f_pe ┼ EmpiricalPrior
                │           ce ┼ PortfolioOptimisersCovariance
                │              │   ce ┼ Covariance
-               │              │      │    me ┼ SimpleExpectedReturns
-               │              │      │       │   w ┴ nothing
-               │              │      │    ce ┼ GeneralCovariance
-               │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-               │              │      │       │    w ┴ nothing
-               │              │      │   alg ┼ FullMoment()
-               │              │      │     w ┴ nothing
+               │              │      │          me ┼ SimpleExpectedReturns
+               │              │      │             │   w ┴ nothing
+               │              │      │          ce ┼ GeneralCovariance
+               │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+               │              │      │             │    w ┴ nothing
+               │              │      │   deviation ┼ FullDeviation()
+               │              │      │           w ┴ nothing
                │              │   mp ┼ MatrixProcessing
-               │              │      │     pdm ┼ PositiveDefinite
-               │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-               │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-               │              │      │      dn ┼ nothing
-               │              │      │      dt ┼ nothing
-               │              │      │     alg ┼ nothing
-               │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+               │              │      │      pdm ┼ PositiveDefinite
+               │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+               │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │              │      │       dn ┼ nothing
+               │              │      │       dt ┼ nothing
+               │              │      │   custom ┼ nothing
+               │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
                │           me ┼ SimpleExpectedReturns
                │              │   w ┴ nothing
                │      horizon ┼ nothing
                │   fill_limit ┼ nothing
                │        x_src ┴ nothing
             mp ┼ MatrixProcessing
-               │     pdm ┼ PositiveDefinite
-               │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-               │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-               │      dn ┼ nothing
-               │      dt ┼ nothing
-               │     alg ┼ nothing
-               │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+               │      pdm ┼ PositiveDefinite
+               │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+               │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │       dn ┼ nothing
+               │       dt ┼ nothing
+               │   custom ┼ nothing
+               │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
             re ┼ StepwiseRegression
-               │       crit ┼ PValue
-               │            │   t ┴ Float64: 0.05
-               │        alg ┼ ForwardSelection()
-               │        tgt ┼ LinearModel
-               │            │   kwargs ┴ @NamedTuple{}: NamedTuple()
-               │     choice ┼ BatchChoice()
-               │   included ┼ nothing
-               │      x_src ┴ nothing
+               │        crit ┼ PValue
+               │             │   alpha ┴ Float64: 0.05
+               │   direction ┼ ForwardSelection()
+               │      target ┼ LinearModel
+               │             │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │      choice ┼ BatchChoice()
+               │    included ┼ nothing
+               │       x_src ┴ nothing
        a_views ┼ LinearConstraintEstimator
                │   val ┼ Vector{String}: ["A == 0.03", "B + C == 0.04"]
                │   key ┴ nothing
@@ -581,7 +581,7 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
 
 # Returns
 
-  - `pr::LowOrderPrior`: Result object with the reconstructed asset returns, and with the asset half of the augmented posterior as `mu` and `sigma`. It carries the observation weighting of the asset prior, its diagnostics, the cache of its opinion pool, and the regression result. Its factor block `fpr` holds the **factor half** of the same posterior. `chol` is `nothing` on both blocks. When `a_prior` or `f_prior` prices no asset, the result is the `NaN` estimate of steps 4 and 6. A regression that cannot fit the window gives it too. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs, see [`covered_solve`](@ref).
+  - `pr::LowOrderPrior`: Result object with the reconstructed asset returns, and with the asset half of the augmented posterior as `mu` and `sigma`. It carries the observation weighting of the asset prior, its diagnostics, the cache of its opinion pool, and the regression result. Its factor block `f_pr` holds the **factor half** of the same posterior. `chol` is `nothing` on both blocks. When `a_prior` or `f_prior` prices no asset, the result is the `NaN` estimate of steps 4 and 6. A regression that cannot fit the window gives it too. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs, see [`covered_solve`](@ref).
 
 # Algorithm
 
@@ -644,7 +644,7 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     @return_no_asset_estimate(a_prior)
     # Factor prior.
     # `cache_reg` reaches the factor prior too, so a refit under new scenario weights reads
-    # its cache from `fpr` (#1751). The other keywords describe the asset axis, so they do
+    # its cache from `f_pr` (#1751). The other keywords describe the asset axis, so they do
     # not reach it, as in `FactorPrior`: an active mask of `X` on `F` raised a
     # `DimensionMismatch` (R17 of #1630).
     f_prior = prior(pe.f_pe, F; strict = strict, cache_reg = cache_reg)
@@ -805,14 +805,14 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # `w` and its diagnostics forward untouched (ADR 0046).
     # The posterior states no moment for a factor that the prior does not state, so the
     # factor block keeps the whole factor axis, with `NaN` at that factor.
-    fpr = forward_prior(f_kept; mu = expand_moment(aug_posterior_mu[f_idx], fmsk, 1),
-                        sigma = expand_moment(aug_posterior_sigma[f_idx, f_idx], fmsk),
-                        chol = nothing)
+    f_pr = forward_prior(f_kept; mu = expand_moment(aug_posterior_mu[f_idx], fmsk, 1),
+                         sigma = expand_moment(aug_posterior_sigma[f_idx, f_idx], fmsk),
+                         chol = nothing)
     # The cache of the opinion pool comes from `a_prior` only: `f_prior` is fit on the
     # factors, so its cache holds factor returns and does not describe this asset axis.
     #
     # The factor block's `w` and diagnostics are `f_prior`'s, which is how the two priors'
-    # weightings stay distinguishable — `w` is `a_prior`'s, `fpr.w` is `f_prior`'s. The asset
+    # weightings stay distinguishable — `w` is `a_prior`'s, `f_pr.w` is `f_prior`'s. The asset
     # slot takes `a_prior`'s because a `@pprop w` consumer applies `w` to a return series over
     # the *assets*; two priors disagreeing about observation weights is a legitimate
     # configuration, and there are two slots to hold them. The diagnostics follow their
@@ -833,7 +833,7 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
                          mu = expand_moment(posterior_mu, imsk, 1),
                          sigma = expand_moment(posterior_sigma, imsk), w = a_kept.w,
                          ens = a_kept.ens, eoc = a_kept.eoc, kld = a_kept.kld,
-                         ow = a_kept.ow, rr = expand_regression(rr, imsk), fpr = fpr,
+                         ow = a_kept.ow, rr = expand_regression(rr, imsk), f_pr = f_pr,
                          pc = opinion_pooling_cache(a_kept))
 end
 """

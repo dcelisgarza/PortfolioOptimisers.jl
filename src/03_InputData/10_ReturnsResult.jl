@@ -1070,7 +1070,7 @@ Return the estimator that a fit reads after a Shared Series gap, with each obser
 
 [`shared_series_view`](@ref) drops the observations of a gap from every field of the returns data. An estimator can hold fixed observation weights, one for each observation of the full sample, at any depth of its tree: the weights of a covariance estimator inside a prior inside an optimiser, or the weights of a risk measure. [`observed_weights`](@ref) states the rule: an observation that the fit drops takes its weight with it, and the kept weights keep their type. So each fit that drops the rows also cuts the estimator that reads them, at the same rows.
 
-A [`DynamicAbstractWeights`](@ref) keeps its value, because it resolves on the sample that the fit reads, which has no gap left.
+An [`AbstractDynamicWeights`](@ref) keeps its value, because it resolves on the sample that the fit reads, which has no gap left.
 
 # Algorithm
 

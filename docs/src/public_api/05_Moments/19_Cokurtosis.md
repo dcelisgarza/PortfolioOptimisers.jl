@@ -1,11 +1,11 @@
 ```@meta
-Description = "Cokurtosis, public API of PortfolioOptimisers.jl: CokurtosisEstimator, Cokurtosis, cokurtosis."
+Description = "Cokurtosis, public API of PortfolioOptimisers.jl: AbstractCokurtosisEstimator, Cokurtosis, cokurtosis."
 ```
 
 # Cokurtosis
 
 ```@docs
-CokurtosisEstimator
+AbstractCokurtosisEstimator
 Cokurtosis
 cokurtosis
 ```

@@ -85,16 +85,16 @@ end
         # an arbitrary split, its factors of the pair fall below one, and its variance and
         # scores charge three regressors. Every other observation has full rank and agrees.
         fr = [1:5; 7]
-        t = cs_regression_t_stats(csfm).X
+        t = cross_sectional_regression_t_stats(csfm).X
         vif = exposure_vif(csfm).X
         # Measured maxrel 7.6e-16, 1.7e-15 and 1.2e-15.
         @test agrees(t[fr, :], ref_t[fr, :], "t")
         @test agrees(vif[fr, :], ref_vif[fr, :], "vif")
-        @test agrees(cs_regression_r2(csfm), ref_r2, "r2")
+        @test agrees(cross_sectional_regression_r2(csfm), ref_r2, "r2")
         # The three scores are bit-equal, with either count of regressors.
-        for (verb, ref) in
-            ((cs_regression_adjusted_r2, ref_adj), (cs_regression_aic, ref_aic),
-             (cs_regression_bic, ref_bic))
+        for (verb, ref) in ((cross_sectional_regression_adjusted_r2, ref_adj),
+                            (cross_sectional_regression_aic, ref_aic),
+                            (cross_sectional_regression_bic, ref_bic))
             @test agrees(verb(csfm)[fr], ref[fr], "$(verb)")
             # The oracle's count of regressors is one keyword away.
             @test agrees(verb(csfm; k = K), ref, "$(verb) k")
@@ -108,13 +108,15 @@ end
         @test agrees([t[6, 2]], [ref_t[6, 2] * sqrt(4 / 3)], "t 6")
         # A score charges two regressors: the AIC less 2, the BIC less `ln 6`, and the
         # adjusted score over `n - 3` rather than `n - 4`.
-        @test agrees([cs_regression_aic(csfm)[6]], [ref_aic[6] - 2], "aic 6")
-        @test agrees([cs_regression_bic(csfm)[6]], [ref_bic[6] - log(6)], "bic 6")
-        @test agrees([cs_regression_adjusted_r2(csfm)[6]], [1 - (1 - ref_r2[6]) * 5 / 3],
-                     "adjusted r2 6")
+        @test agrees([cross_sectional_regression_aic(csfm)[6]], [ref_aic[6] - 2], "aic 6")
+        @test agrees([cross_sectional_regression_bic(csfm)[6]], [ref_bic[6] - log(6)],
+                     "bic 6")
+        @test agrees([cross_sectional_regression_adjusted_r2(csfm)[6]],
+                     [1 - (1 - ref_r2[6]) * 5 / 3], "adjusted r2 6")
         # The rate of the pair loses observation 6, where the oracle counted 2 of 5 and
         # 2 of 5. The second factor keeps it, at the oracle's 3 of 5.
-        @test cs_regression_t_stat_exceedance_rate(csfm).X == [2 / 4, 3 / 5, 1 / 4]
+        @test cross_sectional_regression_t_stat_exceedance_rate(csfm).X ==
+              [2 / 4, 3 / 5, 1 / 4]
         @test ref_rate == [2 / 5, 3 / 5, 2 / 5]
 
         # The condition number agrees everywhere the design has full rank. The oracle
@@ -133,12 +135,12 @@ end
     end
 
     @testset "the answers carry the lagged observation axis" begin
-        @test size(cs_regression_t_stats(csfm).X) == (T - 1, K)
+        @test size(cross_sectional_regression_t_stats(csfm).X) == (T - 1, K)
         @test size(exposure_vif(csfm).X) == (T - 1, K)
         @test length(exposure_condition_number(csfm)) == T - 1
-        @test length(cs_regression_t_stat_exceedance_rate(csfm).X) == K
-        for verb in (cs_regression_r2, cs_regression_adjusted_r2, cs_regression_aic,
-                     cs_regression_bic)
+        @test length(cross_sectional_regression_t_stat_exceedance_rate(csfm).X) == K
+        for verb in (cross_sectional_regression_r2, cross_sectional_regression_adjusted_r2,
+                     cross_sectional_regression_aic, cross_sectional_regression_bic)
             @test length(verb(csfm)) == T - 1
         end
     end
@@ -149,7 +151,7 @@ end
         B = permutedims(randn(rng2, Tl, Nl, Kl), (2, 3, 1))
         fl = 0.05 * randn(rng2, Tl, Kl)
         epsl = 0.02 * randn(rng2, Tl, Nl)
-        t = cs_regression_t_stats(B, fl, epsl)
+        t = cross_sectional_regression_t_stats(B, fl, epsl)
         for tt in 1:Tl
             A = B[:, :, tt]
             G = transpose(A) * A
@@ -159,31 +161,36 @@ end
             @test isapprox(t[tt, :], fl[tt, :] ./ se; rtol = 1e-10)
         end
         # The Gram history a caller already holds is the same answer.
-        @test isapprox(cs_regression_t_stats(B, fl, epsl; G = cs_gram(B)), t; rtol = 1e-12)
-        @test_throws DimensionMismatch cs_regression_t_stats(B, fl, epsl;
-                                                             G = cs_gram(B[:, 1:2, :]))
-        @test_throws DimensionMismatch cs_regression_t_stats(B, fl[:, 1:2], epsl)
+        @test isapprox(cross_sectional_regression_t_stats(B, fl, epsl;
+                                                          G = cross_sectional_gram(B)), t;
+                       rtol = 1e-12)
+        @test_throws DimensionMismatch cross_sectional_regression_t_stats(B, fl, epsl;
+                                                                          G = cross_sectional_gram(B[:,
+                                                                                                     1:2,
+                                                                                                     :]))
+        @test_throws DimensionMismatch cross_sectional_regression_t_stats(B, fl[:, 1:2],
+                                                                          epsl)
     end
 
     @testset "the Gram kernel and the weights" begin
         B = reshape([1.0, 1.0, 0.0, 1.0], 2, 2, 1)
-        @test cs_gram(B)[:, :, 1] == [2.0 1.0; 1.0 1.0]
+        @test cross_sectional_gram(B)[:, :, 1] == [2.0 1.0; 1.0 1.0]
         # A zero weight excludes the pair, so the second asset leaves the design.
-        @test cs_gram(B, [1.0 0.0])[:, :, 1] == [1.0 0.0; 0.0 0.0]
+        @test cross_sectional_gram(B, [1.0 0.0])[:, :, 1] == [1.0 0.0; 0.0 0.0]
         # A weight scales the pair.
-        @test cs_gram(B, [1.0 4.0])[:, :, 1] == [5.0 4.0; 4.0 4.0]
+        @test cross_sectional_gram(B, [1.0 4.0])[:, :, 1] == [5.0 4.0; 4.0 4.0]
         # An exposure that is not finite excludes the pair.
         Bn = reshape([1.0, NaN, 0.0, 1.0], 2, 2, 1)
-        @test cs_gram(Bn)[:, :, 1] == [1.0 0.0; 0.0 0.0]
-        @test_throws PortfolioOptimisers.IsEmptyError cs_gram(zeros(0, 0, 0))
-        @test_throws DimensionMismatch cs_gram(B, [1.0 1.0 1.0])
+        @test cross_sectional_gram(Bn)[:, :, 1] == [1.0 0.0; 0.0 0.0]
+        @test_throws PortfolioOptimisers.IsEmptyError cross_sectional_gram(zeros(0, 0, 0))
+        @test_throws DimensionMismatch cross_sectional_gram(B, [1.0 1.0 1.0])
     end
 
     @testset "the variance inflation factor and the condition number" begin
         # An orthonormal design inflates nothing and is perfectly conditioned.
         Bo = reshape([1.0, 0.0, 0.0, 0.0, 1.0, 0.0], 3, 2, 1)
-        @test exposure_vif(cs_gram(Bo)) == [1.0 1.0]
-        @test exposure_condition_number(cs_gram(Bo)) == [1.0]
+        @test exposure_vif(cross_sectional_gram(Bo)) == [1.0 1.0]
+        @test exposure_condition_number(cross_sectional_gram(Bo)) == [1.0]
         # The methods that read a design also gate on the degrees of freedom, which a
         # third asset supplies.
         @test exposure_vif(Bo, nothing) == [1.0 1.0]
@@ -220,14 +227,15 @@ end
     end
 
     @testset "the exceedance rate" begin
-        @test cs_regression_t_stat_exceedance_rate([3.0 1.0; 1.0 1.0; NaN 1.0]) ==
+        @test cross_sectional_regression_t_stat_exceedance_rate([3.0 1.0; 1.0 1.0; NaN 1.0]) ==
               [0.5, 0.0]
-        @test cs_regression_t_stat_exceedance_rate([3.0 1.0; 1.0 1.0]; threshold = 0.5) ==
+        @test cross_sectional_regression_t_stat_exceedance_rate([3.0 1.0; 1.0 1.0];
+                                                                threshold = 0.5) ==
               [1.0, 1.0]
         # A factor with no finite t-statistic answers zero rather than raising.
-        @test cs_regression_t_stat_exceedance_rate([NaN NaN;]) == [0.0, 0.0]
-        @test_throws PortfolioOptimisers.IsEmptyError cs_regression_t_stat_exceedance_rate(zeros(0,
-                                                                                                 0))
+        @test cross_sectional_regression_t_stat_exceedance_rate([NaN NaN;]) == [0.0, 0.0]
+        @test_throws PortfolioOptimisers.IsEmptyError cross_sectional_regression_t_stat_exceedance_rate(zeros(0,
+                                                                                                              0))
     end
 
     @testset "a signal factor and a noise factor" begin
@@ -256,25 +264,25 @@ end
             eps1[t, :] = y - A1 * b1
         end
 
-        t2 = cs_regression_t_stats(B, f2, eps2)
-        rate = cs_regression_t_stat_exceedance_rate(t2)
+        t2 = cross_sectional_regression_t_stats(B, f2, eps2)
+        rate = cross_sectional_regression_t_stat_exceedance_rate(t2)
         @test Statistics.median(abs.(t2[:, 1])) > 3
         @test Statistics.median(abs.(t2[:, 2])) < 2
         @test rate[1] > 0.8
         @test rate[2] < 0.2
 
         # The adjusted score never exceeds the score it adjusts.
-        r2 = cs_regression_r2(B, f2, eps2)
-        adj = cs_regression_adjusted_r2(B, f2, eps2)
+        r2 = cross_sectional_regression_r2(B, f2, eps2)
+        adj = cross_sectional_regression_adjusted_r2(B, f2, eps2)
         @test all(adj .<= r2 .+ 1e-12)
 
         # Adding the noise factor cannot lower the score, and both criteria charge for it.
-        r2_1 = cs_regression_r2(B1, f1, eps1)
+        r2_1 = cross_sectional_regression_r2(B1, f1, eps1)
         @test minimum(r2 - r2_1) >= -1e-10
-        @test Statistics.mean(cs_regression_aic(B1, f1, eps1)) <
-              Statistics.mean(cs_regression_aic(B, f2, eps2))
-        @test Statistics.mean(cs_regression_bic(B1, f1, eps1)) <
-              Statistics.mean(cs_regression_bic(B, f2, eps2))
+        @test Statistics.mean(cross_sectional_regression_aic(B1, f1, eps1)) <
+              Statistics.mean(cross_sectional_regression_aic(B, f2, eps2))
+        @test Statistics.mean(cross_sectional_regression_bic(B1, f1, eps1)) <
+              Statistics.mean(cross_sectional_regression_bic(B, f2, eps2))
     end
 
     @testset "a re-based block answers on the reduced axis" begin
@@ -298,19 +306,21 @@ end
                                         fam = ["industry", "industry", "style"])
         Kred = PortfolioOptimisers.reduced_factor_count(fcb)
         @test Kred == 2
-        @test size(cs_regression_t_stats(blk).X) == (Tr - 1, Kred)
+        @test size(cross_sectional_regression_t_stats(blk).X) == (Tr - 1, Kred)
         @test size(exposure_vif(blk).X) == (Tr - 1, Kred)
-        @test length(cs_regression_t_stat_exceedance_rate(blk).X) == Kred
+        @test length(cross_sectional_regression_t_stat_exceedance_rate(blk).X) == Kred
         @test length(exposure_condition_number(blk)) == Tr - 1
-        @test length(cs_regression_r2(blk)) == Tr - 1
+        @test length(cross_sectional_regression_r2(blk)) == Tr - 1
         # The factor names of the answer's axis are the reduced ones.
-        @test PortfolioOptimisers.cs_diagnostic_factor_names(blk) == ["value", "momentum"]
+        @test PortfolioOptimisers.cross_sectional_diagnostic_factor_names(blk) ==
+              ["value", "momentum"]
         # Each answer carries the names and the family labels of the reduced axis, and a
         # view selects its factors by position, by name and by family.
-        t = cs_regression_t_stats(blk)
+        t = cross_sectional_regression_t_stats(blk)
         @test t.nf == ["value", "momentum"] && t.fam == ["industry", "style"]
         @test t.dims == (2,)
-        for r in (t, exposure_vif(blk), cs_regression_t_stat_exceedance_rate(blk))
+        for r in
+            (t, exposure_vif(blk), cross_sectional_regression_t_stat_exceedance_rate(blk))
             @test r.nf == ["value", "momentum"] && r.fam == ["industry", "style"]
             by_family = PortfolioOptimisers.port_opt_view(r, LabelGroup("style"))
             by_name = PortfolioOptimisers.port_opt_view(r, ["momentum"])
@@ -322,44 +332,46 @@ end
             @test isequal(PortfolioOptimisers.port_opt_view(r, :).X, r.X)
         end
         # The rate over a view of the t-statistics is the view of the rate.
-        rv = cs_regression_t_stat_exceedance_rate(PortfolioOptimisers.port_opt_view(t,
-                                                                                    LabelGroup("industry")))
+        rv = cross_sectional_regression_t_stat_exceedance_rate(PortfolioOptimisers.port_opt_view(t,
+                                                                                                 LabelGroup("industry")))
         @test rv.nf == ["value"]
-        @test rv.X == cs_regression_t_stat_exceedance_rate(blk).X[1:1]
+        @test rv.X == cross_sectional_regression_t_stat_exceedance_rate(blk).X[1:1]
         # A name or a family the axis does not hold is refused, and the dropped factor of
         # the re-basis is not on the axis.
         @test_throws ArgumentError PortfolioOptimisers.port_opt_view(t, ["size"])
         @test_throws ArgumentError PortfolioOptimisers.port_opt_view(t,
                                                                      LabelGroup("sector"))
-        @test isnothing(PortfolioOptimisers.cs_diagnostic_factor_names(csfm))
-        @test PortfolioOptimisers.cs_diagnostic_factor_names(CrossSectionalFactorModel(;
-                                                                                       M = Msr[:,
-                                                                                               :,
-                                                                                               Tr],
-                                                                                       b = zeros(Nr),
-                                                                                       nf = ["a",
-                                                                                             "b",
-                                                                                             "c"])) ==
+        @test isnothing(PortfolioOptimisers.cross_sectional_diagnostic_factor_names(csfm))
+        @test PortfolioOptimisers.cross_sectional_diagnostic_factor_names(CrossSectionalFactorModel(;
+                                                                                                    M = Msr[:,
+                                                                                                            :,
+                                                                                                            Tr],
+                                                                                                    b = zeros(Nr),
+                                                                                                    nf = ["a",
+                                                                                                          "b",
+                                                                                                          "c"])) ==
               ["a", "b", "c"]
     end
 
     @testset "a block that carries no history is refused" begin
         no_ms = CrossSectionalFactorModel(; M = Ms[:, :, T], b = zeros(N), csr = csr)
         no_csr = CrossSectionalFactorModel(; M = Ms[:, :, T], b = zeros(N), Ms = Ms)
-        for verb in (cs_regression_t_stats, exposure_vif, exposure_condition_number,
-                     cs_regression_r2, cs_regression_adjusted_r2, cs_regression_aic,
-                     cs_regression_bic, cs_regression_t_stat_exceedance_rate)
+        for verb in
+            (cross_sectional_regression_t_stats, exposure_vif, exposure_condition_number,
+             cross_sectional_regression_r2, cross_sectional_regression_adjusted_r2,
+             cross_sectional_regression_aic, cross_sectional_regression_bic,
+             cross_sectional_regression_t_stat_exceedance_rate)
             @test_throws PortfolioOptimisers.IsNothingError verb(no_ms)
             @test_throws PortfolioOptimisers.IsNothingError verb(no_csr)
         end
         err = try
-            cs_regression_t_stats(no_ms)
+            cross_sectional_regression_t_stats(no_ms)
         catch e
             e
         end
         @test occursin("Ms", err.msg)
         err2 = try
-            cs_regression_t_stats(no_csr)
+            cross_sectional_regression_t_stats(no_csr)
         catch e
             e
         end
@@ -367,7 +379,7 @@ end
         # A lag that consumes the whole history leaves nothing to answer on.
         short = CrossSectionalFactorModel(; M = Ms[:, :, T], b = zeros(N), csr = csr,
                                           Ms = Ms, lag = T)
-        @test_throws DimensionMismatch cs_regression_t_stats(short)
+        @test_throws DimensionMismatch cross_sectional_regression_t_stats(short)
     end
 
     @testset "the lag defaults to zero" begin
@@ -378,9 +390,10 @@ end
                                         eps = 0.01 * randn(rng6, Tn, Nn), n = fill(Nn, Tn))
         blk = CrossSectionalFactorModel(; M = Msn[:, :, Tn], b = zeros(Nn), csr = csrn,
                                         Ms = Msn)
-        @test size(cs_regression_t_stats(blk).X) == (Tn, Kn)
-        @test isapprox(cs_regression_t_stats(blk).X,
-                       cs_regression_t_stats(Msn, csrn.f, csrn.eps); rtol = 1e-12)
+        @test size(cross_sectional_regression_t_stats(blk).X) == (Tn, Kn)
+        @test isapprox(cross_sectional_regression_t_stats(blk).X,
+                       cross_sectional_regression_t_stats(Msn, csrn.f, csrn.eps);
+                       rtol = 1e-12)
     end
 
     @testset "the verbs agree with a weighted least-squares fit written out" begin
@@ -398,11 +411,11 @@ end
         ew[4, 6] = NaN
         vif = exposure_vif(B, W)
         kappa = exposure_condition_number(B, W)
-        ts = cs_regression_t_stats(B, fw, ew, W)
-        r2 = cs_regression_r2(B, fw, ew, W)
-        adj = cs_regression_adjusted_r2(B, fw, ew, W)
-        aic = cs_regression_aic(B, fw, ew, W)
-        bic = cs_regression_bic(B, fw, ew, W)
+        ts = cross_sectional_regression_t_stats(B, fw, ew, W)
+        r2 = cross_sectional_regression_r2(B, fw, ew, W)
+        adj = cross_sectional_regression_adjusted_r2(B, fw, ew, W)
+        aic = cross_sectional_regression_aic(B, fw, ew, W)
+        bic = cross_sectional_regression_bic(B, fw, ew, W)
         for t in 1:Tw
             # The Gram diagnostics mask on the weight and the exposures.
             ok = [W[t, i] > 0 && all(isfinite, B[i, :, t]) for i in 1:Nw]
@@ -434,8 +447,8 @@ end
         end
         # A perfect fit has a residual sum of squares of zero.
         Bp = reshape([1.0, 1.0, 1.0, -1.0, 1.0, 0.0], 3, 2, 1)
-        @test cs_regression_aic(Bp, [1.0 0.0], zeros(1, 3); k = 1) == [-Inf]
-        @test cs_regression_bic(Bp, [1.0 0.0], zeros(1, 3); k = 1) == [-Inf]
+        @test cross_sectional_regression_aic(Bp, [1.0 0.0], zeros(1, 3); k = 1) == [-Inf]
+        @test cross_sectional_regression_bic(Bp, [1.0 0.0], zeros(1, 3); k = 1) == [-Inf]
     end
 
     @testset "a cross-section of equal returns has no coefficient of determination" begin
@@ -446,7 +459,7 @@ end
         for n in 3:7, _ in 1:200
             B = permutedims(randn(rng8, 1, n, 1), (2, 3, 1))
             e = fill(randn(rng8), 1, n)
-            @test isnan(cs_regression_r2(B, zeros(1, 1), e, rand(rng8, 1, n))[1])
+            @test isnan(cross_sectional_regression_r2(B, zeros(1, 1), e, rand(rng8, 1, n))[1])
         end
     end
 
@@ -462,7 +475,8 @@ end
             Bc[i, 2 + mod(i, 3), 1] = 1.0
         end
         @test all(==(Inf), exposure_vif(Bc, nothing))
-        @test all(==(Inf), PortfolioOptimisers.cs_gram_inverse_diagonal(cs_gram(Bc)))
+        @test all(==(Inf),
+                  PortfolioOptimisers.cross_sectional_gram_inverse_diagonal(cross_sectional_gram(Bc)))
         @test exposure_condition_number(Bc, nothing)[1] > 1e12
 
         # A design whose third column repeats the first, and whose fourth column is zero,
@@ -487,20 +501,22 @@ end
             fr[t, :] = (sw .* Br[:, :, t]) \ (sw .* y)
         end
         @test fr ≈ fx[:, 1:2] .* [2 1] rtol = 1e-12
-        tx = cs_regression_t_stats(Bx, fx, ex, wc)
-        tr = cs_regression_t_stats(Br, fr, ex, wc)
+        tx = cross_sectional_regression_t_stats(Bx, fx, ex, wc)
+        tr = cross_sectional_regression_t_stats(Br, fr, ex, wc)
         @test isapprox(tx[:, 2], tr[:, 2]; rtol = 1e-10)
         @test all(isnan, tx[:, [1, 3, 4]])
         vx = exposure_vif(Bx, wc)
         @test all(==(Inf), vx[:, [1, 3]]) && all(isnan, vx[:, 4])
         @test all(v -> isfinite(v) && v >= 1, vx[:, 2])
-        @test PortfolioOptimisers.cs_score_regressors(nothing, Bx,
-                                                      PortfolioOptimisers.cs_regression_score_parts(Bx,
-                                                                                                    fx,
-                                                                                                    ex,
-                                                                                                    wc)[4]) ==
+        @test PortfolioOptimisers.cross_sectional_score_regressors(nothing, Bx,
+                                                                   PortfolioOptimisers.cross_sectional_regression_score_parts(Bx,
+                                                                                                                              fx,
+                                                                                                                              ex,
+                                                                                                                              wc)[4]) ==
               fill(2, Tc)
-        for verb in (cs_regression_adjusted_r2, cs_regression_aic, cs_regression_bic)
+        for verb in
+            (cross_sectional_regression_adjusted_r2, cross_sectional_regression_aic,
+             cross_sectional_regression_bic)
             @test isapprox(verb(Bx, fx, ex, wc), verb(Br, fr, ex, wc); rtol = 1e-12)
             # A count the caller states holds on every observation.
             @test isapprox(verb(Bx, fx, ex, wc; k = 4), verb(Br, fr, ex, wc; k = 4);
@@ -521,19 +537,21 @@ end
         # A `Rational` history keeps its Gram history and its scores exact. The
         # decomposition and the logarithm answer in `Float64`.
         Br, fr, er = Rational{Int}.(Bf), Rational{Int}.(ff), Rational{Int}.(ef) .// 7
-        @test cs_gram(Br) isa Array{Rational{Int}, 3}
-        @test cs_regression_r2(Br, fr, er) isa Vector{Rational{Int}}
-        @test cs_regression_r2(Br, fr, er) ≈ cs_regression_r2(Bf, ff, ef ./ 7)
+        @test cross_sectional_gram(Br) isa Array{Rational{Int}, 3}
+        @test cross_sectional_regression_r2(Br, fr, er) isa Vector{Rational{Int}}
+        @test cross_sectional_regression_r2(Br, fr, er) ≈
+              cross_sectional_regression_r2(Bf, ff, ef ./ 7)
         @test exposure_vif(Br, nothing) ≈ exposure_vif(Bf, nothing)
-        @test cs_regression_aic(Br, fr, er) ≈ cs_regression_aic(Bf, ff, ef ./ 7)
-        @test cs_regression_t_stat_exceedance_rate([3//1 1; 1 1]) == [1//2, 0]
+        @test cross_sectional_regression_aic(Br, fr, er) ≈
+              cross_sectional_regression_aic(Bf, ff, ef ./ 7)
+        @test cross_sectional_regression_t_stat_exceedance_rate([3//1 1; 1 1]) == [1//2, 0]
         # A `Float32` history stays `Float32`.
         B32, f32, e32, w32 = Float32.(Bf), Float32.(ff), Float32.(ef), Float32.(wf)
         @test exposure_vif(B32, w32) isa Matrix{Float32}
         @test exposure_condition_number(B32, w32) isa Vector{Float32}
-        @test cs_regression_t_stats(B32, f32, e32, w32) isa Matrix{Float32}
-        @test cs_regression_r2(B32, f32, e32, w32) isa Vector{Float32}
-        @test cs_regression_aic(B32, f32, e32, w32) isa Vector{Float32}
+        @test cross_sectional_regression_t_stats(B32, f32, e32, w32) isa Matrix{Float32}
+        @test cross_sectional_regression_r2(B32, f32, e32, w32) isa Vector{Float32}
+        @test cross_sectional_regression_aic(B32, f32, e32, w32) isa Vector{Float32}
     end
 end
 
@@ -555,16 +573,18 @@ end
     est = CrossSectionalFactorModel(; M = Ms[:, 1:2, T], b = zeros(N), csr = csr,
                                     Ms = Ms[:, 1:2, :], rw = rw, lag = 1,
                                     nf = ["value", "size"])
-    @test cs_regression_t_stats(blk).X == cs_regression_t_stats(est).X
+    @test cross_sectional_regression_t_stats(blk).X ==
+          cross_sectional_regression_t_stats(est).X
     @test isequal(exposure_vif(blk).X, exposure_vif(est).X)
     # The answer drops the observed factor from its names and from its families.
-    @test cs_regression_t_stats(blk).nf == ["value", "size"]
+    @test cross_sectional_regression_t_stats(blk).nf == ["value", "size"]
     @test exposure_vif(blk).fam == ["style", "style"]
-    @test isequal(cs_regression_r2(blk), cs_regression_r2(est))
-    @test isequal(cs_regression_bic(blk), cs_regression_bic(est))
-    @test PO.cs_diagnostic_factor_names(blk) == ["value", "size"]
+    @test isequal(cross_sectional_regression_r2(blk), cross_sectional_regression_r2(est))
+    @test isequal(cross_sectional_regression_bic(blk), cross_sectional_regression_bic(est))
+    @test PO.cross_sectional_diagnostic_factor_names(blk) == ["value", "size"]
     # The loadings axis still names the observed factor.
-    @test PO.cs_diagnostic_factor_names(blk.fcb, blk.nf) == ["value", "size", "usd"]
+    @test PO.cross_sectional_diagnostic_factor_names(blk.fcb, blk.nf) ==
+          ["value", "size", "usd"]
 end
 
 #=
@@ -884,13 +904,14 @@ using Statistics
 
     @testset "a weighting member reads the field it names" begin
         # Each member reads one field of the block over the whole observation axis.
-        @test PortfolioOptimisers.cs_diagnostic_weights(BenchmarkWeightMetric(), csfm) ===
-              bw
-        @test PortfolioOptimisers.cs_diagnostic_weights(RegressionWeightMetric(), csfm) ===
-              rw
-        @test PortfolioOptimisers.cs_diagnostic_weights(InverseIdiosyncraticVarianceMetric(),
-                                                        csfm) == 1 ./ vs
-        @test isnothing(PortfolioOptimisers.cs_diagnostic_weights(nothing, csfm))
+        @test PortfolioOptimisers.cross_sectional_diagnostic_weights(BenchmarkWeightMetric(),
+                                                                     csfm) === bw
+        @test PortfolioOptimisers.cross_sectional_diagnostic_weights(RegressionWeightMetric(),
+                                                                     csfm) === rw
+        @test PortfolioOptimisers.cross_sectional_diagnostic_weights(InverseIdiosyncraticVarianceMetric(),
+                                                                     csfm) == 1 ./ vs
+        @test isnothing(PortfolioOptimisers.cross_sectional_diagnostic_weights(nothing,
+                                                                               csfm))
         # The answer under a member is the answer under the history it names.
         @test exposure_agrees(exposure_dispersion(csfm;
                                                   weighting = RegressionWeightMetric()).X,
@@ -953,8 +974,9 @@ using Statistics
         @test_throws PortfolioOptimisers.IsEmptyError exposure_ic_summary(zeros(0, 0);
                                                                           mt = OverlapMeanTest())
         # A history of ones is what an absent weight history resolves to.
-        @test PortfolioOptimisers.cs_exposure_weights(B, nothing) == ones(3, 4)
-        @test PortfolioOptimisers.cs_exposure_weights(B, ones(3, 4)) == ones(3, 4)
+        @test PortfolioOptimisers.cross_sectional_exposure_weights(B, nothing) == ones(3, 4)
+        @test PortfolioOptimisers.cross_sectional_exposure_weights(B, ones(3, 4)) ==
+              ones(3, 4)
     end
 
     @testset "the correlation kernels" begin
@@ -962,61 +984,78 @@ using Statistics
         a = [1.0, 2.0, 3.0, 4.0]
         b = [2.0, 4.0, 6.0, 8.0]
         u = ones(4)
-        @test PortfolioOptimisers.cs_weighted_correlation(a, b, u) ≈ 1.0
-        @test PortfolioOptimisers.cs_weighted_correlation(a, -b, u) ≈ -1.0
+        @test PortfolioOptimisers.cross_sectional_weighted_correlation(a, b, u) ≈ 1.0
+        @test PortfolioOptimisers.cross_sectional_weighted_correlation(a, -b, u) ≈ -1.0
         # Fewer than three assets enter, so there is no answer.
-        @test isnan(PortfolioOptimisers.cs_weighted_correlation(a, b, [1.0, 1.0, 0.0, 0.0]))
+        @test isnan(PortfolioOptimisers.cross_sectional_weighted_correlation(a, b,
+                                                                             [1.0, 1.0, 0.0,
+                                                                              0.0]))
         # One cross-section is constant, so the denominator vanishes.
-        @test isnan(PortfolioOptimisers.cs_weighted_correlation(a, ones(4), u))
+        @test isnan(PortfolioOptimisers.cross_sectional_weighted_correlation(a, ones(4), u))
         # A weight that is not finite excludes the asset.
-        @test isnan(PortfolioOptimisers.cs_weighted_correlation(a, b, [1.0, 1.0, NaN, NaN]))
+        @test isnan(PortfolioOptimisers.cross_sectional_weighted_correlation(a, b,
+                                                                             [1.0, 1.0, NaN,
+                                                                              NaN]))
         # The rank correlation reads the order and not the level, so a monotone map of one
         # cross-section leaves it unchanged.
-        @test PortfolioOptimisers.cs_spearman_correlation(a, exp.(b)) ≈ 1.0
-        @test PortfolioOptimisers.cs_spearman_correlation(a, [1.0, 2.0, NaN, 4.0]) ≈ 1.0
+        @test PortfolioOptimisers.cross_sectional_spearman_correlation(a, exp.(b)) ≈ 1.0
+        @test PortfolioOptimisers.cross_sectional_spearman_correlation(a,
+                                                                       [1.0, 2.0, NaN, 4.0]) ≈
+              1.0
         # Under the default, equal values share the mean of their positions, so a constant
         # cross-section has constant ranks and no rank correlation (#1332).
-        ra = PortfolioOptimisers.cs_ranks([1.0, 1.0, 1.0], fill(true, 3), :average)
+        ra = PortfolioOptimisers.cross_sectional_ranks([1.0, 1.0, 1.0], fill(true, 3),
+                                                       :average)
         @test ra == [2.0, 2.0, 2.0]
-        @test isnan(PortfolioOptimisers.cs_spearman_correlation(ones(5), collect(1.0:5.0)))
-        @test isnan(PortfolioOptimisers.cs_spearman_correlation(ones(5),
-                                                                collect(5.0:-1:1.0)))
+        @test isnan(PortfolioOptimisers.cross_sectional_spearman_correlation(ones(5),
+                                                                             collect(1.0:5.0)))
+        @test isnan(PortfolioOptimisers.cross_sectional_spearman_correlation(ones(5),
+                                                                             collect(5.0:-1:1.0)))
         # Under `:ordinal`, a tie takes the order of the asset axis, so the ranks are a
         # permutation, and the asset order sets the answer of a constant cross-section.
-        ro = PortfolioOptimisers.cs_ranks([1.0, 1.0, 1.0], fill(true, 3), :ordinal)
+        ro = PortfolioOptimisers.cross_sectional_ranks([1.0, 1.0, 1.0], fill(true, 3),
+                                                       :ordinal)
         @test ro == [1.0, 2.0, 3.0]
-        @test PortfolioOptimisers.cs_spearman_correlation(ones(5), collect(1.0:5.0);
-                                                          ties = :ordinal) ≈ 1.0
-        @test PortfolioOptimisers.cs_spearman_correlation(ones(5), collect(5.0:-1:1.0);
-                                                          ties = :ordinal) ≈ -1.0
+        @test PortfolioOptimisers.cross_sectional_spearman_correlation(ones(5),
+                                                                       collect(1.0:5.0);
+                                                                       ties = :ordinal) ≈
+              1.0
+        @test PortfolioOptimisers.cross_sectional_spearman_correlation(ones(5),
+                                                                       collect(5.0:-1:1.0);
+                                                                       ties = :ordinal) ≈
+              -1.0
         # Two targets that differ only inside the ties of the first cross-section get one
         # answer under the default, and two under `:ordinal`.
         tb = [1.0, 1.0, 2.0, 2.0]
         for (yb, ordv) in (([1.0, 2.0, 3.0, 4.0], 1.0), ([2.0, 1.0, 4.0, 3.0], 0.6))
-            @test PortfolioOptimisers.cs_spearman_correlation(tb, yb) ≈ 4 / sqrt(20)
-            @test PortfolioOptimisers.cs_spearman_correlation(tb, yb; ties = :ordinal) ≈
+            @test PortfolioOptimisers.cross_sectional_spearman_correlation(tb, yb) ≈
+                  4 / sqrt(20)
+            @test PortfolioOptimisers.cross_sectional_spearman_correlation(tb, yb;
+                                                                           ties = :ordinal) ≈
                   ordv
         end
         # A run of two and a run of three, with a masked entry sorted to the end.
-        rm = PortfolioOptimisers.cs_ranks([2.0, 1.0, 2.0, Inf, 2.0, 1.0],
-                                          [true, true, true, false, true, true], :average)
+        rm = PortfolioOptimisers.cross_sectional_ranks([2.0, 1.0, 2.0, Inf, 2.0, 1.0],
+                                                       [true, true, true, false, true,
+                                                        true], :average)
         @test rm[[1, 2, 3, 5, 6]] == [4.0, 1.5, 4.0, 4.0, 1.5]
         @test isnan(rm[4])
         # The two rules give the same ranks to a cross-section with no tie.
         xr = randn(StableRNG(1332), 20)
-        @test PortfolioOptimisers.cs_ranks(xr, trues(20), :average) ==
-              PortfolioOptimisers.cs_ranks(xr, trues(20), :ordinal)
+        @test PortfolioOptimisers.cross_sectional_ranks(xr, trues(20), :average) ==
+              PortfolioOptimisers.cross_sectional_ranks(xr, trues(20), :ordinal)
         for tr in (:average, :ordinal)
-            rn = PortfolioOptimisers.cs_ranks([1.0, 2.0, Inf], [true, true, false], tr)
+            rn = PortfolioOptimisers.cross_sectional_ranks([1.0, 2.0, Inf],
+                                                           [true, true, false], tr)
             @test rn[1:2] == [1.0, 2.0]
             @test isnan(rn[3])
         end
-        @test_throws PortfolioOptimisers.ConflictingArgumentError PortfolioOptimisers.cs_ranks([1.0],
-                                                                                               [true],
-                                                                                               :dense)
-        @test_throws PortfolioOptimisers.ConflictingArgumentError PortfolioOptimisers.cs_spearman_correlation(a,
-                                                                                                              b;
-                                                                                                              ties = :min)
+        @test_throws PortfolioOptimisers.ConflictingArgumentError PortfolioOptimisers.cross_sectional_ranks([1.0],
+                                                                                                            [true],
+                                                                                                            :dense)
+        @test_throws PortfolioOptimisers.ConflictingArgumentError PortfolioOptimisers.cross_sectional_spearman_correlation(a,
+                                                                                                                           b;
+                                                                                                                           ties = :min)
     end
 
     @testset "a re-based block answers on the reduced axis when it is asked to" begin
@@ -1082,9 +1121,8 @@ using Statistics
         sv = PO.port_opt_view(s, LabelGroup("style"))
         sr = exposure_ic_summary(PO.port_opt_view(red, LabelGroup("style"));
                                  mt = OverlapMeanTest())
-        for f in
-            (:mean_ic, :std_ic, :ic_ir, :t_stat, :p_value, :mean_ci_lower, :mean_ci_upper,
-             :hit_rate, :nf, :fam)
+        for f in (:mean_ic, :std_ic, :ic_ir, :t_stat, :p_value, :mean_ci_lb, :mean_ci_ub,
+                  :hit_rate, :nf, :fam)
             @test isequal(getfield(sv, f), getfield(s, f)[2:2])
             @test isequal(getfield(sr, f), getfield(s, f)[2:2])
         end
@@ -1147,8 +1185,11 @@ using Statistics
         # The mean of equal values rounds. Without the clamp, the correlation below came out
         # `0.0`, because the round-off of the constant side times a spread of `1e6` cleared
         # the tolerance.
-        @test isnan(PortfolioOptimisers.cs_weighted_correlation([0.1, 0.1, 0.1],
-                                                                [1e6, 3e6, 2e6], ones(3)))
+        @test isnan(PortfolioOptimisers.cross_sectional_weighted_correlation([0.1, 0.1,
+                                                                              0.1],
+                                                                             [1e6, 3e6,
+                                                                              2e6],
+                                                                             ones(3)))
         rng8 = StableRNG(2842)
         for x in (0.1, 0.3, 0.7), n in (3, 5, 7)
             @test iszero(exposure_dispersion(fill(x, n, 1, 1), rand(rng8, 1, n))[1, 1])
@@ -1386,16 +1427,16 @@ function exposure_hand_panel(fields::AbstractVector{<:Pair{String, <:AbstractMat
                              sector_alg::Union{Nothing,
                                                <:PortfolioOptimisers.AbstractPanelFillAlgorithm} = nothing)
     inputs = Any[NumericPanelInput(; name = n, vals = v,
-                                   alg = ForwardPanelFill(; val = 0.0))
+                                   fill = ForwardPanelFill(; val = 0.0))
                  for (n, v) in fields]
     if !isnothing(bw)
         push!(inputs,
               NumericPanelInput(; name = "benchmark_weights", vals = bw,
-                                alg = ForwardPanelFill(; val = 0.0)))
+                                fill = ForwardPanelFill(; val = 0.0)))
     end
     if !isnothing(sectors)
         push!(inputs,
-              CategoricalPanelInput(; name = "sector", vals = sectors, alg = sector_alg))
+              CategoricalPanelInput(; name = "sector", vals = sectors, fill = sector_alg))
     end
     res = asset_panel(identity.(inputs); amsk = amsk, emsk = emsk)
     T, N = size(amsk)
@@ -1879,7 +1920,7 @@ using Statistics
         # The oracle ranks a cross-section with an unstable sort, so a tie block takes an
         # order the sort chose and not one a rule states. Observation ten carries seven
         # predicted volatilities that are exactly zero, and the oracle answers
-        # `0.21428571428571427` there. Under `ties = :ordinal`, `cs_ranks` breaks a tie by the
+        # `0.21428571428571427` there. Under `ties = :ordinal`, `cross_sectional_ranks` breaks a tie by the
         # order of the asset axis, which is the deterministic reading, and the oracle
         # reproduces this series to the last bit once its own ranks are made stable. The
         # entry below is the library's answer under that rule, and it is the only one of the
@@ -2344,9 +2385,9 @@ using Statistics
 
     @testset "the Gram columns are the means of the level-2 series" begin
         fs = factor_model_summary(csfmA; ppy = 252, step = 3)
-        t = cs_regression_t_stats(csfmA).X
+        t = cross_sectional_regression_t_stats(csfmA).X
         vif = exposure_vif(csfmA).X
-        rate = cs_regression_t_stat_exceedance_rate(csfmA; threshold = 2).X
+        rate = cross_sectional_regression_t_stat_exceedance_rate(csfmA; threshold = 2).X
         for k in 1:KA
             at = filter(!isnan, abs.(t[:, k]))
             av = filter(!isnan, vif[:, k])
@@ -2443,9 +2484,9 @@ using Statistics
         @test isnan(fs.t_rate[2])
         @test isnan(fs.mean_vif[2])
         # The retained members carry the reduced answers, in the reduced order.
-        t = cs_regression_t_stats(blk).X
+        t = cross_sectional_regression_t_stats(blk).X
         vif = exposure_vif(blk).X
-        rate = cs_regression_t_stat_exceedance_rate(blk).X
+        rate = cross_sectional_regression_t_stat_exceedance_rate(blk).X
         @test size(t, 2) == 2
         for (raw, red) in ((1, 1), (3, 2))
             @test isapprox(fs.mean_abs_t[raw],
@@ -2707,7 +2748,7 @@ end
         Z = copy(Z0)
         Z[:, 3, :] = Z0[:, 1, :] .+ d .* permutedims(noise)
         r = cross_sectional_regression(cre, Z, X, W)
-        t = cs_regression_t_stats(Z, r.f, r.eps, W)
+        t = cross_sectional_regression_t_stats(Z, r.f, r.eps, W)
         @test all(isfinite, t)
         tref = something(tref, t)
         @test t≈tref rtol=1e-3
@@ -2715,20 +2756,25 @@ end
         @test all(x -> 1 <= x < Inf, vif)
         D = Z[:, :, 1] .* sqrt.(W[1, :])
         @test exposure_condition_number(Z, W)[1]≈LinearAlgebra.cond(D)^2 rtol=1e-6
-        @test PO.cs_score_regressors(nothing, Z, W) == fill(3, T)
+        @test PO.cross_sectional_score_regressors(nothing, Z, W) == fill(3, T)
         # The Gram route stays for a caller that holds the Gram history alone. Its precision
         # is that of a matrix whose condition number is the square: measured 4e-6 at 1e-5.
         if d >= 1e-5
             tolg = 10 * LinearAlgebra.cond(D)^2 * eps()
-            @test isapprox(cs_regression_t_stats(Z, r.f, r.eps, W; G = cs_gram(Z, W)), t;
-                           rtol = tolg)
-            @test isapprox(exposure_vif(cs_gram(Z, W)), vif; rtol = tolg)
+            @test isapprox(cross_sectional_regression_t_stats(Z, r.f, r.eps, W;
+                                                              G = cross_sectional_gram(Z,
+                                                                                       W)),
+                           t; rtol = tolg)
+            @test isapprox(exposure_vif(cross_sectional_gram(Z, W)), vif; rtol = tolg)
         elseif d <= 1e-9
-            @test any(isnan, cs_regression_t_stats(Z, r.f, r.eps, W; G = cs_gram(Z, W)))
+            @test any(isnan,
+                      cross_sectional_regression_t_stats(Z, r.f, r.eps, W;
+                                                         G = cross_sectional_gram(Z, W)))
         end
     end
-    @test_throws DimensionMismatch cs_regression_t_stats(Z0, zeros(T, 3), zeros(T, N), W;
-                                                         G = zeros(2, 2, T))
+    @test_throws DimensionMismatch cross_sectional_regression_t_stats(Z0, zeros(T, 3),
+                                                                      zeros(T, N), W;
+                                                                      G = zeros(2, 2, T))
     # Under `DependentColumnDrop()` an exactly dependent factor takes a return of zero by the
     # rule. The block reads the mask of the fit: the dropped factor has no t-statistic, and
     # the kept factors have those of the fit on the kept columns. Without the mask the
@@ -2736,24 +2782,25 @@ end
     Z = copy(Z0)
     Z[:, 3, :] = Z0[:, 1, :]
     r = cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                  alg = DependentColumnDrop(),
+                                                                  solve = DependentColumnDrop(),
                                                                   ex = seq), Z, X, W)
     @test r.dc == repeat([false false true], T)
     blk = CrossSectionalFactorModel(; M = Z[:, :, T], b = zeros(N), csr = r, Ms = Z, rw = W,
                                     bw = fill(1 / N, T, N))
-    t = cs_regression_t_stats(blk).X
+    t = cross_sectional_regression_t_stats(blk).X
     r2 = cross_sectional_regression(cre, Z[:, 1:2, :], X, W)
-    @test t[:, 1:2] == cs_regression_t_stats(Z[:, 1:2, :], r2.f, r2.eps, W)
+    @test t[:, 1:2] == cross_sectional_regression_t_stats(Z[:, 1:2, :], r2.f, r2.eps, W)
     @test all(isnan, t[:, 3])
-    @test all(isnan, cs_regression_t_stats(Z, r.f, r.eps, W)[:, [1, 3]])
+    @test all(isnan, cross_sectional_regression_t_stats(Z, r.f, r.eps, W)[:, [1, 3]])
     # The design keeps its own columns for the VIF, which describes the exposures.
     @test all(isinf, exposure_vif(blk).X[:, [1, 3]])
     # A mask that drops nothing, or no mask, leaves the design and the changes alone.
-    @test PO.cs_dropped_design(Z, (), falses(T, 3)).B === Z
-    @test PO.cs_dropped_design(Z, (), nothing).B === Z
+    @test PO.cross_sectional_dropped_design(Z, (), falses(T, 3)).B === Z
+    @test PO.cross_sectional_dropped_design(Z, (), nothing).B === Z
     # The selection composes with the change of an Unseen Member.
     P = [1.0 0.0 0.0; 0.0 1.0 0.0; 0.0 -0.5 0.0]
-    dd = PO.cs_dropped_design(Z, [1 => P, 2 => P], BitMatrix([1 0 0; 0 0 0; 0 0 0]))
+    dd = PO.cross_sectional_dropped_design(Z, [1 => P, 2 => P],
+                                           BitMatrix([1 0 0; 0 0 0; 0 0 0]))
     @test only(p for p in dd.P if first(p) == 1) ==
           (1 => P * LinearAlgebra.Diagonal([0, 1, 1]))
     @test only(p for p in dd.P if first(p) == 2) == (2 => P)
@@ -2783,7 +2830,7 @@ end
                                                             vals = randn(rng, T, N)),
                                           CategoricalPanelInput(; name = "industry",
                                                                 vals = lvl)]))
-    pe = CrossSectionalFactorPrior(; lambda = 1, minra = 5,
+    pe = CrossSectionalFactorPrior(; lambda = 1, min_assets = 5,
                                    factors = ["market" => ConstantExposure(),
                                               "s1" => ccy_pass("s1", "style"),
                                               "s2" => ccy_pass("s2", "style"),
@@ -2811,7 +2858,7 @@ end
     @test isnan(csr.eps[94, 2]) && vs[94, 2] > 0
 
     metric = InverseIdiosyncraticVarianceMetric()
-    u = PO.cs_diagnostic_weights(metric, csfm)
+    u = PO.cross_sectional_diagnostic_weights(metric, csfm)
     @test all(isnan, view(u, :, 1))
     @test all(isnan, view(u, lone2, 2))
     keep = trues(Tf, N)
@@ -2834,17 +2881,17 @@ end
     end
     # A block whose variance reads a gap at a marked pair holds true variances alone, so each
     # reader keeps them, and the residual of the pair stays a gap.
-    gapped = PO.rebuild_struct(csfm, (; variance_l1mask = MaskedLeverageOne()))
+    gapped = PO.rebuild_struct(csfm, (; variance_leverage_one_mask = MaskedLeverageOne()))
     @test PO.leverage_one_variances(MaskedLeverageOne(), csr, vs, csfm.amr) === vs
     ge, gv = PO.idio_diagnostic_data(gapped)
     @test gv === vs && isequal(ge, e)
-    @test isequal(PO.cs_diagnostic_weights(metric, gapped), inv.(vs))
+    @test isequal(PO.cross_sectional_diagnostic_weights(metric, gapped), inv.(vs))
     @test isnothing(PO.leverage_one_assets(gapped))
     # A view of the assets and a cut of the rows keep the rule of the block.
     for rule in (MaskedLeverageOne(), UnmaskedLeverageOne())
-        blk = PO.rebuild_struct(csfm, (; variance_l1mask = rule))
-        @test PO.port_opt_view(blk, 2:N).variance_l1mask === rule
-        @test PO.forecast_history_block(blk, 90).variance_l1mask === rule
+        blk = PO.rebuild_struct(csfm, (; variance_leverage_one_mask = rule))
+        @test PO.port_opt_view(blk, 2:N).variance_leverage_one_mask === rule
+        @test PO.forecast_history_block(blk, 90).variance_leverage_one_mask === rule
     end
     # The mask of a range of rows reads the marks before the range, and a cut of the residuals
     # loses them.

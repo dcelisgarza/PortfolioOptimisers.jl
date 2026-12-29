@@ -19,11 +19,11 @@ Keywords correspond to the struct's fields.
 
 # Related
 
-  - [`RiskJuMPOptimisationResult`](@ref)
+  - [`AbstractRiskJuMPOptimisationResult`](@ref)
   - [`JuMPOptimisationResult`](@ref)
   - [`MeanRisk`](@ref)
 """
-@concrete struct MeanRiskResult <: RiskJuMPOptimisationResult
+@concrete struct MeanRiskResult <: AbstractRiskJuMPOptimisationResult
     """
     The [`JuMPOptimisationResult`](@ref) that holds the resolved bundle of the optimiser, the return code, the solution and the model.
     """
@@ -145,7 +145,7 @@ Where:
   - ``R_j(\\boldsymbol{w})``, ``u_j``: Risk of measure ``j``, and its ceiling `settings.ub`.
   - ``b_i``: Floor of return term ``i``, its `settings.lb`.
   - ``M``: The `N` field of the [`Frontier`](@ref).
-  - ``g_j``, ``c_j``: The transform and the multiplier that the formulation of measure ``j`` writes into the `bound` and the `factor` fields of the [`Frontier`](@ref). The transform is the identity, the square root or the square, see [`FrontierBoundEstimator`](@ref).
+  - ``g_j``, ``c_j``: The transform and the multiplier that the formulation of measure ``j`` writes into the `bound` and the `factor` fields of the [`Frontier`](@ref). The transform is the identity, the square root or the square, see [`AbstractFrontierBoundEstimator`](@ref).
   - ``\\mathcal{W}_0``: The feasible set ``\\mathcal{W}`` without the ceilings and the floors that hold a [`Frontier`](@ref).
   - ``\\boldsymbol{w}^{-}``, ``\\boldsymbol{w}^{+}``, ``\\boldsymbol{w}^{+}_{i}``: The corner portfolios of minimum risk, of maximum return, and of maximum return of term ``i``.
 
@@ -158,17 +158,17 @@ $(DocStringExtensions.FIELDS)
     MeanRisk(;
         opt::JuMPOptimiser,
         r::TD{<:RM_VecRM} = Variance(),
-        obj::TD{<:ObjectiveFunction} = MinimumRisk(),
-        wi::TD_Option{<:VecNum} = nothing,
+        obj::TD{<:AbstractObjectiveFunction} = MinimumRisk(),
+        w_ini::TD_Option{<:VecNum} = nothing,
         fb::TDO_Option{<:OptE_Opt} = nothing
     ) -> MeanRisk
 
-Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. The risk measures, the objective, the initial weights and the fallback define the problem, so a cross-validation fold loop resolves them for each fold. An `optimise` outside a fold loop uses the static default of each field. The default of `wi` and of `fb` is `nothing`. So a scheduled fallback has no effect outside a fold loop, unless the schedule holds a `default`.
+Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. The risk measures, the objective, the initial weights and the fallback define the problem, so a cross-validation fold loop resolves them for each fold. An `optimise` outside a fold loop uses the static default of each field. The default of `w_ini` and of `fb` is `nothing`. So a scheduled fallback has no effect outside a fold loop, unless the schedule holds a `default`.
 
 ## Validation
 
   - If `r` is a vector: `!isempty(r)`.
-  - If `wi` is provided: `!isempty(wi)`.
+  - If `w_ini` is provided: `!isempty(w_ini)`.
   - A schedule in `fb`: `bind !== :nearest`.
   - The constructor refuses a risk expression that is identically zero under [`MinimumRisk`](@ref) and under [`MaximumRatio`](@ref). Every feasible portfolio is optimal under the first, and the second is unbounded. A [`NoRisk`](@ref) measure gives such an expression, and so does `settings.rke = false` on every measure.
   - If `r` holds a [`DataBenchmarkTracking`](@ref): `opt.pe` must not state `x_src = ExcessSource()`, see [`assert_data_benchmark_prior`](@ref).
@@ -189,7 +189,7 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
   - The method reads the returns matrix `X` as its third argument. When `opt.pe` holds a prior result, the method uses `opt.pe.X` in place of `X`. So the views of the children read the observations of the prior, and not the matrix of the caller.
   - `opt` and `r` recurse through [`port_opt_view`](@ref) with that matrix.
   - `fb` recurses through [`view_child`](@ref) with that matrix.
-  - `wi` is sliced to the selected assets.
+  - `w_ini` is sliced to the selected assets.
   - `obj` passes through unchanged.
 
 # Examples
@@ -197,105 +197,105 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
 ```jldoctest
 julia> MeanRisk(; opt = JuMPOptimiser(; slv = Solver(; solver = nothing)))
 MeanRisk
-  opt ┼ JuMPOptimiser
-      │       pe ┼ EmpiricalPrior
-      │          │           ce ┼ PortfolioOptimisersCovariance
-      │          │              │   ce ┼ Covariance
-      │          │              │      │    me ┼ SimpleExpectedReturns
-      │          │              │      │       │   w ┴ nothing
-      │          │              │      │    ce ┼ GeneralCovariance
-      │          │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-      │          │              │      │       │    w ┴ nothing
-      │          │              │      │   alg ┼ FullMoment()
-      │          │              │      │     w ┴ nothing
-      │          │              │   mp ┼ MatrixProcessing
-      │          │              │      │     pdm ┼ PositiveDefinite
-      │          │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-      │          │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-      │          │              │      │      dn ┼ nothing
-      │          │              │      │      dt ┼ nothing
-      │          │              │      │     alg ┼ nothing
-      │          │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-      │          │           me ┼ SimpleExpectedReturns
-      │          │              │   w ┴ nothing
-      │          │      horizon ┼ nothing
-      │          │   fill_limit ┼ nothing
-      │          │        x_src ┴ nothing
-      │      slv ┼ Solver
-      │          │          name ┼ String: ""
-      │          │        solver ┼ nothing
-      │          │      settings ┼ nothing
-      │          │     check_sol ┼ @NamedTuple{}: NamedTuple()
-      │          │   add_bridges ┴ Bool: true
-      │      cbe ┼ ConstraintBlock
-      │          │        wb ┼ WeightBounds
-      │          │           │   lb ┼ Float64: 0.0
-      │          │           │   ub ┴ Float64: 1.0
-      │          │      sbgt ┼ nothing
-      │          │      gbgt ┼ nothing
-      │          │        lt ┼ nothing
-      │          │        st ┼ nothing
-      │          │      lcse ┼ nothing
-      │          │       cte ┼ nothing
-      │          │    gcarde ┼ nothing
-      │          │   sgcarde ┼ nothing
-      │          │      smtx ┼ nothing
-      │          │     sgmtx ┼ nothing
-      │          │       slt ┼ nothing
-      │          │       sst ┼ nothing
-      │          │      sglt ┼ nothing
-      │          │      sgst ┼ nothing
-      │          │      conc ┼ nothing
-      │          │        tn ┼ nothing
-      │          │      sets ┼ nothing
-      │          │        tr ┼ nothing
-      │          │       ple ┼ nothing
-      │          │      ccnt ┼ nothing
-      │          │      cobj ┼ nothing
-      │          │        ss ┼ nothing
-      │          │      card ┼ nothing
-      │          │     scard ┼ nothing
-      │          │       l2c ┼ nothing
-      │          │       lpc ┼ nothing
-      │          │     linfc ┼ nothing
-      │          │        l1 ┼ nothing
-      │          │        l2 ┼ nothing
-      │          │        lp ┼ nothing
-      │          │      linf ┼ nothing
-      │          │      xbgt ┴ Bool: false
-      │      bgt ┼ Float64: 1.0
-      │     fees ┼ nothing
-      │      ret ┼ ArithmeticReturn
-      │          │   settings ┼ JuMPReturnsSettings
-      │          │            │   scale ┼ Float64: 1.0
-      │          │            │      lb ┼ nothing
-      │          │            │     rte ┼ Bool: true
-      │          │            │     fee ┼ Bool: true
-      │          │            │     mic ┴ Bool: true
-      │          │        ucs ┼ nothing
-      │          │         mu ┼ nothing
-      │          │   mtx_sqrt ┴ EigenFallbackSquareRoot()
-      │      sca ┼ nothing
-      │       sc ┼ Int64: 1
-      │       so ┼ Int64: 1
-      │   strict ┼ Bool: false
-      │     leak ┼ nothing
-      │    kceil ┴ nothing
-    r ┼ Variance
-      │    settings ┼ RiskMeasureSettings
-      │             │   scale ┼ Float64: 1.0
-      │             │      ub ┼ nothing
-      │             │     rke ┴ Bool: true
-      │       sigma ┼ nothing
-      │        chol ┼ nothing
-      │          rc ┼ nothing
-      │         alg ┼ SquaredSOCRiskExpression()
-      │    mtx_sqrt ┼ EigenFallbackSquareRoot()
-      │   ratio_alg ┼ SquareRootRatio()
-      │      corner ┴ nothing
-  obj ┼ MinimumRisk()
-   wi ┼ nothing
-   fb ┴ nothing
+    opt ┼ JuMPOptimiser
+        │       pe ┼ EmpiricalPrior
+        │          │           ce ┼ PortfolioOptimisersCovariance
+        │          │              │   ce ┼ Covariance
+        │          │              │      │          me ┼ SimpleExpectedReturns
+        │          │              │      │             │   w ┴ nothing
+        │          │              │      │          ce ┼ GeneralCovariance
+        │          │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+        │          │              │      │             │    w ┴ nothing
+        │          │              │      │   deviation ┼ FullDeviation()
+        │          │              │      │           w ┴ nothing
+        │          │              │   mp ┼ MatrixProcessing
+        │          │              │      │      pdm ┼ PositiveDefinite
+        │          │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │          │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │          │              │      │       dn ┼ nothing
+        │          │              │      │       dt ┼ nothing
+        │          │              │      │   custom ┼ nothing
+        │          │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+        │          │           me ┼ SimpleExpectedReturns
+        │          │              │   w ┴ nothing
+        │          │      horizon ┼ nothing
+        │          │   fill_limit ┼ nothing
+        │          │        x_src ┴ nothing
+        │      slv ┼ Solver
+        │          │          name ┼ String: ""
+        │          │        solver ┼ nothing
+        │          │      settings ┼ nothing
+        │          │     check_sol ┼ @NamedTuple{}: NamedTuple()
+        │          │   add_bridges ┴ Bool: true
+        │      cbe ┼ ConstraintBlock
+        │          │        wb ┼ WeightBounds
+        │          │           │   lb ┼ Float64: 0.0
+        │          │           │   ub ┴ Float64: 1.0
+        │          │      sbgt ┼ nothing
+        │          │      gbgt ┼ nothing
+        │          │        lt ┼ nothing
+        │          │        st ┼ nothing
+        │          │      lcse ┼ nothing
+        │          │       cte ┼ nothing
+        │          │    gcarde ┼ nothing
+        │          │   sgcarde ┼ nothing
+        │          │      smtx ┼ nothing
+        │          │     sgmtx ┼ nothing
+        │          │       slt ┼ nothing
+        │          │       sst ┼ nothing
+        │          │      sglt ┼ nothing
+        │          │      sgst ┼ nothing
+        │          │      conc ┼ nothing
+        │          │        tn ┼ nothing
+        │          │      sets ┼ nothing
+        │          │        tr ┼ nothing
+        │          │       ple ┼ nothing
+        │          │      ccnt ┼ nothing
+        │          │      cobj ┼ nothing
+        │          │     big_m ┼ nothing
+        │          │      card ┼ nothing
+        │          │     scard ┼ nothing
+        │          │       l2c ┼ nothing
+        │          │       lpc ┼ nothing
+        │          │     linfc ┼ nothing
+        │          │        l1 ┼ nothing
+        │          │        l2 ┼ nothing
+        │          │        lp ┼ nothing
+        │          │      linf ┼ nothing
+        │          │      xbgt ┴ Bool: false
+        │      bgt ┼ Float64: 1.0
+        │     fees ┼ nothing
+        │      ret ┼ ArithmeticReturn
+        │          │   settings ┼ JuMPReturnsSettings
+        │          │            │   scale ┼ Float64: 1.0
+        │          │            │      lb ┼ nothing
+        │          │            │     rte ┼ Bool: true
+        │          │            │     fee ┼ Bool: true
+        │          │            │     mic ┴ Bool: true
+        │          │        ucs ┼ nothing
+        │          │         mu ┼ nothing
+        │          │   mtx_sqrt ┴ EigenFallbackSquareRoot()
+        │      sca ┼ nothing
+        │       sc ┼ Int64: 1
+        │       so ┼ Int64: 1
+        │   strict ┼ Bool: false
+        │     leak ┼ nothing
+        │    kceil ┴ nothing
+      r ┼ Variance
+        │            settings ┼ RiskMeasureSettings
+        │                     │   scale ┼ Float64: 1.0
+        │                     │      ub ┼ nothing
+        │                     │     rke ┴ Bool: true
+        │               sigma ┼ nothing
+        │                chol ┼ nothing
+        │                  rc ┼ nothing
+        │         formulation ┼ SquaredSOCRiskExpression()
+        │            mtx_sqrt ┼ EigenFallbackSquareRoot()
+        │   ratio_formulation ┼ SquareRootRatio()
+        │              corner ┴ nothing
+    obj ┼ MinimumRisk()
+  w_ini ┼ nothing
+     fb ┴ nothing
 ```
 
 # Related
@@ -311,11 +311,11 @@ MeanRisk
   - [`MaximumReturn`](@ref)
   - [`BudgetRange`](@ref)
   - [`LpRegularisation`](@ref)
-  - [`RiskJuMPOptimisationEstimator`](@ref)
+  - [`AbstractRiskJuMPOptimisationEstimator`](@ref)
   - [`JuMPOptimiser`](@ref)
   - [`MeanRiskResult`](@ref)
-  - [`ObjectiveFunction`](@ref)
-  - [`RiskMeasure`](@ref)
+  - [`AbstractObjectiveFunction`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`Frontier`](@ref)
   - [`compute_ret_lbs`](@ref): It resolves a frontier on a return floor.
   - [`rebuild_risk_frontier`](@ref): It resolves a frontier on a risk ceiling.
@@ -327,7 +327,7 @@ MeanRisk
   - $(ref_dict[:markowitz1952]) Pages 82 and 87.
   - $(ref_dict[:cajas2025]) Section 8.2, Equations 8.7 and 8.10. Equations 8.12 and 8.13 for a general risk measure. $(ref_dict[:no_original_source])
 """
-@propagatable @concrete struct MeanRisk <: RiskJuMPOptimisationEstimator
+@propagatable @concrete struct MeanRisk <: AbstractRiskJuMPOptimisationEstimator
     """
     $(field_dict[:opt_jmp])
     """
@@ -343,35 +343,37 @@ MeanRisk
     """
     $(field_dict[:wi])
     """
-    wi
+    w_ini
     """
     $(field_dict[:fb])
     """
     @fprop fb
-    function MeanRisk(opt::JuMPOptimiser, r::TD{<:RM_VecRM}, obj::TD{<:ObjectiveFunction},
-                      wi::TD_Option{<:VecNum}, fb::TDO_Option{<:OptE_Opt})
+    function MeanRisk(opt::JuMPOptimiser, r::TD{<:RM_VecRM},
+                      obj::TD{<:AbstractObjectiveFunction}, w_ini::TD_Option{<:VecNum},
+                      fb::TDO_Option{<:OptE_Opt})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :MeanRisk)
         if isa(r, AbstractVector)
             @argcheck(!isempty(r), IsEmptyError("r cannot be empty"))
         end
         assert_no_risk_objective_compatibility(r, obj)
-        if isa(wi, VecNum)
-            @argcheck(!isempty(wi), IsEmptyError("wi cannot be empty"))
+        if isa(w_ini, VecNum)
+            @argcheck(!isempty(w_ini), IsEmptyError("w_ini cannot be empty"))
         end
-        assert_time_dependent_substitution(MeanRisk, (; opt, r, obj, wi, fb),
+        assert_time_dependent_substitution(MeanRisk, (; opt, r, obj, w_ini, fb),
                                            mean_risk_td_defaults())
         assert_data_benchmark_prior(r, opt.pe, :r, :MeanRisk, "opt.pe")
-        est = new{typeof(opt), typeof(r), typeof(obj), typeof(wi), typeof(fb)}(opt, r, obj,
-                                                                               wi, fb)
+        est = new{typeof(opt), typeof(r), typeof(obj), typeof(w_ini), typeof(fb)}(opt, r,
+                                                                                  obj,
+                                                                                  w_ini, fb)
         warn_raw_readers(est)
         return est
     end
 end
 function MeanRisk(; opt::JuMPOptimiser, r::TD{<:RM_VecRM} = Variance(),
-                  obj::TD{<:ObjectiveFunction} = MinimumRisk(),
-                  wi::TD_Option{<:VecNum} = nothing,
+                  obj::TD{<:AbstractObjectiveFunction} = MinimumRisk(),
+                  w_ini::TD_Option{<:VecNum} = nothing,
                   fb::TDO_Option{<:OptE_Opt} = nothing)::MeanRisk
-    return MeanRisk(opt, r, obj, wi, fb)
+    return MeanRisk(opt, r, obj, w_ini, fb)
 end
 function time_dependent_field_defaults(::MeanRisk)::NamedTuple
     return mean_risk_td_defaults()
@@ -432,8 +434,9 @@ function port_opt_view(mr::MeanRisk, i, X::MatNum, args...)::MeanRisk
     X = isa(mr.opt.pe, AbstractPriorResult) ? mr.opt.pe.X : X
     opt = port_opt_view(mr.opt, i, X)
     r = port_opt_view(mr.r, i, X)
-    wi = nothing_scalar_array_view(mr.wi, i)
-    return MeanRisk(; opt = opt, r = r, obj = mr.obj, wi = wi, fb = view_child(mr.fb, i, X))
+    wi = nothing_scalar_array_view(mr.w_ini, i)
+    return MeanRisk(; opt = opt, r = r, obj = mr.obj, w_ini = wi,
+                    fb = view_child(mr.fb, i, X))
 end
 """
     solve_mean_risk!(model, mr, pr, ::Val{false}, ::Val{false}, fees, attrs)
@@ -496,7 +499,7 @@ The field holds one term or a vector of terms. A caller that computes the value 
   - [`JRE_VecJRE`](@ref)
   - [`compute_ret_lbs`](@ref)
 """
-function return_term(ret::JuMPReturnsEstimator, ::Any)
+function return_term(ret::AbstractJuMPReturnsEstimator, ::Any)
     return ret
 end
 function return_term(ret::VecJRE, i)
@@ -517,8 +520,8 @@ The high end of term `i` comes from a portfolio that maximises term `i` alone. T
  2. When `idx` is empty, return `ret_frontier`.
  3. Set the objective [`MinimumRisk`](@ref) and solve, giving `sol_min`. Unregister the objective expression.
  4. For each position `j` of `idx`, read the term index `i` of the entry. Set the objective [`MaximumElementReturn`](@ref)`(i)` and solve, giving `sol_max`. Unregister the objective expression.
- 5. Compute the value of term `i` with [`resolved_expected_return`](@ref) at `sol_min.w` and at `sol_max.w`, giving `rt_min` and `rt_max`. The bound binds on the expression of the term, so a term with an uncertainty set gives its worst-case return, through [`ucs_expected_return`](@ref). The resolved term holds the set that the model fitted. The value of the expression at the minimum-risk corner can lie below the worst case, because that solve does not raise the return.
- 6. Replace the bound of entry `j` with `range(rt_min, rt_max; length = N)`, with the `N` of its `Frontier`.
+ 5. Compute the value of term `i` with [`resolved_expected_return`](@ref) at `sol_min.w` and at `sol_max.w`, giving `min_risk_rt` and `max_return_rt`. The bound binds on the expression of the term, so a term with an uncertainty set gives its worst-case return, through [`ucs_expected_return`](@ref). The resolved term holds the set that the model fitted. The value of the expression at the minimum-risk corner can lie below the worst case, because that solve does not raise the return.
+ 6. Replace the bound of entry `j` with `range(min_risk_rt, max_return_rt; length = N)`, with the `N` of its `Frontier`.
 
 # Arguments
 
@@ -572,10 +575,10 @@ function compute_ret_lbs(model::JuMP.Model, mr::MeanRisk, pr::AbstractPriorResul
         JuMP.unregister(model, :obj_expr)
         # The solve has reduced the prior and the fees already.
         rt = factory(return_term(attrs.ret, i), pr)
-        rt_min = resolved_expected_return(rt, sol_min.w, sol_min.w, pr.X, fees)
-        rt_max = resolved_expected_return(rt, sol_max.w, sol_max.w, pr.X, fees)
+        min_risk_rt = resolved_expected_return(rt, sol_min.w, sol_min.w, pr.X, fees)
+        max_return_rt = resolved_expected_return(rt, sol_max.w, sol_max.w, pr.X, fees)
         ret_frontier[j] = ret_frontier[j].first =>
-            (expr, range(rt_min, rt_max; length = front.N), i)
+            (expr, range(min_risk_rt, max_return_rt; length = front.N), i)
     end
     return ret_frontier
 end
@@ -590,7 +593,7 @@ end
 """
     _rebuild_risk_frontier(pr::AbstractPriorResult, fees::Option{<:Fees},
                            r::AbstractBaseRiskMeasure, risk_frontier::VecPair,
-                           w_min::VecNum, w_max::VecNum, i::Integer = 1)
+                           min_risk_w::VecNum, max_return_w::VecNum, i::Integer = 1)
 
 Resolve one [`Frontier`](@ref) risk bound into the span of numbers that the sweep writes.
 
@@ -599,7 +602,7 @@ The span is the span of a risk ceiling that the `# Mathematical definition` of [
 # Algorithm
 
  1. Read the expression, the `Frontier`, the polarity and the owner of entry `i`.
- 2. Compute the risk of `r` at `w_min` and at `w_max` with [`expected_risk`](@ref). The functor of `r` gives the value of the bounded expression.
+ 2. Compute the risk of `r` at `min_risk_w` and at `max_return_w` with [`expected_risk`](@ref). The functor of `r` gives the value of the bounded expression.
  3. Transform each risk with [`variance_risk_bounds_val`](@ref) and the `bound` of the `Frontier`, and multiply it by `factor`, giving the two ends.
  4. Sort the two ends with `minmax`, and divide the interval into `N` levels with `range`, giving `ub`.
 
@@ -609,8 +612,8 @@ The span is the span of a risk ceiling that the `# Mathematical definition` of [
   - $(arg_dict[:fees_opt])
   - `r::AbstractBaseRiskMeasure`: The measure that owns entry `i`, already through [`factory`](@ref).
   - `risk_frontier::VecPair`: The `:risk_frontier` registry.
-  - `w_min::VecNum`: Weights of the minimum-risk corner portfolio.
-  - `w_max::VecNum`: Weights of the maximum-return corner portfolio.
+  - `min_risk_w::VecNum`: Weights of the minimum-risk corner portfolio.
+  - `max_return_w::VecNum`: Weights of the maximum-return corner portfolio.
   - `i::Integer = 1`: Position of the entry in the registry.
 
 # Returns
@@ -621,17 +624,17 @@ The span is the span of a risk ceiling that the `# Mathematical definition` of [
 
   - [`rebuild_risk_frontier`](@ref)
   - [`Frontier`](@ref)
-  - [`FrontierBoundEstimator`](@ref)
+  - [`AbstractFrontierBoundEstimator`](@ref)
   - [`MeanRisk`](@ref)
 """
 function _rebuild_risk_frontier(pr::AbstractPriorResult, fees::Option{<:Fees},
                                 r::AbstractBaseRiskMeasure, risk_frontier::VecPair,
-                                w_min::VecNum, w_max::VecNum, i::Integer = 1)
+                                min_risk_w::VecNum, max_return_w::VecNum, i::Integer = 1)
     (expr, front, flag, owner) = risk_frontier[i].second
     (; N, factor, bound) = front
     X = pr.X
-    rk_a = factor * variance_risk_bounds_val(bound, expected_risk(r, w_min, X, fees))
-    rk_b = factor * variance_risk_bounds_val(bound, expected_risk(r, w_max, X, fees))
+    rk_a = factor * variance_risk_bounds_val(bound, expected_risk(r, min_risk_w, X, fees))
+    rk_b = factor * variance_risk_bounds_val(bound, expected_risk(r, max_return_w, X, fees))
     ub = range(minmax(rk_a, rk_b)...; length = N)
     return risk_frontier[i].first => (expr, ub, flag, owner)
 end
@@ -734,7 +737,7 @@ end
 
 Resolve the sweep points of the risk frontier of the model.
 
-[`NearOptimalCentering`](@ref) has a method of its own, which takes the two corner portfolios that its setup already solved.
+[`NearOptimalCentring`](@ref) has a method of its own, which takes the two corner portfolios that its setup already solved.
 
 # Algorithm
 
@@ -757,7 +760,7 @@ Resolve the sweep points of the risk frontier of the model.
 # Related
 
   - [`MeanRisk`](@ref)
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
   - [`solve_mean_risk!`](@ref)
   - [`unresolved_risk_frontier`](@ref)
 """
@@ -794,7 +797,7 @@ end
 
 Build the model of a [`MeanRisk`](@ref), with every constraint, return term and risk measure, and with no objective.
 
-`mr.obj` shapes the model. Under [`MaximumRatio`](@ref) the model holds the homogenised weights, and under every other objective ``k`` is the number `1`. [`_optimise`](@ref) builds the model of the optimisation with this function. [`resolve_ratio_frontier!`](@ref) builds a second model with it, with [`MinimumRisk`](@ref) in place of the ratio.
+`mr.obj` shapes the model. Under [`MaximumRatio`](@ref) the model holds the homogenised weights, and under every other objective ``k`` is the number `1`. [`optimise_once`](@ref) builds the model of the optimisation with this function. [`resolve_ratio_frontier!`](@ref) builds a second model with it, with [`MinimumRisk`](@ref) in place of the ratio.
 
 # Algorithm
 
@@ -818,7 +821,7 @@ Build the model of a [`MeanRisk`](@ref), with every constraint, return term and 
 
 # Related
 
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
   - [`resolve_ratio_frontier!`](@ref)
   - [`assemble_jump_model!`](@ref)
 """
@@ -831,7 +834,7 @@ function build_mean_risk_model(mr::MeanRisk, attrs::ResolvedJuMPOptimiser,
     set_model_observations!(model, size(attrs.pr.X, 1))
     set_maximum_ratio_factor_variables!(model, mr.obj)
     set_sdp_lift_corner!(model, mr.obj, attrs.pr)
-    set_w!(model, attrs.pr.X, mr.wi)
+    set_w!(model, attrs.pr.X, mr.w_ini)
     assemble_jump_model!(model, mr, mr.opt, attrs, rd, mr.r, mr.obj; blocks = blocks)
     # After the last row, so the ceiling of a variable `k` reads every row.
     set_big_m_rows!(model, ScaleCeiling(mr, attrs, nothing, fac))
@@ -950,7 +953,7 @@ function resolve_ratio_frontier!(model::JuMP.Model,
     return nothing
 end
 """
-    _optimise(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing; str_names::Bool = false,
+    optimise_once(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing; str_names::Bool = false,
               save::Bool = true, blocks::Tuple = (), kwargs...) -> MeanRiskResult
 
 Build the model of a [`MeanRisk`](@ref), solve it, and return its result.
@@ -991,9 +994,9 @@ Build the model of a [`MeanRisk`](@ref), solve it, and return its result.
   - [`solve_mean_risk!`](@ref)
   - [`MeanRiskResult`](@ref)
 """
-function _optimise(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing;
-                   str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
-                   kwargs...)
+function optimise_once(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing;
+                       str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
+                       kwargs...)
     mr = reset_time_dependent_estimator(mr)
     attrs = resolve_jump_optimiser(mr.opt, rd; blocks = blocks, kwargs...)
     # The bundle reduced what it carries. The head carries the rest — an initial weight

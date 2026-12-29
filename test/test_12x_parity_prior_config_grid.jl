@@ -5,7 +5,7 @@ the oracle, fitted on the exchange `parity_write(dir, grid_fixture(fx).rd; fille
 
 Every case sets the factor prior and the idiosyncratic variance explicitly, with the regime clip
 (0.7, 1.6) and no variance floor, so a change of the defaults of the prior (#1383) moves no stored
-case. The base model is a market factor and the two passthrough styles with `minra = 5`, and each
+case. The base model is a market factor and the two passthrough styles with `min_assets = 5`, and each
 case changes what its name says.
 =#
 include(joinpath(@__DIR__, "parity_harness.jl"))
@@ -32,10 +32,10 @@ function grid_check(pr, fix::AbstractString, c::AbstractString, rest)
     nm = "$(fix) $(c)"
     # Measured maxrel 5.5e-13 at most, on the large constrained families.
     @test parity_compare(pr.mu[rest], vec(load("Mu"))[rest]; name = "$(nm) mu").ok
-    @test parity_compare(pr.fpr.mu, vec(load("FactorMu")); name = "$(nm) factor mu").ok
+    @test parity_compare(pr.f_pr.mu, vec(load("FactorMu")); name = "$(nm) factor mu").ok
     if has("Alpha")
         # Measured maxrel 2.3e-13 at most.
-        @test parity_compare(pr.rr.rf.mu, vec(load("Alpha")); name = "$(nm) forecast").ok
+        @test parity_compare(pr.rr.forecast.mu, vec(load("Alpha")); name = "$(nm) forecast").ok
     end
     if !(has("FactorCov"))
         return nothing
@@ -44,7 +44,7 @@ function grid_check(pr, fix::AbstractString, c::AbstractString, rest)
     # A family case has near-zero off-diagonal factor covariances, which compare against the
     # largest entry, as `sigma` does. Measured maxrel 7.0e-14 cell by cell elsewhere, and
     # maxscaled 6.2e-13 on the families, where the cell-by-cell maxrel is 3.4e-12.
-    @test parity_compare(pr.fpr.sigma, load("FactorCov"); scale = fam ? :array : :cell,
+    @test parity_compare(pr.f_pr.sigma, load("FactorCov"); scale = fam ? :array : :cell,
                          name = "$(nm) factor cov").ok
     # Measured maxrel 4.8e-14 at most, on the neutralised loadings.
     @test parity_compare(pr.rr.M, load("Loadings"); name = "$(nm) loadings").ok
@@ -79,7 +79,7 @@ function grid_check(pr, fix::AbstractString, c::AbstractString, rest)
     # constrained industry family, "Utilities" is empty after observation 60 of the small
     # panel, so its factor return is not identified there, and both sides give a round-off
     # zero. Measured maxscaled 7.7e-15, and maxrel 3.7e-12 cell by cell outside that column.
-    @test parity_compare(pr.fpr.X, load("FactorReturns"); scale = :array,
+    @test parity_compare(pr.f_pr.X, load("FactorReturns"); scale = :array,
                          name = "$(nm) factor returns").ok
     return nothing
 end
@@ -93,7 +93,7 @@ function scenario_check(pr, amsk, nm::AbstractString)
     rr = pr.rr
     T = size(pr.X, 1)
     rows = (rr.lag + 1):T
-    F = pr.fpr.X[rows, :]
+    F = pr.f_pr.X[rows, :]
     if PO.has_family_rebasis(rr)
         F = PO.reduce_factor_returns(PO.factor_basis_slice(rr.fcb, 1:(T - rr.lag)), F)
     end
@@ -148,20 +148,20 @@ end
             grid_check(pr, fix, c, rest)
             # The forecast enters the mean alone.
             p0 = fits[b]
-            @test isequal(pr.rr.M, p0.rr.M) && isequal(pr.fpr.sigma, p0.fpr.sigma)
-            @test isequal(pr.fpr.X, p0.fpr.X) && isequal(pr.rr.vs, p0.rr.vs)
+            @test isequal(pr.rr.M, p0.rr.M) && isequal(pr.f_pr.sigma, p0.f_pr.sigma)
+            @test isequal(pr.f_pr.X, p0.f_pr.X) && isequal(pr.rr.vs, p0.rr.vs)
             @test isequal(pr.sigma, p0.sigma) && isequal(pr.X, p0.X)
         end
         @testset "The smallest eligible asset count" begin
             # The fewest eligible assets at an observation of the small panel is 10, so
-            # `minra = 10` does not bind, and neither does the default `max(2K, 30)` on the
+            # `min_assets = 10` does not bind, and neither does the default `max(2K, 30)` on the
             # large panel. The fit equals `Base` there.
             pr = prior(grid_prior("Minra10", rd), rd)
             @test isequal(pr.mu, fits["Base"].mu) && isequal(pr.sigma, fits["Base"].sigma)
             if fix == "Large"
                 pr = prior(grid_prior("MinraNone", rd), rd)
                 @test isequal(pr.mu, fits["Base"].mu) &&
-                      isequal(pr.fpr.X, fits["Base"].fpr.X)
+                      isequal(pr.f_pr.X, fits["Base"].f_pr.X)
             else
                 # Where it binds, both sides refuse the fit and count the same observations:
                 # 79 under the default 30, and 19 under 11, the fewest being 10 at the first.
@@ -206,10 +206,10 @@ end
             # written in the basis of that row, and the round trip through the reduced axis
             # is exact on those rows. Read against the basis of its own row, it is not: the
             # dropped member moves by 0.22 of the largest factor return on the small panel.
-            T = size(pr.fpr.X, 1)
+            T = size(pr.f_pr.X, 1)
             fs = PO.factor_basis_slice(fcb, 1:(T - 1))
-            g = PO.reduce_factor_returns(fs, pr.fpr.X[2:T, :])
-            @test PO.expand_factor_returns(fs, g) == pr.fpr.X[2:T, :]
+            g = PO.reduce_factor_returns(fs, pr.f_pr.X[2:T, :])
+            @test PO.expand_factor_returns(fs, g) == pr.f_pr.X[2:T, :]
             # The same dropped member, automatic or stated, and the same ratios. Measured
             # maxrel 5.5e-16.
             if has("BasisDropped")
@@ -221,8 +221,8 @@ end
             # Every transform on the fitted outputs. The expansions read the ratios of the
             # second and the third observation, so a stale row would show. Measured maxrel
             # 6.2e-13 at most, on the covariance of two families.
-            mu = PO.reduce_factor_mu(fcb, pr.fpr.mu)
-            S = PO.reduce_factor_covariance(fcb, pr.fpr.sigma)
+            mu = PO.reduce_factor_mu(fcb, pr.f_pr.mu)
+            S = PO.reduce_factor_covariance(fcb, pr.f_pr.sigma)
             @test parity_compare(PO.reduce_loadings(fcb, pr.rr.M),
                                  load("BasisReducedLoadings")).ok
             @test parity_compare(mu, vec(load("BasisReducedMu"))).ok

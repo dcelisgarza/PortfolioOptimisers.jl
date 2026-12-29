@@ -16,12 +16,13 @@ function PortfolioOptimisers.plot_composition(w::VecNum, nx::AbstractVector = 1:
                title = "Portfolio Composition", xlabel = "Asset", ylabel = "Weight",
                xrotation = 90, legend = false, kwargs...)
 end
-function PortfolioOptimisers.plot_composition(res::OptimisationResult, rd::ReturnsResult;
+function PortfolioOptimisers.plot_composition(res::AbstractOptimisationResult,
+                                              rd::ReturnsResult;
                                               N::Option{<:Number} = nothing, kwargs...)
     nx = isnothing(rd.nx) ? (1:length(res.w)) : rd.nx
     return PortfolioOptimisers.plot_composition(res.w, nx; N = N, kwargs...)
 end
-function PortfolioOptimisers.plot_composition(res::OptimisationResult,
+function PortfolioOptimisers.plot_composition(res::AbstractOptimisationResult,
                                               pr::PortfolioOptimisers.AbstractPriorResult;
                                               N::Option{<:Number} = nothing, kwargs...)
     return PortfolioOptimisers.plot_composition(res.w, 1:length(res.w); N = N, kwargs...)
@@ -69,7 +70,7 @@ function PortfolioOptimisers.plot_stacked_bar_composition(w::VecNum_VecVecNum,
                       group = ctg, xlabel = "Portfolios", ylabel = "Weight",
                       title = "Portfolio Composition", legend = :outerright, kwargs...)
 end
-function PortfolioOptimisers.plot_stacked_bar_composition(res_vec::AbstractVector{<:OptimisationResult},
+function PortfolioOptimisers.plot_stacked_bar_composition(res_vec::AbstractVector{<:AbstractOptimisationResult},
                                                           rd::ReturnsResult; kwargs...)
     w = getproperty.(res_vec, :w)
     nx = isnothing(rd.nx) ? (1:length(first(w))) : rd.nx
@@ -89,7 +90,7 @@ function PortfolioOptimisers.plot_stacked_area_composition(w::VecNum_VecVecNum,
                     xlabel = "Portfolios", ylabel = "Weight",
                     title = "Portfolio Composition", legend = :outerright, kwargs...)
 end
-function PortfolioOptimisers.plot_stacked_area_composition(res_vec::AbstractVector{<:OptimisationResult},
+function PortfolioOptimisers.plot_stacked_area_composition(res_vec::AbstractVector{<:AbstractOptimisationResult},
                                                            rd::ReturnsResult; kwargs...)
     w = getproperty.(res_vec, :w)
     nx = isnothing(rd.nx) ? (1:length(first(w))) : rd.nx
@@ -115,20 +116,20 @@ function PortfolioOptimisers.plot_stacked_area_composition(pred::PopulationPredi
 end
 ## plot_risk_contribution
 function PortfolioOptimisers.plot_risk_contribution(r::PortfolioOptimisers.BaseRM_VecBaseRM,
-                                                    res::OptimisationResult,
+                                                    res::AbstractOptimisationResult,
                                                     rd::ReturnsResult; kwargs...)
     _, w, rd, fees = result_investable_view(res, rd)
     return PortfolioOptimisers.plot_risk_contribution(r, w, rd, fees; kwargs...)
 end
 function PortfolioOptimisers.plot_risk_contribution(r::PortfolioOptimisers.BaseRM_VecBaseRM,
-                                                    res::OptimisationResult,
+                                                    res::AbstractOptimisationResult,
                                                     pr::PortfolioOptimisers.AbstractPriorResult;
                                                     nx::AbstractVector = 1:length(res.w),
                                                     delta::Number = 1e-6,
                                                     marginal::Bool = false,
                                                     percentage::Bool = true,
                                                     N::Option{<:Number} = nothing,
-                                                    sca::Option{<:Scalariser} = nothing,
+                                                    sca::Option{<:AbstractScalariser} = nothing,
                                                     kwargs...)
     _, w, pr, fees, nx = result_investable_view(res, pr, nothing, nx)
     return PortfolioOptimisers.plot_risk_contribution(r, w, pr.X, fees; nx = nx,
@@ -159,7 +160,7 @@ function PortfolioOptimisers.plot_risk_contribution(::PortfolioOptimisers.BaseRM
 end
 ## plot_factor_risk_contribution
 function PortfolioOptimisers.plot_factor_risk_contribution(r::PortfolioOptimisers.BaseRM_VecBaseRM,
-                                                           res::OptimisationResult,
+                                                           res::AbstractOptimisationResult,
                                                            rd::ReturnsResult; kwargs...)
     _, w, rd, fees = result_investable_view(res, rd)
     return PortfolioOptimisers.plot_factor_risk_contribution(r, w, rd, fees; rd = rd,
@@ -203,7 +204,7 @@ function PortfolioOptimisers.plot_risk_contribution(r::PortfolioOptimisers.BaseR
                                                     percentage::Bool = true,
                                                     erc::Bool = true,
                                                     N::Option{<:Number} = nothing,
-                                                    sca::Option{<:Scalariser} = nothing,
+                                                    sca::Option{<:AbstractScalariser} = nothing,
                                                     strict::Bool = false, kwargs...)
     if !(delta > zero(delta))
         throw(DomainError(delta, "delta must be > 0"))
@@ -255,7 +256,7 @@ function PortfolioOptimisers.plot_factor_risk_contribution(r::PortfolioOptimiser
                                                            N::Option{<:Number} = nothing,
                                                            percentage::Bool = true,
                                                            erc::Bool = true,
-                                                           sca::Option{<:Scalariser} = nothing,
+                                                           sca::Option{<:AbstractScalariser} = nothing,
                                                            strict::Bool = false, kwargs...)
     if !(delta > zero(delta))
         throw(DomainError(delta, "delta must be > 0"))

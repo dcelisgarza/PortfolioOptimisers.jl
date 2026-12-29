@@ -29,7 +29,7 @@ general risk measure.
   - [`MaximumUtility`](@ref)
   - [`MaximumRatio`](@ref)
   - [`MaximumReturn`](@ref)
-  - [`ObjectiveFunction`](@ref)
+  - [`AbstractObjectiveFunction`](@ref)
   - [`JuMPReturnsSettings`](@ref)
 
 # References
@@ -37,7 +37,7 @@ general risk measure.
   - $(ref_dict[:markowitz1952]) Page 82.
   - $(ref_dict[:cajas2025]) Section 8.2.1, Equation 8.7.
 """
-struct MinimumRisk <: ObjectiveFunction end
+struct MinimumRisk <: AbstractObjectiveFunction end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -80,13 +80,13 @@ Keywords correspond to the struct's fields.
   - [`MinimumRisk`](@ref)
   - [`MaximumRatio`](@ref)
   - [`MaximumReturn`](@ref)
-  - [`ObjectiveFunction`](@ref)
+  - [`AbstractObjectiveFunction`](@ref)
 
 # References
 
   - $(ref_dict[:cajas2025]) Section 8.2.3, Equation 8.12. $(ref_dict[:no_original_source])
 """
-@concrete struct MaximumUtility <: ObjectiveFunction
+@concrete struct MaximumUtility <: AbstractObjectiveFunction
     """
     $(field_dict[:l])
     """
@@ -204,8 +204,8 @@ so can a fee or a market impact cost that is more than every expected return. A 
 deducts a worst-case penalty or a charge forces the risk form, because the return form has no
 solution in these cases. Thus a ``k`` equal to its floor shows that the objective never went
 above zero. The weights then maximise the return expression at that scale, not the ratio. The
-field `kmin` lets a caller read and set the floor, and a `kmin` that the caller names applies
-to both forms. `kmin = 0` turns the floor off and keeps only ``k \\geq 0``.
+field `min_k` lets a caller read and set the floor, and a `min_k` that the caller names applies
+to both forms. `min_k = 0` turns the floor off and keeps only ``k \\geq 0``.
 
 The field `rtol` is the relative tolerance of the ceiling of ``k`` that sizes the big-M
 constant of a mixed-integer row ([`scale_ceiling`](@ref)). A larger `rtol` treats more least
@@ -268,7 +268,7 @@ either degree:
 
   - A measure of degree one, such as [`StandardDeviation`](@ref) or [`ConditionalValueatRisk`](@ref), gives the first quotient.
   - [`Variance`](@ref) in the [`SquaredSOCRiskExpression`](@ref) or [`QuadraticRiskExpression`](@ref) formulation builds ``\\boldsymbol{y}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{y} = k^{2} \\sigma^{2}(\\boldsymbol{w})``, of degree two. The model maximises ``(\\mathrm{ret} - r_f) / \\sigma(\\boldsymbol{w})``, the Sharpe ratio.
-  - A variance on a lifted weight matrix reads the corner of the lift, and its `ratio_alg` field selects the corner of its objective term. The semidefinite [`Variance`](@ref) is one: it holds risk-contribution rows `rc`, the constraints hold a [`SemiDefinitePhylogeny`](@ref), or the optimiser is [`FactorRiskContribution`](@ref). The box, the ellipsoid and the norm ball of [`UncertaintySetVariance`](@ref) are the others.
+  - A variance on a lifted weight matrix reads the corner of the lift, and its `ratio_formulation` field selects the corner of its objective term. The semidefinite [`Variance`](@ref) is one: it holds risk-contribution rows `rc`, the constraints hold a [`SemiDefinitePhylogeny`](@ref), or the optimiser is [`FactorRiskContribution`](@ref). The box, the ellipsoid and the norm ball of [`UncertaintySetVariance`](@ref) are the others.
       + [`SquareRootRatio`](@ref), the default, builds ``\\mathrm{tr}(\\mathbf{\\Sigma} \\mathbf{W}_c)`` with ``c\\,\\mathbf{W}_c \\succeq \\boldsymbol{y}\\boldsymbol{y}^\\intercal`` and a constant ``c``. The term is at least ``k^{2} \\sigma^{2}(\\boldsymbol{w}) / c``, with equality at rank one, so it has degree two, and the model maximises the Sharpe ratio.
       + [`LinearRatio`](@ref) builds ``\\mathrm{tr}(\\mathbf{\\Sigma} \\mathbf{W})`` with ``k\\,\\mathbf{W} \\succeq \\boldsymbol{y}\\boldsymbol{y}^\\intercal``. The trace is at least ``k \\sigma^{2}(\\boldsymbol{w})``, with equality at rank one, so it has degree one, and the model maximises ``(\\mathrm{ret} - r_f) / \\sigma^{2}(\\boldsymbol{w})``, the excess return per unit of variance.
 
@@ -283,7 +283,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MaximumRatio(; rf::Number = 0.0, ohf::Option{<:Number} = nothing,
-                 kmin::Option{<:Number} = nothing, rtol::Option{<:Number} = nothing,
+                 min_k::Option{<:Number} = nothing, rtol::Option{<:Number} = nothing,
                  kest::ScaleCeilingEstimate = ScaleCeilingEstimate()) -> MaximumRatio
 
 Keywords correspond to the struct's fields.
@@ -291,7 +291,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - If `ohf` is provided: `ohf > 0`.
-  - If `kmin` is provided: `kmin >= 0`.
+  - If `min_k` is provided: `min_k >= 0`.
   - If `rtol` is provided: it is finite, and `0 <= rtol < 1`.
 
 # Related
@@ -299,7 +299,7 @@ Keywords correspond to the struct's fields.
   - [`MinimumRisk`](@ref)
   - [`MaximumUtility`](@ref)
   - [`MaximumReturn`](@ref)
-  - [`ObjectiveFunction`](@ref)
+  - [`AbstractObjectiveFunction`](@ref)
   - [`set_max_ratio_return_constraints!`](@ref)
   - [`set_maximum_ratio_normalisation!`](@ref)
   - [`set_maximum_ratio_scale_floor!`](@ref)
@@ -311,7 +311,7 @@ Keywords correspond to the struct's fields.
   - $(ref_dict[:schaibleibaraki1983])
   - $(ref_dict[:cajas2025]) Section 8.2.4, Equations 8.13 to 8.16. $(ref_dict[:no_original_source])
 """
-@concrete struct MaximumRatio <: ObjectiveFunction
+@concrete struct MaximumRatio <: AbstractObjectiveFunction
     """
     $(field_dict[:rf])
     """
@@ -321,9 +321,9 @@ Keywords correspond to the struct's fields.
     """
     ohf
     """
-    $(field_dict[:kmin])
+    $(field_dict[:min_k])
     """
-    kmin
+    min_k
     """
     $(field_dict[:rtol_kceil])
     """
@@ -332,29 +332,29 @@ Keywords correspond to the struct's fields.
     The factors of the estimate of the ceiling of `k` where the rows of the model do not bound it, a [`ScaleCeilingEstimate`](@ref).
     """
     kest
-    function MaximumRatio(rf::Number, ohf::Option{<:Number}, kmin::Option{<:Number},
+    function MaximumRatio(rf::Number, ohf::Option{<:Number}, min_k::Option{<:Number},
                           rtol::Option{<:Number}, kest::ScaleCeilingEstimate)
         if !isnothing(ohf)
             @argcheck(ohf > zero(ohf), DomainError(ohf, "ohf must be > 0"))
         end
-        if !isnothing(kmin)
-            @argcheck(kmin >= zero(kmin), DomainError(kmin, "kmin must be >= 0"))
+        if !isnothing(min_k)
+            @argcheck(min_k >= zero(min_k), DomainError(min_k, "min_k must be >= 0"))
         end
         if !isnothing(rtol)
             assert_nonempty_nonneg_finite_val(rtol, :rtol)
             @argcheck(rtol < one(rtol), DomainError(rtol, "rtol must be < 1"))
         end
-        return new{typeof(rf), typeof(ohf), typeof(kmin), typeof(rtol), typeof(kest)}(rf,
-                                                                                      ohf,
-                                                                                      kmin,
-                                                                                      rtol,
-                                                                                      kest)
+        return new{typeof(rf), typeof(ohf), typeof(min_k), typeof(rtol), typeof(kest)}(rf,
+                                                                                       ohf,
+                                                                                       min_k,
+                                                                                       rtol,
+                                                                                       kest)
     end
 end
 function MaximumRatio(; rf::Number = 0.0, ohf::Option{<:Number} = nothing,
-                      kmin::Option{<:Number} = nothing, rtol::Option{<:Number} = nothing,
+                      min_k::Option{<:Number} = nothing, rtol::Option{<:Number} = nothing,
                       kest::ScaleCeilingEstimate = ScaleCeilingEstimate())
-    return MaximumRatio(rf, ohf, kmin, rtol, kest)
+    return MaximumRatio(rf, ohf, min_k, rtol, kest)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -387,14 +387,14 @@ portfolio.
   - [`MinimumRisk`](@ref)
   - [`MaximumUtility`](@ref)
   - [`MaximumRatio`](@ref)
-  - [`ObjectiveFunction`](@ref)
+  - [`AbstractObjectiveFunction`](@ref)
   - [`MaximumElementReturn`](@ref)
 
 # References
 
   - $(ref_dict[:markowitz1952]) Pages 77-79.
 """
-struct MaximumReturn <: ObjectiveFunction end
+struct MaximumReturn <: AbstractObjectiveFunction end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -403,7 +403,7 @@ Internal objective that maximises the expression of one return term.
 Only the corner solves of the return frontier use it, and it is not part of the public API.
 With several terms, the span of term ``i`` comes from a portfolio that maximised term ``i``
 alone. The corner that maximises the aggregate return gives a span that changes with the
-`scale` of the other terms. That span can have `rt_min > rt_max`, which makes the sweep range
+`scale` of the other terms. That span can have `min_risk_rt > max_return_rt`, which makes the sweep range
 descend.
 
 # Mathematical definition
@@ -442,7 +442,7 @@ because it has one field and no caller outside the frontier builds it.
   - [`compute_ret_lbs`](@ref)
   - [`assert_no_return_objective_compatibility`](@ref)
 """
-@concrete struct MaximumElementReturn <: ObjectiveFunction
+@concrete struct MaximumElementReturn <: AbstractObjectiveFunction
     """
     $(field_dict[:i_ret_term])
     """
@@ -528,7 +528,7 @@ Thus a `false` flag takes the term out of the sum and does not change the object
 
 [`set_return_constraints!`](@ref) calls this function when the model is built, not a
 constructor. Each optimiser with an objective calls that function. These optimisers are
-[`MeanRisk`](@ref), [`FactorRiskContribution`](@ref) and [`NearOptimalCentering`](@ref). The
+[`MeanRisk`](@ref), [`FactorRiskContribution`](@ref) and [`NearOptimalCentring`](@ref). The
 cost is that a refusal comes when `optimise` runs, not at construction. A
 [`TimeDependent`](@ref) schedule is resolved by then, so the function checks each fold on its
 own. A callable schedule has no value until its fold exists. A check at construction can thus
@@ -554,7 +554,7 @@ reach only the vector schedules.
   - [`assert_return_term_required`](@ref)
   - [`set_return_constraints!`](@ref)
 """
-function assert_no_return_objective_compatibility(ret, ::ObjectiveFunction)::Nothing
+function assert_no_return_objective_compatibility(ret, ::AbstractObjectiveFunction)::Nothing
     return nothing
 end
 function assert_no_return_objective_compatibility(ret, ::MaximumReturn)::Nothing
@@ -583,7 +583,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Assert that `ret` gives a non-zero return expression, for optimisers built around one.
 
 A zero `:ret` is coherent in the three optimisers that never read it, and in
-[`MeanRisk`](@ref) under an objective that never reads it. [`NearOptimalCentering`](@ref) is
+[`MeanRisk`](@ref) under an objective that never reads it. [`NearOptimalCentring`](@ref) is
 neither. Its logarithmic barrier constrains `exp(log_ret) <= ret - rt`, so with a zero return
 expression the model is infeasible rather than degenerate. Without this check, the failure
 arrives as a solver `OptimisationFailure` that names no cause.
@@ -608,7 +608,7 @@ instead, because it runs the optimiser's own constructor again on each resolved 
   - [`NoReturn`](@ref)
   - [`zero_return_expression_flag`](@ref)
   - [`assert_no_return_objective_compatibility`](@ref)
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
 """
 function assert_return_term_required(ret, T::Symbol)::Nothing
     if isa(ret, TimeDependent) || !zero_return_expression_flag(ret)
@@ -663,7 +663,7 @@ Where:
   - [`MaximumRatio`](@ref)
   - [`get_k`](@ref)
   - [`set_maximum_ratio_normalisation!`](@ref)
-  - [`ObjectiveFunction`](@ref)
+  - [`AbstractObjectiveFunction`](@ref)
 """
 function set_maximum_ratio_factor_variables!(model::JuMP.Model, obj::MaximumRatio)
     JuMP.@variable(model, k >= 0)
@@ -795,7 +795,7 @@ optimisers read a `MaximumRatio` answer to a tolerance that is much smaller than
 
 The derived floor applies to the risk form alone, for the same reason. The return form's
 normalisation is an equality with a non-zero right-hand side. Under finite weight bounds, it
-excludes the ray already. A floor there cannot bind, but it still moves the answer. A `kmin`
+excludes the ray already. A floor there cannot bind, but it still moves the answer. A `min_k`
 that the caller names applies to both forms, because the caller asks for this bound.
 
 ``\\mathrm{ohf} / (\\max_i \\bar{\\mu}_i - r_f)`` is the return form's own floor. No long-only
@@ -822,7 +822,7 @@ k_{\\min} &= \\frac{10^{-4}\\,\\mathrm{ohf}}{\\max\\left(\\mathrm{ohf},\\, \\max
 
 Where:
 
-  - $(math_dict[:k_min]) A stated `obj.kmin` replaces the formula.
+  - $(math_dict[:k_min]) A stated `obj.min_k` replaces the formula.
   - $(math_dict[:ohf_ratio])
   - ``\\bar{\\mu}_i``: Entry ``i`` of the aggregate characteristic, the expected returns of the prior when no term in the expression carries one.
   - $(math_dict[:r_f_ratio])
@@ -847,7 +847,7 @@ Where:
 # Arguments
 
   - $(arg_dict[:model])
-  - `obj::MaximumRatio`: The ratio objective, whose `kmin` overrides the size above.
+  - `obj::MaximumRatio`: The ratio objective, whose `min_k` overrides the size above.
   - `mu`: The resolved aggregate characteristic, or `nothing`.
   - `pr`: Prior result, the fallback when `mu` is `nothing`.
   - `risk_form::Bool`: Whether the caller registered `sr_risk`. `false` is the return form,
@@ -867,17 +867,17 @@ Where:
 function set_maximum_ratio_scale_floor!(model::JuMP.Model, obj::MaximumRatio,
                                         mu::Option{<:Num_VecNum}, pr::AbstractPriorResult,
                                         risk_form::Bool)
-    if !risk_form && isnothing(obj.kmin)
+    if !risk_form && isnothing(obj.min_k)
         return nothing
     end
     ohf = shared_get(model, :ohf)
-    kmin = if isnothing(obj.kmin)
+    min_k = if isnothing(obj.min_k)
         mu = isnothing(mu) ? pr.mu : mu
         1e-4 * ohf / max(ohf, maximum(mu) - obj.rf)
     else
-        obj.kmin
+        obj.min_k
     end
-    JuMP.set_lower_bound(get_k(model), kmin)
+    JuMP.set_lower_bound(get_k(model), min_k)
     return nothing
 end
 """
@@ -931,7 +931,7 @@ function book_size_estimate(wb::WeightBounds, bgt, sbgt, gbgt, N::Integer)
     return g > zero(g) ? g : b
 end
 """
-    return_characteristic(ret::JuMPReturnsEstimator)
+    return_characteristic(ret::AbstractJuMPReturnsEstimator)
     return_characteristic(ret::ArithmeticReturn)
     return_characteristic(ret::VecJRE)
 
@@ -952,7 +952,7 @@ The model resolves the characteristic with the rows of the return, which come af
   - [`aggregate_return_characteristic`](@ref)
   - [`maximum_ratio_scale_ceiling`](@ref)
 """
-function return_characteristic(::JuMPReturnsEstimator)
+function return_characteristic(::AbstractJuMPReturnsEstimator)
     return nothing
 end
 function return_characteristic(ret::ArithmeticReturn)
@@ -1149,7 +1149,7 @@ function tangency_risk_scale(mu::Num_VecNum, sigma::MatNum, s::Number, rf::Numbe
     return ifelse(den > zero(den), k, zero(k))
 end
 """
-    may_take_risk_form(ret::JuMPReturnsEstimator, fees, bgt) -> Bool
+    may_take_risk_form(ret::AbstractJuMPReturnsEstimator, fees, bgt) -> Bool
     may_take_risk_form(ret::ArithmeticReturn, fees, bgt) -> Bool
     may_take_risk_form(ret::VecJRE, fees, bgt) -> Bool
 
@@ -1175,7 +1175,7 @@ An [`ArithmeticReturn`](@ref) gives `true` with an uncertainty set, with fees, o
   - [`set_max_ratio_return_constraints!`](@ref)
   - [`tangency_risk_scale`](@ref)
 """
-function may_take_risk_form(::JuMPReturnsEstimator, fees, bgt)::Bool
+function may_take_risk_form(::AbstractJuMPReturnsEstimator, fees, bgt)::Bool
     return true
 end
 function may_take_risk_form(ret::ArithmeticReturn, fees, bgt)::Bool
@@ -1523,7 +1523,7 @@ Where:
 
 # Returns
 
-  - `rmin::Option{<:Number}`: The least risk, or `nothing`.
+  - `min_r::Option{<:Number}`: The least risk, or `nothing`.
 
 # Related
 
@@ -1593,12 +1593,12 @@ function relaxation_objective_floor(model::JuMP.Model,
     rlx, rmap = quiet_copy_model(model; filter_constraints = c -> risk_floor_row(model, c))
     JuMP.fix(rmap[get_k(model)], 1; force = true)
     risk = JuMP.value(v -> rmap[v], get_risk(model))
-    rmin = relaxation_least_value(rlx, slv, risk)
-    if isnothing(rmin)
+    min_r = relaxation_least_value(rlx, slv, risk)
+    if isnothing(min_r)
         return nothing, false
     end
-    if rmin <= zero(rmin) || !shared_has(model, :op)
-        return rmin, false
+    if min_r <= zero(min_r) || !shared_has(model, :op)
+        return min_r, false
     end
     op = JuMP.value(v -> rmap[v], shared_get(model, :op))
     fmin = relaxation_least_value(rlx, slv, risk + op)
@@ -1675,7 +1675,7 @@ function relaxation_minimum(rlx::JuMP.Model, solver::Solver)
     end
 end
 """
-    scale_ceiling(model::JuMP.Model, kc::ScaleCeiling{<:RiskJuMPOptimisationEstimator})
+    scale_ceiling(model::JuMP.Model, kc::ScaleCeiling{<:AbstractRiskJuMPOptimisationEstimator})
         -> Number
 
 Return the ceiling ``\\bar{k}`` of the variable ``k`` of a head under [`MaximumRatio`](@ref), a [`MeanRisk`](@ref) or a [`FactorRiskContribution`](@ref).
@@ -1717,7 +1717,7 @@ Where:
 
   - $(arg_dict[:model])
 
-  - `kc::ScaleCeiling{<:RiskJuMPOptimisationEstimator}`: The inputs of the ceiling. The function reads three fields of it:
+  - `kc::ScaleCeiling{<:AbstractRiskJuMPOptimisationEstimator}`: The inputs of the ceiling. The function reads three fields of it:
 
       + `head`: The head. Only a head under [`MaximumRatio`](@ref) has a variable ``k``, so only such a head reaches this method.
       + `attrs`: The [`ResolvedJuMPOptimiser`](@ref) of the head. The function reads its prior, its return terms, its fees, and the weight bounds, the linear constraints and the turnover constraints of its block.
@@ -1733,7 +1733,8 @@ Where:
   - [`maximum_ratio_scale_ceiling`](@ref)
   - [`model_scale_ceiling!`](@ref)
 """
-function scale_ceiling(model::JuMP.Model, kc::ScaleCeiling{<:RiskJuMPOptimisationEstimator})
+function scale_ceiling(model::JuMP.Model,
+                       kc::ScaleCeiling{<:AbstractRiskJuMPOptimisationEstimator})
     (; head, attrs, fac) = kc
     (; obj, opt) = head
     g = book_size_estimate(attrs.wb, opt.bgt, opt.sbgt, opt.gbgt, size(attrs.pr.X, 2))
@@ -1780,7 +1781,7 @@ function scale_ceiling_rtol(obj::MaximumRatio, X::AbstractMatrix)
     return something(obj.rtol, convert(eltype(X), 1e-6))
 end
 """
-    risk_form_scale_ceiling(ohf::Number, kb::Number, rmin, rtol::Number) -> Number
+    risk_form_scale_ceiling(ohf::Number, kb::Number, min_r, rtol::Number) -> Number
 
 Return the ceiling of ``k`` of a [`MaximumRatio`](@ref) in the risk form, from the least risk of the relaxation.
 
@@ -1790,7 +1791,7 @@ The risk form holds ``R(\\boldsymbol{y}) = k^{d} R(\\boldsymbol{w}) \\leq \\math
 
   - `ohf`: The normalisation of the ratio.
   - `kb`: The estimate of [`maximum_ratio_scale_ceiling`](@ref).
-  - `rmin`: The least risk of [`relaxation_risk_floor`](@ref), or `nothing`.
+  - `min_r`: The least risk of [`relaxation_risk_floor`](@ref), or `nothing`.
   - `rtol`: The relative tolerance of [`scale_ceiling_rtol`](@ref).
 
 # Returns
@@ -1805,8 +1806,8 @@ The risk form holds ``R(\\boldsymbol{y}) = k^{d} R(\\boldsymbol{w}) \\leq \\math
 function risk_form_scale_ceiling(ohf::Number, kb::Number, ::Nothing, ::Number)
     return kb
 end
-function risk_form_scale_ceiling(ohf::Number, kb::Number, rmin::Number, rtol::Number)
-    return rmin > zero(rmin) ? (1 + rtol) * max(one(ohf), ohf / rmin) : kb
+function risk_form_scale_ceiling(ohf::Number, kb::Number, min_r::Number, rtol::Number)
+    return min_r > zero(min_r) ? (1 + rtol) * max(one(ohf), ohf / min_r) : kb
 end
 """
     return_form_scale_ceiling(ohf::Number, kb::Number, emin, emax, rtol::Number, margin::Number) -> Tuple
@@ -2011,7 +2012,7 @@ Where:
 # Arguments
 
   - `model::JuMP.Model`: JuMP optimisation model.
-  - `obj::ObjectiveFunction`: Portfolio objective, such as [`MinimumRisk`](@ref) or [`MaximumUtility`](@ref). It is the objective that the method builds, which in a [`Frontier`](@ref) sweep is not the one the user declared.
+  - `obj::AbstractObjectiveFunction`: Portfolio objective, such as [`MinimumRisk`](@ref) or [`MaximumUtility`](@ref). It is the objective that the method builds, which in a [`Frontier`](@ref) sweep is not the one the user declared.
 
 # Validation
 

@@ -6,7 +6,7 @@ Description = "Clustering optimisers in PortfolioOptimisers.jl: hierarchical ris
 # [Clustering optimisers](@id example-clustering-optimisers)
 
 The optimisers we have met so far, [`MeanRisk`](@ref), [`RiskBudgeting`](@ref) and
-[`NearOptimalCentering`](@ref), solve one problem over every asset at once. A clustering
+[`NearOptimalCentring`](@ref), solve one problem over every asset at once. A clustering
 optimiser works in two steps. It first groups the assets into a tree, the dendrogram, built
 from how they move together. It then splits the budget inside each group and between the
 groups. It never inverts the full covariance matrix and it reads no expected returns, so an
@@ -343,12 +343,12 @@ res_herc_centroid = optimise(HierarchicalEqualRiskContribution(; opt = opt,
 HERC, and any use of a [`ClustersEstimator`](@ref) on a hierarchical tree, picks the number of
 clusters with [`OptimalNumberClusters`](@ref). Its field `max_k` is the largest count that the
 search considers. It takes an integer, a function of the number of assets, or `nothing`, which
-means the square root of the number of assets rounded down. Its field `alg` holds the score.
-[`SecondOrderDifference`](@ref) takes `centre`. With `centre = false`, each second-order
-difference names the smallest of its three counts. With `centre = true`, it names the centre
-count. We select the count on the centroid tree over three ceilings and both settings of `centre`.
-On this tree, `centre = false` selects 4, the ceiling of the default search, under all three
-ceilings. `centre = true` selects 2 under the default ceiling and 5 under the other two, so a
+means the square root of the number of assets rounded down. Its field `k` holds the score.
+[`SecondOrderDifference`](@ref) takes `central`. With `central = false`, each second-order
+difference names the smallest of its three counts. With `central = true`, it names the centre
+count. We select the count on the centroid tree over three ceilings and both settings of `central`.
+On this tree, `central = false` selects 4, the ceiling of the default search, under all three
+ceilings. `central = true` selects 2 under the default ceiling and 5 under the other two, so a
 ceiling that you state can change the count.
 =#
 
@@ -359,8 +359,8 @@ function select_k(max_k, centre)
                                         alg = HierarchicalClusteringAlgorithm(;
                                                                               linkage = CentroidLinkage()),
                                         onc = OptimalNumberClusters(; max_k = max_k,
-                                                                    alg = SecondOrderDifference(;
-                                                                                                centre = centre))),
+                                                                    k = SecondOrderDifference(;
+                                                                                              central = centre))),
                       pr.X).k
 end
 ks = DataFrame("Ceiling" => first.(ceilings),

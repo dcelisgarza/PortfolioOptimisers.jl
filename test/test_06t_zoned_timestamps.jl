@@ -165,10 +165,11 @@ using Dates, TimeZones
         err = @test_throws ArgumentError brinson_attribution(P, w, wb, ac, :Class,
                                                              DateTime(2020, 3, 4),
                                                              DateTime(2020, 3, 10))
-        @test occursin("date0", err.value.msg) && occursin("ZonedDateTime", err.value.msg)
+        @test occursin("ts_first", err.value.msg) &&
+              occursin("ZonedDateTime", err.value.msg)
         err = @test_throws ArgumentError brinson_attribution(P, w, wb, ac, :Class, nothing,
                                                              DateTime(2020, 3, 10))
-        @test occursin("date1", err.value.msg)
+        @test occursin("ts_last", err.value.msg)
         # A window with no observation in it is refused, and the message names both bounds.
         lo, hi = ts[2] + Hour(1), ts[2] + Hour(2)
         err = @test_throws ArgumentError brinson_attribution(P, w, wb, ac, :Class, lo, hi)

@@ -330,8 +330,8 @@ Folds one observation into the state of an exponentially weighted mean.
 
 # Algorithm
 
- 1. Mark each asset valid when its return is finite and `active_mask` marks it active. With `active_mask = nothing`, every asset is active.
- 2. If `active_mask` is not `nothing`, find each asset that `cache.active` marks active and `active_mask` marks inactive. Set its `mu` and its `obs_count` to zero. Then copy `active_mask` into `cache.active`. With `active_mask = nothing`, set every entry of `cache.active` to `true`.
+ 1. Mark each asset valid when its return is finite and `amsk` marks it active. With `amsk = nothing`, every asset is active.
+ 2. If `amsk` is not `nothing`, find each asset that `cache.active` marks active and `amsk` marks inactive. Set its `mu` and its `obs_count` to zero. Then copy `amsk` into `cache.active`. With `amsk = nothing`, set every entry of `cache.active` to `true`.
  3. If no asset is valid, return `cache`.
  4. For each valid asset, set `mu = decay * mu + (1 - decay) * x`, and add one to its `obs_count`. Every other asset keeps its `mu` and its `obs_count`.
 
@@ -340,7 +340,7 @@ Folds one observation into the state of an exponentially weighted mean.
   - `cache::ExpWeightedExpectedReturnsState`: State to fold the observation into. The method changes its arrays in place.
   - `me::ExpWeightedExpectedReturns`: Exponentially weighted expected returns estimator.
   - `X::VecNum`: Returns of the assets at one observation.
-  - `active_mask::Option{<:AbstractVector{<:Bool}}`: Optional mask of the assets that are active at this observation. With `nothing` every asset is active, so a return that is not finite is a holiday.
+  - `amsk::Option{<:AbstractVector{<:Bool}}`: Optional mask of the assets that are active at this observation. With `nothing` every asset is active, so a return that is not finite is a holiday.
 
 # Returns
 
@@ -353,17 +353,17 @@ Folds one observation into the state of an exponentially weighted mean.
 """
 function process_observation!(cache::ExpWeightedExpectedReturnsState,
                               me::ExpWeightedExpectedReturns, X::VecNum,
-                              active_mask::Option{<:AbstractVector{<:Bool}})
+                              amsk::Option{<:AbstractVector{<:Bool}})
     finite_mask = isfinite.(X)
-    valid = isnothing(active_mask) ? finite_mask : (finite_mask .& active_mask)
+    valid = isnothing(amsk) ? finite_mask : (finite_mask .& amsk)
 
-    if !isnothing(active_mask)
-        newly_inactive = .!active_mask .& cache.active
+    if !isnothing(amsk)
+        newly_inactive = .!amsk .& cache.active
         if any(newly_inactive)
             cache.mu[newly_inactive] .= zero(eltype(cache.mu))
             cache.obs_count[newly_inactive] .= 0
         end
-        cache.active .= active_mask
+        cache.active .= amsk
     else
         cache.active .= true
     end
@@ -387,10 +387,10 @@ Each verb of [`ExpWeightedExpectedReturns`](@ref) runs the recursion through thi
 
 # Algorithm
 
- 1. Check `dims`, and check that `active_mask` has the size of `X`.
+ 1. Check `dims`, and check that `amsk` has the size of `X`.
  2. Count the assets `N` along the dimension that is not `dims`.
  3. If `state` is `nothing`, make a cold state: `mu` is `N` zeros, `obs_count` is `N` zeros, and `active` is `N` values `true`. The element type of `mu` is `eltype(X)`, so a `Float32` `X` gives a `Float32` state, and a `Rational` `X` gives an exact state. Otherwise, check that `state` holds `N` assets, and continue from it.
- 4. For each observation `i` along `dims`, in order, fold the observation and its row of `active_mask` into the cache with [`process_observation!`](@ref). Then call `f(i, cache)`.
+ 4. For each observation `i` along `dims`, in order, fold the observation and its row of `amsk` into the cache with [`process_observation!`](@ref). Then call `f(i, cache)`.
  5. Return the cache.
 
 # Arguments
@@ -399,13 +399,13 @@ Each verb of [`ExpWeightedExpectedReturns`](@ref) runs the recursion through thi
   - `est`: Estimator of the exponentially weighted family.
   - $(arg_dict[:X])
   - `dims::Int`: Dimension along which the observations run.
-  - `active_mask::Option{<:AbstractMatrix{<:Bool}}`: Optional boolean matrix with the same size as `X`.
+  - `amsk::Option{<:AbstractMatrix{<:Bool}}`: Optional boolean matrix with the same size as `X`.
   - `state`: Optional state to continue from. A `nothing` starts from the cold state.
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
   - If `state` is not `nothing`, it holds as many assets as `X`.
 
 # Returns
@@ -418,16 +418,16 @@ Each verb of [`ExpWeightedExpectedReturns`](@ref) runs the recursion through thi
   - [`exp_weighted_moment`](@ref)
 """
 function exp_weighted_pass!(f, est::ExpWeightedExpectedReturns, X::MatNum, dims::Int,
-                            active_mask::Option{<:AbstractMatrix{<:Bool}},
+                            amsk::Option{<:AbstractMatrix{<:Bool}},
                             state::Option{<:ExpWeightedExpectedReturnsState} = nothing)
     assert_dims(dims)
     itr, v = ifelse(isone(dims), (eachrow, (x, y) -> view(x, y, :)),
                     (eachcol, (x, y) -> view(x, :, y)))
-    if !isnothing(active_mask)
-        @argcheck(size(X) == size(active_mask),
-                  DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
+    if !isnothing(amsk)
+        @argcheck(size(X) == size(amsk),
+                  DimensionMismatch("size(X) ($(size(X))) must match size(amsk) ($(size(amsk)))"))
     end
-    active_mask = excluding_mask(active_mask)
+    amsk = excluding_mask(amsk)
     N = size(X, setdiff((1, 2), (dims,))[1])
 
     cache = if isnothing(state)
@@ -439,7 +439,7 @@ function exp_weighted_pass!(f, est::ExpWeightedExpectedReturns, X::MatNum, dims:
         state
     end
     for (i, Xi) in enumerate(itr(X))
-        ami = isnothing(active_mask) ? nothing : v(active_mask, i)
+        ami = isnothing(amsk) ? nothing : v(amsk, i)
         cache = process_observation!(cache, est, Xi, ami)
         f(i, cache)
     end
@@ -496,7 +496,7 @@ end
         me::ExpWeightedExpectedReturns,
         X::MatNum;
         dims::Int = 1,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> Matrix{<:Number}
 
@@ -515,13 +515,13 @@ Compute the exponentially weighted expected returns of each asset.
   - `me`: Exponentially weighted expected returns estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: Optional boolean matrix with the same size as `X`. An asset whose entry is `false` is inactive at that observation. Its state is reset, and its answer is `NaN` while it stays inactive. With `nothing` every asset is active, so a return that is not finite is a holiday and the mean does not change.
+  - `amsk`: Optional boolean matrix with the same size as `X`. An asset whose entry is `false` is inactive at that observation. Its state is reset, and its answer is `NaN` while it stays inactive. With `nothing` every asset is active, so a return that is not finite is a holiday and the mean does not change.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
 
 # Returns
 
@@ -548,8 +548,8 @@ julia> size(mean(me, X'; dims = 2))
   - [`exp_weighted_moment`](@ref)
 """
 function Statistics.mean(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1,
-                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cache = exp_weighted_pass!(Returns(nothing), me, X, dims, active_mask)
+                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cache = exp_weighted_pass!(Returns(nothing), me, X, dims, amsk)
     return asset_axis_moment(exp_weighted_moment(cache, me), dims)
 end
 # The weights of the mean are proportional to `decay^k` over the rows, so the count is their
@@ -591,14 +591,14 @@ The estimator reads the active mask of the panel itself. So this method replaces
 function Statistics.mean(me::ExpWeightedExpectedReturns, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.mean(me, X; dims = dims, active_mask = amsk, kwargs...)
+    return Statistics.mean(me, X; dims = dims, amsk = amsk, kwargs...)
 end
 """
     partial_fit!(
         me::ExpWeightedExpectedReturns,
         X::MatNum;
         dims::Int = 1,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> ExpWeightedExpectedReturns
 
@@ -611,13 +611,13 @@ The estimator keeps the state in its `cache` field, so a second call continues t
   - `me`: Exponentially weighted expected returns estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: Optional boolean matrix with the same size as `X`.
+  - `amsk`: Optional boolean matrix with the same size as `X`.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
   - If `me.cache` is not `nothing`, it holds as many assets as `X`.
 
 # Returns
@@ -634,15 +634,15 @@ The estimator keeps the state in its `cache` field, so a second call continues t
 function partial_fit!(me::ExpWeightedExpectedReturns{<:Any, <:Any, <:Any,
                                                      <:Option{<:ExpWeightedExpectedReturnsState}},
                       X::MatNum; dims::Int = 1,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cache = exp_weighted_pass!(Returns(nothing), me, X, dims, active_mask, me.cache)
+                      amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cache = exp_weighted_pass!(Returns(nothing), me, X, dims, amsk, me.cache)
     return cache === me.cache ? me : rebuild_struct(me, (; cache = cache))
 end
 """
     partial_fit!(
         me::ExpWeightedExpectedReturns,
         x::VecNum;
-        active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+        amsk::Option{<:AbstractVector{<:Bool}} = nothing,
         kwargs...
     ) -> ExpWeightedExpectedReturns
 
@@ -654,12 +654,12 @@ The entries of `x` are the returns of the assets at one observation. The method 
 
   - `me`: Exponentially weighted expected returns estimator.
   - `x::VecNum`: One observation, with one entry per asset.
-  - `active_mask`: Optional boolean vector with the same length as `x`.
+  - `amsk`: Optional boolean vector with the same length as `x`.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
-  - If `active_mask` is not `nothing`, `length(x) == length(active_mask)`.
+  - If `amsk` is not `nothing`, `length(x) == length(amsk)`.
   - If `me.cache` is not `nothing`, it holds as many assets as `x`.
 
 # Returns
@@ -681,18 +681,17 @@ true
 
 # Related
 
-  - [`partial_fit!(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`partial_fit!(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`ExpWeightedExpectedReturns`](@ref)
 """
 function partial_fit!(me::ExpWeightedExpectedReturns{<:Any, <:Any, <:Any,
                                                      <:Option{<:ExpWeightedExpectedReturnsState}},
-                      x::VecNum; active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+                      x::VecNum; amsk::Option{<:AbstractVector{<:Bool}} = nothing,
                       kwargs...)
-    return partial_fit!(me, permutedims(x); dims = 1,
-                        active_mask = if isnothing(active_mask)
+    return partial_fit!(me, permutedims(x); dims = 1, amsk = if isnothing(amsk)
                             nothing
                         else
-                            permutedims(active_mask)
+                            permutedims(amsk)
                         end)
 end
 """
@@ -763,7 +762,7 @@ ERROR: ArgumentError: `me` holds no partial-fit state, so there is nothing to re
 
 # Related
 
-  - [`partial_fit!(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`partial_fit!(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`Statistics.mean(me::ExpWeightedExpectedReturns, state::ExpWeightedExpectedReturnsState; kwargs...)`](@ref)
   - [`ExpWeightedExpectedReturnsState`](@ref)
 """

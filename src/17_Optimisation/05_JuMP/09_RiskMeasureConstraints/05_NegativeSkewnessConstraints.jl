@@ -150,7 +150,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::NegativeSkewness,
                                prefix::Symbol = Symbol(""), kwargs...)
     # `sk` and `V` are both-or-neither on either side, so the gate reads the pair through
     # `sk` and the kernel below can take `pr.V` whenever it takes `pr.sk`.
-    assert_high_order_quantity(r.sk, pr, :NegativeSkewness, :sk, :CoskewnessEstimator)
+    assert_high_order_quantity(r.sk, pr, :NegativeSkewness, :sk,
+                               :AbstractCoskewnessEstimator)
     sc = get_constraint_scale(model)
     w = get_w(model, prefix)
     V, G = if isnothing(r.V)

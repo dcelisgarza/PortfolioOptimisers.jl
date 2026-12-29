@@ -70,8 +70,8 @@ function warmup_variance(ve::RegimeAdjustedExpWeightedVariance; kwargs...)
 end
 """
     warmup_variance_series(ve::StatsBase.CovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...) -> Tuple
-    warmup_variance_series(ve::ExpWeightedVariance, X::MatNum; dims::Int = 1, active_mask = nothing, kwargs...) -> Tuple
-    warmup_variance_series(ve::RegimeAdjustedExpWeightedVariance, X::MatNum; dims::Int = 1, estimation_mask = nothing, active_mask = nothing, kwargs...) -> Tuple
+    warmup_variance_series(ve::ExpWeightedVariance, X::MatNum; dims::Int = 1, amsk = nothing, kwargs...) -> Tuple
+    warmup_variance_series(ve::RegimeAdjustedExpWeightedVariance, X::MatNum; dims::Int = 1, emsk = nothing, amsk = nothing, kwargs...) -> Tuple
 
 Return the published variance after each observation, and the variance before its warm-up mask, from one pass.
 
@@ -87,8 +87,8 @@ The method that Julia selects is the algorithm.
   - `ve`: The variance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `estimation_mask`: Optional mask of the assets that the regime statistic reads, of the size of `X`.
-  - `active_mask`: Optional active mask of the size of `X`.
+  - `emsk`: Optional mask of the assets that the regime statistic reads, of the size of `X`.
+  - `amsk`: Optional active mask of the size of `X`.
   - `kwargs...`: Keywords of [`variance_series`](@ref).
 
 # Returns
@@ -107,12 +107,11 @@ function warmup_variance_series(ve::StatsBase.CovarianceEstimator, X::MatNum; di
     return val, val
 end
 function warmup_variance_series(ve::ExpWeightedVariance, X::MatNum; dims::Int = 1,
-                                active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                                kwargs...)
+                                amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
     val = Matrix{eltype(X)}(undef, size(dims_oriented(dims, X)))
     pre = similar(val)
-    exp_weighted_pass!(ve, X, dims, active_mask) do i, cache
+    exp_weighted_pass!(ve, X, dims, amsk) do i, cache
         val[i, :] = exp_weighted_moment(cache, ve)
         pre[i, :] = exp_weighted_moment(cache, ve, 1)
         return nothing
@@ -121,13 +120,12 @@ function warmup_variance_series(ve::ExpWeightedVariance, X::MatNum; dims::Int = 
 end
 function warmup_variance_series(ve::RegimeAdjustedExpWeightedVariance, X::MatNum;
                                 dims::Int = 1,
-                                estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                                active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                                kwargs...)
+                                emsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                                amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
     val = Matrix{eltype(X)}(undef, size(dims_oriented(dims, X)))
     pre = similar(val)
-    regime_adjusted_variance_pass!(ve, X, dims, estimation_mask, active_mask) do i, cache
+    regime_adjusted_variance_pass!(ve, X, dims, emsk, amsk) do i, cache
         val[i, :] = regime_adjusted_variance(cache, ve)
         pre[i, :] = regime_adjusted_variance(cache, ve, 1)
         return nothing

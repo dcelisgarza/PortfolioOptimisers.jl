@@ -36,8 +36,8 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
                  settings = Dict("verbose" => false, "tol_gap_abs" => 1e-12,
                                  "tol_gap_rel" => 1e-12, "tol_feas" => 1e-12),
                  check_sol = (; allow_local = true, allow_almost = true))
-    function books(alg, r, n; kwargs...)
-        o = OPS(; alg = alg, kwargs...)
+    function books(rule, r, n; kwargs...)
+        o = OPS(; rule = rule, kwargs...)
         out = Vector{Float64}[]
         for t in 1:n
             o = po.partial_fit!(o, rows(r, t:t))
@@ -81,19 +81,19 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
               AggregatingAlgorithm(; eta = 2), TopK(; k = 2), WeakAggregatingAlgorithm(),
               SwitchingWeighting(), SwitchingWeighting(; gamma = 0),
               ExpertMixture(; experts = mix, grad = BlendPoint()),
-              ExpertMixture(; experts = mix, alg = TopK(; k = 1)),
-              Ader(; eta_min = 0.1, K = 3, eps = 0.1), FollowTheLeadingHistory(),
+              ExpertMixture(; experts = mix, weighting = TopK(; k = 1)),
+              Ader(; min_eta = 0.1, K = 3, eps = 0.1), FollowTheLeadingHistory(),
               FollowTheLeader(),
               FollowTheLeader(; sel = KernelMatch(; window = 2, radius = 0.05),
                               gamma = 0.1),
               FollowTheLeader(; sel = CorrelationMatch(; window = 2)),
-              FollowTheLeader(; sel = LastRows(; W = 10),
+              FollowTheLeader(; sel = LastRows(; window = 10),
                               opt = MeanRisk(; opt = JuMPOptimiser(; slv = slv))),
               MovingAverageReversion()]
 
     @testset "The book of a rule is its book over the other assets" begin
         # The call of the issue, at the row where every priced asset fell.
-        res = optimise(OPS(; alg = GradientProjection(; eta = 1e5)), rows(rd, 1:242))
+        res = optimise(OPS(; rule = GradientProjection(; eta = 1e5)), rows(rd, 1:242))
         @test isa(res.retcode, OptimisationSuccess)
         @test res.w[N] == 0 && sum(res.w) == 1
         # Measured over the roster: 1e-5 under the Gram programme, the accuracy of its solver,
@@ -163,8 +163,8 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         for alg in (BuyAndHold(), GradientProjection(; eta = 5),
                     ExpectationMaximisation(; eta = DoublingTrickRate(; N = 2)),
                     ExpertMixture(; experts = mix[1:2]))
-            a = optimise(OPS(; alg = alg, set = plain), rows(rd, 1:12))
-            b = optimise(OPS(; alg = alg, set = BoundedAllocationSet(; wb = cap)),
+            a = optimise(OPS(; rule = alg, set = plain), rows(rd, 1:12))
+            b = optimise(OPS(; rule = alg, set = BoundedAllocationSet(; wb = cap)),
                          rows(rd, 1:12))
             @test isa(a.retcode, OptimisationSuccess) && a.w[N] == 0
             @test maxerr(a.w, b.w) < 1e-4
@@ -177,8 +177,8 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         setr, Xn, pr = po.programme_investable_reduction(imsk, named, nothing, nothing)
         @test isnothing(Xn) && isnothing(pr)
         @test setr.sets.dict["ni"] == ["A8"] && setr.sets.dict["nx"] == nx[1:7]
-        w = optimise(OPS(; alg = GradientProjection(; eta = 5), set = named, strict = true),
-                     rows(rd, 1:12))
+        w = optimise(OPS(; rule = GradientProjection(; eta = 5), set = named,
+                         strict = true), rows(rd, 1:12))
         @test isa(w.retcode, OptimisationSuccess) && w.w[N] == 0
         @test sum(w.w) ≈ 1
         # A set with no names takes the mask too.
@@ -280,7 +280,7 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         mr = MeanRisk(; obj = MaximumReturn(), opt = JuMPOptimiser(; slv = slv))
         for opt in (BestConstantRebalancedPortfolio(), mr)
             alg = FollowTheLeader(; sel = sel, opt = opt)
-            a, b = optimise(OPS(; alg = alg), rdd), optimise(OPS(; alg = alg), rd3)
+            a, b = optimise(OPS(; rule = alg), rdd), optimise(OPS(; rule = alg), rd3)
             @test isa(a.retcode, OptimisationSuccess) && a.w[4] == 0
             @test maxerr(a.w[1:3], b.w) < 1e-8
         end
@@ -289,7 +289,7 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         lc = LinearConstraintEstimator(; val = ["A1 + A4 >= 0.4"])
         jo = JuMPOptimiser(; slv = slv, lcse = lc, sets = sets, strict = true)
         lead = FollowTheLeader(; sel = sel, opt = MeanRisk(; opt = jo))
-        w = optimise(OPS(; alg = lead), rdd)
+        w = optimise(OPS(; rule = lead), rdd)
         @test isa(w.retcode, OptimisationSuccess) && w.w[4] == 0
         # A sample that is too small gives the uniform portfolio over the active assets.
         none = FollowTheLeader(; sel = KernelMatch(; window = 1, radius = 1e-9),
@@ -299,7 +299,7 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         @test books(none, rdd, 8)[1][8] ≈ [(1 / 3 .+ u3) ./ 2; 0]
         # Bounds that do not reach the budget on the active assets hold the step.
         low = BoundedAllocationSet(; wb = WeightBounds(; lb = 0.0, ub = 0.3))
-        hold = OPS(; alg = FollowTheLeader(; sel = LastRows(; W = 3)), set = low)
+        hold = OPS(; rule = FollowTheLeader(; sel = LastRows(; window = 3)), set = low)
         @test_logs (:warn, r"the 3 assets that the step can price") match_mode = :any optimise(hold,
                                                                                                rdd)
     end
@@ -314,9 +314,9 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
             w, _ = books(alg, ro, 6)
             # The step reads one at every asset, so it moves nothing.
             @test w[4] ≈ w[3]
-            @test isa(optimise(OPS(; alg = alg), rows(ro, 1:4)).retcode,
+            @test isa(optimise(OPS(; rule = alg), rows(ro, 1:4)).retcode,
                       OptimisationFailure)
-            @test isa(optimise(OPS(; alg = alg), ro).retcode, OptimisationSuccess)
+            @test isa(optimise(OPS(; rule = alg), ro).retcode, OptimisationSuccess)
         end
         # A book that a hold keeps on departed assets alone is a failure, and the fallback
         # answers it.
@@ -326,14 +326,14 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         Xh[3, 1] = NaN
         rh = ReturnsResult(; nx = nx[1:3], X = Xh, ts = ts[1:3], pnl = panel(ah))
         set = BoundedAllocationSet(; wb = WeightBounds(; lb = 0.0, ub = [1.0, 0.4, 0.4]))
-        held(fb) = quiet(() -> optimise(OPS(; alg = BuyAndHold(), set = set,
+        held(fb) = quiet(() -> optimise(OPS(; rule = BuyAndHold(), set = set,
                                             w0 = [1.0, 0.0, 0.0], fb = fb), rh))
         @test isa(held(nothing).retcode, OptimisationFailure)
         @test isa(held(EqualWeighted()).retcode, OptimisationSuccess)
         # A residue of a rounding on the active assets is no mass. The CI run of #2358 left
         # about 2e-16 there, and the read-out renormalised it to a book above the caps.
         function residue_head(noise)
-            o = OPS(; alg = BuyAndHold(), set = set, w0 = [1.0, 0.0, 0.0])
+            o = OPS(; rule = BuyAndHold(), set = set, w0 = [1.0, 0.0, 0.0])
             o = po.partial_fit!(o, rows(rh, 1:2))
             o.cache.w[2:3] .= noise
             o.cache.st.u[2:3] .= noise
@@ -346,14 +346,14 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         # A real mass on the active assets is not enough when their bounds miss the budget:
         # the step holds the book of the departed asset, and no renormalisation of it lies in
         # the set.
-        heldm(fb) = quiet(() -> optimise(OPS(; alg = BuyAndHold(), set = set,
+        heldm(fb) = quiet(() -> optimise(OPS(; rule = BuyAndHold(), set = set,
                                              w0 = [0.8, 0.1, 0.1], fb = fb), rh))
         @test isa(heldm(nothing).retcode, OptimisationFailure)
         @test occursin("bounds", heldm(nothing).retcode.res)
         @test heldm(EqualWeighted()).w ≈ [0, 0.5, 0.5]
         # The same book under bounds that reach the budget reads out in proportion.
         free = BoundedAllocationSet(; wb = WeightBounds(; lb = 0.0, ub = [1.0, 0.6, 0.6]))
-        rf = quiet(() -> optimise(OPS(; alg = BuyAndHold(), set = free,
+        rf = quiet(() -> optimise(OPS(; rule = BuyAndHold(), set = free,
                                       w0 = [0.8, 0.1, 0.1]), rh))
         @test isa(rf.retcode, OptimisationSuccess) && rf.w[1] == 0 && sum(rf.w) ≈ 1
     end
@@ -366,9 +366,9 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         amm = trues(3, 4)
         amm[:, 4] .= false
         rm = ReturnsResult(; nx = nx[1:4], X = Xm, ts = ts[1:3], pnl = panel(amm))
-        w = optimise(OPS(; alg = fc), rm)
+        w = optimise(OPS(; rule = fc), rm)
         @test isa(w.retcode, OptimisationSuccess) && w.w[4] == 0
-        ref = OPS(; alg = ForecastTracking(; me = StatedMean([0.01, 0.0, 0.02])))
+        ref = OPS(; rule = ForecastTracking(; me = StatedMean([0.01, 0.0, 0.02])))
         @test maxerr(w.w[1:3],
                      optimise(ref, ReturnsResult(; nx = nx[1:3], X = Xm[:, 1:3])).w) < 1e-14
         # A forecaster that prices no active asset: the step is flat on them.
@@ -427,7 +427,7 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         # Every rule keeps an iterate: under the default rule the asset keeps its weight in
         # the gap, and under the reset it holds its share of the Start Allocation, 1 / 5.
         iterates = (PassiveAggressiveMeanReversion(), AntiCorrelation(; window = 2),
-                    FollowTheLeader(; sel = LastRows(; W = 5), gamma = 0.5),
+                    FollowTheLeader(; sel = LastRows(; window = 5), gamma = 0.5),
                     MovingAverageReversion(), TransactionCostOptimisation(), BuyAndHold(),
                     ExponentiatedGradient(), AggregatingAlgorithm())
         # The weight is the one after the row of the departure: a rule whose book is on the
@@ -445,8 +445,9 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         # A leader cannot price the asset while its sample holds a row at which the asset was
         # inactive, so the asset stays out of the step to row 24, and the iterate keeps its
         # entry. At row 25 the damped mix gives it the parked entry (#2358 review).
-        ftl = FollowTheLeader(; sel = LastRows(; W = 5), gamma = 0.5)
-        wlead, _ = quiet(() -> books(FollowTheLeader(; sel = LastRows(; W = 5)), rq, 25))
+        ftl = FollowTheLeader(; sel = LastRows(; window = 5), gamma = 0.5)
+        wlead, _ = quiet(() -> books(FollowTheLeader(; sel = LastRows(; window = 5)), rq,
+                                     25))
         for kw in ((;), reset)
             wf, _ = quiet(() -> books(ftl, rq, 25; kw...))
             _, o24 = quiet(() -> books(ftl, rq, 24; kw...))
@@ -544,7 +545,7 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         wn, on = quiet(() -> books(BuyAndHold(), rq, 15; w0 = [1.0, 0, 0, 0, 0],
                                    restart = nothing))
         @test wn[15] ≈ [1, 0, 0, 0, 0] && !success(on) && on.cache.st.u ≈ [1, 0, 0, 0, 0]
-        fbk = quiet(() -> optimise(OPS(; alg = BuyAndHold(), w0 = [1.0, 0, 0, 0, 0],
+        fbk = quiet(() -> optimise(OPS(; rule = BuyAndHold(), w0 = [1.0, 0, 0, 0, 0],
                                        restart = nothing, fb = EqualWeighted()),
                                    rows(rq, 1:15)))
         @test isa(fbk.retcode, OptimisationSuccess) && fbk.w[1] == 0
@@ -597,7 +598,7 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
                    FollowTheLeader(; sel = CorrelationMatch(; window = 2)),
                    FollowTheLeader(; opt = MeanRisk(; opt = JuMPOptimiser(; slv = slv)))]
         readers = [LocalAdaptiveLearning(), AdaptiveInputCompositeTrend(),
-                   ForecastTracking(; me = PriceLevelExpectedReturns(; alg = ma50)),
+                   ForecastTracking(; me = PriceLevelExpectedReturns(; stat = ma50)),
                    ForecastReversion(; scale = ma50),
                    ExponentiatedGradient(; obj = RiskLoss()),
                    GradientProjection(; eta = 1.0, obj = RiskLoss(; window = 40))]
@@ -653,8 +654,8 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         Bb[20] = NaN
         rb = ReturnsResult(; nx = nx[1:Nb], X = Xb, nb = ["BM"], B = Bb, ts = ts[1:Tb])
         keep = setdiff(1:Tb, 20)
-        sb = po.ProjectionStep(OPS(; alg = LocalAdaptiveLearning(), x_src = ExcessSource()),
-                               rb, rb.ts[end])
+        sb = po.ProjectionStep(OPS(; rule = LocalAdaptiveLearning(),
+                                   x_src = ExcessSource()), rb, rb.ts[end])
         xb = po.row_relatives(Xb[Tb, :] .- Bb[Tb], nothing)
         ma50 = MovingAverage(; window = 50)
         lal = LocalAdaptiveLearning().me
@@ -745,9 +746,9 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
                                                   settings = RiskMeasureSettings(;
                                                                                  ub = 1.0)))
         leader = FollowTheLeader(; opt = MeanRisk(; opt = JuMPOptimiser(; slv = slv)),
-                                 sel = LastRows(; W = 5))
+                                 sel = LastRows(; window = 5))
         for alg in (ExponentiatedGradient(), leader)
-            o = OPS(; alg = alg, set = set)
+            o = OPS(; rule = alg, set = set)
             rcs = map(1:Tc) do t
                 o = quiet(() -> po.partial_fit!(o, rows(rc, t:t)))
                 return optimise(o).retcode

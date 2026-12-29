@@ -198,7 +198,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the chord between the directions of two non-negative feature vectors, scaled to `[0, 1]`.
 
-The chord is the distance between the unit vectors ``\\hat{\\boldsymbol{z}}_{i}`` and ``\\hat{\\boldsymbol{z}}_{j}``, so ``\\lVert\\hat{\\boldsymbol{z}}_{i} - \\hat{\\boldsymbol{z}}_{j}\\rVert^{2} = 2(1 - \\cos)``. On the non-negative orthant of the unit sphere the cosine is in ``[0,\\,1]``, and the longest chord is ``\\sqrt{2}``, between two orthogonal vectors. This metric divides the chord by ``\\sqrt{2}``, so it uses the full range ``[0,\\,1]``. [`ChordDistance`](@ref) divides it by `2`, the longest chord on the whole sphere, and on the orthant it uses ``[0,\\,1 / \\sqrt{2}]``. The two metrics order the pairs alike, and they differ by the constant factor ``\\sqrt{2}``. So a tree, a leaf order and a cut do not change between them. A consumer that reads the absolute scale of a distance does change, such as [`ComplementSimilarity`](@ref), the exponential similarities and the `dmax` of [`PathLength`](@ref). Its exact similarity counterpart is [`OrthantChordSimilarity`](@ref).
+The chord is the distance between the unit vectors ``\\hat{\\boldsymbol{z}}_{i}`` and ``\\hat{\\boldsymbol{z}}_{j}``, so ``\\lVert\\hat{\\boldsymbol{z}}_{i} - \\hat{\\boldsymbol{z}}_{j}\\rVert^{2} = 2(1 - \\cos)``. On the non-negative orthant of the unit sphere the cosine is in ``[0,\\,1]``, and the longest chord is ``\\sqrt{2}``, between two orthogonal vectors. This metric divides the chord by ``\\sqrt{2}``, so it uses the full range ``[0,\\,1]``. [`ChordDistance`](@ref) divides it by `2`, the longest chord on the whole sphere, and on the orthant it uses ``[0,\\,1 / \\sqrt{2}]``. The two metrics order the pairs alike, and they differ by the constant factor ``\\sqrt{2}``. So a tree, a leaf order and a cut do not change between them. A consumer that reads the absolute scale of a distance does change, such as [`ComplementSimilarity`](@ref), the exponential similarities and the `max_d` of [`PathLength`](@ref). Its exact similarity counterpart is [`OrthantChordSimilarity`](@ref).
 
 The metric is Euclidean, because the points ``\\hat{\\boldsymbol{z}}_{i} / \\sqrt{2}`` realise it, so the Ward update of [`HierarchicalClusteringAlgorithm`](@ref) is correct on it.
 
@@ -380,11 +380,11 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all feature collapse algorithms.
 
-A feature collapse algorithm reduces a window of time-varying features, `assets × features × observations`, to one `assets × assets` distance matrix. It is the `alg` field of [`FeatureDistance`](@ref). It has no effect on a 2-D feature matrix, because a static feature matrix has no observation axis to collapse. At `observations == 1`, every algorithm of the family gives the same result.
+A feature collapse algorithm reduces a window of time-varying features, `assets × features × observations`, to one `assets × assets` distance matrix. It is the `collapse` field of [`FeatureDistance`](@ref). It has no effect on a 2-D feature matrix, because a static feature matrix has no observation axis to collapse. At `observations == 1`, every algorithm of the family gives the same result.
 
 # Related
 
-  - [`LastObservation`](@ref)
+  - [`AbstractLastObservation`](@ref)
   - [`AggregateFeatures`](@ref)
   - [`AggregateDistances`](@ref)
   - [`StackObservations`](@ref)
@@ -406,7 +406,7 @@ The default member, [`LastRow`](@ref), is the default collapse of [`FeatureDista
 
 # Interfaces
 
-To add a rule, subtype `LastObservation` and implement the two methods below.
+To add a rule, subtype `AbstractLastObservation` and implement the two methods below.
 
 ## `collapse_rows`
 
@@ -444,7 +444,7 @@ To add a rule, subtype `LastObservation` and implement the two methods below.
   - [`StackObservations`](@ref)
   - [`collapse_rows`](@ref)
 """
-abstract type LastObservation <: AbstractFeatureCollapseAlgorithm end
+abstract type AbstractLastObservation <: AbstractFeatureCollapseAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -454,10 +454,10 @@ An asset that is inactive at the last row has no value to read. Inside a fit, th
 
 # Related
 
-  - [`LastObservation`](@ref)
+  - [`AbstractLastObservation`](@ref)
   - [`LastActiveRow`](@ref)
 """
-struct LastRow <: LastObservation end
+struct LastRow <: AbstractLastObservation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -467,21 +467,21 @@ The rule reads an asset that delisted before the last row at the last row at whi
 
 # Related
 
-  - [`LastObservation`](@ref)
+  - [`AbstractLastObservation`](@ref)
   - [`LastRow`](@ref)
 """
-struct LastActiveRow <: LastObservation end
+struct LastActiveRow <: AbstractLastObservation end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Collapses the window to one `assets × features` matrix, then applies the metric once.
 
-`alg` aggregates each feature along the observation axis. The metric runs after the aggregation, so the result is a metric under both [`MeanCollapse`](@ref) and [`MedianCollapse`](@ref). No other member of the family accepts the median.
+`agg` aggregates each feature along the observation axis. The metric runs after the aggregation, so the result is a metric under both [`MeanCollapse`](@ref) and [`MedianCollapse`](@ref). No other member of the family accepts the median.
 
 # Algorithm
 
  1. Resolve `w` against `Z` with [`collapse_weights`](@ref) to get a weight vector with one entry per observation, or `nothing`.
- 2. Collapse the observation axis of `Z` with `alg` to get one `assets × features` matrix.
+ 2. Collapse the observation axis of `Z` with `agg` to get one `assets × features` matrix.
  3. Apply the metric to that matrix once, and apply the convention for a zero feature vector to the result.
 
 # Fields
@@ -492,7 +492,7 @@ $(DocStringExtensions.FIELDS)
 
     AggregateFeatures(;
         w::Option{<:ObsWeights} = nothing,
-        alg::AbstractCollapseAlgorithm = MeanCollapse()
+        agg::AbstractCollapseAlgorithm = MeanCollapse()
     ) -> AggregateFeatures
 
 Keywords correspond to the struct's fields.
@@ -519,7 +519,7 @@ Keywords correspond to the struct's fields.
 julia> AggregateFeatures()
 AggregateFeatures
     w ┼ nothing
-  alg ┴ MeanCollapse()
+  agg ┴ MeanCollapse()
 ```
 
 # Related
@@ -539,16 +539,16 @@ AggregateFeatures
     """
     $(field_dict[:calg])
     """
-    alg
+    agg
     function AggregateFeatures(w::Option{<:ObsWeights},
-                               alg::AbstractCollapseAlgorithm)::AggregateFeatures
+                               agg::AbstractCollapseAlgorithm)::AggregateFeatures
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(w), typeof(alg)}(w, alg)
+        return new{typeof(w), typeof(agg)}(w, agg)
     end
 end
 function AggregateFeatures(; w::Option{<:ObsWeights} = nothing,
-                           alg::AbstractCollapseAlgorithm = MeanCollapse())::AggregateFeatures
-    return AggregateFeatures(w, alg)
+                           agg::AbstractCollapseAlgorithm = MeanCollapse())::AggregateFeatures
+    return AggregateFeatures(w, agg)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -622,7 +622,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures an empty pair by the features of the two assets, each aggregated over its own active rows.
 
-For a pair of assets with no shared active row, `alg` collapses the features of each asset over the active rows of that asset, under the weights `w` cut to those rows. The distance of the pair is then the distance of the two assets as if each asset held its aggregated features at every row of the window. Every other pair keeps the rule of its collapse.
+For a pair of assets with no shared active row, `agg` collapses the features of each asset over the active rows of that asset, under the weights `w` cut to those rows. The distance of the pair is then the distance of the two assets as if each asset held its aggregated features at every row of the window. Every other pair keeps the rule of its collapse.
 
 The rule gives one scale to the whole matrix. Under [`AggregateDistances`](@ref), the distance of the pair is the metric of the two aggregated feature vectors, which is the value that each row of the window then gives. Under [`StackObservations`](@ref), the aggregated feature vector of each asset fills each row of the stack, so a metric of the Minkowski family gives the same distance, times the rescale of the stack at one shared row.
 
@@ -634,7 +634,7 @@ $(DocStringExtensions.FIELDS)
 
     FeatureFallback(;
         w::Option{<:ObsWeights} = nothing,
-        alg::AbstractCollapseAlgorithm = MeanCollapse()
+        agg::AbstractCollapseAlgorithm = MeanCollapse()
     ) -> FeatureFallback
 
 Keywords correspond to the struct's fields.
@@ -661,7 +661,7 @@ Keywords correspond to the struct's fields.
 julia> FeatureFallback()
 FeatureFallback
     w ┼ nothing
-  alg ┴ MeanCollapse()
+  agg ┴ MeanCollapse()
 ```
 
 # Related
@@ -679,16 +679,16 @@ FeatureFallback
     """
     $(field_dict[:calg])
     """
-    alg
+    agg
     function FeatureFallback(w::Option{<:ObsWeights},
-                             alg::AbstractCollapseAlgorithm)::FeatureFallback
+                             agg::AbstractCollapseAlgorithm)::FeatureFallback
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(w), typeof(alg)}(w, alg)
+        return new{typeof(w), typeof(agg)}(w, agg)
     end
 end
 function FeatureFallback(; w::Option{<:ObsWeights} = nothing,
-                         alg::AbstractCollapseAlgorithm = MeanCollapse())::FeatureFallback
-    return FeatureFallback(w, alg)
+                         agg::AbstractCollapseAlgorithm = MeanCollapse())::FeatureFallback
+    return FeatureFallback(w, agg)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -734,7 +734,7 @@ $(DocStringExtensions.FIELDS)
 
     AggregateDistances(;
         w::Option{<:ObsWeights} = nothing,
-        alg::AbstractCollapseAlgorithm = MeanCollapse(),
+        agg::AbstractCollapseAlgorithm = MeanCollapse(),
         pair::AbstractEmptyPairAlgorithm = RefusePair()
     ) -> AggregateDistances
 
@@ -743,7 +743,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - $(val_dict[:oow])
-  - `alg` is not a [`MedianCollapse`](@ref).
+  - `agg` is not a [`MedianCollapse`](@ref).
 
 ## Propagated parameters
 
@@ -765,10 +765,10 @@ Keywords correspond to the struct's fields.
 julia> AggregateDistances()
 AggregateDistances
      w ┼ nothing
-   alg ┼ MeanCollapse()
+   agg ┼ MeanCollapse()
   pair ┴ RefusePair()
 
-julia> AggregateDistances(; alg = MedianCollapse())
+julia> AggregateDistances(; agg = MedianCollapse())
 ERROR: ArgumentError: alg must not be a MedianCollapse: an entrywise median of distance matrices need not satisfy the triangle inequality, so the result would not be a metric. Use MeanCollapse, or aggregate the features instead with AggregateFeatures.
 [...]
 ```
@@ -791,23 +791,23 @@ ERROR: ArgumentError: alg must not be a MedianCollapse: an entrywise median of d
     """
     $(field_dict[:calg])
     """
-    alg
+    agg
     """
     $(field_dict[:fdpair])
     """
     @fprop pair
-    function AggregateDistances(w::Option{<:ObsWeights}, alg::AbstractCollapseAlgorithm,
+    function AggregateDistances(w::Option{<:ObsWeights}, agg::AbstractCollapseAlgorithm,
                                 pair::AbstractEmptyPairAlgorithm)::AggregateDistances
         assert_nonempty_nonneg_finite_val(w, :w)
-        @argcheck(!isa(alg, MedianCollapse),
-                  ArgumentError("alg must not be a MedianCollapse: an entrywise median of distance matrices need not satisfy the triangle inequality, so the result would not be a metric. Use MeanCollapse, or aggregate the features instead with AggregateFeatures."))
-        return new{typeof(w), typeof(alg), typeof(pair)}(w, alg, pair)
+        @argcheck(!isa(agg, MedianCollapse),
+                  ArgumentError("agg must not be a MedianCollapse: an entrywise median of distance matrices need not satisfy the triangle inequality, so the result would not be a metric. Use MeanCollapse, or aggregate the features instead with AggregateFeatures."))
+        return new{typeof(w), typeof(agg), typeof(pair)}(w, agg, pair)
     end
 end
 function AggregateDistances(; w::Option{<:ObsWeights} = nothing,
-                            alg::AbstractCollapseAlgorithm = MeanCollapse(),
+                            agg::AbstractCollapseAlgorithm = MeanCollapse(),
                             pair::AbstractEmptyPairAlgorithm = RefusePair())::AggregateDistances
-    return AggregateDistances(w, alg, pair)
+    return AggregateDistances(w, agg, pair)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -880,7 +880,7 @@ StackObservations
 
   - [`AbstractFeatureCollapseAlgorithm`](@ref)
   - [`AbstractEmptyPairAlgorithm`](@ref)
-  - [`LastObservation`](@ref)
+  - [`AbstractLastObservation`](@ref)
   - [`AggregateFeatures`](@ref)
   - [`AggregateDistances`](@ref)
   - [`stack_rescale`](@ref)
@@ -966,7 +966,7 @@ $(DocStringExtensions.FIELDS)
 
     FeatureDistance(;
         metric::Distances.SemiMetric = ChordDistance(),
-        alg::AbstractFeatureCollapseAlgorithm = LastRow(),
+        collapse::AbstractFeatureCollapseAlgorithm = LastRow(),
         sim::AbstractSimilarityMatrixAlgorithm = default_similarity(metric),
         ape::Option{<:AbstractAssetPanelEstimator} = nothing,
         sel::Option{<:AbstractVector} = nothing,
@@ -983,7 +983,7 @@ Keywords correspond to the struct's fields. The constructor sets `sim` to [`defa
 
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
-  - `alg`: Recursively updated through [`factory`](@ref).
+  - `collapse`: Recursively updated through [`factory`](@ref).
   - `ape`: Recursively updated through [`factory`](@ref).
 
 # Examples
@@ -991,21 +991,21 @@ Keywords correspond to the struct's fields. The constructor sets `sim` to [`defa
 ```jldoctest
 julia> FeatureDistance()
 FeatureDistance
-  metric ┼ ChordDistance: ChordDistance()
-     alg ┼ LastRow()
-     sim ┼ ChordSimilarity()
-     ape ┼ nothing
-     sel ┼ nothing
-  strict ┴ Bool: false
+    metric ┼ ChordDistance: ChordDistance()
+  collapse ┼ LastRow()
+       sim ┼ ChordSimilarity()
+       ape ┼ nothing
+       sel ┼ nothing
+    strict ┴ Bool: false
 
 julia> FeatureDistance(; metric = PortfolioOptimisers.Distances.CosineDist())
 FeatureDistance
-  metric ┼ Distances.CosineDist: Distances.CosineDist()
-     alg ┼ LastRow()
-     sim ┼ ComplementSimilarity()
-     ape ┼ nothing
-     sel ┼ nothing
-  strict ┴ Bool: false
+    metric ┼ Distances.CosineDist: Distances.CosineDist()
+  collapse ┼ LastRow()
+       sim ┼ ComplementSimilarity()
+       ape ┼ nothing
+       sel ┼ nothing
+    strict ┴ Bool: false
 ```
 
 # Related
@@ -1035,7 +1035,7 @@ FeatureDistance
     """
     $(field_dict[:fcalg])
     """
-    @fprop alg
+    @fprop collapse
     """
     $(field_dict[:fdsim])
     """
@@ -1053,22 +1053,22 @@ FeatureDistance
     """
     strict
     function FeatureDistance(metric::Distances.SemiMetric,
-                             alg::AbstractFeatureCollapseAlgorithm,
+                             collapse::AbstractFeatureCollapseAlgorithm,
                              sim::AbstractSimilarityMatrixAlgorithm,
                              ape::Option{<:AbstractAssetPanelEstimator},
                              sel::Option{<:AbstractVector}, strict::Bool)::FeatureDistance
         assert_feature_selector(sel)
-        return new{typeof(metric), typeof(alg), typeof(sim), typeof(ape), typeof(sel),
-                   typeof(strict)}(metric, alg, sim, ape, sel, strict)
+        return new{typeof(metric), typeof(collapse), typeof(sim), typeof(ape), typeof(sel),
+                   typeof(strict)}(metric, collapse, sim, ape, sel, strict)
     end
 end
 function FeatureDistance(; metric::Distances.SemiMetric = ChordDistance(),
-                         alg::AbstractFeatureCollapseAlgorithm = LastRow(),
+                         collapse::AbstractFeatureCollapseAlgorithm = LastRow(),
                          sim::AbstractSimilarityMatrixAlgorithm = default_similarity(metric),
                          ape::Option{<:AbstractAssetPanelEstimator} = nothing,
                          sel::Option{<:AbstractVector} = nothing,
                          strict::Bool = false)::FeatureDistance
-    return FeatureDistance(metric, alg, sim, ape, sel, strict)
+    return FeatureDistance(metric, collapse, sim, ape, sel, strict)
 end
 """
     assert_metric_domain(metric::Distances.SemiMetric, Z::ArrNum, sym::Symbol = :Z)
@@ -1351,16 +1351,16 @@ end
 
 Resolve the observation weights of a collapse algorithm against a window of time-varying features.
 
-The function first reshapes `Z` to an `observations × (assets · features)` matrix. The documented interface of [`get_observation_weights`](@ref) is `VecNum` and `MatNum`, and a 3-D array matches neither. Without the reshape, a correct `MatNum` method that a user adds never runs. The caller does not check for `nothing`. [`get_observation_weights`](@ref) raises [`ObservationWeightsError`](@ref) when a [`DynamicAbstractWeights`](@ref) cannot resolve, so `nothing` here means only that the caller asked for no weights.
+The function first reshapes `Z` to an `observations × (assets · features)` matrix. The documented interface of [`get_observation_weights`](@ref) is `VecNum` and `MatNum`, and a 3-D array matches neither. Without the reshape, a correct `MatNum` method that a user adds never runs. The caller does not check for `nothing`. [`get_observation_weights`](@ref) raises [`ObservationWeightsError`](@ref) when an [`AbstractDynamicWeights`](@ref) cannot resolve, so `nothing` here means only that the caller asked for no weights.
 
-Observation weights for a cross-validation need a [`DynamicAbstractWeights`](@ref). It resolves against the `Z` that it receives, so its length is the length of each fold. A static `AbstractWeights` has the length that it had at construction, in each fold. Before the length check, [`AggregateDistances`](@ref) read a longer one by position. It gave the oldest weights to the newest observations, with no bounds error. A shorter one raised a `BoundsError` with no explanation. The length check now raises a clear error for both.
+Observation weights for a cross-validation need an [`AbstractDynamicWeights`](@ref). It resolves against the `Z` that it receives, so its length is the length of each fold. A static `AbstractWeights` has the length that it had at construction, in each fold. Before the length check, [`AggregateDistances`](@ref) read a longer one by position. It gave the oldest weights to the newest observations, with no bounds error. A shorter one raised a `BoundsError` with no explanation. The length check now raises a clear error for both.
 
 # Algorithm
 
  1. Permute and reshape `Z` to `observations × (assets · features)`, so that the observation axis is the first axis of a matrix, as the returns hold it.
  2. Resolve `w` against that matrix with [`get_observation_weights`](@ref), along its first axis.
  3. Check the resolved length against the count of observations of `Z`, unless the resolution gave `nothing`.
- 4. Check that the resolved weights have an entry above zero with [`fit_observation_weights`](@ref). Weights with none give the collapse no value: a weighted mean divides zero by zero, and a weighted median has no weight to split. A view can cut fixed weights to such a window, and a [`DynamicAbstractWeights`](@ref) can resolve to zeros. The weights are then a value of the window, and they raise a [`SingularFitError`](@ref). A solve over the distance falls back.
+ 4. Check that the resolved weights have an entry above zero with [`fit_observation_weights`](@ref). Weights with none give the collapse no value: a weighted mean divides zero by zero, and a weighted median has no weight to split. A view can cut fixed weights to such a window, and an [`AbstractDynamicWeights`](@ref) can resolve to zeros. The weights are then a value of the window, and they raise a [`SingularFitError`](@ref). A solve over the distance falls back.
 
 # Arguments
 
@@ -1381,14 +1381,14 @@ Observation weights for a cross-validation need a [`DynamicAbstractWeights`](@re
   - [`AggregateFeatures`](@ref)
   - [`AggregateDistances`](@ref)
   - [`get_observation_weights`](@ref)
-  - [`DynamicAbstractWeights`](@ref)
+  - [`AbstractDynamicWeights`](@ref)
 """
 function collapse_weights(w::Option{<:ObsWeights}, Z::Arr3Num)
     Zm = reshape(permutedims(Z, (3, 1, 2)), size(Z, 3), size(Z, 1) * size(Z, 2))
     w = get_observation_weights(w, Zm; dims = 1)
     if !isnothing(w)
         @argcheck(length(w) == size(Z, 3),
-                  DimensionMismatch("length(w) == size(Z, 3) must hold. Got\nlength(w) => $(length(w))\nsize(Z, 3) => $(size(Z, 3)).\nCross-fold weighting requires a DynamicAbstractWeights, which resolves against the feature window it is given."))
+                  DimensionMismatch("length(w) == size(Z, 3) must hold. Got\nlength(w) => $(length(w))\nsize(Z, 3) => $(size(Z, 3)).\nCross-fold weighting requires an AbstractDynamicWeights, which resolves against the feature window it is given."))
     end
     # The length check names a wrong length before the check of the values (#2715).
     return fit_observation_weights(w, Zm; dims = 1)
@@ -1396,20 +1396,20 @@ end
 """
     feature_distance(de::FeatureDistance, Z::Arr3Num, dims::Integer)
 
-Turn a window of time-varying features into a distance matrix, by the collapse algorithm in `de.alg`.
+Turn a window of time-varying features into a distance matrix, by the collapse algorithm in `de.collapse`.
 
 # Algorithm
 
-The type of `de.alg` selects one of four methods. The docstring of each type states its method in full. In short:
+The type of `de.collapse` selects one of four methods. The docstring of each type states its method in full. In short:
 
- 1. [`LastObservation`](@ref): pass the last slice of the observation axis to the 2-D kernel.
+ 1. [`AbstractLastObservation`](@ref): pass the last slice of the observation axis to the 2-D kernel.
  2. [`StackObservations`](@ref): pass the stacked matrix from [`stack_observations`](@ref) to the 2-D kernel, along its first axis.
  3. [`AggregateFeatures`](@ref): resolve the weights with [`collapse_weights`](@ref), collapse the window with [`collapse_features`](@ref), and pass the collapsed matrix to the 2-D kernel.
  4. [`AggregateDistances`](@ref): resolve the weights with [`collapse_weights`](@ref), then accumulate one weighted distance matrix per observation and divide by the weight total.
 
 # Arguments
 
-  - `de`: Feature distance estimator, read for its `metric` and its `alg`.
+  - `de`: Feature distance estimator, read for its `metric` and its `collapse`.
   - $(arg_dict[:Z])
   - $(arg_dict[:dims])
 
@@ -1426,7 +1426,7 @@ The type of `de.alg` selects one of four methods. The docstring of each type sta
   - [`stack_observations`](@ref)
   - [`distance`](@ref)
 """
-function feature_distance(de::FeatureDistance{<:Any, <:LastObservation}, Z::Arr3Num,
+function feature_distance(de::FeatureDistance{<:Any, <:AbstractLastObservation}, Z::Arr3Num,
                           dims::Integer)
     return feature_distance(de.metric, view(Z, :, :, size(Z, 3)), dims)
 end
@@ -1436,12 +1436,12 @@ function feature_distance(de::FeatureDistance{<:Any, <:StackObservations}, Z::Ar
 end
 function feature_distance(de::FeatureDistance{<:Any, <:AggregateFeatures}, Z::Arr3Num,
                           dims::Integer)
-    w = collapse_weights(de.alg.w, Z)
-    return feature_distance(de.metric, collapse_features(de.alg.alg, Z, w), dims)
+    w = collapse_weights(de.collapse.w, Z)
+    return feature_distance(de.metric, collapse_features(de.collapse.agg, Z, w), dims)
 end
 function feature_distance(de::FeatureDistance{<:Any, <:AggregateDistances}, Z::Arr3Num,
                           dims::Integer)
-    w = collapse_weights(de.alg.w, Z)
+    w = collapse_weights(de.collapse.w, Z)
     metric = de.metric
     #! The result is a weighted mean, so the integer count of a metric such as `Hamming`
     #! needs a float type.
@@ -1478,7 +1478,7 @@ The 3-D method reads the mask `amsk` of the window. A collapse then reads each a
  1. Check `dims` with [`assert_dims`](@ref).
  2. On the 2-D method, check the one-row mask with [`static_window`](@ref) and [`assert_feature_readable`](@ref). Validate `Z` with [`assert_feature_matrix`](@ref), and pass `de.metric` and `Z` to the kernel.
  3. On the 3-D method, check the mask with [`active_window`](@ref), and check that the collapse can read each asset with [`assert_feature_readable`](@ref).
- 4. With no inactive cell, validate `Z` with [`assert_feature_matrix`](@ref). Pass `de` and `Z` to [`feature_distance`](@ref), which selects the method that `de.alg` names.
+ 4. With no inactive cell, validate `Z` with [`assert_feature_matrix`](@ref). Pass `de` and `Z` to [`feature_distance`](@ref), which selects the method that `de.collapse` names.
  5. Otherwise, put a zero at each inactive cell of a copy of `Z` with [`blank_unreadable`](@ref). Validate the copy with [`assert_feature_matrix`](@ref), and pass it to [`active_feature_distance`](@ref).
 
 # Arguments
@@ -1523,7 +1523,7 @@ julia> distance(FeatureDistance(), Z)
 function distance(de::FeatureDistance, Z::MatNum; dims::Int = 1, amsk = nothing,
                   nx = nothing, kwargs...)
     assert_dims(dims)
-    assert_feature_readable(de.alg, static_window(amsk, Z, dims), nx)
+    assert_feature_readable(de.collapse, static_window(amsk, Z, dims), nx)
     assert_feature_matrix(de, Z, dims)
     return feature_distance(de.metric, Z, dims)
 end
@@ -1531,7 +1531,7 @@ function distance(de::FeatureDistance, Z::Arr3Num; dims::Int = 1, amsk = nothing
                   nx = nothing, kwargs...)
     assert_dims(dims)
     A = active_window(amsk, Z, dims)
-    assert_feature_readable(de.alg, A, nx)
+    assert_feature_readable(de.collapse, A, nx)
     return if isnothing(A)
         assert_feature_matrix(de, Z, dims)
         feature_distance(de, Z, dims)
@@ -1610,7 +1610,7 @@ The kernel stacks a time-varying Feature Matrix from an Asset Panel, and then co
   - [`LastActiveRow`](@ref) names the rows from the earliest last active row of an asset to the last row. These rows hold the last active row of each asset that has one.
   - Every other member returns `Colon()`, which names every row. The two aggregates resolve their weights against the stacked window, as [`collapse_weights`](@ref) states, so the rows that they could cut are not known before the stack exists. [`StackObservations`](@ref) reads the whole stack by definition.
 
-A static panel has no observation axis, so every member returns `Colon()` on it, and each member of [`LastObservation`](@ref) does too.
+A static panel has no observation axis, so every member returns `Colon()` on it, and each member of [`AbstractLastObservation`](@ref) does too.
 
 # Algorithm
 
@@ -1632,7 +1632,7 @@ The method that Julia selects is the algorithm.
 # Related
 
   - [`AbstractFeatureCollapseAlgorithm`](@ref)
-  - [`LastObservation`](@ref)
+  - [`AbstractLastObservation`](@ref)
   - [`feature_matrix`](@ref)
   - [`stacked_axes`](@ref)
   - [`panel_axes`](@ref)
@@ -1652,7 +1652,7 @@ end
 
 Stack the Feature Matrix that a [`FeatureDistance`](@ref) measures, from the panel that its `ape` field resolves.
 
-One call resolves the panel. Under a `nothing` producer, `asset_panel(de.ape, pr, rd, X)` returns the panel that the [`ReturnsResult`](@ref) holds. Otherwise, it builds one. This method returns the stack of [`feature_window`](@ref), which is the stack that the kernel measures. The stack holds the columns that `de.sel` names, over the observation rows that `de.alg` reads, with a zero at each cell that holds a placeholder. [`feature_labels`](@ref) resolves the panel through the same call, so the labels that a caller rebuilds name the columns that the kernel measured.
+One call resolves the panel. Under a `nothing` producer, `asset_panel(de.ape, pr, rd, X)` returns the panel that the [`ReturnsResult`](@ref) holds. Otherwise, it builds one. This method returns the stack of [`feature_window`](@ref), which is the stack that the kernel measures. The stack holds the columns that `de.sel` names, over the observation rows that `de.collapse` reads, with a zero at each cell that holds a placeholder. [`feature_labels`](@ref) resolves the panel through the same call, so the labels that a caller rebuilds name the columns that the kernel measured.
 
 The panel method of [`feature_matrix`](@ref) writes `NaN` at a placeholder by default. It gives the same matrix at `placeholder = 0`, over the same rows.
 
@@ -1678,7 +1678,7 @@ The collapse algorithm names the rows through [`readable_window_rows`](@ref). Un
 
 # Returns
 
-  - `Z::Array`: The Feature Matrix, `assets × features` or `assets × features × observations`, where the observation count is the one that `de.alg` reads.
+  - `Z::Array`: The Feature Matrix, `assets × features` or `assets × features × observations`, where the observation count is the one that `de.collapse` reads.
 
 # Related
 
@@ -1730,7 +1730,7 @@ The stack holds a zero at a cell that holds a placeholder, not the placeholder t
 function feature_window(de::FeatureDistance, pr, rd, X)
     pnl = asset_panel(de.ape, pr, rd, X)
     cols = select_fields(pnl, de.sel, de.strict)
-    rows, A = feature_window_mask(de.alg, pnl, cols)
+    rows, A = feature_window_mask(de.collapse, pnl, cols)
     #! The mask leaves out every placeholder, so the zero written there is never read. It
     #! keeps the stack the same for every placeholder that the panel stores.
     return feature_stack(pnl, cols; rows = rows, placeholder = 0), A
@@ -1837,7 +1837,7 @@ This method ignores `dims` and calls the kernel with `dims = 1`. The `dims` of t
 
 # Algorithm
 
- 1. Stack the Feature Matrix with [`feature_window`](@ref), which resolves the panel and cuts it to `de.sel` and to the observation rows that `de.alg` reads. It also returns the mask of the readable cells of those rows. A cell is readable when the asset is active and every value column of `de.sel` holds data, observed or filled.
+ 1. Stack the Feature Matrix with [`feature_window`](@ref), which resolves the panel and cuts it to `de.sel` and to the observation rows that `de.collapse` reads. It also returns the mask of the readable cells of those rows. A cell is readable when the asset is active and every value column of `de.sel` holds data, observed or filled.
  2. Compute the distance matrix `D` of that stack with the two-argument method at `dims = 1`, with that mask and the asset names from [`feature_asset_names`](@ref).
 
 # Arguments
@@ -1882,7 +1882,7 @@ Compute the similarity and distance matrices of the Feature Matrix that [`featur
 
 # Algorithm
 
- 1. Stack the Feature Matrix with [`feature_window`](@ref), which resolves the panel and cuts it to `de.sel` and to the observation rows that `de.alg` reads. It also returns the mask of the readable cells of those rows. A cell is readable when the asset is active and every value column of `de.sel` holds data, observed or filled.
+ 1. Stack the Feature Matrix with [`feature_window`](@ref), which resolves the panel and cuts it to `de.sel` and to the observation rows that `de.collapse` reads. It also returns the mask of the readable cells of those rows. A cell is readable when the asset is active and every value column of `de.sel` holds data, observed or filled.
  2. Compute the similarity matrix `S` and the distance matrix `D` of that stack with the two-argument method at `dims = 1`, with that mask and the asset names from [`feature_asset_names`](@ref).
 
 # Arguments
@@ -1922,4 +1922,4 @@ end
 export AngularDistance, ChordDistance, OrthantChordDistance, MeanCollapse, MedianCollapse,
        AggregateFeatures, AggregateDistances, StackObservations, FeatureDistance, LastRow,
        LastActiveRow, RefusePair, DropFewerRows, FeatureFallback
-public LastObservation, AbstractEmptyPairAlgorithm, collapse_rows
+public AbstractLastObservation, AbstractEmptyPairAlgorithm, collapse_rows

@@ -24,7 +24,7 @@ ELEVEN CONVENTIONS SHAPE THE PROBES.
    so the stride means the same thing everywhere in the sample.
 
 3. THESE TICKETS SHIP THE PAIRING, NOT THE STATISTICS. The level-2 verbs are later tickets,
-   so the perfect-forecast probe scores the pairing with `cs_spearman_correlation`, which map
+   so the perfect-forecast probe scores the pairing with `cross_sectional_spearman_correlation`, which map
    #643 already ships, rather than with a verb this file does not yet carry.
 
 4. THE REFIT LOOP IS PROVED BY AN IDENTITY, AND ITS SIGNAL BY A PLANTED ONE. Refitting a
@@ -123,7 +123,7 @@ function PortfolioOptimisers.is_round_off_spread(::EverySpreadConstant, ::Number
     return true
 end
 # The four fields of a `MeanTestResult`, in their order, for a test that reads them all.
-mean_test_values(r) = (r.t_stat, r.p_value, r.mean_ci_lower, r.mean_ci_upper)
+mean_test_values(r) = (r.t_stat, r.p_value, r.mean_ci_lb, r.mean_ci_ub)
 # The fields of a Result, in their order. The library defines `==` on no struct, so a test
 # that compares two answers compares these.
 result_values(r) = ntuple(i -> getfield(r, i), fieldcount(typeof(r)))
@@ -249,7 +249,7 @@ end
         @test fe.step == 1
         @test fe.min_count == 5
         @test fe.ppy == 252
-        @test fe.dates == [1, 2, 3]
+        @test fe.idx == [1, 2, 3]
     end
 
     @testset "An empty forecast and a mismatched target are refused" begin
@@ -313,7 +313,7 @@ end
         bare = forecast_evaluation(rf.hist, PO.forward_mean_returns(csfm.csr.eps, 2, 1);
                                    umsk = rd.pnl.emsk[rows, :], horizon = 2, lag = 1,
                                    step = 1, ppy = 252)
-        @test fe.dates == bare.dates
+        @test fe.idx == bare.idx
         @test isequal(fe.alpha, bare.alpha)
         @test isequal(fe.y, bare.y)
     end
@@ -321,9 +321,9 @@ end
     @testset "The dates match under a stride of the horizon and a stride of one" begin
         wide = forecast_evaluation(rf, rd, csfm; horizon = 3, lag = 1)
         thin = forecast_evaluation(rf, rd, csfm; horizon = 3, lag = 1, step = 1)
-        @test wide.dates == thin.dates[1:3:end]
-        @test thin.dates == first(thin.dates):last(thin.dates)
-        @test length(wide.dates) == length(1:3:length(thin.dates))
+        @test wide.idx == thin.idx[1:3:end]
+        @test thin.idx == first(thin.idx):last(thin.idx)
+        @test length(wide.idx) == length(1:3:length(thin.idx))
     end
 
     @testset "The target member changes the pairing and nothing else" begin
@@ -338,8 +338,9 @@ end
     @testset "A perfect forecast scores a rank correlation of one at every date" begin
         fe = forecast_evaluation(rf, rd, csfm; horizon = 2, lag = 1, step = 1)
         perfect = forecast_evaluation(fe.y, fe.y; horizon = 2, lag = 1, step = 1)
-        ic = [PO.cs_spearman_correlation(view(perfect.alpha, t, :), view(perfect.y, t, :))
-              for t in perfect.dates]
+        ic = [PO.cross_sectional_spearman_correlation(view(perfect.alpha, t, :),
+                                                      view(perfect.y, t, :))
+              for t in perfect.idx]
         @test count(isfinite, ic) > 0
         @test all(x -> x ≈ 1, filter(isfinite, ic))
     end
@@ -402,7 +403,7 @@ end
         @test cut.fam == csfm.fam
         @test isnothing(getfield(cut, :L))
         @test isnothing(cut.fcb)
-        @test isnothing(cut.rf)
+        @test isnothing(cut.forecast)
     end
 
     @testset "A block that carries no history is cut to itself" begin
@@ -521,7 +522,7 @@ end
         rf = return_forecast(fw, rd, csfm)
         est = forecast_evaluation(fw, rd, csfm; horizon = 2, lag = 1, ppy = 252)
         res = forecast_evaluation(rf, rd, csfm; horizon = 2, lag = 1, ppy = 252)
-        @test est.dates == res.dates
+        @test est.idx == res.idx
         @test isequal(est.alpha, res.alpha)
         @test isequal(est.y, res.y)
         @test est.horizon == res.horizon
@@ -537,8 +538,8 @@ end
                                                            rd, csfm)
         fe = forecast_evaluation(tgt, rd, csfm; horizon = 2, lag = 1, step = 1)
         @test size(fe.alpha) == (fx.Tb, fx.N)
-        @test !isempty(fe.dates)
-        @test all(t -> any(isfinite, view(fe.alpha, t, :)), fe.dates)
+        @test !isempty(fe.idx)
+        @test all(t -> any(isfinite, view(fe.alpha, t, :)), fe.idx)
     end
 
     @testset "Every evaluation date is an observation the member was refit at" begin
@@ -546,8 +547,8 @@ end
                                    calibrate = false)
         fe = forecast_evaluation(tgt, rd, csfm; horizon = 3, lag = 1)
         @test fe.step == 3
-        @test issubset(fe.dates, 1:3:fx.Tb)
-        @test all(t -> any(isfinite, view(fe.alpha, t, :)), fe.dates)
+        @test issubset(fe.idx, 1:3:fx.Tb)
+        @test all(t -> any(isfinite, view(fe.alpha, t, :)), fe.idx)
     end
 
     @testset "A planted relation is recovered out of sample" begin
@@ -555,17 +556,18 @@ end
         tgt = TargetReturnForecast(; scores = px.scores, horizon = 2, lag = 1,
                                    calibrate = false)
         fe = forecast_evaluation(tgt, px.rd, px.csfm; horizon = 2, lag = 1, step = 1)
-        ic = [PO.cs_spearman_correlation(view(fe.alpha, t, :), view(fe.y, t, :))
-              for t in fe.dates]
+        ic = [PO.cross_sectional_spearman_correlation(view(fe.alpha, t, :),
+                                                      view(fe.y, t, :)) for t in fe.idx]
         ic = filter(isfinite, ic)
-        @test length(ic) == length(fe.dates)
+        @test length(ic) == length(fe.idx)
         @test sum(ic) / length(ic) > 0.5
 
         wide = forecast_evaluation(tgt, px.rd, px.csfm; horizon = 2, lag = 1, step = 3)
-        icw = [PO.cs_spearman_correlation(view(wide.alpha, t, :), view(wide.y, t, :))
-               for t in wide.dates]
+        icw = [PO.cross_sectional_spearman_correlation(view(wide.alpha, t, :),
+                                                       view(wide.y, t, :))
+               for t in wide.idx]
         icw = filter(isfinite, icw)
-        @test length(icw) == length(wide.dates)
+        @test length(icw) == length(wide.idx)
         @test sum(icw) / length(icw) > 0.5
     end
 
@@ -573,8 +575,8 @@ end
         tgt = TargetReturnForecast(; scores = scores, horizon = 2, lag = 1,
                                    calibrate = false)
         fe = forecast_evaluation(tgt, rd, csfm; horizon = 2, lag = 1, step = 1)
-        ic = [PO.cs_spearman_correlation(view(fe.alpha, t, :), view(fe.y, t, :))
-              for t in fe.dates]
+        ic = [PO.cross_sectional_spearman_correlation(view(fe.alpha, t, :),
+                                                      view(fe.y, t, :)) for t in fe.idx]
         ic = filter(isfinite, ic)
         @test abs(sum(ic) / length(ic)) < 0.2
     end
@@ -608,7 +610,7 @@ end
 
     @testset "Both columns are answered, and both match the oracle" begin
         ic = forecast_ic(fe)
-        @test size(ic) == (length(fe.dates), 2)
+        @test size(ic) == (length(fe.idx), 2)
         # Every IC, IC summary and coverage literal of the oracle in this file measures
         # bit-equal, cell by cell (#1558). `rtol = 1e-14` only leaves room for a `sqrt` or a
         # sum that rounds one ulp apart on another host.
@@ -620,12 +622,14 @@ end
 
     @testset "Each column is the cross-sectional helper applied to the pairing" begin
         ic = forecast_ic(fe)
-        for (j, t) in enumerate(fe.dates)
+        for (j, t) in enumerate(fe.idx)
             a = view(fe.alpha, t, :)
             b = view(fe.y, t, :)
-            @test ic[j, 1] == PO.cs_spearman_correlation(a, b; min_count = fe.min_count)
-            @test ic[j, 2] == PO.cs_weighted_correlation(a, b, ones(size(IC_ALPHA, 2));
-                                                         min_count = fe.min_count)
+            @test ic[j, 1] ==
+                  PO.cross_sectional_spearman_correlation(a, b; min_count = fe.min_count)
+            @test ic[j, 2] ==
+                  PO.cross_sectional_weighted_correlation(a, b, ones(size(IC_ALPHA, 2));
+                                                          min_count = fe.min_count)
         end
     end
 
@@ -678,7 +682,7 @@ end
         @test fieldnames(typeof(s)) == (:spearman, :pearson)
         @test s.spearman isa InformationCoefficientSummaryResult
         @test fieldnames(typeof(s.spearman)) ==
-              (:mean_ic, :std_ic, :ic_ir, :t_stat, :p_value, :mean_ci_lower, :mean_ci_upper,
+              (:mean_ic, :std_ic, :ic_ir, :t_stat, :p_value, :mean_ci_lb, :mean_ci_ub,
                :hit_rate)
         @test parity_compare(collect(result_values(s.spearman))[[1, 2, 3, 4, 8]],
                              [0.3333333333333333, 0.7023769168568493, 0.4745789978762494,
@@ -917,13 +921,13 @@ end
         # The holding-period table's row `p` spans `p` strides at the default stride, so it
         # reads `p - 1` lags; the decay table's windows stay one stride long.
         fe1 = forecast_evaluation(alpha, PO.forward_mean_returns(X, 1, 1))
-        h = forecast_holding_period(fe1, X; n = 4, mt = OverlapMeanTest())
-        d = forecast_decay(fe1, X; n = 4, mt = OverlapMeanTest())
+        h = forecast_holding_period(fe1, X; n_periods = 4, mt = OverlapMeanTest())
+        d = forecast_decay(fe1, X; n_periods = 4, mt = OverlapMeanTest())
         for p in 1:4
             fp = PO.ForecastEvaluationResult(alpha,
                                              PO.forward_mean_returns(X, h.horizon[p],
                                                                      h.lag[p]), fe1.umsk,
-                                             h.dates, fe1.target, h.horizon[p], h.lag[p],
+                                             h.idx, fe1.target, h.horizon[p], h.lag[p],
                                              fe1.step, fe1.min_count, fe1.ties, fe1.ppy)
             @test PO.forecast_ic_lags(fp) == p - 1
             @test isequal(h.spearman_t_stat[p],
@@ -932,7 +936,7 @@ end
             fq = PO.ForecastEvaluationResult(alpha,
                                              PO.forward_mean_returns(X, d.horizon[p],
                                                                      d.lag[p]), fe1.umsk,
-                                             d.dates, fe1.target, d.horizon[p], d.lag[p],
+                                             d.idx, fe1.target, d.horizon[p], d.lag[p],
                                              fe1.step, fe1.min_count, fe1.ties, fe1.ppy)
             @test PO.forecast_ic_lags(fq) == 0
             @test d.spearman_t_stat[p] ≈
@@ -960,8 +964,8 @@ end
             end
             X = randn(rng, T, N)
             fe = forecast_evaluation(alpha, PO.forward_mean_returns(X, 1, 1))
-            h = forecast_holding_period(fe, X; n = n, mt = OverlapMeanTest())
-            m = length(h.dates)
+            h = forecast_holding_period(fe, X; n_periods = n, mt = OverlapMeanTest())
+            m = length(h.idx)
             fixed[s, :] = h.spearman_t_stat
             plain[s, :] = h.spearman_ic_ir .* sqrt(m)
         end
@@ -1040,8 +1044,8 @@ end
         K = count(>=(abs(t)), ats)
         c = maximum(x for x in 0:M if x / (M + 1) <= q)
         h = sort(ats)[M + 1 - c] * m / t
-        return (; t_stat = t, p_value = (1 + K) / (M + 1), mean_ci_lower = m - h,
-                mean_ci_upper = m + h)
+        return (; t_stat = t, p_value = (1 + K) / (M + 1), mean_ci_lb = m - h,
+                mean_ci_ub = m + h)
     end
     ar1(rng, T, phi) = begin
         e = randn(rng, T + 50)
@@ -1060,7 +1064,7 @@ end
         @test mt.ddof == 0
         @test_throws DomainError WildBootstrapMeanTest(; ddof = -1)
         @test mt.n_sim == 1_999
-        @test mt.q == 0.05
+        @test mt.alpha == 0.05
         @test isnothing(mt.min_obs) && isnothing(mt.min_periods)
         @test isnothing(mt.seed)
         @test mt.rng === PO.Random.default_rng()
@@ -1071,8 +1075,8 @@ end
         @test_throws DomainError WildBootstrapMeanTest(;
                                                        n_sim = PO.RESOURCE_LIMITS[].max_n_sim +
                                                                1)
-        @test_throws DomainError WildBootstrapMeanTest(; q = 0)
-        @test_throws DomainError WildBootstrapMeanTest(; q = 1)
+        @test_throws DomainError WildBootstrapMeanTest(; alpha = 0)
+        @test_throws DomainError WildBootstrapMeanTest(; alpha = 1)
         # Nine draws cannot place a 5% interval, and nineteen can.
         @test_throws DomainError WildBootstrapMeanTest(; n_sim = 9)
         @test WildBootstrapMeanTest(; n_sim = 19).n_sim == 19
@@ -1082,10 +1086,10 @@ end
         @test_throws TypeError WildBootstrapMeanTest(; min_periods = 2.5)
         @test_throws TypeError OverlapMeanTest(; min_periods = 2.5)
         o = OverlapMeanTest()
-        @test o.q == 0.05 && isnothing(o.min_obs) && isnothing(o.min_periods)
+        @test o.alpha == 0.05 && isnothing(o.min_obs) && isnothing(o.min_periods)
         @test o.law isa NullMomentLaw
         @test OverlapMeanTest(; law = BandCountLaw()).law isa BandCountLaw
-        @test_throws DomainError OverlapMeanTest(; q = 1.5)
+        @test_throws DomainError OverlapMeanTest(; alpha = 1.5)
         @test_throws DomainError OverlapMeanTest(; min_obs = 0)
         @test isnothing(PO.mean_test_rng(OverlapMeanTest()))
         # The draws follow the kernel by default, and a kernel with no quadrature features
@@ -1216,8 +1220,8 @@ end
                     @test isapprox(s.t_stat, r[1].t_stat; rtol = 1e-12)
                     p = r[1].p_value
                     @test abs(s.p_value - p) <= 4 * sqrt(2 * p * (1 - p) / M) + 2 / M
-                    @test isapprox(s.mean_ci_upper - s.mean_ci_lower,
-                                   r[1].mean_ci_upper - r[1].mean_ci_lower; rtol = 0.06)
+                    @test isapprox(s.mean_ci_ub - s.mean_ci_lb,
+                                   r[1].mean_ci_ub - r[1].mean_ci_lb; rtol = 0.06)
                 end
             end
         end
@@ -1291,7 +1295,7 @@ end
             r = PO.mean_test(t, v, 1, PO.mean_test_rng(t))
             @test r isa PO.MeanTestResult
             @test 0 <= r.p_value <= 1
-            @test r.mean_ci_lower <= r.mean_ci_upper
+            @test r.mean_ci_lb <= r.mean_ci_ub
             (; t_stat, p_value) = r
             @test (t_stat, p_value) == (r.t_stat, r.p_value)
         end
@@ -1306,8 +1310,8 @@ end
         @test all(isnan, mean_test_values(rn))
         @test PO.loss_difference_test(mt, v, k, PO.mean_test_rng(mt)) isa PO.MeanTestResult
         # The keyword constructor takes each field by name, and both constructors check.
-        r = PO.MeanTestResult(; t_stat = 2.5, p_value = 0.04, mean_ci_lower = 0.01,
-                              mean_ci_upper = 0.09)
+        r = PO.MeanTestResult(; t_stat = 2.5, p_value = 0.04, mean_ci_lb = 0.01,
+                              mean_ci_ub = 0.09)
         @test mean_test_values(r) == (2.5, 0.04, 0.01, 0.09)
         @test r isa PO.AbstractResult
         @test all(isnan, mean_test_values(PO.MeanTestResult(NaN, NaN, NaN, NaN)))
@@ -1315,10 +1319,9 @@ end
         @test_throws DomainError PO.MeanTestResult(2.5, 1.5, 0.01, 0.09)
         @test_throws DomainError PO.MeanTestResult(2.5, -0.1, 0.01, 0.09)
         @test_throws DomainError PO.MeanTestResult(; t_stat = 2.5, p_value = 0.04,
-                                                   mean_ci_lower = 0.09,
-                                                   mean_ci_upper = 0.01)
+                                                   mean_ci_lb = 0.09, mean_ci_ub = 0.01)
         # A `NaN` bound passes the order check.
-        @test isnan(PO.MeanTestResult(1.0, 0.5, NaN, 0.1).mean_ci_lower)
+        @test isnan(PO.MeanTestResult(1.0, 0.5, NaN, 0.1).mean_ci_lb)
     end
 
     @testset "The bootstrap is the draw-by-draw computation, on both paths" begin
@@ -1327,20 +1330,20 @@ end
             q in (0.05, 0.29)
 
             mt = WildBootstrapMeanTest(; kernel = k, alg = ObservationDraws(), b = 0.37,
-                                       n_sim = 199, q = q)
+                                       n_sim = 199, alpha = q)
             a = PO.mean_test(mt, v, 1, StableRNG(8))
             h = hand_bootstrap(v, 0.37, k, 199, q, StableRNG(8))
             @test a.t_stat ≈ h.t_stat
             @test a.p_value == h.p_value
-            @test a.mean_ci_lower ≈ h.mean_ci_lower
-            @test a.mean_ci_upper ≈ h.mean_ci_upper
+            @test a.mean_ci_lb ≈ h.mean_ci_lb
+            @test a.mean_ci_ub ≈ h.mean_ci_ub
         end
         # The generic path and the Bartlett path take the same draws.
         a = PO.mean_test(WildBootstrapMeanTest(; kernel = GenericBartlett(), n_sim = 499),
                          v, 1, StableRNG(1))
         b = PO.mean_test(WildBootstrapMeanTest(; n_sim = 499), v, 1, StableRNG(1))
         @test a.p_value == b.p_value
-        @test a.mean_ci_lower ≈ b.mean_ci_lower && a.mean_ci_upper ≈ b.mean_ci_upper
+        @test a.mean_ci_lb ≈ b.mean_ci_lb && a.mean_ci_ub ≈ b.mean_ci_ub
     end
 
     @testset "The p-value is a count of draws, and a seed repeats it" begin
@@ -1360,7 +1363,7 @@ end
         # A larger divisor of the variance gives a smaller statistic: `n - 1` over `n`.
         @test r1.t_stat ≈ r0.t_stat * sqrt(49 / 50)
         @test r1.p_value == r0.p_value
-        @test r1.mean_ci_lower ≈ r0.mean_ci_lower && r1.mean_ci_upper ≈ r0.mean_ci_upper
+        @test r1.mean_ci_lb ≈ r0.mean_ci_lb && r1.mean_ci_ub ≈ r0.mean_ci_ub
         # A divisor of zero or less has no statistic.
         m9 = WildBootstrapMeanTest(; n_sim = 19, ddof = 50)
         @test all(isnan, mean_test_values(PO.mean_test(m9, v, 1, PO.mean_test_rng(m9))))
@@ -1378,10 +1381,10 @@ end
             rng = StableRNG(9000 + r)
             x = randn(rng, rand(rng, 8:40)) .+ 0.4 * randn(rng)
             mt = WildBootstrapMeanTest(; n_sim = rand(rng, (19, 99, 199)),
-                                       q = rand(rng, (0.05, 0.1, 0.29, 0.44)))
+                                       alpha = rand(rng, (0.05, 0.1, 0.29, 0.44)))
             res = PO.mean_test(mt, x, 1, rng)
-            excl = !(res.mean_ci_lower <= 0 <= res.mean_ci_upper)
-            mism += excl != (res.p_value <= mt.q)
+            excl = !(res.mean_ci_lb <= 0 <= res.mean_ci_ub)
+            mism += excl != (res.p_value <= mt.alpha)
         end
         @test mism == 0
         # The overlap test centres its interval on the mean, at the quantile of the Student
@@ -1389,13 +1392,12 @@ end
         v = randn(StableRNG(12), 30) .+ 0.3
         for (law, nu) in ((NullMomentLaw(), hand_overlap_law(trues(30), 3)[2]),
                           (BandCountLaw(), 30 - 2 * 2 - 1))
-            o = PO.mean_test(OverlapMeanTest(; law = law, q = 0.1), v, 3, nothing)
+            o = PO.mean_test(OverlapMeanTest(; law = law, alpha = 0.1), v, 3, nothing)
             D = PO.Distributions.TDist(nu)
             se = (sum(v) / 30) / o.t_stat
             @test o.p_value ≈ 2 * (1 - PO.Distributions.cdf(D, abs(o.t_stat)))
-            @test o.mean_ci_upper - o.mean_ci_lower ≈
-                  2 * PO.Distributions.quantile(D, 0.95) * se
-            @test (o.mean_ci_upper + o.mean_ci_lower) / 2 ≈ sum(v) / 30
+            @test o.mean_ci_ub - o.mean_ci_lb ≈ 2 * PO.Distributions.quantile(D, 0.95) * se
+            @test (o.mean_ci_ub + o.mean_ci_lb) / 2 ≈ sum(v) / 30
         end
     end
 
@@ -1519,8 +1521,8 @@ end
                        (OverlapMeanTest(), 3))
             r = PO.mean_test(t, c, w, PO.mean_test_rng(t))
             @test r.t_stat == 0 && r.p_value == 1
-            @test isfinite(r.mean_ci_upper) && r.mean_ci_upper > 0
-            @test r.mean_ci_lower == -r.mean_ci_upper
+            @test isfinite(r.mean_ci_ub) && r.mean_ci_ub > 0
+            @test r.mean_ci_lb == -r.mean_ci_ub
         end
     end
 
@@ -1568,18 +1570,16 @@ end
         @test fs.spearman_t_stat == f1.spearman.t_stat
         @test fs.spearman_p_value == f1.spearman.p_value
         @test fs.pearson_p_value == f1.pearson.p_value
-        @test fs.spearman_mean_ci_lower == f1.spearman.mean_ci_lower
-        @test fs.pearson_mean_ci_upper == f1.pearson.mean_ci_upper
-        h = forecast_holding_period(fe, X; n = 3, mt = mt)
-        d = forecast_decay(fe, X; n = 3, mt = mt)
+        @test fs.spearman_mean_ci_lb == f1.spearman.mean_ci_lb
+        @test fs.pearson_mean_ci_ub == f1.pearson.mean_ci_ub
+        h = forecast_holding_period(fe, X; n_periods = 3, mt = mt)
+        d = forecast_decay(fe, X; n_periods = 3, mt = mt)
         @test all(p -> 0 < p <= 1, h.spearman_p_value)
-        @test all(h.spearman_mean_ci_lower .<
-                  h.spearman_mean_ic .<
-                  h.spearman_mean_ci_upper)
+        @test all(h.spearman_mean_ci_lb .< h.spearman_mean_ic .< h.spearman_mean_ci_ub)
         @test h.spearman_p_value[1] == d.spearman_p_value[1]
-        @test h.pearson_mean_ci_lower[1] == d.pearson_mean_ci_lower[1]
+        @test h.pearson_mean_ci_lb[1] == d.pearson_mean_ci_lb[1]
         e = exposure_ic_summary(ic; mt = mt)
-        @test e.mean_ci_lower[1] < e.mean_ic[1] < e.mean_ci_upper[1]
+        @test e.mean_ci_lb[1] < e.mean_ic[1] < e.mean_ci_ub[1]
     end
 
     @testset "The window states the holding period exactly, and agrees with the lag" begin
@@ -1653,7 +1653,7 @@ end
         @test PO.mean_test(OverlapMeanTest(), v, 2, nothing).t_stat isa Float32
         s = exposure_ic_summary(hcat(v, v); mt = mt)
         @test eltype(s.p_value) == Float32
-        @test eltype(s.mean_ci_lower) == Float32
+        @test eltype(s.mean_ci_lb) == Float32
     end
 end
 
@@ -1670,7 +1670,7 @@ end
 
     @testset "The silenced dates are NaN in both columns" begin
         ic = forecast_ic(fe)
-        @test fe.dates == [1, 2, 3, 4]
+        @test fe.idx == [1, 2, 3, 4]
         @test all(isnan, ic[2, :])
         @test all(isnan, ic[3, :])
         @test all(isfinite, ic[1, :])
@@ -1719,13 +1719,13 @@ end
 
     @testset "It matches the oracle, one entry per evaluation date" begin
         c = forecast_coverage(fg)
-        @test length(c) == length(fg.dates)
+        @test length(c) == length(fg.idx)
         @test parity_compare(c, IC_REF_GAP_COVERAGE; rtol = 1e-14, name = "coverage gap").ok
     end
 
     @testset "It counts the assets carrying a finite pair over the universe" begin
         c = forecast_coverage(fg)
-        for (j, t) in enumerate(fg.dates)
+        for (j, t) in enumerate(fg.idx)
             n = count(i -> isfinite(fg.alpha[t, i]) && isfinite(fg.y[t, i]),
                       axes(fg.alpha, 2))
             @test c[j] == n / size(fg.alpha, 2)
@@ -1750,7 +1750,7 @@ end
         @test isnan(c[1])
         @test c[2] == 1 / 2
         @test c[3] == 2 / 3
-        for (j, t) in enumerate(fg.dates)
+        for (j, t) in enumerate(fg.idx)
             n = count(i -> u[t, i] > 0, axes(fg.alpha, 2))
             k = count(i -> u[t, i] > 0 && isfinite(fg.alpha[t, i]) && isfinite(fg.y[t, i]),
                       axes(fg.alpha, 2))
@@ -1767,7 +1767,7 @@ end
         cv = forecast_coverage(fb, fx.csfm;
                                weighting = InverseIdiosyncraticVarianceMetric())
         @test all(x -> isnan(x) || 0 <= x <= 1, cv)
-        @test length(cv) == length(fb.dates)
+        @test length(cv) == length(fb.idx)
     end
 
     @testset "A weight history that does not fit the forecast is refused" begin
@@ -1813,7 +1813,7 @@ end
                                          weights = [0.4, 0.6])
         fe = forecast_evaluation(fw, px.rd, px.csfm; horizon = 2, lag = 1)
         @test fe.umsk == px.rd.pnl.emsk[px.rows, :]
-        listed = [count(view(fe.umsk, t, :)) for t in fe.dates]
+        listed = [count(view(fe.umsk, t, :)) for t in fe.idx]
         @test first(listed) < last(listed)
         @test all(==(1), forecast_coverage(fe))
         n = PO.forecast_summary_scored(fe, PO.forecast_ic_weights(fe.alpha, nothing))
@@ -1824,7 +1824,8 @@ end
         @test cv.min_coverage == 1
         @test cv.min_n_scored == first(listed)
         # The window tables inherit the same universe.
-        h = forecast_holding_period(fe, px.rd, px.csfm; n = 2, mt = OverlapMeanTest())
+        h = forecast_holding_period(fe, px.rd, px.csfm; n_periods = 2,
+                                    mt = OverlapMeanTest())
         @test h.mean_coverage[1] == 1
     end
 end
@@ -1839,7 +1840,7 @@ end
     # The matrix form returns the labelled Result with no labels.
     @test s isa ExposureInformationCoefficientSummaryResult
     @test fieldnames(typeof(s)) ==
-          (:mean_ic, :std_ic, :ic_ir, :t_stat, :p_value, :mean_ci_lower, :mean_ci_upper,
+          (:mean_ic, :std_ic, :ic_ir, :t_stat, :p_value, :mean_ci_lb, :mean_ci_ub,
            :hit_rate, :nf, :fam)
     @test isnothing(s.nf) && isnothing(s.fam)
     @test PO.exposure_ic_factor_summary(ic, 1; mt = OverlapMeanTest()) isa
@@ -1874,7 +1875,7 @@ end
 
     @testset "The summary of one series" begin
         kw = (; mean_ic = 0.05, std_ic = 0.1, ic_ir = 0.5, t_stat = 2.5, p_value = 0.02,
-              mean_ci_lower = 0.01, mean_ci_upper = 0.09, hit_rate = 0.6)
+              mean_ci_lb = 0.01, mean_ci_ub = 0.09, hit_rate = 0.6)
         s = InformationCoefficientSummaryResult(; kw...)
         @test result_values(s) == values(kw)
         @test all(isnan,
@@ -1885,7 +1886,7 @@ end
                                                                      hit_rate = -0.1)
         @test_throws DomainError InformationCoefficientSummaryResult(; kw..., std_ic = -0.1)
         @test_throws DomainError InformationCoefficientSummaryResult(; kw...,
-                                                                     mean_ci_lower = 0.1)
+                                                                     mean_ci_lb = 0.1)
         f = ForecastInformationCoefficientSummaryResult(; spearman = s, pearson = s)
         @test f.pearson === s
         @test_throws TypeError ForecastInformationCoefficientSummaryResult(; spearman = s,
@@ -1929,24 +1930,24 @@ end
         @test_throws DomainError PO.rebuild_struct(p,
                                                    (; turnover = fill(-1.0, length(p.ret))))
         q = forecast_quantile_spread(fe; quantiles = (0.1, 0.25))
-        @test size(q.spread, 2) == length(q.ann_mean) == 2
-        @test_throws DimensionMismatch PO.rebuild_struct(q, (; ann_ir = q.ann_ir[1:1]))
-        @test_throws DomainError PO.rebuild_struct(q, (; ann_vol = [-1.0, 0.0]))
+        @test size(q.spread, 2) == length(q.ann_return) == 2
+        @test_throws DimensionMismatch PO.rebuild_struct(q, (; sharpe = q.sharpe[1:1]))
+        @test_throws DomainError PO.rebuild_struct(q, (; ann_volatility = [-1.0, 0.0]))
         @test_throws DomainError PO.rebuild_struct(q, (; hit_rate = [0.5, 1.5]))
     end
 
     @testset "The window table and its DataFrame" begin
-        t = forecast_holding_period(fe, a2; n = 2, mt = OverlapMeanTest())
+        t = forecast_holding_period(fe, a2; n_periods = 2, mt = OverlapMeanTest())
         df = DataFrame(t)
         @test size(df) == (2, 20)
         @test !("idx" in names(df))
-        @test metadata(df, "idx") == t.dates
+        @test metadata(df, "idx") == t.idx
         @test df.spearman_mean_ic == t.spearman_mean_ic
         @test_throws DimensionMismatch PO.rebuild_struct(t, (; mean_coverage = [0.5]))
         @test_throws DomainError PO.rebuild_struct(t, (; pearson_p_value = [0.1, 2.0]))
         @test_throws DomainError PO.rebuild_struct(t,
-                                                   (; spearman_mean_ci_lower = [9.0, 9.0],
-                                                    spearman_mean_ci_upper = [0.0, 0.0]))
+                                                   (; spearman_mean_ci_lb = [9.0, 9.0],
+                                                    spearman_mean_ci_ub = [0.0, 0.0]))
     end
 
     @testset "The calibration and its curve" begin
@@ -1986,8 +1987,8 @@ end
         @test_throws DimensionMismatch PO.rebuild_struct(fs,
                                                          (; spread_sharpe = zeros(2, 3)))
         @test_throws DomainError PO.rebuild_struct(fs,
-                                                   (; pearson_mean_ci_lower = [9.0, 9.0],
-                                                    pearson_mean_ci_upper = [0.0, 0.0]))
+                                                   (; pearson_mean_ci_lb = [9.0, 9.0],
+                                                    pearson_mean_ci_ub = [0.0, 0.0]))
         @test isnothing(forecast_evaluation_summary([fe, fe]).quantiles)
     end
 
@@ -2057,8 +2058,8 @@ end
 
     @testset "Both kinds are dollar neutral at 200 % gross" begin
         for kind in (:rank, :zscore)
-            p = forecast_portfolio(fe; kind = kind)
-            @test size(p.w) == (length(fe.dates), fx.N)
+            p = forecast_portfolio(fe; book = kind)
+            @test size(p.w) == (length(fe.idx), fx.N)
             gross = [sum(abs, view(p.w, k, :)) for k in axes(p.w, 1)]
             net = [sum(view(p.w, k, :)) for k in axes(p.w, 1)]
             @test all(g -> isapprox(g, 2) || iszero(g), gross)
@@ -2068,9 +2069,9 @@ end
     end
 
     @testset "A `:zscore` weight is the centred forecast, rescaled" begin
-        p = forecast_portfolio(fe; kind = :zscore)
+        p = forecast_portfolio(fe; book = :zscore)
         k = 1
-        t = fe.dates[k]
+        t = fe.idx[k]
         v = [isfinite(fe.alpha[t, i]) && isfinite(fe.y[t, i]) for i in 1:(fx.N)]
         a = [v[i] ? fe.alpha[t, i] : 0.0 for i in 1:(fx.N)]
         c = [v[i] ? a[i] - sum(a) / count(v) : 0.0 for i in 1:(fx.N)]
@@ -2082,15 +2083,15 @@ end
         # ordinal rank is unchanged and the rank book is too. The z-score book is not,
         # because it reads the level. That is the whole difference between the two kinds.
         alpha = copy(Matrix(fe.alpha))
-        t = fe.dates[1]
+        t = fe.idx[1]
         v = [isfinite(alpha[t, j]) && isfinite(fe.y[t, j]) for j in 1:(fx.N)]
         i = argmax([v[j] ? alpha[t, j] : -Inf for j in 1:(fx.N)])
         alpha[t, i] += 1e3 * (abs(alpha[t, i]) + 1)
         blown = forecast_evaluation(alpha, fe.y; step = fe.step, min_count = fe.min_count)
-        @test view(forecast_portfolio(blown; kind = :rank).w, 1, :) ≈
-              view(forecast_portfolio(fe; kind = :rank).w, 1, :)
-        @test !isapprox(view(forecast_portfolio(blown; kind = :zscore).w, 1, :),
-                        view(forecast_portfolio(fe; kind = :zscore).w, 1, :))
+        @test view(forecast_portfolio(blown; book = :rank).w, 1, :) ≈
+              view(forecast_portfolio(fe; book = :rank).w, 1, :)
+        @test !isapprox(view(forecast_portfolio(blown; book = :zscore).w, 1, :),
+                        view(forecast_portfolio(fe; book = :zscore).w, 1, :))
     end
 
     @testset "Equal forecasts take equal `:rank` weights under the default tie rule" begin
@@ -2112,8 +2113,8 @@ end
     end
 
     @testset "The portfolio return is the contraction of the weights with the target" begin
-        p = forecast_portfolio(fe; kind = :rank)
-        ref = map(enumerate(fe.dates)) do (k, t)
+        p = forecast_portfolio(fe; book = :rank)
+        ref = map(enumerate(fe.idx)) do (k, t)
             yr = [isfinite(fe.alpha[t, i]) && isfinite(fe.y[t, i]) ? fe.y[t, i] : 0.0
                   for i in 1:(fx.N)]
             return only(calc_net_returns(view(p.w, k, :), reshape(yr, 1, :)))
@@ -2124,7 +2125,7 @@ end
     end
 
     @testset "`min_count` gates the return and the turnover together" begin
-        p = forecast_portfolio(fe; kind = :rank)
+        p = forecast_portfolio(fe; book = :rank)
         @test isnan(p.turnover[1])
         @test all(k -> isfinite(p.turnover[k]) == isfinite(p.ret[k]), 2:length(p.ret))
         @test p.turnover[2:end] ≈ PO.calc_turnover(p.w)[2:end]
@@ -2141,14 +2142,13 @@ end
         hi = forecast_evaluation(fe.alpha, fe.y; min_count = fx.N + 1)
         @test_throws ArgumentError forecast_portfolio(hi)
         @test all(isnan, forecast_quantile_spread(hi).spread)
-        @test all(isnan, forecast_quantile_spread(hi).ann_mean)
+        @test all(isnan, forecast_quantile_spread(hi).ann_return)
     end
 
-    @testset "`kind` takes two values and refuses every other" begin
-        @test_throws PO.ConflictingArgumentError forecast_portfolio(fe; kind = :equal)
+    @testset "`book` takes two values and refuses every other" begin
+        @test_throws PO.ConflictingArgumentError forecast_portfolio(fe; book = :equal)
         @test_throws PO.ConflictingArgumentError PO.forecast_portfolio_weights(fe.alpha,
-                                                                               fe.y,
-                                                                               fe.dates,
+                                                                               fe.y, fe.idx,
                                                                                :inverse_vol,
                                                                                :average)
     end
@@ -2165,8 +2165,8 @@ end
     mean_finite(x) = sum(filter(isfinite, x)) / count(isfinite, x)
 
     @testset "The rank portfolio of a perfect forecast is positive" begin
-        pp = forecast_portfolio(perfect; kind = :rank)
-        pi_ = forecast_portfolio(inverted; kind = :rank)
+        pp = forecast_portfolio(perfect; book = :rank)
+        pi_ = forecast_portfolio(inverted; book = :rank)
         @test mean_finite(pp.ret) > 0
         @test mean_finite(pp.ret) ≈ -mean_finite(pi_.ret)
         @test pp.summary.ann_return > 0
@@ -2174,18 +2174,18 @@ end
     end
 
     @testset "The z-score portfolio of a perfect forecast is positive" begin
-        pz = forecast_portfolio(perfect; kind = :zscore)
+        pz = forecast_portfolio(perfect; book = :zscore)
         @test mean_finite(pz.ret) > 0
         @test pz.hit_rate == 1
     end
 
     @testset "The quantile spread of a perfect forecast is positive at every quantile" begin
         q = forecast_quantile_spread(perfect; quantiles = (0.1, 0.25, 0.5))
-        @test all(>(0), q.ann_mean)
+        @test all(>(0), q.ann_return)
         @test all(q.hit_rate .== 1)
         qi = forecast_quantile_spread(inverted; quantiles = (0.1, 0.25, 0.5))
-        @test all(<(0), qi.ann_mean)
-        @test q.ann_mean ≈ -qi.ann_mean
+        @test all(<(0), qi.ann_return)
+        @test q.ann_return ≈ -qi.ann_return
     end
 end
 
@@ -2213,11 +2213,11 @@ end
     @testset "The quantile summary scales the same way" begin
         q1 = forecast_quantile_spread(fe1; quantiles = (0.1, 0.3))
         q4 = forecast_quantile_spread(fe4; quantiles = (0.1, 0.3))
-        @test size(q1.spread) == (length(fe1.dates), 2)
+        @test size(q1.spread) == (length(fe1.idx), 2)
         @test isequal(q4.spread, q1.spread)
-        @test q4.ann_mean ≈ 4 * q1.ann_mean
-        @test q4.ann_vol ≈ 2 * q1.ann_vol
-        @test q4.ann_ir ≈ 2 * q1.ann_ir
+        @test q4.ann_return ≈ 4 * q1.ann_return
+        @test q4.ann_volatility ≈ 2 * q1.ann_volatility
+        @test q4.sharpe ≈ 2 * q1.sharpe
         @test q4.hit_rate == q1.hit_rate
     end
 end
@@ -2271,13 +2271,13 @@ end
         z = (w .- mean(w)) ./ std(w; corrected = false)
         factor = 1 - mean(z .^ 3) * sr + (mean(z .^ 4) - 1) / 4 * sr^2
         @test ps.sharpe_stderr ≈ sqrt(factor / (T / omega - 1) * 252 / h)
-        @test PO.forecast_overlap_factor(fe.dates, h) == omega
+        @test PO.forecast_overlap_factor(fe.idx, h) == omega
         @test PO.forecast_path_span(fe) == min(h, s)
         # The spread of two assets is the same series.
         q = forecast_quantile_spread(fe; quantiles = (0.5,))
-        @test q.ann_mean[1] ≈ ps.ann_return
-        @test q.ann_vol[1] ≈ ps.ann_volatility
-        @test q.ann_ir[1] ≈ ps.sharpe
+        @test q.ann_return[1] ≈ ps.ann_return
+        @test q.ann_volatility[1] ≈ ps.ann_volatility
+        @test q.sharpe[1] ≈ ps.sharpe
         fs = forecast_evaluation_summary(fe; quantiles = (0.5,), mt = OverlapMeanTest())
         @test fs.rank_ann_volatility == ps.ann_volatility && fs.rank_sharpe == ps.sharpe
         @test fs.spread_sharpe[1] ≈ ps.sharpe
@@ -2307,14 +2307,14 @@ end
         ps = forecast_portfolio(fe).summary
         ref = forecast_portfolio(daily_book_evaluation(r; horizon = 2, step = 2)).summary
         @test ps.n_periods == ref.n_periods == count(isfinite, forecast_portfolio(fe).ret)
-        @test length(fe.dates) > ps.n_periods + 600
+        @test length(fe.idx) > ps.n_periods + 600
         @test ps.sharpe ≈ ref.sharpe
         @test ps.sharpe_stderr ≈ ref.sharpe_stderr
         # Gaps at random leave part of the overlap.
         gone = findall(<(0.4), rand(StableRNG(31862), length(r)))
         fe = daily_book_evaluation(r; horizon = 5, step = 1, missing_rows = gone)
         fp = forecast_portfolio(fe)
-        d = fe.dates[isfinite.(fp.ret)]
+        d = fe.idx[isfinite.(fp.ret)]
         w = fp.ret[isfinite.(fp.ret)]
         T = length(d)
         omega = sum(max(0, 5 - abs(a - b)) for a in d, b in d) / (T * 5)
@@ -2329,7 +2329,8 @@ end
         x = 0.0006 .+ 0.01 .* randn(StableRNG(31860), 50_000)
         daily = mean(x) / std(x) * sqrt(252)
         fe = daily_book_evaluation(x; horizon = 5)
-        h = forecast_holding_period(fe, hcat(zero(x), x); n = 4, mt = OverlapMeanTest())
+        h = forecast_holding_period(fe, hcat(zero(x), x); n_periods = 4,
+                                    mt = OverlapMeanTest())
         @test h.horizon == [5, 10, 15, 20]
         @test all(v -> isapprox(v, daily; rtol = 0.06), h.rank_sharpe)
         # Without the length of the window, the last ratio is `sqrt(20)` times the daily one.
@@ -2344,7 +2345,7 @@ end
         end
         q = forecast_quantile_spread(daily_book_evaluation(r; horizon = 1);
                                      quantiles = (0.5,))
-        @test q.ann_vol[1] == PO.sample_mean_std(q.spread[:, 1])[2] * sqrt(252.0)
+        @test q.ann_volatility[1] == PO.sample_mean_std(q.spread[:, 1])[2] * sqrt(252.0)
     end
 
     @testset "A constant book has no volatility and no ratio at each horizon" begin
@@ -2402,7 +2403,7 @@ end
     @testset "The spread is the top mean less the bottom mean" begin
         q = forecast_quantile_spread(fe; quantiles = (0.2,))
         k = 1
-        t = fe.dates[k]
+        t = fe.idx[k]
         v = [isfinite(fe.alpha[t, i]) && isfinite(fe.y[t, i]) for i in 1:(fx.N)]
         av = [fe.alpha[t, i] for i in 1:(fx.N) if v[i]]
         yv = [fe.y[t, i] for i in 1:(fx.N) if v[i]]
@@ -2416,7 +2417,7 @@ end
     @testset "A half-quantile splits the cross-section in two" begin
         q = forecast_quantile_spread(fe; quantiles = (0.5,))
         k = 1
-        t = fe.dates[k]
+        t = fe.idx[k]
         v = [isfinite(fe.alpha[t, i]) && isfinite(fe.y[t, i]) for i in 1:(fx.N)]
         av = [fe.alpha[t, i] for i in 1:(fx.N) if v[i]]
         yv = [fe.y[t, i] for i in 1:(fx.N) if v[i]]
@@ -2428,8 +2429,8 @@ end
 
     @testset "One column per quantile, in the order they were asked for" begin
         q = forecast_quantile_spread(fe; quantiles = (0.1, 0.3, 0.5))
-        @test size(q.spread) == (length(fe.dates), 3)
-        @test length(q.ann_mean) == length(q.ann_vol) == length(q.ann_ir) == 3
+        @test size(q.spread) == (length(fe.idx), 3)
+        @test length(q.ann_return) == length(q.ann_volatility) == length(q.sharpe) == 3
         for (j, p) in enumerate((0.1, 0.3, 0.5))
             @test q.spread[:, j] ≈
                   forecast_quantile_spread(fe; quantiles = (p,)).spread[:, 1]
@@ -2459,10 +2460,10 @@ end
          -0.03 -0.01 0.02 0.04
          -0.01 0.00 0.02 0.01]
     fe = forecast_evaluation(alpha, y; min_count = 3, ppy = 1)
-    p = forecast_portfolio(fe; kind = :rank)
+    p = forecast_portfolio(fe; book = :rank)
 
     @testset "The gapped date drops out of the series and out of the summary" begin
-        @test fe.dates == 1:5
+        @test fe.idx == 1:5
         @test isnan(p.ret[2])
         @test count(isfinite, p.ret) == 4
         @test p.summary.n_periods == 4
@@ -2548,11 +2549,11 @@ end
     c = forecast_factor_correlation(fe, FC_B)
     # The statistic is contemporaneous, so the verb reads every observation of the
     # forecast, not the evaluation grid: the last row has no forward target and is off
-    # `fe.dates`, and it is scored here all the same. Issue #1071.
+    # `fe.idx`, and it is scored here all the same. Issue #1071.
     T = size(FC_ALPHA, 1)
 
     @testset "A pure multiple of an exposure correlates one with it and zero with an orthogonal one" begin
-        @test length(fe.dates) < T
+        @test length(fe.idx) < T
         @test size(c) == (T, 2)
         @test c[:, 1] ≈ ones(T)
         @test c[:, 2] ≈ zeros(T) atol = 1e-12
@@ -2570,8 +2571,10 @@ end
         for k in 1:2, t in 1:T
             a = view(fe.alpha, t, :)
             b = view(FC_B, :, k, t)
-            @test c[t, k] == PO.cs_weighted_correlation(a, b, u; min_count = fe.min_count)
-            @test cr[t, k] == PO.cs_spearman_correlation(a, b; min_count = fe.min_count)
+            @test c[t, k] ==
+                  PO.cross_sectional_weighted_correlation(a, b, u; min_count = fe.min_count)
+            @test cr[t, k] ==
+                  PO.cross_sectional_spearman_correlation(a, b; min_count = fe.min_count)
         end
     end
 
@@ -2618,16 +2621,15 @@ end
     end
 
     @testset "The evaluation grid is opt-in, and any row set is read the same way" begin
-        # `dates = fe.dates` is the row subset of the whole-axis answer, entry for entry,
+        # `idx = fe.idx` is the row subset of the whole-axis answer, entry for entry,
         # so a caller who wants the correlations beside the coefficients of the same dates
         # has them; and a row set of their own is read on the same terms.
-        @test isequal(forecast_factor_correlation(fe, FC_B; dates = fe.dates),
-                      c[fe.dates, :])
-        @test isequal(forecast_factor_correlation(fe, FC_B; dates = 1:T), c)
-        @test isequal(forecast_factor_correlation(fe, FC_B; dates = [T, 1]), c[[T, 1], :])
-        @test isequal(forecast_factor_correlation(fe, FC_B, FC_W; dates = fe.dates,
+        @test isequal(forecast_factor_correlation(fe, FC_B; idx = fe.idx), c[fe.idx, :])
+        @test isequal(forecast_factor_correlation(fe, FC_B; idx = 1:T), c)
+        @test isequal(forecast_factor_correlation(fe, FC_B; idx = [T, 1]), c[[T, 1], :])
+        @test isequal(forecast_factor_correlation(fe, FC_B, FC_W; idx = fe.idx,
                                                   rank = true),
-                      forecast_factor_correlation(fe, FC_B; rank = true)[fe.dates, :])
+                      forecast_factor_correlation(fe, FC_B; rank = true)[fe.idx, :])
     end
 
     @testset "The rank form ranks a tie by `fe.ties`, and `:average` reads no asset order" begin
@@ -2646,16 +2648,17 @@ end
         @test ca[1, 1] ≈ -2 / sqrt(20)
         @test co[1, 1] ≈ 0.0 atol = 1e-12
         for k in 1:2, t in 1:T
-            @test co[t, k] ==
-                  PO.cs_spearman_correlation(view(fe.alpha, t, :), view(FC_BG, :, k, t);
-                                             min_count = fe.min_count, ties = :ordinal)
+            @test co[t, k] == PO.cross_sectional_spearman_correlation(view(fe.alpha, t, :),
+                                                                      view(FC_BG, :, k, t);
+                                                                      min_count = fe.min_count,
+                                                                      ties = :ordinal)
         end
     end
 
     @testset "An empty row set and a row off the axis are refused" begin
-        @test_throws PO.IsEmptyError forecast_factor_correlation(fe, FC_B; dates = Int[])
-        @test_throws DomainError forecast_factor_correlation(fe, FC_B; dates = [1, T + 1])
-        @test_throws DomainError forecast_factor_correlation(fe, FC_B; dates = 0:T)
+        @test_throws PO.IsEmptyError forecast_factor_correlation(fe, FC_B; idx = Int[])
+        @test_throws DomainError forecast_factor_correlation(fe, FC_B; idx = [1, T + 1])
+        @test_throws DomainError forecast_factor_correlation(fe, FC_B; idx = 0:T)
     end
 end
 
@@ -2669,7 +2672,8 @@ end
 
     @testset "The exposure history is the block's own, unlagged" begin
         @test isequal(forecast_factor_correlation(fb, csfm).X,
-                      forecast_factor_correlation(fb, PO.cs_diagnostic_exposures(csfm)))
+                      forecast_factor_correlation(fb,
+                                                  PO.cross_sectional_diagnostic_exposures(csfm)))
         @test size(forecast_factor_correlation(fb, csfm).X) ==
               (size(fb.alpha, 1), length(csfm.nf))
     end
@@ -2689,11 +2693,12 @@ end
     end
 
     @testset "The row set passes through to the bare method" begin
-        @test isequal(forecast_factor_correlation(fb, csfm; dates = fb.dates).X,
-                      forecast_factor_correlation(fb, PO.cs_diagnostic_exposures(csfm);
-                                                  dates = fb.dates))
-        @test isequal(forecast_factor_correlation(fb, csfm; dates = fb.dates).X,
-                      forecast_factor_correlation(fb, csfm).X[fb.dates, :])
+        @test isequal(forecast_factor_correlation(fb, csfm; idx = fb.idx).X,
+                      forecast_factor_correlation(fb,
+                                                  PO.cross_sectional_diagnostic_exposures(csfm);
+                                                  idx = fb.idx))
+        @test isequal(forecast_factor_correlation(fb, csfm; idx = fb.idx).X,
+                      forecast_factor_correlation(fb, csfm).X[fb.idx, :])
     end
 
     @testset "A weighting moves the weighted form and leaves the rank one" begin
@@ -2809,7 +2814,7 @@ end
 
     @testset "No third summary ships, and the kernel answers one entry per factor" begin
         @test fieldnames(typeof(s))[1:8] ==
-              (:mean_ic, :std_ic, :ic_ir, :t_stat, :p_value, :mean_ci_lower, :mean_ci_upper,
+              (:mean_ic, :std_ic, :ic_ir, :t_stat, :p_value, :mean_ci_lb, :mean_ci_ub,
                :hit_rate)
         @test all(v -> length(v) == 2, result_values(s)[1:8])
         @test all(isfinite, s.mean_ic)
@@ -2890,7 +2895,7 @@ const FC_REF_SUMMARY = (; mean = 0.9835597986375235, std = 0.004192196953212379,
     PO = PortfolioOptimisers
     # Issue #1071. The oracle correlates the forecast against every
     # exposure over the whole forecast history and summarises it over that count; it has no
-    # evaluation grid for a statistic that looks nowhere forward. The port read `fe.dates`
+    # evaluation grid for a statistic that looks nowhere forward. The port read `fe.idx`
     # only, so under `step = horizon` it saw `1 / horizon` of the observations and its
     # t-statistic was smaller by the root of that ratio. The planted fixture carries a
     # signal, `FixedWeightedReturnForecast` writes a forecast on every row, and
@@ -2900,16 +2905,16 @@ const FC_REF_SUMMARY = (; mean = 0.9835597986375235, std = 0.004192196953212379,
                                      weights = [0.4, 0.6])
     fe = forecast_evaluation(fw, px.rd, px.csfm; horizon = 5, lag = 1)
     c = forecast_factor_correlation(fe, px.csfm).X
-    cg = forecast_factor_correlation(fe, px.csfm; dates = fe.dates).X
+    cg = forecast_factor_correlation(fe, px.csfm; idx = fe.idx).X
     s = exposure_ic_summary(c; mt = OverlapMeanTest())
     sg = exposure_ic_summary(cg; mt = OverlapMeanTest())
 
     @testset "The whole axis carries every finite pairing, and the grid a fraction of it" begin
         @test fe.step == 5
         @test size(c, 1) == size(fe.alpha, 1)
-        @test size(cg, 1) == length(fe.dates)
+        @test size(cg, 1) == length(fe.idx)
         @test count(isfinite, view(c, :, 1)) == FC_REF_COUNT
-        @test count(isfinite, view(cg, :, 1)) == length(fe.dates)
+        @test count(isfinite, view(cg, :, 1)) == length(fe.idx)
         @test count(isfinite, view(c, :, 1)) > 4 * count(isfinite, view(cg, :, 1))
     end
 
@@ -2944,7 +2949,7 @@ const FC_REF_SUMMARY = (; mean = 0.9835597986375235, std = 0.004192196953212379,
         # `forecast_history` writes such a member's forecast on its refit grid only, which
         # is anchored at the block's first row and strides by `step` through its last, so
         # the whole axis answers `NaN` on every row the member was never asked for and a
-        # correlation on every row it was. `fe.dates` is the scorable subset of that grid:
+        # correlation on every row it was. `fe.idx` is the scorable subset of that grid:
         # it stops where the forward target does, and the last written row lies past it,
         # so the whole axis scores one row the grid never sees.
         tgt = TargetReturnForecast(; scores = px.scores, horizon = 2, lag = 1,
@@ -2954,15 +2959,15 @@ const FC_REF_SUMMARY = (; mean = 0.9835597986375235, std = 0.004192196953212379,
         T = size(ft.alpha, 1)
         written = [any(isfinite, view(ft.alpha, t, :)) for t in 1:T]
         @test findall(written) == collect(1:ft.step:T)
-        @test ft.dates ⊆ findall(written)
-        @test last(findall(written)) > last(ft.dates)
+        @test ft.idx ⊆ findall(written)
+        @test last(findall(written)) > last(ft.idx)
         @test all(isnan, view(ct, .!written, :))
         @test findall(isfinite, view(ct, :, 1)) == findall(written)
         # The grid reads the style column finite on every date, and the whole axis reads
         # the same entries there.
-        cg = forecast_factor_correlation(ft, px.csfm; dates = ft.dates).X
+        cg = forecast_factor_correlation(ft, px.csfm; idx = ft.idx).X
         @test all(isfinite, view(cg, :, 1))
-        @test isequal(cg, ct[ft.dates, :])
+        @test isequal(cg, ct[ft.idx, :])
     end
 end
 
@@ -2991,7 +2996,7 @@ end
         # A mask that empties a row leaves the target alone and the row unscorable.
         me = copy(m)
         me[1, :] .= false
-        @test first(forecast_evaluation(FC_ALPHA, y; umsk = me).dates) == 2
+        @test first(forecast_evaluation(FC_ALPHA, y; umsk = me).idx) == 2
         @test isequal(forecast_evaluation(FC_ALPHA, y; umsk = me).y, y)
         # The caller's history is not written to.
         @test !any(isnan, FC_ALPHA)
@@ -3024,7 +3029,7 @@ end
         hist = PO.forecast_history(fw, rd, csfm; step = 5)
         fb = forecast_evaluation(hist, fe.y; umsk = emsk, horizon = 5, lag = 1)
         @test isequal(fb.alpha, fe.alpha)
-        @test fb.dates == fe.dates
+        @test fb.idx == fe.idx
         fr = forecast_evaluation(return_forecast(fw, rd, csfm), rd, csfm; horizon = 5,
                                  lag = 1)
         @test isequal(fr.alpha, fe.alpha)
@@ -3107,12 +3112,12 @@ end
     # tie by the asset order here, so `ties = :ordinal` reproduces its numbers.
     fe = forecast_evaluation(alpha, PO.forward_mean_returns(alpha, 1, 1); step = 1,
                              ties = :ordinal)
-    h = forecast_holding_period(fe, alpha; n = 3, mt = OverlapMeanTest())
-    d = forecast_decay(fe, alpha; n = 3, mt = OverlapMeanTest())
+    h = forecast_holding_period(fe, alpha; n_periods = 3, mt = OverlapMeanTest())
+    d = forecast_decay(fe, alpha; n_periods = 3, mt = OverlapMeanTest())
 
     @testset "Under the default tie rule, the rows whose targets tie move and the first does not" begin
         fa = forecast_evaluation(alpha, PO.forward_mean_returns(alpha, 1, 1); step = 1)
-        ha = forecast_holding_period(fa, alpha; n = 3, mt = OverlapMeanTest())
+        ha = forecast_holding_period(fa, alpha; n_periods = 3, mt = OverlapMeanTest())
         @test parity_compare([ha.spearman_mean_ic[1]; ha.pearson_mean_ic],
                              [h.spearman_mean_ic[1]; h.pearson_mean_ic]; rtol = 1e-14,
                              name = "untied rows").ok
@@ -3122,18 +3127,17 @@ end
     @testset "Both tables carry twenty-one columns and three rows" begin
         @test h isa ForecastWindowResult && d isa ForecastWindowResult
         @test fieldnames(typeof(h)) ==
-              (:period, :horizon, :lag, :dates, :spearman_mean_ic, :spearman_ic_ir,
-               :spearman_t_stat, :spearman_p_value, :spearman_mean_ci_lower,
-               :spearman_mean_ci_upper, :pearson_mean_ic, :pearson_ic_ir, :pearson_t_stat,
-               :pearson_p_value, :pearson_mean_ci_lower, :pearson_mean_ci_upper,
-               :rank_ann_return, :rank_sharpe, :zscore_ann_return, :zscore_sharpe,
-               :mean_coverage)
+              (:period, :horizon, :lag, :idx, :spearman_mean_ic, :spearman_ic_ir,
+               :spearman_t_stat, :spearman_p_value, :spearman_mean_ci_lb,
+               :spearman_mean_ci_ub, :pearson_mean_ic, :pearson_ic_ir, :pearson_t_stat,
+               :pearson_p_value, :pearson_mean_ci_lb, :pearson_mean_ci_ub, :rank_ann_return,
+               :rank_sharpe, :zscore_ann_return, :zscore_sharpe, :mean_coverage)
         @test h.period == d.period == [1, 2, 3]
         @test h.horizon == [1, 2, 3]
         @test h.lag == [1, 1, 1]
         @test d.horizon == [1, 1, 1]
         @test d.lag == [1, 2, 3]
-        @test h.dates == d.dates == [1, 2, 3, 4, 5]
+        @test h.idx == d.idx == [1, 2, 3, 4, 5]
     end
 
     @testset "The holding-period table is what the oracle answered" begin
@@ -3163,7 +3167,7 @@ end
             fp = PO.ForecastEvaluationResult(alpha,
                                              PO.forward_mean_returns(alpha, h.horizon[p],
                                                                      h.lag[p]), fe.umsk,
-                                             h.dates, fe.target, h.horizon[p], h.lag[p],
+                                             h.idx, fe.target, h.horizon[p], h.lag[p],
                                              fe.step, fe.min_count, fe.ties, fe.ppy)
             s = forecast_ic_summary(forecast_ic(fp); lags = p - 1, mt = OverlapMeanTest())
             @test isequal(h.spearman_t_stat[p], s.spearman.t_stat)
@@ -3172,7 +3176,7 @@ end
         # The band count divides the overlap rows by `n - 2L - 1`, five dates less `2L + 1`,
         # where the released rule divided by `n - 1`: row 2 is the released value times
         # `sqrt(2 / 4)`. Five dates at two lags leave it no degree of freedom at row 3.
-        hb = forecast_holding_period(fe, alpha; n = 3,
+        hb = forecast_holding_period(fe, alpha; n_periods = 3,
                                      mt = OverlapMeanTest(; law = BandCountLaw()))
         @test parity_compare([hb.spearman_t_stat[2], hb.pearson_t_stat[2]],
                              [0.8624393618641034, 0.7453765425294355] .* sqrt(2 / 4);
@@ -3221,20 +3225,20 @@ end
     alpha = WINDOW_ALPHA
     y = PO.forward_mean_returns(alpha, 1, 1)
     fe = forecast_evaluation(alpha, y; step = 1)
-    h = forecast_holding_period(fe, alpha; n = 3, mt = OverlapMeanTest())
-    d = forecast_decay(fe, alpha; n = 3, mt = OverlapMeanTest())
-    fb = PO.ForecastEvaluationResult(alpha, y, fe.umsk, h.dates, fe.target, fe.horizon,
+    h = forecast_holding_period(fe, alpha; n_periods = 3, mt = OverlapMeanTest())
+    d = forecast_decay(fe, alpha; n_periods = 3, mt = OverlapMeanTest())
+    fb = PO.ForecastEvaluationResult(alpha, y, fe.umsk, h.idx, fe.target, fe.horizon,
                                      fe.lag, fe.step, fe.min_count, fe.ties, fe.ppy)
     ic = forecast_ic_summary(forecast_ic(fb); mt = OverlapMeanTest())
-    rk = forecast_portfolio(fb; kind = :rank)
-    zs = forecast_portfolio(fb; kind = :zscore)
+    rk = forecast_portfolio(fb; book = :rank)
+    zs = forecast_portfolio(fb; book = :zscore)
 
     @testset "The two tables agree at the first period" begin
         for k in (:spearman_mean_ic, :spearman_ic_ir, :spearman_t_stat, :spearman_p_value,
-                  :spearman_mean_ci_lower, :spearman_mean_ci_upper, :pearson_mean_ic,
-                  :pearson_ic_ir, :pearson_t_stat, :pearson_p_value, :pearson_mean_ci_lower,
-                  :pearson_mean_ci_upper, :rank_ann_return, :rank_sharpe, :zscore_ann_return,
-                  :zscore_sharpe, :mean_coverage)
+                  :spearman_mean_ci_lb, :spearman_mean_ci_ub, :pearson_mean_ic, :pearson_ic_ir,
+                  :pearson_t_stat, :pearson_p_value, :pearson_mean_ci_lb, :pearson_mean_ci_ub,
+                  :rank_ann_return, :rank_sharpe, :zscore_ann_return, :zscore_sharpe,
+                  :mean_coverage)
             @test getfield(h, k)[1] == getfield(d, k)[1]
         end
     end
@@ -3258,10 +3262,10 @@ end
 
     @testset "A shallower table is read on more dates, so its rows differ" begin
         fe = forecast_evaluation(alpha, PO.forward_mean_returns(alpha, 1, 1); step = 1)
-        t1 = forecast_holding_period(fe, alpha; n = 1, mt = OverlapMeanTest())
-        t3 = forecast_holding_period(fe, alpha; n = 3, mt = OverlapMeanTest())
-        @test t1.dates == collect(1:7)
-        @test t3.dates == collect(1:5)
+        t1 = forecast_holding_period(fe, alpha; n_periods = 1, mt = OverlapMeanTest())
+        t3 = forecast_holding_period(fe, alpha; n_periods = 3, mt = OverlapMeanTest())
+        @test t1.idx == collect(1:7)
+        @test t3.idx == collect(1:5)
         @test t1.spearman_mean_ic[1] != t3.spearman_mean_ic[1]
     end
 
@@ -3269,10 +3273,10 @@ end
         y = PO.forward_mean_returns(alpha, 1, 1)
         y[6:8, :] .= NaN
         fe = forecast_evaluation(alpha, y; step = 1)
-        @test fe.dates == collect(1:5)
-        t1 = forecast_holding_period(fe, alpha; n = 1, mt = OverlapMeanTest())
-        t3 = forecast_holding_period(fe, alpha; n = 3, mt = OverlapMeanTest())
-        @test t1.dates == t3.dates == collect(1:5)
+        @test fe.idx == collect(1:5)
+        t1 = forecast_holding_period(fe, alpha; n_periods = 1, mt = OverlapMeanTest())
+        t3 = forecast_holding_period(fe, alpha; n_periods = 3, mt = OverlapMeanTest())
+        @test t1.idx == t3.idx == collect(1:5)
         @test t1.spearman_mean_ic[1] == t3.spearman_mean_ic[1]
         @test t1.rank_sharpe[1] == t3.rank_sharpe[1]
     end
@@ -3286,15 +3290,15 @@ end
     fe = forecast_evaluation(y, y; step = 1)
 
     @testset "The first period of both tables is a perfect coefficient" begin
-        d = forecast_decay(fe, X; n = 3, mt = OverlapMeanTest())
-        h = forecast_holding_period(fe, X; n = 3, mt = OverlapMeanTest())
+        d = forecast_decay(fe, X; n_periods = 3, mt = OverlapMeanTest())
+        h = forecast_holding_period(fe, X; n_periods = 3, mt = OverlapMeanTest())
         @test isapprox(d.spearman_mean_ic[1], 1)
         @test isapprox(d.pearson_mean_ic[1], 1)
         @test isapprox(h.spearman_mean_ic[1], 1)
     end
 
     @testset "The later periods score a target the forecast is not aimed at" begin
-        d = forecast_decay(fe, X; n = 3, mt = OverlapMeanTest())
+        d = forecast_decay(fe, X; n_periods = 3, mt = OverlapMeanTest())
         @test all(abs(v) < 1 for v in d.spearman_mean_ic[2:3])
         @test all(isfinite, d.rank_ann_return)
     end
@@ -3309,17 +3313,18 @@ end
     X = PO.forecast_target_history(fe.target, rd, csfm)
 
     @testset "The two methods answer the same table" begin
-        a = forecast_holding_period(fe, rd, csfm; n = 3, mt = OverlapMeanTest())
-        b = forecast_holding_period(fe, X, PO.cs_diagnostic_weights(nothing, csfm); n = 3,
-                                    mt = OverlapMeanTest())
-        @test a.dates == b.dates
+        a = forecast_holding_period(fe, rd, csfm; n_periods = 3, mt = OverlapMeanTest())
+        b = forecast_holding_period(fe, X,
+                                    PO.cross_sectional_diagnostic_weights(nothing, csfm);
+                                    n_periods = 3, mt = OverlapMeanTest())
+        @test a.idx == b.idx
         @test isapprox(a.spearman_mean_ic, b.spearman_mean_ic)
         @test isapprox(a.pearson_mean_ic, b.pearson_mean_ic)
     end
 
     @testset "A planted fixture finds signal at the first period of both tables" begin
-        h = forecast_holding_period(fe, rd, csfm; n = 3, mt = OverlapMeanTest())
-        d = forecast_decay(fe, rd, csfm; n = 3, mt = OverlapMeanTest())
+        h = forecast_holding_period(fe, rd, csfm; n_periods = 3, mt = OverlapMeanTest())
+        d = forecast_decay(fe, rd, csfm; n_periods = 3, mt = OverlapMeanTest())
         @test h.spearman_mean_ic[1] > 0.5
         @test d.spearman_mean_ic[1] == h.spearman_mean_ic[1]
         @test all(0 .<= filter(isfinite, h.mean_coverage) .<= 1)
@@ -3341,9 +3346,10 @@ end
     fe = forecast_evaluation(alpha, PO.forward_mean_returns(alpha, 1, 1); step = 1)
 
     @testset "A target history of the wrong shape is refused" begin
-        @test_throws DimensionMismatch forecast_holding_period(fe, alpha[:, 1:3]; n = 2,
+        @test_throws DimensionMismatch forecast_holding_period(fe, alpha[:, 1:3];
+                                                               n_periods = 2,
                                                                mt = OverlapMeanTest())
-        @test_throws DimensionMismatch forecast_decay(fe, alpha[1:4, :]; n = 2,
+        @test_throws DimensionMismatch forecast_decay(fe, alpha[1:4, :]; n_periods = 2,
                                                       mt = OverlapMeanTest())
     end
 
@@ -3354,8 +3360,8 @@ end
     end
 
     @testset "A grid deeper than the sample prints a table of NaN" begin
-        t = forecast_holding_period(fe, alpha; n = 8, mt = OverlapMeanTest())
-        @test isempty(t.dates)
+        t = forecast_holding_period(fe, alpha; n_periods = 8, mt = OverlapMeanTest())
+        @test isempty(t.idx)
         @test t.period == collect(1:8)
         @test all(isnan, t.spearman_mean_ic)
         @test all(isnan, t.rank_sharpe)
@@ -3366,9 +3372,10 @@ end
         gapped = copy(alpha)
         gapped[3, 3:4] .= NaN
         fg = forecast_evaluation(gapped, PO.forward_mean_returns(gapped, 1, 1); step = 1)
-        @test 3 ∉ forecast_holding_period(fg, gapped; n = 2, mt = OverlapMeanTest()).dates
-        @test 3 ∈ forecast_holding_period(fg, gapped; n = 2, min_count = 2,
-                                  mt = OverlapMeanTest()).dates
+        @test 3 ∉
+              forecast_holding_period(fg, gapped; n_periods = 2, mt = OverlapMeanTest()).idx
+        @test 3 ∈ forecast_holding_period(fg, gapped; n_periods = 2, min_count = 2,
+                                  mt = OverlapMeanTest()).idx
     end
 end
 
@@ -3376,10 +3383,10 @@ end
     PO = PortfolioOptimisers
     alpha = WINDOW_ALPHA
     y = PO.forward_mean_returns(alpha, 1, 1)
-    t1 = forecast_holding_period(forecast_evaluation(alpha, y; step = 1), alpha; n = 3,
-                                 mt = OverlapMeanTest())
+    t1 = forecast_holding_period(forecast_evaluation(alpha, y; step = 1), alpha;
+                                 n_periods = 3, mt = OverlapMeanTest())
     t4 = forecast_holding_period(forecast_evaluation(alpha, y; step = 1, ppy = 4), alpha;
-                                 n = 3, mt = OverlapMeanTest())
+                                 n_periods = 3, mt = OverlapMeanTest())
 
     @testset "The return scales by `ppy` and the ratio by its square root" begin
         @test isapprox(t4.rank_ann_return, 4 * t1.rank_ann_return)
@@ -3444,7 +3451,7 @@ const CAL_REF_BIN_COUNT = [2, 3, 2, 1, 2, 2]
 
     @testset "The curve reads every pair, and only the pairs" begin
         n = sum(t -> count(i -> isfinite(fe.alpha[t, i]) && isfinite(fe.y[t, i]),
-                           axes(fe.alpha, 2)), fe.dates)
+                           axes(fe.alpha, 2)), fe.idx)
         @test sum(c.curve.count) == n
         @test issorted(c.curve.mean_alpha)
     end
@@ -3613,15 +3620,15 @@ end
         @test c.n_bins == 10
         @test sum(c.curve.count) ==
               sum(t -> count(i -> isfinite(fe.alpha[t, i]) && isfinite(fe.y[t, i]),
-                             axes(fe.alpha, 2)), fe.dates)
+                             axes(fe.alpha, 2)), fe.idx)
         @test issorted(c.curve.mean_alpha)
         @test abs(c.mean_alpha) < abs(c.std_alpha)
     end
 
     @testset "The block method resolves the weights the metric names" begin
         c = forecast_calibration(fe, fx.csfm)
-        @test c.slope ==
-              forecast_calibration(fe, PO.cs_diagnostic_weights(nothing, fx.csfm)).slope
+        @test c.slope == forecast_calibration(fe,
+                               PO.cross_sectional_diagnostic_weights(nothing, fx.csfm)).slope
         @test isequal(result_values(c.curve), result_values(forecast_calibration(fe).curve))
         cb = forecast_calibration(fe, fx.csfm;
                                   weighting = PO.InverseIdiosyncraticVarianceMetric(),
@@ -3648,7 +3655,7 @@ end
 @testset "The docstrings of 13_ForecastCalibration.jl against numbers" begin
     PO = PortfolioOptimisers
 
-    @testset "The pairs follow the order of `dates`, and a weight that is not finite is zero" begin
+    @testset "The pairs follow the order of `idx`, and a weight that is not finite is zero" begin
         A = [1.0 NaN 3.0; 4.0 5.0 6.0; 7.0 8.0 NaN]
         Y = [1.0 2.0 3.0; NaN 5.0 6.0; 7.0 8.0 9.0]
         U = [1.0 1.0 NaN; 2.0 3.0 4.0; 5.0 Inf 6.0]
@@ -3849,8 +3856,8 @@ end
     fs = forecast_evaluation_summary(fe; quantiles = (0.1, 0.25), bins = 4,
                                      mt = OverlapMeanTest())
     ic = forecast_ic_summary(forecast_ic(fe); mt = OverlapMeanTest())
-    rk = forecast_portfolio(fe; kind = :rank)
-    zs = forecast_portfolio(fe; kind = :zscore)
+    rk = forecast_portfolio(fe; book = :rank)
+    zs = forecast_portfolio(fe; book = :zscore)
     cb = forecast_calibration(fe; bins = 4)
     qs = forecast_quantile_spread(fe; quantiles = (0.1, 0.25))
     c = forecast_coverage(fe)
@@ -3883,9 +3890,9 @@ end
         @test fs.std_y == cb.std_y
         @test fs.n_bins == cb.n_bins
         # A summary of one evaluation holds each spread as a vector over the tail fractions.
-        @test fs.spread_ann_return == qs.ann_mean
-        @test fs.spread_ann_volatility == qs.ann_vol
-        @test fs.spread_sharpe == qs.ann_ir
+        @test fs.spread_ann_return == qs.ann_return
+        @test fs.spread_ann_volatility == qs.ann_volatility
+        @test fs.spread_sharpe == qs.sharpe
         @test fs.spread_hit_rate == qs.hit_rate
         @test fs.mean_coverage ≈ sum(c) / length(c)
         @test fs.min_coverage ≈ minimum(c)
@@ -4017,7 +4024,7 @@ end
     alpha = copy(IC_ALPHA)
     alpha[2, :] .= NaN
     fe = forecast_evaluation(alpha, PO.forward_mean_returns(IC_ALPHA, 1, 1))
-    @test fe.dates == [1, 2, 3]
+    @test fe.idx == [1, 2, 3]
     c = forecast_coverage(fe)
     @test c == [1, 0, 1]
     cv = PO.forecast_summary_coverage(fe, nothing)
@@ -4042,7 +4049,7 @@ end
     w1[:, 1] .= 0
     @test forecast_coverage(f1, w1) == [0, 0, 0]
     ca = PO.forecast_summary_coverage(f1, w1)
-    @test ca.n_silenced == length(f1.dates) == 3
+    @test ca.n_silenced == length(f1.idx) == 3
     @test ca.mean_coverage == 0 && ca.min_coverage == 0
     @test ca.mean_n_scored == 0 && ca.min_n_scored == 0
     @test isnan(ca.mean_coverage_scored) && isnan(ca.min_coverage_scored)
@@ -4081,7 +4088,7 @@ end
     end
 
     @testset "A different date set and a different universe are refused too" begin
-        # `step = 2` moves both `step` and `dates`, so the date rule is checked on a pair
+        # `step = 2` moves both `step` and `idx`, so the date rule is checked on a pair
         # that agrees on every parameter: a forecast whose last row carries no finite value
         # scores one date fewer.
         short = copy(IC_ALPHA)
@@ -4097,7 +4104,7 @@ end
             e
         end
         @test isa(e1, PO.ConflictingArgumentError)
-        @test occursin("`dates`", e1.msg)
+        @test occursin("`idx`", e1.msg)
 
         wide = hcat(IC_ALPHA, IC_ALPHA[:, 1])
         e2 = try
@@ -4204,7 +4211,7 @@ end
 @testset "Two evaluations on two grids are aligned onto the grid they share" begin
     # Issue #1073. A member that publishes its history is scorable from the block's first
     # row and a member that is refit warms up, so the two rarely share a grid and the
-    # summary refuses them on `dates`. The verb rebuilds each Result on
+    # summary refuses them on `idx`. The verb rebuilds each Result on
     # `max(lo):step:min(hi)` and touches nothing else, which is what the example's
     # hand-written blank through the bare method did, and the summary's `align = true`
     # calls it. The pair is asserted UNTOUCHED by identity, not by equality.
@@ -4216,11 +4223,11 @@ end
     late = forecast_evaluation(late_alpha, y)
 
     @testset "The common grid starts at the later start, and the pair is untouched" begin
-        @test early.dates == [1, 2, 3]
-        @test late.dates == [2, 3]
+        @test early.idx == [1, 2, 3]
+        @test late.idx == [2, 3]
         a, b = forecast_evaluation_align([early, late])
-        @test a.dates == [2, 3]
-        @test b.dates == [2, 3]
+        @test a.idx == [2, 3]
+        @test b.idx == [2, 3]
         @test a.alpha === early.alpha
         @test a.y === early.y
         @test a.umsk === early.umsk
@@ -4237,10 +4244,10 @@ end
         short_alpha = copy(IC_ALPHA)
         short_alpha[3, :] .= NaN
         short = forecast_evaluation(short_alpha, y)
-        @test short.dates == [1, 2]
+        @test short.idx == [1, 2]
         a, b = forecast_evaluation_align([late, short])
-        @test a.dates == [2]
-        @test b.dates == [2]
+        @test a.idx == [2]
+        @test b.idx == [2]
     end
 
     @testset "The grid is anchored at the later start, so an off-phase member is re-anchored" begin
@@ -4250,18 +4257,18 @@ end
         # again, at 2:2:3.
         e2 = forecast_evaluation(IC_ALPHA, y; step = 2)
         l2 = forecast_evaluation(late_alpha, y; step = 2)
-        @test e2.dates == [1, 3]
-        @test l2.dates == [2]
+        @test e2.idx == [1, 3]
+        @test l2.idx == [2]
         a, b = forecast_evaluation_align([e2, l2])
-        @test a.dates == [2]
-        @test b.dates == [2]
+        @test a.idx == [2]
+        @test b.idx == [2]
     end
 
     @testset "A set already on one grid is handed back on it, and a singleton is itself" begin
         a, b = forecast_evaluation_align([early, early])
-        @test a.dates == early.dates
-        @test b.dates == early.dates
-        @test only(forecast_evaluation_align([late])).dates == late.dates
+        @test a.idx == early.idx
+        @test b.idx == early.idx
+        @test only(forecast_evaluation_align([late])).idx == late.idx
     end
 
     @testset "Two grids that do not overlap are refused" begin
@@ -4271,8 +4278,8 @@ end
         head_alpha[3, :] .= NaN
         tail = forecast_evaluation(tail_alpha, y)
         head = forecast_evaluation(head_alpha, y)
-        @test tail.dates == [3]
-        @test head.dates == [1, 2]
+        @test tail.idx == [3]
+        @test head.idx == [1, 2]
         @test_throws PO.IsEmptyError forecast_evaluation_align([tail, head])
         @test_throws PO.IsEmptyError forecast_evaluation_align(ForecastEvaluationResult[])
     end
@@ -4312,7 +4319,7 @@ end
             e
         end
         @test isa(err, PO.ConflictingArgumentError)
-        @test occursin("`dates`", err.msg)
+        @test occursin("`idx`", err.msg)
         fs = forecast_evaluation_summary([early, late]; align = true, names = ["e", "l"],
                                          quantiles = (0.5,), mt = OverlapMeanTest())
         by_hand = forecast_evaluation_summary(forecast_evaluation_align([early, late]);
@@ -4363,7 +4370,7 @@ end
             @test size(getfield(fs, f)) == (2, 2)
         end
         @test fs.spread_ann_return[1, :] ==
-              forecast_quantile_spread(fe; quantiles = (0.5, 0.1)).ann_mean
+              forecast_quantile_spread(fe; quantiles = (0.5, 0.1)).ann_return
         @test fs.spread_ann_return[1, :] == fs.spread_ann_return[2, :]
     end
 
@@ -4399,7 +4406,7 @@ end
     end
 
     @testset "The book hit rate counts against the dates that traded" begin
-        rk = forecast_portfolio(thin; kind = :rank)
+        rk = forecast_portfolio(thin; book = :rank)
         @test count(isfinite, rk.ret) == 2
         @test fs.rank_hit_rate ≈ 1.0
         @test fs.zscore_hit_rate ≈ 1.0
@@ -4410,7 +4417,7 @@ end
         @test fs.spearman_hit_rate ==
               PO.exposure_ic_factor_summary(forecast_ic(thin), 1; mt = OverlapMeanTest()).hit_rate
         @test fs.rank_hit_rate ==
-              PO.forecast_hit_rate(forecast_portfolio(thin; kind = :rank).ret)
+              PO.forecast_hit_rate(forecast_portfolio(thin; book = :rank).ret)
         # A series with no finite entry has no hit rate under either kernel.
         @test isnan(PO.exposure_ic_factor_summary(forecast_ic(fe), 1;
                                                   mt = OverlapMeanTest()).hit_rate)
@@ -4499,8 +4506,8 @@ end
                                                                      weights = rfr.weights),
                                    px.rd, px.csfm; horizon = 2, lag = 1, step = 1,
                                    ppy = 252)
-        @test first(late.dates) == 6
-        @test first(fes[2].dates) == 1
+        @test first(late.idx) == 6
+        @test first(fes[2].idx) == 1
         @test_throws PO.ConflictingArgumentError forecast_evaluation_summary([late, fes[2]];
                                                                              mt = OverlapMeanTest())
         fa = forecast_evaluation_summary([late, fes[2]], px.csfm; align = true,
@@ -4508,7 +4515,7 @@ end
                                          mt = OverlapMeanTest())
         @test fa.names == ["late fixed weighted", "target"]
         al = forecast_evaluation_align([late, fes[2]])
-        @test al[1].dates == al[2].dates == late.dates
+        @test al[1].idx == al[2].idx == late.idx
         @test fa.spearman_mean_ic[1] ==
               forecast_evaluation_summary(late, px.csfm; mt = OverlapMeanTest()).spearman_mean_ic
         @test fa.spearman_mean_ic[2] !=
@@ -4550,12 +4557,12 @@ end
         nh = [count(i -> fe.umsk[t, i] &&
                          u[t, i] > 0 &&
                          isfinite(fe.alpha[t, i]) &&
-                         isfinite(fe.y[t, i]), 1:(sx.N)) for t in fe.dates]
+                         isfinite(fe.y[t, i]), 1:(sx.N)) for t in fe.idx]
         @test n == nh
         # It is the numerator of the coverage, over the universe of the date.
-        U = [count(i -> fe.umsk[t, i] && u[t, i] > 0, 1:(sx.N)) for t in fe.dates]
+        U = [count(i -> fe.umsk[t, i] && u[t, i] > 0, 1:(sx.N)) for t in fe.idx]
         @test isequal(forecast_coverage(fe), n ./ U)
-        @test n[findfirst(==(5), fe.dates)] == 0
+        @test n[findfirst(==(5), fe.idx)] == 0
     end
 
     @testset "The four coverage figures are the means and the minima of the definition" begin
@@ -4573,7 +4580,7 @@ end
         w[3, :] .= 0
         cw = forecast_coverage(fe, w)
         nw = PO.forecast_summary_scored(fe, w)
-        j3 = findfirst(==(3), fe.dates)
+        j3 = findfirst(==(3), fe.idx)
         @test isnan(cw[j3]) && nw[j3] == 0
         cvw = PO.forecast_summary_coverage(fe, w)
         @test cvw.mean_coverage ≈ sum(filter(isfinite, cw)) / count(isfinite, cw)
@@ -4587,8 +4594,8 @@ end
     @testset "Every hit rate counts the scored dates and not every date" begin
         fs = forecast_evaluation_summary(fe; mt = OverlapMeanTest())
         ic = forecast_ic(fe)
-        rk = forecast_portfolio(fe; kind = :rank)
-        zs = forecast_portfolio(fe; kind = :zscore)
+        rk = forecast_portfolio(fe; book = :rank)
+        zs = forecast_portfolio(fe; book = :zscore)
         scored(x) = count(>(0), filter(isfinite, x)) / count(isfinite, x)
         every(x) = count(>(0), filter(isfinite, x)) / length(x)
         @test fs.spearman_hit_rate == scored(ic[:, 1]) != every(ic[:, 1])
@@ -4599,7 +4606,7 @@ end
 
     @testset "Each book reports three figures that read no order of the returns" begin
         fs = forecast_evaluation_summary(fe; mt = OverlapMeanTest())
-        rk = forecast_portfolio(fe; kind = :rank)
+        rk = forecast_portfolio(fe; book = :rank)
         @test fs.rank_ann_return == rk.summary.ann_return
         @test fs.rank_ann_volatility == rk.summary.ann_volatility
         @test fs.rank_sharpe == rk.summary.sharpe
@@ -4617,7 +4624,7 @@ end
             @test all(iszero, getfield(fc, v)) && all(isnan, getfield(fc, s))
         end
         @test iszero(forecast_portfolio(fe; constant = rule).summary.ann_volatility)
-        @test all(iszero, forecast_quantile_spread(fe; constant = rule).ann_vol)
+        @test all(iszero, forecast_quantile_spread(fe; constant = rule).ann_volatility)
         r = filter(isfinite, rk.ret)
         p = r[randperm(StableRNG(3), length(r))]
         a = performance_summary(r)
@@ -4639,8 +4646,8 @@ end
                   fieldnames(PO.CoverageFigures))
         # Each of the 39 columns against the field of the row that it reads, so two columns of
         # one type that change places turn this red (R57 of #1817).
-        ic_fields = (:mean_ic, :std_ic, :ic_ir, :t_stat, :p_value, :mean_ci_lower,
-                     :mean_ci_upper, :hit_rate)
+        ic_fields = (:mean_ic, :std_ic, :ic_ir, :t_stat, :p_value, :mean_ci_lb, :mean_ci_ub,
+                     :hit_rate)
         book(r, k) = (Symbol(k, :_ann_return) => r.summary.ann_return,
                       Symbol(k, :_ann_volatility) => r.summary.ann_volatility,
                       Symbol(k, :_sharpe) => r.summary.sharpe,
@@ -4669,12 +4676,12 @@ end
         late = copy(fe.alpha)
         late[1:9, :] .= NaN
         f2 = forecast_evaluation(late, sx.y; umsk = sx.umsk, step = 2, min_count = 3)
-        @test isodd(first(f1.dates)) && iseven(first(f2.dates))
-        lo = max(first(f1.dates), first(f2.dates))
-        hi = min(last(f1.dates), last(f2.dates))
+        @test isodd(first(f1.idx)) && iseven(first(f2.idx))
+        lo = max(first(f1.idx), first(f2.idx))
+        hi = min(last(f1.idx), last(f2.idx))
         D = [lo + 2 * q for q in 0:hi if lo + 2 * q <= hi]
         al = forecast_evaluation_align([f1, f2])
-        @test al[1].dates == al[2].dates == D
+        @test al[1].idx == al[2].idx == D
         @test al[1].alpha === f1.alpha && al[1].y === f1.y && al[1].umsk === f1.umsk
         # Two grids that share no date are refused.
         g1 = PO.ForecastEvaluationResult(fe.alpha, fe.y, fe.umsk, [1, 2, 3], fe.target,
@@ -4747,23 +4754,23 @@ end
     @testset "A zero weight leaves the Pearson coefficient NaN on a kept date" begin
         wz = ones(8, 4)
         wz[2, 1:2] .= 0.0
-        t = forecast_holding_period(fe, alpha, wz; n = 2, mt = OverlapMeanTest())
-        @test 2 ∈ t.dates
+        t = forecast_holding_period(fe, alpha, wz; n_periods = 2, mt = OverlapMeanTest())
+        @test 2 ∈ t.idx
         f1 = PO.ForecastEvaluationResult(fe.alpha, PO.forward_mean_returns(alpha, 1, 1),
-                                         fe.umsk, t.dates, fe.target, 1, 1, 1, 3, fe.ties,
+                                         fe.umsk, t.idx, fe.target, 1, 1, 1, 3, fe.ties,
                                          fe.ppy)
         ic = forecast_ic(f1, wz)
-        j = findfirst(==(2), t.dates)
+        j = findfirst(==(2), t.idx)
         @test isnan(ic[j, 2])
         @test isfinite(ic[j, 1])
-        @test all(isfinite, forecast_portfolio(f1; kind = :rank).ret)
+        @test all(isfinite, forecast_portfolio(f1; book = :rank).ret)
     end
 
     @testset "Every figure of a row takes the element type of the pairing" begin
         a32 = Float32.(alpha)
         f32 = forecast_evaluation(a32, PO.forward_mean_returns(a32, 1, 1); step = 1)
         for n in (2, 8)
-            t = forecast_holding_period(f32, a32, ones(Float64, 8, 4); n = n,
+            t = forecast_holding_period(f32, a32, ones(Float64, 8, 4); n_periods = n,
                                         mt = OverlapMeanTest())
             @test all(eltype(getfield(t, k)) === Float32
                       for k in fieldnames(typeof(t))[5:end])
@@ -4771,13 +4778,16 @@ end
     end
 
     @testset "A wrong weight history raises at every depth" begin
-        @test_throws DimensionMismatch forecast_holding_period(fe, alpha, ones(3, 3); n = 2,
+        @test_throws DimensionMismatch forecast_holding_period(fe, alpha, ones(3, 3);
+                                                               n_periods = 2,
                                                                mt = OverlapMeanTest())
-        @test_throws DimensionMismatch forecast_holding_period(fe, alpha, ones(3, 3); n = 8,
+        @test_throws DimensionMismatch forecast_holding_period(fe, alpha, ones(3, 3);
+                                                               n_periods = 8,
                                                                mt = OverlapMeanTest())
-        @test_throws DimensionMismatch forecast_decay(fe, alpha, ones(3, 3); n = 8,
+        @test_throws DimensionMismatch forecast_decay(fe, alpha, ones(3, 3); n_periods = 8,
                                                       mt = OverlapMeanTest())
-        @test_throws DomainError forecast_holding_period(fe, alpha, -ones(8, 4); n = 8,
+        @test_throws DomainError forecast_holding_period(fe, alpha, -ones(8, 4);
+                                                         n_periods = 8,
                                                          mt = OverlapMeanTest())
     end
 
@@ -4795,8 +4805,9 @@ end
                     am[t, :] = rho .* am[t - 1, :] .+ sqrt(1 - rho^2) .* randn(rng, na)
                 end
                 fm = forecast_evaluation(am, PO.forward_mean_returns(xm, 1, 1))
-                tb = forecast_holding_period(fm, xm; n = depth, mt = OverlapMeanTest())
-                plain[m, :] = tb.spearman_ic_ir .* sqrt(length(tb.dates))
+                tb = forecast_holding_period(fm, xm; n_periods = depth,
+                                             mt = OverlapMeanTest())
+                plain[m, :] = tb.spearman_ic_ir .* sqrt(length(tb.idx))
                 corrected[m, :] = tb.spearman_t_stat
             end
             sp = vec(std(plain; dims = 1))
@@ -4845,7 +4856,7 @@ end
             fr = forecast_evaluation(a, PO.forward_mean_returns(randn(rng, nt, na), 2, 1);
                                      horizon = 2, step = rand(rng, 1:2), min_count = mc)
             ic = forecast_ic(fr, wr)
-            for (j, t) in enumerate(fr.dates)
+            for (j, t) in enumerate(fr.idx)
                 s = ic_hand_spearman(fr.alpha[t, :], fr.y[t, :], mc)
                 p = ic_hand_wcor(fr.alpha[t, :], fr.y[t, :], wr[t, :], mc)
                 @test isequal(s, ic[j, 1]) || isapprox(s, ic[j, 1]; atol = 1e-12)
@@ -4892,7 +4903,7 @@ end
         yi = [1.0 2.0 3.0 4.0; 0.0 0.0 0.0 0.0]
         fi = forecast_evaluation(a, yi; min_count = 2)
         @test isinf(wi[1, 1])
-        @test fi.dates == [1, 2]
+        @test fi.idx == [1, 2]
         @test forecast_coverage(fi, wi)[1] == 1.0
         # With a finite forecast, asset 1 was counted as scored, 4 against the 3 the
         # Pearson column reads.
@@ -5068,7 +5079,7 @@ end
 
     @testset "A date below the threshold keeps its book, and the next turnover reads it" begin
         fe = forecast_evaluation(alpha, gap_y(0.1); min_count = 3, ppy = 1, step = 1)
-        p = forecast_portfolio(fe; kind = :rank)
+        p = forecast_portfolio(fe; book = :rank)
         @test p.w[2, :] == [-1.0, 1.0, 0.0, 0.0]
         @test isnan(p.ret[2])
         @test isnan(p.turnover[2])
@@ -5079,7 +5090,7 @@ end
     @testset "A gap hides its own return, so the compressed drawdown moves either way" begin
         for (g, deeper) in ((0.1, true), (-0.1, false))
             fe = forecast_evaluation(alpha, gap_y(g); min_count = 3, ppy = 1, step = 1)
-            p = forecast_portfolio(fe; kind = :rank)
+            p = forecast_portfolio(fe; book = :rank)
             held = copy(p.ret)
             held[2] = sum(p.w[2, i] * gap_y(g)[2, i] for i in 1:4)
             full = performance_summary(held; ppy = 1)
@@ -5093,10 +5104,12 @@ end
                                  ppy = 4, step = 1)
         q = forecast_quantile_spread(fe; quantiles = [0.25, 0.5])
         @test q isa ForecastQuantileSpreadResult
-        @test fieldnames(typeof(q)) == (:spread, :ann_mean, :ann_vol, :ann_ir, :hit_rate)
+        @test fieldnames(typeof(q)) ==
+              (:spread, :ann_return, :ann_volatility, :sharpe, :hit_rate)
         for j in 1:2
             sm = PO.forecast_series_summary(q.spread[:, j], 4)
-            @test isequal((q.ann_mean[j], q.ann_vol[j], q.ann_ir[j], q.hit_rate[j]),
+            @test isequal((q.ann_return[j], q.ann_volatility[j], q.sharpe[j],
+                           q.hit_rate[j]),
                           (sm.ann_mean, sm.ann_vol, sm.ann_ir, sm.hit_rate))
         end
         @test isequal(forecast_quantile_spread(fe; quantiles = 0.25).spread,
@@ -5145,7 +5158,7 @@ end
                                          b = randn(StableRNG(4), N), csr = csfm.csr,
                                          Ms = csfm.Ms, vs = csfm.vs, esigma = fill(0.3, N),
                                          nf = csfm.nf, fam = csfm.fam, fcb = fcb,
-                                         rf = return_forecast(fw, rd, csfm))
+                                         forecast = return_forecast(fw, rd, csfm))
         for m in members
             mu = return_forecast(m, rd, full).mu
             @test isequal(mu, return_forecast(m, rd, csfm).mu)
@@ -5163,7 +5176,7 @@ end
         @test isnothing(getfield(cut, :L))
         @test cut.L === cut.M
         @test isnothing(cut.fcb)
-        @test isnothing(cut.rf)
+        @test isnothing(cut.forecast)
     end
 
     @testset "A grid row is the fit at that row, and the last row is mu only on the grid" begin
@@ -5193,9 +5206,9 @@ end
             fin = [t
                    for t in grid
                    if any(i -> isfinite(fe.alpha[t, i]) && isfinite(fe.y[t, i]), 1:N)]
-            @test issubset(fe.dates, grid)
-            @test first(fe.dates) == first(fin)
-            @test last(fe.dates) == last(fin)
+            @test issubset(fe.idx, grid)
+            @test first(fe.idx) == first(fin)
+            @test last(fe.idx) == last(fin)
         end
     end
 
@@ -5320,9 +5333,11 @@ end
         fi = forecast_evaluation(rf, fx.rd, fx.csfm; horizon = 2, lag = 1, step = 1)
         fa = forecast_evaluation(rf, fx.rd, fx.csfm; target = AssetReturnTarget(),
                                  horizon = 2, lag = 1, step = 1)
-        rho_i = [PO.cs_spearman_correlation(view(fi.y, t, :), view(fi.y, t, :))
+        rho_i = [PO.cross_sectional_spearman_correlation(view(fi.y, t, :),
+                                                         view(fi.y, t, :))
                  for t in axes(fi.y, 1)]
-        rho_a = [PO.cs_spearman_correlation(view(fi.y, t, :), view(fa.y, t, :))
+        rho_a = [PO.cross_sectional_spearman_correlation(view(fi.y, t, :),
+                                                         view(fa.y, t, :))
                  for t in axes(fi.y, 1)]
         both = [t for t in axes(fi.y, 1) if isfinite(rho_i[t]) && isfinite(rho_a[t])]
         @test !isempty(both)
@@ -5464,9 +5479,9 @@ end
         y = PO.forward_mean_returns(c.X, c.h, c.l)
         fe = forecast_evaluation(c.alpha, y; umsk = c.emsk, horizon = c.h, lag = c.l,
                                  step = c.step, ties = ties)
-        rk = forecast_portfolio(fe; kind = :rank)
-        zs = forecast_portfolio(fe; kind = :zscore)
-        series = hcat(fe.dates, forecast_ic(fe, c.W), rk.ret, zs.ret, rk.turnover,
+        rk = forecast_portfolio(fe; book = :rank)
+        zs = forecast_portfolio(fe; book = :zscore)
+        series = hcat(fe.idx, forecast_ic(fe, c.W), rk.ret, zs.ret, rk.turnover,
                       zs.turnover,
                       forecast_quantile_spread(fe; quantiles = (0.1, 0.25)).spread,
                       PO.forecast_summary_scored(fe,
@@ -5517,8 +5532,9 @@ end
             fc = forecast_factor_correlation(o.fe, c.B, c.W; rank = c.rank)
             @test parity_compare(fc, load(case, "Factor"); scale = :array,
                                  name = "$(case) factor").ok
-            hp = forecast_holding_period(o.fe, c.X, c.W; n = c.nfp, mt = OverlapMeanTest())
-            dc = forecast_decay(o.fe, c.X, c.W; n = c.nfp, mt = OverlapMeanTest())
+            hp = forecast_holding_period(o.fe, c.X, c.W; n_periods = c.nfp,
+                                         mt = OverlapMeanTest())
+            dc = forecast_decay(o.fe, c.X, c.W; n_periods = c.nfp, mt = OverlapMeanTest())
             tabs = vcat(table(hp), table(dc))
             st = load(case, "Tables")
             st[:, [8, 10]] ./= sqrt.([hp.horizon; dc.horizon])
@@ -5530,17 +5546,17 @@ end
             # R89 (#1512): the oracle's tables are per period whatever its factor is. An
             # evaluation annualised at 12 gives them with `ppy = 1` on the two verbs, and its
             # default tables are the linear rescale of them.
-            fe12 = PO.ForecastEvaluationResult(o.fe.alpha, o.fe.y, o.fe.umsk, o.fe.dates,
+            fe12 = PO.ForecastEvaluationResult(o.fe.alpha, o.fe.y, o.fe.umsk, o.fe.idx,
                                                o.fe.target, o.fe.horizon, o.fe.lag,
                                                o.fe.step, o.fe.min_count, o.fe.ties, 12)
-            per = vcat(table(forecast_holding_period(fe12, c.X, c.W; n = c.nfp, ppy = 1,
-                                                     mt = OverlapMeanTest())),
-                       table(forecast_decay(fe12, c.X, c.W; n = c.nfp, ppy = 1,
+            per = vcat(table(forecast_holding_period(fe12, c.X, c.W; n_periods = c.nfp,
+                                                     ppy = 1, mt = OverlapMeanTest())),
+                       table(forecast_decay(fe12, c.X, c.W; n_periods = c.nfp, ppy = 1,
                                             mt = OverlapMeanTest())))
             @test parity_compare(per[:, 7:10], st[:, 7:10]; name = "$(case) per period").ok
-            ann = vcat(table(forecast_holding_period(fe12, c.X, c.W; n = c.nfp,
+            ann = vcat(table(forecast_holding_period(fe12, c.X, c.W; n_periods = c.nfp,
                                                      mt = OverlapMeanTest())),
-                       table(forecast_decay(fe12, c.X, c.W; n = c.nfp,
+                       table(forecast_decay(fe12, c.X, c.W; n_periods = c.nfp,
                                             mt = OverlapMeanTest())))
             @test isequal(isnan.(ann), isnan.(per))
             f = isfinite.(per)
@@ -5619,8 +5635,8 @@ end
         c = build(; FE_CASES.Gap...)
         fe = score(c).fe
         for kind in (:rank, :zscore)
-            p = forecast_portfolio(fe; kind = kind)
-            k = findfirst(==(10), fe.dates)
+            p = forecast_portfolio(fe; book = kind)
+            k = findfirst(==(10), fe.idx)
             @test isnan(p.ret[k]) && isnan(p.turnover[k])
             @test p.w[k, :] == p.w[k - 1, :]
             # Measured 1.2e-16 (#1558).

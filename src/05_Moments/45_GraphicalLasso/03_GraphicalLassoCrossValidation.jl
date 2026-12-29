@@ -97,8 +97,7 @@ function graphical_lasso_fold_matrix(ce::StatsBase.CovarianceEstimator,
     kw = Base.structdiff(smp.kwargs, NamedTuple{(:strict, :robust_fits)})
     if ((!isempty(smp.pnl) || !isnothing(get(kw, :groups, nothing))) &&
         !covers_an_asset(ce, smp.X, get(smp.pnl, 1, nothing); kw...)) ||
-       !isnothing(fit_rows_message(ce, smp.X, smp.pnl...;
-                                   active_mask = get(kw, :active_mask, nothing)))
+       !isnothing(fit_rows_message(ce, smp.X, smp.pnl...; amsk = get(kw, :amsk, nothing)))
         return nothing
     end
     return try
@@ -197,8 +196,8 @@ The loss is the negative log-likelihood of a normal sample with the covariance m
 """
 function graphical_lasso_fold_losses(ce::GraphicalLassoCovariance, train::MatNum,
                                      test::MatNum, idx::VecInt, gamma::VecNum)
-    S, _ = graphical_lasso_problem(ce.pdm, ce.scale, train, idx)
-    St, _ = graphical_lasso_problem(nothing, ce.scale, test, idx)
+    S, _ = graphical_lasso_problem(ce.pdm, ce.scaler, train, idx)
+    St, _ = graphical_lasso_problem(nothing, ce.scaler, test, idx)
     S, gamma = graphical_lasso_promote(S, gamma)
     sol = graphical_lasso_start(S)
     v = LinearAlgebra.diag(S)
@@ -499,7 +498,7 @@ Score each strength on each fold of a cross validation of a graphical lasso.
   - [`graphical_lasso_strength`](@ref)
   - [`graphical_lasso_fold_losses`](@ref)
 """
-function graphical_lasso_fold_scores(cv::CrossValidationEstimator,
+function graphical_lasso_fold_scores(cv::AbstractCrossValidationEstimator,
                                      ce::GraphicalLassoCovariance,
                                      smp::GraphicalLassoSample, gamma::VecNum)
     est, smp = graphical_lasso_window(library_covariance_estimator(ce.ce), smp)

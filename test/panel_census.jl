@@ -225,7 +225,7 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            # The refit and the pin of a prior that reweights its scenarios (G9 of #1630).
                                            :ep_wrapped_prior => "a step of ep_prior: passes the panel to the prior it wraps",
                                            :scenario_count => "counts the rows the nested prior answers, through prior on the panel",
-                                           :opinion_pooling_scenarios => "passes the panel to the prior of pe1",
+                                           :opinion_pooling_scenarios => "passes the panel to the prior of data_pe",
                                            :pin_prior_choice => "passes the panel to the prior that the pin of the Choice Rule fits",
                                            :pin_weighted_choice => "a step of the opinion pool: passes the panel to pin_prior_choice",
                                            :cross_sectional_pinned_families => "the pin of the Choice Rule on a CrossSectionalFactorPrior: a step of its prior, which reads the panel through the exposure stage",
@@ -336,7 +336,7 @@ function census_cases(rd::ReturnsResult)
                         ce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred()))
     ve = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(), min_val = 0.0)
     cspe(; kw...) = CrossSectionalFactorPrior(; lambda = 1, factors = factors, pe = pe,
-                                              ve = ve, minra = 5, kw...)
+                                              ve = ve, min_assets = 5, kw...)
     fit(r; kw...) = prior(cspe(; kw...), r)
     scores = DescriptorScores(;
                               descriptors = [Passthrough(; field = "net_income_ttm"),
@@ -436,7 +436,7 @@ function census_cases(rd::ReturnsResult)
                                                                                          source = "c1",
                                                                                          f = x -> x .^
                                                                                                   2)],
-                                                      pe = pe, ve = ve, minra = 5), r)),
+                                                      pe = pe, ve = ve, min_assets = 5), r)),
                 # The prior and what reads its block.
                 ((:prior,), "CrossSectionalFactorPrior", r -> fit(r)),
                 ((:prior,), "with a one-hot family",
@@ -448,7 +448,7 @@ function census_cases(rd::ReturnsResult)
                  "CrossSectionalFactorPrior with the Known Groups of a Panel Field",
                  r -> fit(r;
                           ce = BlockDiagonalCovariance(; group = "industry",
-                                                       weak = nothing))),
+                                                       min_group_cor = nothing))),
                 ((:prior,), "EmpiricalPrior on a ReturnsResult",
                  r -> prior(EmpiricalPrior(), r)),
                 ((:IdiosyncraticReturnUnit,), "a fixed-weight forecast",
@@ -491,7 +491,8 @@ function census_cases(rd::ReturnsResult)
                 ((:cov, :known_groups, :covariance_blocks),
                  "the blocks of the Known Groups",
                  r -> (ce = BlockDiagonalCovariance(; ce = Covariance(; cvg = cvg),
-                                                    group = "industry", weak = nothing);
+                                                    group = "industry",
+                                                    min_group_cor = nothing);
                        (cov(ce, r.X, r.pnl), covariance_blocks(ce, r.X, r.pnl)))),
                 ((:var,), "var", r -> var(SimpleVariance(; cvg = cvg), r.X, r.pnl)),
                 ((:std,), "std", r -> std(SimpleVariance(; cvg = cvg), r.X, r.pnl)),
@@ -514,7 +515,7 @@ function census_cases(rd::ReturnsResult)
     # last row holds every asset but the delisted asset 3, and rows 1 to 20 beside rows 61 to 80
     # give the pair (2, 3) no shared active row.
     fsel = ["style1", "style2"]
-    fd(alg; kwargs...) = FeatureDistance(; sel = fsel, alg = alg, kwargs...)
+    fd(collapse; kwargs...) = FeatureDistance(; sel = fsel, collapse = collapse, kwargs...)
     # The assets readable at the last row: active, and observed in each selected field.
     function last_view(r)
         keep = CENSUS_PO.feature_readable_mask(fd(LastRow()), nothing, r)
@@ -542,7 +543,7 @@ function census_cases(rd::ReturnsResult)
                 ((:FeatureDistance,), "FeatureDistance under AggregateFeatures",
                  r -> fdist(fd(AggregateFeatures()), r)),
                 ((:FeatureDistance,), "FeatureDistance under a weighted median",
-                 r -> fdist(fd(AggregateFeatures(; alg = MedianCollapse(),
+                 r -> fdist(fd(AggregateFeatures(; agg = MedianCollapse(),
                                                  w = CENSUS_PO.StatsBase.eweights(size(r.X,
                                                                                        1),
                                                                                   0.05))),
@@ -575,7 +576,8 @@ end
 # under StackObservations, and BrayCurtis and Jaccard have none.
 function census_domain_cases(rd::ReturnsResult)
     fsel = ["adj_volume", "short_interest"]
-    fd(alg, metric) = FeatureDistance(; sel = fsel, alg = alg, metric = metric)
+    fd(collapse, metric) = FeatureDistance(; sel = fsel, collapse = collapse,
+                                           metric = metric)
     fdist(de, r) = distance(de, nothing, r.X; rd = r)
     fmsg(f) =
         try
@@ -593,7 +595,7 @@ function census_domain_cases(rd::ReturnsResult)
                ("LastActiveRow", r -> fdist(fd(LastActiveRow(), chi), r)),
                ("AggregateFeatures", r -> fdist(fd(AggregateFeatures(), bray), r)),
                ("a median under AggregateFeatures",
-                r -> fdist(fd(AggregateFeatures(; alg = MedianCollapse()), jac), r)),
+                r -> fdist(fd(AggregateFeatures(; agg = MedianCollapse()), jac), r)),
                ("AggregateDistances", r -> fdist(fd(AggregateDistances(), jac), r)),
                ("StackObservations, with a rescale",
                 r -> fdist(fd(StackObservations(), chi), r)),
@@ -623,9 +625,9 @@ function census_collapse_cases(rdk::ReturnsResult)
                             ce = Covariance(; cvg = cvg1456))
     # The predictions read the returns alone, which the poison leaves as they are, so one set
     # serves the clean and the poisoned fixture.
-    preds1456 = [cross_val_predict(InverseVolatility(; pe = pe1456), rdk, KFold(; n = 4);
-                                   cols = cl, ex = CENSUS_PO.FLoops.SequentialEx())
-                 for cl in ucl.cls]
+    preds1456 = [cross_val_predict(InverseVolatility(; pe = pe1456), rdk,
+                                   KFold(; n_folds = 4); cols = cl,
+                                   ex = CENSUS_PO.FLoops.SequentialEx()) for cl in ucl.cls]
     collapse_cases = Any[]
     for alg in CENSUS_PCOLS
         append!(collapse_cases,

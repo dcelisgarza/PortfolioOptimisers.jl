@@ -105,8 +105,8 @@ end
     T, N = size(rd.X)
     q = T / N
     @testset "Denoise algorithms" begin
-        dns = [nothing, Denoise(; alg = FixedDenoise()), Denoise(; alg = ShrunkDenoise()),
-               Denoise(; alg = SpectralDenoise())]
+        dns = [nothing, Denoise(; noise = FixedDenoise()),
+               Denoise(; noise = ShrunkDenoise()), Denoise(; noise = SpectralDenoise())]
         df = CSV.read(joinpath(@__DIR__, "./assets/Denoise.csv.gz"), DataFrame)
         for (i, dn) in pairs(dns)
             sigma1 = copy(pr.sigma)
@@ -169,8 +169,8 @@ end
         sd = collect(range(0.5, 2.0; length = 10))
         S = StatsBase.cor2cov(copy(C), sd)
         for alg in (SpectralDenoise(), FixedDenoise(), ShrunkDenoise(; alpha = 0.3))
-            Xc = denoise(Denoise(; alg = alg), C, qr)
-            Sc = denoise(Denoise(; alg = alg), S, qr)
+            Xc = denoise(Denoise(; noise = alg), C, qr)
+            Sc = denoise(Denoise(; noise = alg), S, qr)
             @test all(isone, LinearAlgebra.diag(Xc))
             @test isapprox(LinearAlgebra.diag(Sc), LinearAlgebra.diag(S))
             @test isapprox(StatsBase.cov2cor(copy(Sc), sqrt.(LinearAlgebra.diag(Sc))), Xc)
@@ -188,9 +188,9 @@ end
         rng = StableRNG(987654321)
         C = cor(randn(rng, 24, 8))
         offd(M) = sum(abs, M - LinearAlgebra.Diagonal(M))
-        c0 = denoise(Denoise(; alg = ShrunkDenoise(; alpha = 0.0)), C, 24 / 8)
-        c5 = denoise(Denoise(; alg = ShrunkDenoise(; alpha = 0.5)), C, 24 / 8)
-        c1 = denoise(Denoise(; alg = ShrunkDenoise(; alpha = 1.0)), C, 24 / 8)
+        c0 = denoise(Denoise(; noise = ShrunkDenoise(; alpha = 0.0)), C, 24 / 8)
+        c5 = denoise(Denoise(; noise = ShrunkDenoise(; alpha = 0.5)), C, 24 / 8)
+        c1 = denoise(Denoise(; noise = ShrunkDenoise(; alpha = 1.0)), C, 24 / 8)
         # Every eigenvalue of this sample is noise, so the whole off-diagonal is shrunk.
         @test isapprox(offd(C), 9.42045698910268)
         @test iszero(offd(c0))
@@ -228,7 +228,7 @@ end
         rho = StatsBase.cov2cor(pr.sigma, sqrt.(LinearAlgebra.diag(pr.sigma)))
         rho[LinearAlgebra.diagind(rho)] .= 1
         c0, c1 = blocks2663(rho, q)
-        sd(a) = Denoise(; alg = ShrunkDenoise(; alpha = a))
+        sd(a) = Denoise(; noise = ShrunkDenoise(; alpha = a))
         # A number is the weight, with no work.
         @test PO.shrunk_denoise_alpha(0.3, c0, c1) === 0.3
         # A rule of the user takes the weight through the interface.
@@ -356,15 +356,15 @@ end
                                                     10, 1000, (), (;))
         @test searchsortedlast(vals, max_val) == 8
         Id = Matrix(1.0 * LinearAlgebra.I, 8, 8)
-        Xs = denoise(Denoise(; alg = SpectralDenoise()), C, q)
+        Xs = denoise(Denoise(; noise = SpectralDenoise()), C, q)
         @test all(isfinite, Xs)
         @test isapprox(Xs, Id)
         # `FixedDenoise` already answered the identity here, so the two tags agree.
-        @test isapprox(denoise(Denoise(; alg = FixedDenoise()), C, q), Id)
+        @test isapprox(denoise(Denoise(; noise = FixedDenoise()), C, q), Id)
         # The covariance route keeps each asset's own variance and drops every covariance.
         sd = collect(range(0.5, 2.0; length = 8))
         S = StatsBase.cor2cov(copy(C), sd)
-        @test isapprox(denoise(Denoise(; alg = SpectralDenoise()), S, q),
+        @test isapprox(denoise(Denoise(; noise = SpectralDenoise()), S, q),
                        Matrix(LinearAlgebra.Diagonal(sd .^ 2)))
     end
     @testset "Ticket 447: detone! removes the top n modes" begin
@@ -526,7 +526,7 @@ end
         # Each algorithm reads the edge through the covariance of a square sample.
         c0 = cor(PortfolioOptimisersCovariance(; mp = MatrixProcessing()), X)
         for alg in (ShrunkDenoise(), FixedDenoise(), SpectralDenoise())
-            dn = Denoise(; alg = alg)
+            dn = Denoise(; noise = alg)
             c = cor(PortfolioOptimisersCovariance(; mp = MatrixProcessing(; dn = dn)), X)
             @test isapprox(c, denoise(dn, c0, 1 + 1e-9); rtol = 1e-6)
         end
@@ -661,7 +661,7 @@ end
         IV[end, 2] = 0
         pnl = AssetPanel(; amsk = trues(60, 4), emsk = trues(60, 4))
         kw = (; iv = IV, ivpa = 1.1)
-        ive = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
+        ive = ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium())
         raw = cov(ive, X; kw...)
         @test iszero(raw[2, 2])
         p = [1, 3, 4]
@@ -709,7 +709,7 @@ end
         pnl = AssetPanel(; amsk = trues(60, 4), emsk = trues(60, 4))
         kw = (; iv = IV, ivpa = 1.1)
         p = [1, 3, 4]
-        ive = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
+        ive = ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium())
         @test isnan(cor(ive, X; kw...)[1, 2])
         S = cov(ive, X; kw...)
         @test all(iszero, S[2, :]) && all(iszero, S[:, 2])
@@ -810,26 +810,26 @@ end
         Xd = randn(rng, 120, 6)
         S0 = cov(Xd)
         mp = MatrixProcessing(; pdm = PositiveDefinite(),
-                              dn = Denoise(; alg = FixedDenoise()), dt = Detone(; n = 1),
-                              alg = nothing)
+                              dn = Denoise(; noise = FixedDenoise()), dt = Detone(; n = 1),
+                              custom = nothing)
         T, N = size(Xd)
         byhand = copy(S0)
         posdef!(mp.pdm, byhand)
         denoise!(mp.dn, byhand, T / N)
         detone!(mp.dt, byhand)
-        PortfolioOptimisers.matrix_processing_algorithm!(mp.alg, byhand, Xd)
+        PortfolioOptimisers.matrix_processing_algorithm!(mp.custom, byhand, Xd)
         @test matrix_processing(mp, S0, Xd) == byhand
         # A `nothing` estimator skips its step rather than leaving the order.
         skipped = MatrixProcessing(; pdm = nothing, dn = nothing, dt = nothing,
-                                   alg = nothing)
+                                   custom = nothing)
         @test matrix_processing(skipped, S0, Xd) == S0
         # The order is applied, not merely stored.
         b1 = matrix_processing(MatrixProcessing(; dt = Detone(; n = 1),
-                                                alg = Ticket447Bump(), order = (:alg, :dt)),
-                               S0, Xd)
+                                                custom = Ticket447Bump(),
+                                                order = (:custom, :dt)), S0, Xd)
         b2 = matrix_processing(MatrixProcessing(; dt = Detone(; n = 1),
-                                                alg = Ticket447Bump(), order = (:dt, :alg)),
-                               S0, Xd)
+                                                custom = Ticket447Bump(),
+                                                order = (:dt, :custom)), S0, Xd)
         @test !isapprox(b1, b2)
         @test isapprox(maximum(abs, b1 - b2), 1.2495649955451098)
         @test_throws ArgumentError MatrixProcessing(; order = (:pdm, :nope))
@@ -855,7 +855,7 @@ end
         sigma = [1.0 0.5; 0.25 1.0]
         sigmac = copy(sigma)
         Xr = [1.0 2.0; 3.0 4.0; 5.0 6.0]
-        # Order (:pdm, :dn, :dt, :alg): symmetrise, then double, then subtract one.
+        # Order (:pdm, :dn, :dt, :custom): symmetrise, then double, then subtract one.
         @test matrix_processing(mp, sigma, Xr) == [1.0 -0.25; -0.25 1.0]
         @test sigma == sigmac
     end
@@ -1046,15 +1046,15 @@ const REFX10 = Dict(:scaled =>
         ce = GeodesicShrinkageCovariance()
         @test ce.ce isa Covariance
         @test ce.pdm isa PositiveDefinite
-        @test ce.tgt isa ScaledIdentityTarget
+        @test ce.target isa ScaledIdentityTarget
         @test ce.alpha == 0.1
-        @test GeodesicShrinkageCovariance(; alpha = 1, tgt = T3).tgt === T3
+        @test GeodesicShrinkageCovariance(; alpha = 1, target = T3).target === T3
         @test_throws DomainError GeodesicShrinkageCovariance(; alpha = -0.1)
         @test_throws DomainError GeodesicShrinkageCovariance(; alpha = 1.1)
-        @test_throws DimensionMismatch GeodesicShrinkageCovariance(; tgt = ones(2, 3))
-        @test_throws DomainError GeodesicShrinkageCovariance(; tgt = [1.0 NaN; NaN 1.0])
-        @test_throws DomainError GeodesicShrinkageCovariance(; tgt = [1.0 0.5; 0.0 1.0])
-        @test_throws DomainError GeodesicShrinkageCovariance(; tgt = [1.0 2.0; 2.0 1.0])
+        @test_throws DimensionMismatch GeodesicShrinkageCovariance(; target = ones(2, 3))
+        @test_throws DomainError GeodesicShrinkageCovariance(; target = [1.0 NaN; NaN 1.0])
+        @test_throws DomainError GeodesicShrinkageCovariance(; target = [1.0 0.5; 0.0 1.0])
+        @test_throws DomainError GeodesicShrinkageCovariance(; target = [1.0 2.0; 2.0 1.0])
     end
     @testset "the targets" begin
         @test PO.shrinkage_target(IdentityTarget(), S3) == I(3)
@@ -1088,7 +1088,7 @@ const REFX10 = Dict(:scaled =>
     end
     @testset "parity with the oracle estimator" begin
         for key in (:scaled, :diagonal)
-            ce = GeodesicShrinkageCovariance(; tgt = TARGETS3[key], alpha = 0.4)
+            ce = GeodesicShrinkageCovariance(; target = TARGETS3[key], alpha = 0.4)
             # Measured maxrel 3.1e-15 cell by cell, in both orientations.
             @test parity_compare(cov(ce, X10), REFX10[key]; name = "geodesic X10 $(key)").ok
             @test parity_compare(cov(ce, permutedims(X10); dims = 2), REFX10[key];
@@ -1099,8 +1099,8 @@ const REFX10 = Dict(:scaled =>
         S = cov(Covariance(), X10)
         for (key, tgt) in TARGETS3
             key == :custom && continue
-            @test cov(GeodesicShrinkageCovariance(; tgt = tgt, alpha = 0), X10) ≈ S
-            @test cov(GeodesicShrinkageCovariance(; tgt = tgt, alpha = 1), X10) ==
+            @test cov(GeodesicShrinkageCovariance(; target = tgt, alpha = 0), X10) ≈ S
+            @test cov(GeodesicShrinkageCovariance(; target = tgt, alpha = 1), X10) ==
                   PO.shrinkage_target(tgt, S)
         end
     end
@@ -1136,7 +1136,7 @@ const REFX10 = Dict(:scaled =>
         rng = StableRNG(123456789)
         Xs = randn(rng, 4, 6)
         for tgt in (ScaledIdentityTarget(), DiagonalTarget(), ConstantCorrelationTarget())
-            ce = GeodesicShrinkageCovariance(; pdm = nothing, tgt = tgt, alpha = 0.5)
+            ce = GeodesicShrinkageCovariance(; pdm = nothing, target = tgt, alpha = 0.5)
             got = cov(ce, Xs)
             vals = eigvals(Symmetric(got))
             # The rank of the start survives: its three zero eigenvalues stay at round-off.
@@ -1146,7 +1146,8 @@ const REFX10 = Dict(:scaled =>
             near = PO.geodesic_point(tgt, cov(Xs) + 1e-12 * I, 0.5)
             @test isapprox(got, near; atol = 1e-5 * maximum(vals))
             # The default repair makes the start positive definite, so the answer is too.
-            @test isposdef(cov(GeodesicShrinkageCovariance(; tgt = tgt, alpha = 0.5), Xs))
+            @test isposdef(cov(GeodesicShrinkageCovariance(; target = tgt, alpha = 0.5),
+                               Xs))
         end
         bad = copy(S3)
         bad[1, 2] = bad[2, 1] = 4.0
@@ -1184,9 +1185,9 @@ const REFX10 = Dict(:scaled =>
         rng = StableRNG(24680)
         X = randn(rng, 100, 4)
         tgt = Matrix(Diagonal([1.0, 2.0, 3.0, 4.0]) + fill(0.1, 4, 4))
-        ce = GeodesicShrinkageCovariance(; tgt = tgt, alpha = 0.3)
+        ce = GeodesicShrinkageCovariance(; target = tgt, alpha = 0.3)
         cev = PO.port_opt_view(ce, [1, 3])
-        @test cev.tgt == tgt[[1, 3], [1, 3]]
+        @test cev.target == tgt[[1, 3], [1, 3]]
         @test size(cov(cev, X[:, [1, 3]])) == (2, 2)
         w = StatsBase.pweights(fill(1.0, 100))
         cew = PO.factory(ce, w)
@@ -1235,7 +1236,8 @@ const REFX10 = Dict(:scaled =>
     @testset "an incremental fit shrinks the folded matrix" begin
         rng = StableRNG(13579)
         X = randn(rng, 60, 4)
-        ce = GeodesicShrinkageCovariance(; tgt = ConstantCorrelationTarget(), alpha = 0.3)
+        ce = GeodesicShrinkageCovariance(; target = ConstantCorrelationTarget(),
+                                         alpha = 0.3)
         @test PO.supports_partial_fit(ce)
         @test !PO.supports_partial_fit(GeodesicShrinkageCovariance(;
                                                                    ce = StatsBase.SimpleCovariance()))
@@ -1275,8 +1277,9 @@ const REFX10 = Dict(:scaled =>
         end
         # The two anchors are the two ends of the curve.
         @test phi(T3, S3, 1) == T3
-        @test PO.geodesic_shrinkage!(GeodesicShrinkageCovariance(; pdm = nothing, tgt = T3,
-                                                                 alpha = 0), copy(S3)) == S3
+        @test PO.geodesic_shrinkage!(GeodesicShrinkageCovariance(; pdm = nothing,
+                                                                 target = T3, alpha = 0),
+                                     copy(S3)) == S3
     end
     @testset "parity with Bhatia (2007), the geometric mean of chapters 4 and 6" begin
         for a in (0.2, 0.5, 0.7)
@@ -1342,7 +1345,7 @@ const REFX10 = Dict(:scaled =>
         # Target E, perfect positive correlation, has rank one, so no geodesic reaches it.
         E = sqrt.(diag(S)) * sqrt.(diag(S))'
         @test rank(E) == 1
-        @test_throws DomainError GeodesicShrinkageCovariance(; tgt = E)
+        @test_throws DomainError GeodesicShrinkageCovariance(; target = E)
     end
 end
 
@@ -1380,7 +1383,7 @@ Julia versions of its compat bound share.
 | --- | --- |
 | `ClippedNearestCorrelation`, every exit path | Parity |
 | a matrix the repair returned, repaired again | Parity: the clip and the retry are accepted unchanged, and the last acceptance moves by round-off on both sides |
-| the alternating projections that have not converged after `iter` iterations | Better |
+| the alternating projections that have not converged after `max_iters` iterations | Better |
 | a constant asset | Better, #1429 |
 | a non-finite entry, a negative variance, an asymmetric input | the same refusals |
 | the symmetry test | Deliberate difference: it reads the correlation matrix, so it does not move with the units |
@@ -1497,7 +1500,7 @@ end
                                                 kwargs = (; tau = 1))
     @test_throws DomainError ClippedNearestCorrelation(; tau = 0)
     @test_throws DomainError ClippedNearestCorrelation(; tau = 1)
-    @test_throws DomainError ClippedNearestCorrelation(; iter = 0)
+    @test_throws DomainError ClippedNearestCorrelation(; max_iters = 0)
     # Newton accepts every matrix that passes isposdef, as it always did.
     @test PortfolioOptimisers.posdef_accepts(PositiveDefinite().alg, X) == isposdef(X)
     @test PortfolioOptimisers.posdef_accepts(PositiveDefinite().alg, p1412_in("Borderline"))
@@ -1740,7 +1743,7 @@ end
     load(o) = parity_load("CrossSectionalFactorPrior", "Mirror", o)
     # Measured 0. The check is `:array`, because the mirrored factor makes covariances that
     # cancel to near zero.
-    @test parity_compare(pr.fpr.sigma, parity_load("MatrixSquareRoot", "Mirror", "Input");
+    @test parity_compare(pr.f_pr.sigma, parity_load("MatrixSquareRoot", "Mirror", "Input");
                          scale = :array, name = "Mirror factor sigma").ok
     # Measured maxrel 8.8e-15, 2.2e-15 and 1.6e-15, and maxscaled 7.9e-16 on `sigma`. The
     # cell maxrel of `sigma` is 2.0e-14: an entry of `L F L'` near zero cancels, so that
@@ -1748,8 +1751,8 @@ end
     # block `L F L'`, which the oracle does not repair (#1576).
     @test parity_compare(pr.mu, vec(load("Mu")); name = "Mirror mu").ok
     @test parity_compare(pr.sigma, load("Sigma"); scale = :array, name = "Mirror sigma").ok
-    @test parity_compare(pr.fpr.sigma, load("FactorCov"); name = "Mirror fcov").ok
-    @test parity_compare(pr.fpr.mu, vec(load("FactorMu")); name = "Mirror fmu").ok
+    @test parity_compare(pr.f_pr.sigma, load("FactorCov"); name = "Mirror fcov").ok
+    @test parity_compare(pr.f_pr.mu, vec(load("FactorMu")); name = "Mirror fmu").ok
     K = size(pr.rr.L, 2)
     i = findall(PO.investable_mask(pr))
     C = Matrix(transpose(pr.chol[1:K, i]))
@@ -1758,7 +1761,7 @@ end
     # cancellation, so it compares against the largest entry. Measured maxscaled 9.3e-13.
     @test parity_compare(C[:, 1:4], O[:, 1:4]; scale = :array, name = "Mirror sqrt").ok
     # The column of the null direction is `macro_beta` times the pivot of the ridge.
-    Lf = matrix_square_root(RidgeCholeskySquareRoot(), pr.fpr.sigma)
+    Lf = matrix_square_root(RidgeCholeskySquareRoot(), pr.f_pr.sigma)
     @test C[:, 5] == pr.rr.L[i, 5] .* Lf[5, 5]
     # The two square roots reproduce each other's covariance to within the ridge `λ β β'`.
     # Measured maxscaled 1.2e-12.
@@ -2082,26 +2085,26 @@ end
 @testset "The norm ball of a NormalUncertaintySet with the repair off" begin
     function ue(alg)
         return NormalUncertaintySet(; pdm = nothing, rng = StableRNG(1), n_sim = 100,
-                                    alg = NormBallUncertaintySetAlgorithm(;
-                                                                          diagonal = false,
-                                                                          mtx_sqrt = alg))
+                                    shape = NormBallUncertaintySetAlgorithm(;
+                                                                            diagonal = false,
+                                                                            mtx_sqrt = alg))
     end
     @test NormBallUncertaintySetAlgorithm().mtx_sqrt === EigenFallbackSquareRoot()
     @test_throws PO.SingularFitError PO.ucs(ue(nothing), rd_ms)
     # The default reads the singular matrix, as the explicit eigen policy does.
     @test PO.ucs(NormalUncertaintySet(; pdm = nothing, rng = StableRNG(1), n_sim = 100,
-                                      alg = NormBallUncertaintySetAlgorithm(;
-                                                                            diagonal = false)),
+                                      shape = NormBallUncertaintySetAlgorithm(;
+                                                                              diagonal = false)),
                  rd_ms)[2].L == PO.ucs(ue(EigenFallbackSquareRoot()), rd_ms)[2].L
     # A normal radius applies the pseudo-inverse of the map, so it reads the eigen square
     # root of a singular matrix (#1526). The ridge adds directions that no sampled error
     # fills, so its radius is the same to the size of the ridge.
     function uk(alg)
         return NormalUncertaintySet(; pdm = nothing, rng = StableRNG(1), n_sim = 100,
-                                    alg = NormBallUncertaintySetAlgorithm(;
-                                                                          method = NormalKUncertaintyAlgorithm(),
-                                                                          diagonal = false,
-                                                                          mtx_sqrt = alg))
+                                    shape = NormBallUncertaintySetAlgorithm(;
+                                                                            radius = NormalKUncertaintyAlgorithm(),
+                                                                            diagonal = false,
+                                                                            mtx_sqrt = alg))
     end
     k_eig = PO.ucs(uk(EigenFallbackSquareRoot()), rd_ms)[2].kappa
     k_rdg = PO.ucs(uk(RidgeCholeskySquareRoot()), rd_ms)[2].kappa
@@ -2110,9 +2113,9 @@ end
     # With the repair on, the matrix is positive definite, and the default is the plain factor.
     function ur(alg)
         return NormalUncertaintySet(; rng = StableRNG(1), n_sim = 100,
-                                    alg = NormBallUncertaintySetAlgorithm(;
-                                                                          diagonal = false,
-                                                                          mtx_sqrt = alg))
+                                    shape = NormBallUncertaintySetAlgorithm(;
+                                                                            diagonal = false,
+                                                                            mtx_sqrt = alg))
     end
     @test PO.ucs(ur(EigenFallbackSquareRoot()), rd_ms)[2].L ==
           PO.ucs(ur(nothing), rd_ms)[2].L
@@ -2151,7 +2154,9 @@ end
                                      obj = MinimumRisk(), opt = opts), rd_ms))
     @test DistributionValueatRisk().mtx_sqrt === EigenFallbackSquareRoot()
     for alg in (nothing, algs_ms...)
-        dvar = ValueatRisk(; alg = DistributionValueatRisk(; sigma = Ss, mtx_sqrt = alg))
+        dvar = ValueatRisk(;
+                           formulation = DistributionValueatRisk(; sigma = Ss,
+                                                                 mtx_sqrt = alg))
         solve() = optimise(MeanRisk(; r = dvar, obj = MinimumRisk(), opt = opt_ms), rd_ms)
         if isnothing(alg)
             @test fails_ms(solve())

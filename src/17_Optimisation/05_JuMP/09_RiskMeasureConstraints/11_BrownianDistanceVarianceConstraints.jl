@@ -53,7 +53,7 @@ Where:
   - [`share_risk_rows!`](@ref)
 """
 function set_brownian_distance_pairs!(build, model::JuMP.Model, i::Any,
-                                      alg::BrownianDistanceVarianceFormulation,
+                                      alg::AbstractBrownianDistanceVarianceFormulation,
                                       net_X::VecNum, w::Option{<:StatsBase.AbstractWeights};
                                       term::RiskMeasureSettings,
                                       prefix::Symbol = Symbol(""))
@@ -267,7 +267,7 @@ end
 function set_brownian_distance_mean!(::JuMP.Model, ::Any,
                                      ::SortingNetworkOrderedWeightsArray, ::MatNum,
                                      ::VecNum, ::StatsBase.AbstractWeights; kwargs...)
-    return throw(ArgumentError("a `BrownianDistanceVariance` with `alg2 = SortingNetworkOrderedWeightsArray()`, the default, takes no observation weights that differ. The place of a return in the sorted sample does not give its weight, so a sorting network has no exact form of the weighted mean distance. Set `alg2` to `InequalityBrownianDistanceVariance()`, `NormOneConeBrownianDistanceVariance()` or `ExactOrderedWeightsArray()`. Each one is exact, and its model holds one variable for each pair of observations of positive weight."))
+    return throw(ArgumentError("a `BrownianDistanceVariance` with `mean_distance = SortingNetworkOrderedWeightsArray()`, the default, takes no observation weights that differ. The place of a return in the sorted sample does not give its weight, so a sorting network has no exact form of the weighted mean distance. Set `mean_distance` to `InequalityBrownianDistanceVariance()`, `NormOneConeBrownianDistanceVariance()` or `ExactOrderedWeightsArray()`. Each one is exact, and its model holds one variable for each pair of observations of positive weight."))
 end
 """
     set_brownian_distance_centre!(model::JuMP.Model, i, net_X::VecNum, ::Nothing; prefix)
@@ -513,7 +513,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add the [`BrownianDistanceVariance`](@ref) bound of the net portfolio returns to `model`, and return its risk expression.
 
-`r.alg2` selects the rows of the mean distance, and `r.alg1` selects the risk expression. When the objective minimises the risk, `bdvariance_risk_` equals the functor of the measure at the solved weights.
+`r.mean_distance` selects the rows of the mean distance, and `r.formulation` selects the risk expression. When the objective minimises the risk, `bdvariance_risk_` equals the functor of the measure at the solved weights.
 
 The observation weights are those of the measure, `r.w`, or those of the prior, `pr.w`, when the measure holds none. Weights that are all equal build the model of no weights.
 
@@ -522,9 +522,9 @@ Each measure registers its rows and its risk under its own index, so two measure
 # Algorithm
 
  1. Resolve the observation weights with [`brownian_distance_weights`](@ref), and read the net portfolio return series `net_X` with [`set_net_portfolio_returns!`](@ref).
- 2. Add the rows of the mean distance of `r.alg2` with [`set_brownian_distance_mean!`](@ref), and hold the expression that they return in the variable `md`.
+ 2. Add the rows of the mean distance of `r.mean_distance` with [`set_brownian_distance_mean!`](@ref), and hold the expression that they return in the variable `md`.
  3. Hold the mean of `net_X` in a variable, and register the scaled centred returns `xc`, with [`set_brownian_distance_centre!`](@ref).
- 4. Register the risk expression of `r.alg1` with [`set_brownian_distance_risk_constraint!`](@ref).
+ 4. Register the risk expression of `r.formulation` with [`set_brownian_distance_risk_constraint!`](@ref).
  5. Convert the bound in `r.settings` to the units of a deviation with [`variance_risk_bounds_val`](@ref). The risk expression has degree two in the weights, and the row of [`set_risk_upper_bound!`](@ref) multiplies the bound by ``k``. Under a ratio objective the bound thus holds only on an expression of degree one, and [`set_brownian_distance_deviation!`](@ref) gives it. A measure with no bound builds no deviation for it.
  6. Add the bound on the deviation and the risk expression with [`set_variance_risk_bounds_and_expression!`](@ref), and return the risk expression.
 
@@ -533,7 +533,7 @@ Each measure registers its rows and its risk under its own index, so two measure
 ## Variables
 
   - `bdvariance_md_`: ``m``, the mean distance.
-  - `bdvariance_dev_`: created by [`set_brownian_distance_deviation!`](@ref) when `r.settings` holds a bound or when `r.alg1` is [`SquaredSOCRiskExpression`](@ref), the square root of the risk expression.
+  - `bdvariance_dev_`: created by [`set_brownian_distance_deviation!`](@ref) when `r.settings` holds a bound or when `r.formulation` is [`SquaredSOCRiskExpression`](@ref), the square root of the risk expression.
 
 ## Constraints
 
@@ -558,14 +558,14 @@ $(val_dict[:relax])
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::BrownianDistanceVariance`: The measure, read for `w`, `alg1`, `alg2` and `settings`.
+  - `r::BrownianDistanceVariance`: The measure, read for `w`, `formulation`, `mean_distance` and `settings`.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
 
 # Validation
 
   - The observation weights pass [`checked_observation_weights`](@ref).
-  - Observation weights that differ need an `r.alg2` other than [`SortingNetworkOrderedWeightsArray`](@ref). Raises an `ArgumentError`.
+  - Observation weights that differ need an `r.mean_distance` other than [`SortingNetworkOrderedWeightsArray`](@ref). Raises an `ArgumentError`.
 
 # Keyword arguments
 
@@ -593,13 +593,14 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::BrownianDistanceVar
     w = brownian_distance_weights(nothing_scalar_array_selector(r.w, pr.w), X)
     sc = get_constraint_scale(model)
     net_X = set_net_portfolio_returns!(model, X; prefix = prefix)
-    md_expr = set_brownian_distance_mean!(model, i, r.alg2, X, net_X, w; term = term,
-                                          prefix = prefix)
+    md_expr = set_brownian_distance_mean!(model, i, r.mean_distance, X, net_X, w;
+                                          term = term, prefix = prefix)
     md = state_set!(model, prefix, :bdvariance_md_, i, JuMP.@variable(model))
     state_set!(model, prefix, :cbdvariance_md_, i,
                JuMP.@constraint(model, sc * (md - md_expr) == 0))
     xc = set_brownian_distance_centre!(model, i, net_X, w; prefix = prefix)
-    risk = set_brownian_distance_risk_constraint!(model, i, r.alg1, xc, md; prefix = prefix)
+    risk = set_brownian_distance_risk_constraint!(model, i, r.formulation, xc, md;
+                                                  prefix = prefix)
     ub = variance_risk_bounds_val(SquareRootBound(), r.settings.ub)
     # The bound acts on an expression of degree one (#2359). A measure with no bound builds no
     # deviation cone for it.

@@ -53,7 +53,7 @@ function StatsBase.fit(ce::CountedRobust, X::FL.MatNum; dims::Int = 1, mean = no
     n = size(X, 1)
     mu = [median(view(X, :, j)) for j in axes(X, 2)] .+ ce.drift * ce.fits[]
     return FL.RobustCovarianceResult(; mu = mu, sigma = (X .- mu')' * (X .- mu') ./ n,
-                                     d2 = ones(n), w = ones(n), outlier = falses(n),
+                                     d2 = ones(n), w = ones(n), outliers = falses(n),
                                      intensity = nothing)
 end
 # A counted robust estimator that holds weights, as the estimators of the library do. A weighted
@@ -77,7 +77,7 @@ function StatsBase.fit(::ViewRobust, X::FL.MatNum; dims::Int = 1, kwargs...)
     mu = view(M, :, 1)
     return FL.RobustCovarianceResult(; mu = mu,
                                      sigma = Symmetric((X .- mu')' * (X .- mu') ./ n),
-                                     d2 = ones(n), w = ones(n), outlier = falses(n),
+                                     d2 = ones(n), w = ones(n), outliers = falses(n),
                                      intensity = nothing)
 end
 # The state of an online estimator after a fold of the rows of `X`. `Online` is a declaration that
@@ -326,7 +326,7 @@ end
         ce = drifting()
         pr, mu = FL.prior_and_location(make(ce), rd)
         @test ce.fits[] == 1
-        # `f_sigma` reads the factor block of the low order prior. The `fpr` of a high order
+        # `f_sigma` reads the factor block of the low order prior. The `f_pr` of a high order
         # prior is `nothing` with no factor co-moments, as the docstring of `HighOrderPrior` states.
         @test pr.f_sigma ≈ scatter_about(F, cf)
         @test mu ≈ pr.rr.M * cf .+ pr.rr.b
@@ -669,7 +669,7 @@ end
     amsk[1:12, 3] .= false
     for (ve, u) in ((SimpleVariance(; cvg = CoveragePolicy()), ones(FL_T)),
                     (SimpleVariance(; w = w, cvg = CoveragePolicy()), collect(w)))
-        c = FL.forecast_location(ve, Z; active_mask = amsk)
+        c = FL.forecast_location(ve, Z; amsk = amsk)
         @test c[2] ≈ only(weighted(X[keep, 2:2], u[keep]))
         @test c[3] ≈ only(weighted(X[13:end, 3:3], u[13:end]))
     end

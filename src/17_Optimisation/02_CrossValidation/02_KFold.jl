@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Implements non-sequential k-fold cross-validation with optional purging and embargoing of training samples.
 
-The observations are cut into `n` consecutive folds. Each fold is the test set of one split, and the remaining folds form that split's training set. `purged_size` drops the last `purged_size` rows of the training fold that precedes the test fold, which removes the rows whose labels overlap the test period. `embargo_size` widens the gap on the other side: the first `purged_size + embargo_size` rows of the training fold that follows the test fold are dropped, which removes the rows whose features are contaminated by the test period. Both default to `0`, which gives the plain k-fold scheme.
+The observations are cut into `n_folds` consecutive folds. Each fold is the test set of one split, and the remaining folds form that split's training set. `purged_size` drops the last `purged_size` rows of the training fold that precedes the test fold, which removes the rows whose labels overlap the test period. `embargo_size` widens the gap on the other side: the first `purged_size + embargo_size` rows of the training fold that follows the test fold are dropped, which removes the rows whose features are contaminated by the test period. Both default to `0`, which gives the plain k-fold scheme.
 
 # Fields
 
@@ -12,7 +12,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     KFold(;
-        n::Integer = 5,
+        n_folds::Integer = 5,
         purged_size::Integer = 0,
         embargo_size::Integer = 0,
         wd::Option{<:AbstractWeightDrift} = nothing,
@@ -35,16 +35,16 @@ A k-fold enumeration is not a timeline, so this scheme carries no Previous-Weigh
 
 ## Validation
 
-  - `n >= 2`, so that each test fold has a training set. With one fold, the test set of the one split holds every observation and its training set is empty. A `DomainError` is thrown otherwise.
+  - `n_folds >= 2`, so that each test fold has a training set. With one fold, the test set of the one split holds every observation and its training set is empty. A `DomainError` is thrown otherwise.
   - `purged_size` and `embargo_size` must be non-empty, finite, and non-negative.
-  - [`Base.split`](@ref) additionally checks `purged_size + embargo_size < div(T, n)`, because a gap as wide as the smallest fold would empty a training fold.
+  - [`Base.split`](@ref) additionally checks `purged_size + embargo_size < div(T, n_folds)`, because a gap as wide as the smallest fold would empty a training fold.
 
 # Examples
 
 ```jldoctest
-julia> KFold(; n = 5, purged_size = 7, embargo_size = 11)
+julia> KFold(; n_folds = 5, purged_size = 7, embargo_size = 11)
 KFold
-                  n ┼ Int64: 5
+            n_folds ┼ Int64: 5
         purged_size ┼ Int64: 7
        embargo_size ┼ Int64: 11
                  wd ┼ nothing
@@ -57,7 +57,7 @@ KFold
 
   - [`cross_val_predict`](@ref)
   - [`search_cross_validation`](@ref)
-  - [`NonSequentialCrossValidationEstimator`](@ref)
+  - [`AbstractNonSequentialCrossValidationEstimator`](@ref)
   - [`KFoldResult`](@ref)
   - [`n_splits`](@ref)
 
@@ -66,11 +66,11 @@ KFold
   - $(ref_dict[:lopezdeprado2018]) Chapter 7.
   - $(ref_dict[:cajas2025]) Section 15.2.
 """
-@concrete struct KFold <: NonSequentialCrossValidationEstimator
+@concrete struct KFold <: AbstractNonSequentialCrossValidationEstimator
     """
     $(field_dict[:n_folds])
     """
-    n
+    n_folds
     """
     $(field_dict[:purged_size])
     """
@@ -95,28 +95,29 @@ KFold
     $(field_dict[:cv_strict])
     """
     strict
-    function KFold(n::Integer, purged_size::Integer, embargo_size::Integer,
+    function KFold(n_folds::Integer, purged_size::Integer, embargo_size::Integer,
                    wd::Option{<:AbstractWeightDrift}, fa::Option{<:AbstractFeeAmortisation},
                    store_weight_path::Bool, strict::Bool)
         # One fold is the test set of its own split, and leaves that split no training rows.
-        @argcheck(n >= 2,
-                  DomainError(n,
-                              "a KFold needs n >= 2, so that each test fold has a training set, got n = $n"))
+        @argcheck(n_folds >= 2,
+                  DomainError(n_folds,
+                              "a KFold needs n_folds >= 2, so that each test fold has a training set, got n_folds = $n_folds"))
         assert_nonempty_nonneg_finite_val(purged_size, :purged_size)
         assert_nonempty_nonneg_finite_val(embargo_size, :embargo_size)
-        return new{typeof(n), typeof(purged_size), typeof(embargo_size), typeof(wd),
-                   typeof(fa), typeof(store_weight_path), typeof(strict)}(n, purged_size,
+        return new{typeof(n_folds), typeof(purged_size), typeof(embargo_size), typeof(wd),
+                   typeof(fa), typeof(store_weight_path), typeof(strict)}(n_folds,
+                                                                          purged_size,
                                                                           embargo_size, wd,
                                                                           fa,
                                                                           store_weight_path,
                                                                           strict)
     end
 end
-function KFold(; n::Integer = 5, purged_size::Integer = 0, embargo_size::Integer = 0,
+function KFold(; n_folds::Integer = 5, purged_size::Integer = 0, embargo_size::Integer = 0,
                wd::Option{<:AbstractWeightDrift} = nothing,
                fa::Option{<:AbstractFeeAmortisation} = nothing,
                store_weight_path::Bool = false, strict::Bool = false)::KFold
-    return KFold(n, purged_size, embargo_size, wd, fa, store_weight_path, strict)
+    return KFold(n_folds, purged_size, embargo_size, wd, fa, store_weight_path, strict)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -144,10 +145,10 @@ Keywords correspond to the struct's fields.
 # Related
 
   - [`KFold`](@ref)
-  - [`NonSequentialCrossValidationResult`](@ref)
+  - [`AbstractNonSequentialCrossValidationResult`](@ref)
   - [`n_splits`](@ref)
 """
-@concrete struct KFoldResult <: NonSequentialCrossValidationResult
+@concrete struct KFoldResult <: AbstractNonSequentialCrossValidationResult
     """
     $(field_dict[:train_idx])
     """
@@ -170,7 +171,7 @@ end
 """
     Base.split(kf::KFold, rd::Prices_RR) -> KFoldResult
 
-Split the data `rd` into `n` non-overlapping folds using k-fold cross-validation
+Split the data `rd` into `n_folds` non-overlapping folds using k-fold cross-validation
 with optional purging and embargoing.
 
 # Arguments
@@ -180,7 +181,7 @@ with optional purging and embargoing.
 
 # Validation
 
-  - `purged_size + embargo_size < div(T, n)`, where `T` is the number of observations. A gap as wide as the smallest fold would empty a training fold.
+  - `purged_size + embargo_size < div(T, n_folds)`, where `T` is the number of observations. A gap as wide as the smallest fold would empty a training fold.
 
 # Returns
 
@@ -188,7 +189,7 @@ with optional purging and embargoing.
 
 # Details
 
-  - The folds are consecutive and cover every observation exactly once. `mod(T, n)` extra rows are given one each to the first `mod(T, n)` folds, so the fold sizes differ by at most one row.
+  - The folds are consecutive and cover every observation exactly once. `mod(T, n_folds)` extra rows are given one each to the first `mod(T, n_folds)` folds, so the fold sizes differ by at most one row.
   - For the split whose test set is fold `i`, the training folds are every fold other than `i`, concatenated in ascending order. Fold `i - 1` loses its last `purged_size` rows and fold `i + 1` loses its first `purged_size + embargo_size` rows.
   - The training indices of every split increase strictly, which is what [`assert_unshuffled_folds`](@ref) needs.
 
@@ -200,7 +201,8 @@ with optional purging and embargoing.
 """
 function Base.split(kf::KFold, rd::Prices_RR)
     T = cv_nobs(rd)
-    n, purged_size, embargo_size = size_in_rows.((kf.n, kf.purged_size, kf.embargo_size), T)
+    n, purged_size, embargo_size = size_in_rows.((kf.n_folds, kf.purged_size,
+                                                  kf.embargo_size), T)
     idx = 1:T
     min_fold_size = div(T, n)
     @argcheck(purged_size < min_fold_size - embargo_size,
@@ -235,11 +237,12 @@ function Base.split(kf::KFold, rd::Prices_RR)
 end
 function n_splits(kf::KFold, rd::Prices_RR)
     T = cv_nobs(rd)
-    return min(size_in_rows(kf.n, T), T)
+    return min(size_in_rows(kf.n_folds, T), T)
 end
 function calibrates_out_of_fold(kf::KFold, rd::ReturnsResult)::Bool
     T = cv_nobs(rd)
-    n, purged_size, embargo_size = size_in_rows.((kf.n, kf.purged_size, kf.embargo_size), T)
+    n, purged_size, embargo_size = size_in_rows.((kf.n_folds, kf.purged_size,
+                                                  kf.embargo_size), T)
     s = div(T, n)
     return s >= 2 && purged_size < s - embargo_size
 end

@@ -44,7 +44,7 @@ $(DocStringExtensions.TYPEDFIELDS)
         bcor::Option{<:AbstractBlockCorrelation} = PairwiseRows(),
         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(;
             alg = ClippedNearestCorrelation()),
-        weak::Option{<:Number} = 0.2,
+        min_group_cor::Option{<:Number} = 0.2,
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> BlockDiagonalCovariance
 
@@ -54,7 +54,7 @@ Keywords correspond to the struct's fields. A fit with `links = nothing` needs a
 
   - $(val_dict[:ce_cov])
   - If `group` is not `nothing`, `!isempty(group)`.
-  - If `weak` is not `nothing`, `0 <= weak <= 1`.
+  - If `min_group_cor` is not `nothing`, `0 <= min_group_cor <= 1`.
 
 ## Propagated parameters
 
@@ -130,7 +130,7 @@ julia> cov(ce, X)[3, 1:2]
     """
     Least absolute correlation that a pair of a Known Group is expected to have. The fit warns once with the groups that hold a smaller one. It reads no average of a block and no stated number. `nothing` skips the check.
     """
-    weak
+    min_group_cor
     """
     $(field_dict[:pfcache])
     """
@@ -140,17 +140,18 @@ julia> cov(ce, X)[3, 1:2]
                                      links::Option{<:CorrelationLinks},
                                      bcor::Option{<:AbstractBlockCorrelation},
                                      pdm::Option{<:AbstractPositiveDefiniteEstimator},
-                                     weak::Option{<:Number},
+                                     min_group_cor::Option{<:Number},
                                      cache::Option{<:AbstractPartialFitState})
         assert_covariance_estimator(ce, :ce)
         if !isnothing(group)
             @argcheck(!isempty(group), IsEmptyError("group cannot be empty"))
         end
-        if !isnothing(weak)
-            assert_closed_unit_interval(weak, :weak)
+        if !isnothing(min_group_cor)
+            assert_closed_unit_interval(min_group_cor, :min_group_cor)
         end
         return new{typeof(ce), typeof(group), typeof(links), typeof(bcor), typeof(pdm),
-                   typeof(weak), typeof(cache)}(ce, group, links, bcor, pdm, weak, cache)
+                   typeof(min_group_cor), typeof(cache)}(ce, group, links, bcor, pdm,
+                                                         min_group_cor, cache)
     end
 end
 function BlockDiagonalCovariance(;
@@ -160,9 +161,9 @@ function BlockDiagonalCovariance(;
                                  bcor::Option{<:AbstractBlockCorrelation} = PairwiseRows(),
                                  pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(;
                                                                                                      alg = ClippedNearestCorrelation()),
-                                 weak::Option{<:Number} = 0.2,
+                                 min_group_cor::Option{<:Number} = 0.2,
                                  cache::Option{<:AbstractPartialFitState} = nothing)::BlockDiagonalCovariance
-    return BlockDiagonalCovariance(ce, group, links, bcor, pdm, weak, cache)
+    return BlockDiagonalCovariance(ce, group, links, bcor, pdm, min_group_cor, cache)
 end
 """
     show_fields(ce::BlockDiagonalCovariance)
@@ -173,14 +174,14 @@ The state is a value of one sample, and not a part of the configuration.
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:ce, :group, :links, :bcor, :pdm, :weak)`.
+  - `fields::Tuple`: The field names to render, which is `(:ce, :group, :links, :bcor, :pdm, :min_group_cor)`.
 
 # Related
 
   - [`@define_pretty_show`](@ref)
   - [`BlockDiagonalCovariance`](@ref)
 """
-show_fields(::BlockDiagonalCovariance) = (:ce, :group, :links, :bcor, :pdm, :weak)
+show_fields(::BlockDiagonalCovariance) = (:ce, :group, :links, :bcor, :pdm, :min_group_cor)
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -206,7 +207,7 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `active_mask`: Active mask of the size of `X`, or `nothing`.
+  - `amsk`: Active mask of the size of `X`, or `nothing`.
   - `groups`: Codes of the Known Groups, resolved [`KnownGroups`](@ref) with the observations on the rows, or `nothing`.
   - `robust_fits`: The record of the robust fits of the call, or `nothing`. The method does not read it. A refit of the links reads rows of its own, so it does not write its fit there.
   - `kwargs...`: The other keywords of the call.
@@ -229,15 +230,15 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
 """
 function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1,
-                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                          groups::Option{<:IntCodes_KnownGroups} = nothing,
                          robust_fits::Option{<:RobustFitRecord} = nothing, kwargs...)
     Xo = dims_oriented(dims, X)
-    active_mask = fit_active_mask(active_mask, pnl, size(Xo), dims)
+    amsk = fit_active_mask(amsk, pnl, size(Xo), dims)
     codes = isa(groups, AbstractMatrix) ? dims_oriented(dims, groups) : groups
     N = size(Xo, 2)
-    inner, rows, grp = block_frame(ce, codes, pnl, active_mask, size(Xo, 1), N)
-    warn_lost_labels(ce.group, codes, pnl, active_mask)
+    inner, rows, grp = block_frame(ce, codes, pnl, amsk, size(Xo, 1), N)
+    warn_lost_labels(ce.group, codes, pnl, amsk)
     @argcheck(!isnothing(ce.links) || any(!iszero, known_group_codes(grp, N)),
               ArgumentError("a `BlockDiagonalCovariance` with `links = nothing` takes its blocks from Known Groups, and no asset has one at the last observation. Name a Panel Field in `group`, give codes with the keyword `groups`, or infer the blocks with `links = CorrelationLinks()`. A filled label counts only when the sample holds an observation of it."))
     v = LinearAlgebra.diag(sigma)
@@ -245,32 +246,32 @@ function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
     s = sqrt.(view(v, idx))
     S = view(sigma, idx, idx)
     R = mark_gaps!(ce.bcor, scaled_correlation(S, s), S)
-    active_mask = isnothing(active_mask) ? nothing : view(active_mask, rows, idx)
-    smp = shared_row_sample(inner, view(Xo, rows, idx), active_mask,
+    amsk = isnothing(amsk) ? nothing : view(amsk, rows, idx)
+    smp = shared_row_sample(inner, view(Xo, rows, idx), amsk,
                             known_groups_view(grp, :, idx),
                             refit_keywords(asset_keywords(dims; kwargs...), rows, idx))
-    code = known_group_codes(smp.grp, length(idx))
+    code = known_group_codes(smp.groups, length(idx))
     unit = known_group_units(code)
     L = link_correlation(ce.bcor, ce.links, inner, R, smp, unit)
     block = linked_blocks(ce.links, L, link_cutoffs(ce.links, inner, smp), unit)
     blocks = block_labels(v, block)
     clear_pairs!(sigma, blocks)
     bad = write_blocks!(sigma, ce, inner, R, L, smp, s, idx, code, block)
-    warn_weak_groups(bad, isnothing(grp) ? nothing : grp.names, ce.weak)
+    warn_weak_groups(bad, isnothing(grp) ? nothing : grp.names, ce.min_group_cor)
     return sigma, blocks
 end
 """
-    fit_active_mask(active_mask::Option{<:AbstractMatrix{<:Bool}},
+    fit_active_mask(amsk::Option{<:AbstractMatrix{<:Bool}},
                     pnl::Option{<:AssetPanel}, sz::Dims{2}, dims::Int)
         -> Option{<:AbstractMatrix{<:Bool}}
 
 Return the active mask that a fit of a [`BlockDiagonalCovariance`](@ref) reads, with the observations on the rows.
 
-The keyword `active_mask` takes the place of the mask of the panel, as it does in the inner estimator. The rows of a pair and the labels of the Known Groups read this one mask.
+The keyword `amsk` takes the place of the mask of the panel, as it does in the inner estimator. The rows of a pair and the labels of the Known Groups read this one mask.
 
 # Arguments
 
-  - `active_mask`: The keyword of the call, in the orientation of the returns, or `nothing`.
+  - `amsk`: The keyword of the call, in the orientation of the returns, or `nothing`.
   - `pnl`: The Asset Panel of the returns, or `nothing`.
   - `sz`: Number of observations and number of assets.
   - $(arg_dict[:dims])
@@ -288,18 +289,18 @@ The keyword `active_mask` takes the place of the mask of the panel, as it does i
   - [`block_diagonal!`](@ref)
   - [`known_groups`](@ref)
 """
-function fit_active_mask(active_mask::Option{<:AbstractMatrix{<:Bool}},
-                         pnl::Option{<:AssetPanel}, sz::Dims{2}, dims::Int)
-    active_mask = if isnothing(active_mask)
+function fit_active_mask(amsk::Option{<:AbstractMatrix{<:Bool}}, pnl::Option{<:AssetPanel},
+                         sz::Dims{2}, dims::Int)
+    amsk = if isnothing(amsk)
         first(panel_moment_masks(pnl))
     else
-        dims_oriented(dims, active_mask)
+        dims_oriented(dims, amsk)
     end
-    if !isnothing(active_mask)
-        @argcheck(size(active_mask) == sz,
-                  DimensionMismatch("the active mask holds one mark for each observation and asset, got the size $(size(active_mask)) for returns of the size $(sz)."))
+    if !isnothing(amsk)
+        @argcheck(size(amsk) == sz,
+                  DimensionMismatch("the active mask holds one mark for each observation and asset, got the size $(size(amsk)) for returns of the size $(sz)."))
     end
-    return active_mask
+    return amsk
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -417,10 +418,10 @@ function write_blocks!(sigma::MatNum, ce::BlockDiagonalCovariance,
     bad = Set{eltype(code)}()
     for mem in filter(m -> length(m) > 1, members)
         P = block_correlation(ce.bcor, inner, R, L, smp, mem)
-        weak_groups!(bad, ce.weak, P, view(code, mem), stated_correlation(ce.bcor))
+        weak_groups!(bad, ce.min_group_cor, P, view(code, mem), stated_correlation(ce.bcor))
         if complete_block!(ce.bcor, P, R, code, mem)
             # Each pair now has the number of its own rule, as under a rule with no average.
-            weak_groups!(bad, ce.weak, P, view(code, mem),
+            weak_groups!(bad, ce.min_group_cor, P, view(code, mem),
                          stated_correlation(unfitted_rule(ce.bcor)))
         end
         posdef!(ce.pdm, P)
@@ -559,7 +560,7 @@ Compute the block-diagonal covariance of the returns.
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
   - $(arg_dict[:known_group_codes])
-  - `kwargs...`: Keywords of the inner estimator, such as `active_mask`.
+  - `kwargs...`: Keywords of the inner estimator, such as `amsk`.
 
 # Validation
 
@@ -576,7 +577,7 @@ Known Groups can replace the inferred links. Code `0` is an asset with no group.
 ```jldoctest
 julia> X = 0.01 * [sin.(1:60) cos.(1:60) sin.(2:61)];
 
-julia> ce = BlockDiagonalCovariance(; links = nothing, weak = nothing);
+julia> ce = BlockDiagonalCovariance(; links = nothing, min_group_cor = nothing);
 
 julia> iszero.(cov(ce, X; groups = [7, 0, 7]))
 3×3 BitMatrix:
@@ -657,7 +658,7 @@ The blocks are those of the `cov` of the same call. The call runs the same fit.
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
   - $(arg_dict[:known_group_codes])
-  - `kwargs...`: Keywords of the inner estimator, such as `active_mask`.
+  - `kwargs...`: Keywords of the inner estimator, such as `amsk`.
 
 # Returns
 
@@ -717,7 +718,7 @@ No block and no Known Group changes a variance, so the methods run no fit of the
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
   - `groups`: The codes of the Known Groups, which the methods do not read.
-  - `kwargs...`: Keywords of the inner estimator, such as `active_mask`.
+  - `kwargs...`: Keywords of the inner estimator, such as `amsk`.
 
 # Returns
 
@@ -766,22 +767,21 @@ function reduces_each_window(ce::BlockDiagonalCovariance)
     return isnothing(ce.group) && reduces_each_window(ce.ce)
 end
 function covers_an_asset(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
-                         dims::Int = 1,
-                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                         dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                          groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
     codes = isa(groups, AbstractMatrix) ? dims_oriented(dims, groups) : groups
     T, N = size(X, dims), size(X, 3 - dims)
     # With no inferred links, a fit needs an asset with a Known Group.
     has_block = if isnothing(ce.links)
-        grp = last(block_frame(ce, codes, pnl,
-                               fit_active_mask(active_mask, pnl, (T, N), dims), T, N))
+        grp = last(block_frame(ce, codes, pnl, fit_active_mask(amsk, pnl, (T, N), dims), T,
+                               N))
         any(!iszero, known_group_codes(grp, N))
     else
         true
     end
     return has_block &&
            covers_an_asset(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
-                           active_mask = active_mask, kwargs...)
+                           amsk = amsk, kwargs...)
 end
 function fits_a_variance(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          groups = nothing, kwargs...)
@@ -818,9 +818,8 @@ function assert_centre_rows(ce::BlockDiagonalCovariance, X::MatNum, dims::Int,
 end
 function fixed_centre_rows_message(ce::BlockDiagonalCovariance, X::MatNum,
                                    pnl::Option{<:AssetPanel},
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
-                                   off_hull::Bool)
-    return fixed_centre_rows_message(ce.ce, X, pnl, active_mask, off_hull)
+                                   amsk::Option{<:AbstractMatrix{<:Bool}}, off_hull::Bool)
+    return fixed_centre_rows_message(ce.ce, X, pnl, amsk, off_hull)
 end
 function variance_count(ce::BlockDiagonalCovariance, X::MatNum,
                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)

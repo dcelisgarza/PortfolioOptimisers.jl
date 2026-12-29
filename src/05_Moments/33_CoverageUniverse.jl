@@ -9,7 +9,7 @@ Derive the Coverage Universe of one fit, the mask that is `true` at each asset a
 
 An asset is in the Coverage Universe when its return is finite, and the active mask of the panel is `true`, at every row of the window. The method does not read the estimation mask. That mask names the assets of a cross-sectional estimate, and a moment is not a cross-sectional estimate. A static panel carries no mask, so there the rule is finiteness alone, as it is with no panel.
 
-The active mask can come without a panel, as the `active_mask` keyword of a matrix call does. The last method takes that mask, `observations × assets`, and the panel method reads its own mask through it. [`coverage_mask_source`](@ref) chooses between the keyword and the panel.
+The active mask can come without a panel, as the `amsk` keyword of a matrix call does. The last method takes that mask, `observations × assets`, and the panel method reads its own mask through it. [`coverage_mask_source`](@ref) chooses between the keyword and the panel.
 
 When every asset is covered, the method returns `nothing`, not a mask of every `true`. The caller then skips the slice and the expansion, as the `nothing` of [`investable_mask`](@ref) lets the optimiser skip its reduction and its expansion.
 
@@ -264,13 +264,13 @@ function coverage_flags(X::MatNum, ::Nothing,
     return coverage_flags(X, pnl; dims = dims)
 end
 """
-    coverage_mask_source(pnl::Option{<:AssetPanel}, active_mask::Nothing, dims::Int)
-    coverage_mask_source(pnl::Option{<:AssetPanel}, active_mask::AbstractMatrix{<:Bool},
+    coverage_mask_source(pnl::Option{<:AssetPanel}, amsk::Nothing, dims::Int)
+    coverage_mask_source(pnl::Option{<:AssetPanel}, amsk::AbstractMatrix{<:Bool},
                          dims::Int)
 
 Choose the active mask that one fit reads to derive its Coverage Universe.
 
-A caller gives the active mask in one of two forms. An Asset Panel holds it, `observations × assets` whatever `dims` says. A matrix call gives it as the `active_mask` keyword, of the shape of `X`. Both forms state the same thing, so a plain moment estimator must reach the same Coverage Universe from each. The keyword takes the place of the mask of the panel when the caller gives both, as it does on the route of a mask-aware estimator in [`coverage_panel_moment`](@ref), where the keyword comes after the mask of the panel.
+A caller gives the active mask in one of two forms. An Asset Panel holds it, `observations × assets` whatever `dims` says. A matrix call gives it as the `amsk` keyword, of the shape of `X`. Both forms state the same thing, so a plain moment estimator must reach the same Coverage Universe from each. The keyword takes the place of the mask of the panel when the caller gives both, as it does on the route of a mask-aware estimator in [`coverage_panel_moment`](@ref), where the keyword comes after the mask of the panel.
 
 # Arguments
 
@@ -280,7 +280,7 @@ A caller gives the active mask in one of two forms. An Asset Panel holds it, `ob
 
 # Returns
 
-  - `pnl`, when `active_mask` is `nothing`.
+  - `pnl`, when `amsk` is `nothing`.
   - `amsk::AbstractMatrix{<:Bool}`: The mask turned to `observations × assets`, otherwise.
 
 # Related
@@ -292,9 +292,9 @@ A caller gives the active mask in one of two forms. An Asset Panel holds it, `ob
 function coverage_mask_source(pnl::Option{<:AssetPanel}, ::Nothing, ::Int)
     return pnl
 end
-function coverage_mask_source(::Option{<:AssetPanel}, active_mask::AbstractMatrix{<:Bool},
+function coverage_mask_source(::Option{<:AssetPanel}, amsk::AbstractMatrix{<:Bool},
                               dims::Int)
-    return dims_oriented(dims, active_mask)
+    return dims_oriented(dims, amsk)
 end
 """
     coverage_sentinel(cmsk::BitVector, msg::AbstractString = "…") -> Option{BitVector}
@@ -337,14 +337,14 @@ function coverage_sentinel(cmsk::BitVector,
 end
 """
     coverage_reduction(X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1,
-                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+                       amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
         -> Tuple{Option{BitVector}, MatNum}
 
 Reduce a returns matrix to its Coverage Universe, and return the mask beside the clean block.
 
 The reduction keeps the orientation of the caller. The plain moment verb that receives the block sees a matrix of the same shape as a sample with no Asset Panel, and its own `dims` still describes it. The `nothing` sentinel returns `X` itself, so a complete window allocates nothing.
 
-The active mask of the fit is `active_mask` when the caller gives one, and the active mask of `pnl` otherwise. A matrix call of a prior gives its masks as keywords, so this is how such a call reaches the Coverage Universe that the same call with an Asset Panel reaches. Every column of the clean block is active at every row, so the caller does not pass the mask on to the plain estimator.
+The active mask of the fit is `amsk` when the caller gives one, and the active mask of `pnl` otherwise. A matrix call of a prior gives its masks as keywords, so this is how such a call reaches the Coverage Universe that the same call with an Asset Panel reaches. Every column of the clean block is active at every row, so the caller does not pass the mask on to the plain estimator.
 
 # Algorithm
 
@@ -374,8 +374,8 @@ The active mask of the fit is `active_mask` when the caller gives one, and the a
   - [`expand_moment`](@ref)
 """
 function coverage_reduction(X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1,
-                            active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    cmsk = coverage_mask(X, coverage_mask_source(pnl, active_mask, dims); dims = dims)
+                            amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    cmsk = coverage_mask(X, coverage_mask_source(pnl, amsk, dims); dims = dims)
     return if isnothing(cmsk)
         cmsk, X
     elseif isone(dims)
@@ -445,11 +445,11 @@ function coverage_reduction(cmsk::BitVector, rd::AbstractReturnsResult)
 end
 """
     coverage_keyword_reduction(est, X::MatNum, pnl::Option{<:AssetPanel}, dims::Int,
-                               active_mask::Option{<:AbstractMatrix{<:Bool}}; kwargs...)
+                               amsk::Option{<:AbstractMatrix{<:Bool}}; kwargs...)
 
 Reduce `X` and its per-asset keywords to the Coverage Universe of one fit.
 
-The reduce-and-expand root of a moment verb forwards its keywords to the estimator. A prior gives every moment the implied volatility surface `iv` and the premium `ivpa` as keywords, and both carry one entry for each asset. A caller can also give a centre `mean`, the codes `groups` and an `estimation_mask`. The root reduces `X`, so it must reduce them too, or a wrapped [`ImpliedVolatility`](@ref) reads `N` columns of `iv` against fewer columns of `X`.
+The reduce-and-expand root of a moment verb forwards its keywords to the estimator. A prior gives every moment the implied volatility surface `iv` and the premium `ivpa` as keywords, and both carry one entry for each asset. A caller can also give a centre `mean`, the codes `groups` and an `emsk`. The root reduces `X`, so it must reduce them too, or a wrapped [`ImpliedVolatility`](@ref) reads `N` columns of `iv` against fewer columns of `X`.
 
 A gap in `iv` puts an asset outside the Coverage Universe only of a fit that reads the surface. So the function narrows the universe by `iv` when [`reads_implied_volatility`](@ref) answers `true` for `est`, through the surface method of [`coverage_mask`](@ref).
 
@@ -483,9 +483,8 @@ A gap in `iv` puts an asset outside the Coverage Universe only of a fit that rea
   - [`coverage_reduced_ivpa`](@ref)
 """
 function coverage_keyword_reduction(est, X::MatNum, pnl::Option{<:AssetPanel}, dims::Int,
-                                    active_mask::Option{<:AbstractMatrix{<:Bool}};
-                                    kwargs...)
-    src = coverage_mask_source(pnl, active_mask, dims)
+                                    amsk::Option{<:AbstractMatrix{<:Bool}}; kwargs...)
+    src = coverage_mask_source(pnl, amsk, dims)
     iv = reads_implied_volatility(est) ? get(kwargs, :iv, nothing) : nothing
     return coverage_keyword_columns(coverage_mask(X, iv, src; dims = dims), X, dims;
                                     kwargs...)
@@ -501,7 +500,7 @@ Every reduce-and-expand method slices its keywords here, so this function alone 
 
 # Algorithm
 
- 1. Slice `iv` and `estimation_mask` along the asset axis of `dims` with [`coverage_columns`](@ref).
+ 1. Slice `iv` and `emsk` along the asset axis of `dims` with [`coverage_columns`](@ref).
  2. Slice `ivpa` with [`coverage_reduced_ivpa`](@ref), and the centre `mean` with [`coverage_reduced_mean`](@ref).
  3. Slice the Known Group codes `groups` of a [`BlockDiagonalCovariance`](@ref) as `iv` when they are a matrix, and as `ivpa` when they are a vector.
  4. Slice `X` as `iv`. A keyword that the caller did not give stays absent, and every other keyword passes through unchanged.
@@ -511,7 +510,7 @@ Every reduce-and-expand method slices its keywords here, so this function alone 
   - `cmsk`: The Coverage Universe, or `nothing` when every asset is in it.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `kwargs...`: The keywords of the call, which can carry `iv`, `estimation_mask`, `ivpa`, `mean` and `groups`.
+  - `kwargs...`: The keywords of the call, which can carry `iv`, `emsk`, `ivpa`, `mean` and `groups`.
 
 # Returns
 
@@ -527,9 +526,8 @@ function coverage_keyword_columns(cmsk::Option{BitVector}, X::MatNum, dims::Int;
     if haskey(kw, :iv)
         kw = merge(kw, (; iv = coverage_columns(kw.iv, cmsk, dims)))
     end
-    if haskey(kw, :estimation_mask)
-        kw = merge(kw,
-                   (; estimation_mask = coverage_columns(kw.estimation_mask, cmsk, dims)))
+    if haskey(kw, :emsk)
+        kw = merge(kw, (; emsk = coverage_columns(kw.emsk, cmsk, dims)))
     end
     if haskey(kw, :ivpa)
         kw = merge(kw, (; ivpa = coverage_reduced_ivpa(kw.ivpa, cmsk)))
@@ -553,7 +551,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Flag each asset in the Coverage Universe of one fit of a plain estimator, by the rule of [`coverage_keyword_reduction`](@ref), and refuse nothing.
 
-The flags read the active mask of `active_mask` or of `pnl`, as [`coverage_mask_source`](@ref) chooses, and the implied volatility `iv` when [`reads_implied_volatility`](@ref) answers `true` for `est`. All flags are `false` for a window that covers no asset. [`panel_series_row`](@ref), [`coverage_variance_series`](@ref) and [`covers_an_asset`](@ref) read them.
+The flags read the active mask of `amsk` or of `pnl`, as [`coverage_mask_source`](@ref) chooses, and the implied volatility `iv` when [`reads_implied_volatility`](@ref) answers `true` for `est`. All flags are `false` for a window that covers no asset. [`panel_series_row`](@ref), [`coverage_variance_series`](@ref) and [`covers_an_asset`](@ref) read them.
 
 # Arguments
 
@@ -574,13 +572,13 @@ The flags read the active mask of `active_mask` or of `pnl`, as [`coverage_mask_
   - [`coverage_keyword_columns`](@ref)
 """
 function coverage_keyword_flags(est, X::MatNum, pnl::Option{<:AssetPanel}, dims::Int,
-                                active_mask::Option{<:AbstractMatrix{<:Bool}};
+                                amsk::Option{<:AbstractMatrix{<:Bool}};
                                 kwargs...)::BitVector
     return coverage_flags(X, if reads_implied_volatility(est)
                               get(kwargs, :iv, nothing)
                           else
                               nothing
-                          end, coverage_mask_source(pnl, active_mask, dims); dims = dims)
+                          end, coverage_mask_source(pnl, amsk, dims); dims = dims)
 end
 """
     coverage_columns(A::Nothing, cmsk, dims::Int) -> Nothing
@@ -1046,8 +1044,8 @@ function assert_finite_sample(X::ArrNum, name::AbstractString = "X")::Nothing
     return nothing
 end
 """
-    assert_finite_sample(X::ArrNum, active_mask::Nothing) -> nothing
-    assert_finite_sample(X::ArrNum, active_mask::AbstractArray{<:Bool}) -> nothing
+    assert_finite_sample(X::ArrNum, amsk::Nothing) -> nothing
+    assert_finite_sample(X::ArrNum, amsk::AbstractArray{<:Bool}) -> nothing
 
 Refuse a gapped sample in a plain moment estimator that takes the active mask as a keyword.
 
@@ -1056,12 +1054,12 @@ A cell is a gap when its return is non-finite or when the active mask is `false`
 # Arguments
 
   - $(arg_dict[:X])
-  - `active_mask`: The active mask of `X`, of the shape of `X`, or `nothing`.
+  - `amsk`: The active mask of `X`, of the shape of `X`, or `nothing`.
 
 # Validation
 
   - Every entry of `X` must be finite.
-  - `active_mask` must have the size of `X`, and be `true` at every entry.
+  - `amsk` must have the size of `X`, and be `true` at every entry.
 
 # Returns
 
@@ -1076,17 +1074,17 @@ A cell is a gap when its return is non-finite or when the active mask is `false`
 function assert_finite_sample(X::ArrNum, ::Nothing)::Nothing
     return assert_finite_sample(X)
 end
-function assert_finite_sample(X::ArrNum, active_mask::AbstractArray{<:Bool})::Nothing
-    @argcheck(size(active_mask) == size(X),
-              DimensionMismatch("the active mask names one cell of the sample at each entry, so it must have the size of X, got $(size(active_mask)) for the active mask against $(size(X)) for X"))
+function assert_finite_sample(X::ArrNum, amsk::AbstractArray{<:Bool})::Nothing
+    @argcheck(size(amsk) == size(X),
+              DimensionMismatch("the active mask names one cell of the sample at each entry, so it must have the size of X, got $(size(amsk)) for the active mask against $(size(X)) for X"))
     assert_finite_sample(X)
-    @argcheck(all(active_mask),
-              IsNonFiniteError("a plain moment estimator reads a cell that the active mask turns off as a non-finite return, and it has no correct answer for a gapped sample, so it refuses one: all(active_mask) must hold, and got $(count(!, active_mask)) inactive entries, the first at $(findfirst(!, active_mask)). Give the mask to the Asset Panel method of the verb, which reduces to the Coverage Universe and expands, or use a mask-aware estimator."))
+    @argcheck(all(amsk),
+              IsNonFiniteError("a plain moment estimator reads a cell that the active mask turns off as a non-finite return, and it has no correct answer for a gapped sample, so it refuses one: all(amsk) must hold, and got $(count(!, amsk)) inactive entries, the first at $(findfirst(!, amsk)). Give the mask to the Asset Panel method of the verb, which reduces to the Coverage Universe and expands, or use a mask-aware estimator."))
     return nothing
 end
 """
-    inactive_as_nonfinite(x::ArrNum, active_mask::Nothing) -> ArrNum
-    inactive_as_nonfinite(x::ArrNum, active_mask::AbstractArray{<:Bool}) -> ArrNum
+    inactive_as_nonfinite(x::ArrNum, amsk::Nothing) -> ArrNum
+    inactive_as_nonfinite(x::ArrNum, amsk::AbstractArray{<:Bool}) -> ArrNum
 
 Write `NaN` in each cell of a sample that the active mask turns off, for the fold of a plain moment estimator.
 
@@ -1095,16 +1093,16 @@ A plain fold has one observation count for every asset, so it cannot skip one ce
 # Arguments
 
   - `x`: One observation, or a block of observations.
-  - `active_mask`: The active mask of `x`, of the shape of `x`, or `nothing`.
+  - `amsk`: The active mask of `x`, of the shape of `x`, or `nothing`.
 
 # Validation
 
-  - `active_mask` must have the size of `x`.
+  - `amsk` must have the size of `x`.
   - The element type of `x` must hold `NaN`. An `Integer` or a `Rational` raises an `ArgumentError`.
 
 # Returns
 
-  - `x` itself when `active_mask` is `nothing`, and otherwise a copy of `x` that carries `NaN` at each inactive cell. The copy takes the element type of `x`.
+  - `x` itself when `amsk` is `nothing`, and otherwise a copy of `x` that carries `NaN` at each inactive cell. The copy takes the element type of `x`.
 
 # Related
 
@@ -1115,11 +1113,11 @@ A plain fold has one observation count for every asset, so it cannot skip one ce
 function inactive_as_nonfinite(x::ArrNum, ::Nothing)
     return x
 end
-function inactive_as_nonfinite(x::ArrNum, active_mask::AbstractArray{<:Bool})
-    @argcheck(size(active_mask) == size(x),
-              DimensionMismatch("the active mask names one cell of the sample at each entry, so it must have the size of the sample, got $(size(active_mask)) for the active mask against $(size(x)) for the sample"))
+function inactive_as_nonfinite(x::ArrNum, amsk::AbstractArray{<:Bool})
+    @argcheck(size(amsk) == size(x),
+              DimensionMismatch("the active mask names one cell of the sample at each entry, so it must have the size of the sample, got $(size(amsk)) for the active mask against $(size(x)) for the sample"))
     xg = coverage_nan_frame(similar(x, eltype(x)))
-    xg .= ifelse.(active_mask, x, xg)
+    xg .= ifelse.(amsk, x, xg)
     return xg
 end
 """
@@ -1151,7 +1149,7 @@ function panel_moment_masks(pnl::AssetPanel)
 end
 """
     coverage_series_frame(X::MatNum, pnl::Option{<:AssetPanel},
-                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing) -> Tuple
+                          amsk::Option{<:AbstractMatrix{<:Bool}} = nothing) -> Tuple
 
 Allocate the `NaN` frame of a point-in-time variance series, and read the active mask that the series pairs with `X` row by row.
 
@@ -1163,7 +1161,7 @@ A variance divides, so the frame takes the element type of `X`. A `Float32` samp
 
 # Algorithm
 
- 1. Take `active_mask`. When it is `nothing`, read the active mask of `pnl` with [`panel_moment_masks`](@ref).
+ 1. Take `amsk`. When it is `nothing`, read the active mask of `pnl` with [`panel_moment_masks`](@ref).
  2. Check that the mask has the size of `X` when it is not `nothing`.
  3. Allocate an array of the size of `X` with the element type `eltype(X)`, and give it to [`coverage_nan_frame`](@ref), which refuses a type with no `NaN` and returns `val`, the array filled with `NaN`.
 
@@ -1171,7 +1169,7 @@ A variance divides, so the frame takes the element type of `X`. A `Float32` samp
 
   - `X`: Returns matrix, already oriented to `observations × assets`.
   - $(arg_dict[:pnl_moment])
-  - `active_mask`: The active mask that the caller gives as a keyword, already oriented to `observations × assets`, or `nothing`.
+  - `amsk`: The active mask that the caller gives as a keyword, already oriented to `observations × assets`, or `nothing`.
 
 # Validation
 
@@ -1188,12 +1186,12 @@ A variance divides, so the frame takes the element type of `X`. A `Float32` samp
   - [`panel_moment_masks`](@ref)
 """
 function coverage_series_frame(X::MatNum, pnl::Option{<:AssetPanel},
-                               active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    active_mask = isnothing(active_mask) ? first(panel_moment_masks(pnl)) : active_mask
-    @argcheck(isnothing(active_mask) || size(active_mask) == size(X),
-              DimensionMismatch("a variance series pairs row t of the active mask with row t of the returns matrix, so the two must be the same size, got $(size(X)) for X, oriented to observations × assets, against $(isnothing(active_mask) ? nothing : size(active_mask)) for the active mask, which is the keyword `active_mask` or `pnl.amsk`"))
+                               amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    amsk = isnothing(amsk) ? first(panel_moment_masks(pnl)) : amsk
+    @argcheck(isnothing(amsk) || size(amsk) == size(X),
+              DimensionMismatch("a variance series pairs row t of the active mask with row t of the returns matrix, so the two must be the same size, got $(size(X)) for X, oriented to observations × assets, against $(isnothing(amsk) ? nothing : size(amsk)) for the active mask, which is the keyword `amsk` or `pnl.amsk`"))
     val = coverage_nan_frame(similar(X, eltype(X), size(X)))
-    return val, active_mask
+    return val, amsk
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1208,12 +1206,12 @@ A plain estimator needs no method of its own and no declaration. A mask-aware es
 
 The rule has the cost that [`coverage_mask`](@ref) states. One non-finite return, or one inactive row, in the window puts the asset outside the Coverage Universe of that fit, and its entries of the result are `NaN`.
 
-A matrix call of a prior gives the active mask as the `active_mask` keyword, with no panel. The method reads that mask as it reads the mask of a panel, so the two calls reach one Coverage Universe.
+A matrix call of a prior gives the active mask as the `amsk` keyword, with no panel. The method reads that mask as it reads the mask of a panel, so the two calls reach one Coverage Universe.
 
 # Algorithm
 
- 1. Reduce `X` to its Coverage Universe with [`coverage_keyword_reduction`](@ref), which reads `active_mask` in the place of the active mask of `pnl` when the caller gives one. The per-asset keywords `iv`, `ivpa` and `groups` take the same slice, and a gap in `iv` narrows the Coverage Universe when the estimator tree reads the surface, see [`reads_implied_volatility`](@ref).
- 2. Call the plain estimator on the clean block, with the caller's `dims` and the reduced keywords. Every column of the block is active at every row, so the method does not pass `active_mask` on.
+ 1. Reduce `X` to its Coverage Universe with [`coverage_keyword_reduction`](@ref), which reads `amsk` in the place of the active mask of `pnl` when the caller gives one. The per-asset keywords `iv`, `ivpa` and `groups` take the same slice, and a gap in `iv` narrows the Coverage Universe when the estimator tree reads the surface, see [`reads_implied_volatility`](@ref).
+ 2. Call the plain estimator on the clean block, with the caller's `dims` and the reduced keywords. Every column of the block is active at every row, so the method does not pass `amsk` on.
  3. Expand the result with [`expand_moment`](@ref).
 
 # Arguments
@@ -1247,8 +1245,8 @@ A matrix call of a prior gives the active mask as the `active_mask` keyword, wit
 """
 function Statistics.cov(ce::AbstractCovarianceEstimator, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cmsk, Xc, kw = coverage_keyword_reduction(ce, X, pnl, dims, active_mask; kwargs...)
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cmsk, Xc, kw = coverage_keyword_reduction(ce, X, pnl, dims, amsk; kwargs...)
     return expand_moment(Statistics.cov(ce, Xc; dims = dims, kw...), cmsk)
 end
 """
@@ -1264,8 +1262,8 @@ The correlation root of the Asset Panel methods of the moment verbs. It is the r
 """
 function Statistics.cor(ce::AbstractCovarianceEstimator, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cmsk, Xc, kw = coverage_keyword_reduction(ce, X, pnl, dims, active_mask; kwargs...)
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cmsk, Xc, kw = coverage_keyword_reduction(ce, X, pnl, dims, amsk; kwargs...)
     return expand_moment(Statistics.cor(ce, Xc; dims = dims, kw...), cmsk)
 end
 """
@@ -1281,8 +1279,8 @@ The variance root of the Asset Panel methods of the moment verbs. It is the redu
 """
 function Statistics.var(ce::AbstractCovarianceEstimator, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cmsk, Xc, kw = coverage_keyword_reduction(ce, X, pnl, dims, active_mask; kwargs...)
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cmsk, Xc, kw = coverage_keyword_reduction(ce, X, pnl, dims, amsk; kwargs...)
     return expand_moment(Statistics.var(ce, Xc; dims = dims, kw...), cmsk, dims)
 end
 """
@@ -1298,8 +1296,8 @@ The standard deviation root of the Asset Panel methods of the moment verbs. It i
 """
 function Statistics.std(ce::AbstractCovarianceEstimator, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cmsk, Xc, kw = coverage_keyword_reduction(ce, X, pnl, dims, active_mask; kwargs...)
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cmsk, Xc, kw = coverage_keyword_reduction(ce, X, pnl, dims, amsk; kwargs...)
     return expand_moment(Statistics.std(ce, Xc; dims = dims, kw...), cmsk, dims)
 end
 """
@@ -1315,8 +1313,8 @@ The expected returns root of the Asset Panel methods of the moment verbs. It is 
 """
 function Statistics.mean(me::AbstractExpectedReturnsEstimator, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1,
-                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cmsk, Xc, kw = coverage_keyword_reduction(me, X, pnl, dims, active_mask; kwargs...)
+                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cmsk, Xc, kw = coverage_keyword_reduction(me, X, pnl, dims, amsk; kwargs...)
     return expand_moment(Statistics.mean(me, Xc; dims = dims, kw...), cmsk, dims)
 end
 """
@@ -1331,10 +1329,10 @@ The coskewness root of the Asset Panel methods of the moment verbs. It is the re
   - [`coverage_pair_index`](@ref)
   - [`Statistics.cov(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref)
 """
-function coskewness(ske::CoskewnessEstimator, X::MatNum, pnl::Option{<:AssetPanel};
-                    dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+function coskewness(ske::AbstractCoskewnessEstimator, X::MatNum, pnl::Option{<:AssetPanel};
+                    dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                     kwargs...)
-    cmsk, Xc, kw = coverage_keyword_reduction(ske, X, pnl, dims, active_mask; kwargs...)
+    cmsk, Xc, kw = coverage_keyword_reduction(ske, X, pnl, dims, amsk; kwargs...)
     return expand_moment(coskewness(ske, Xc; dims = dims, kw...), cmsk)
 end
 """
@@ -1349,10 +1347,10 @@ The cokurtosis root of the Asset Panel methods of the moment verbs. It is the re
   - [`coverage_pair_index`](@ref)
   - [`Statistics.cov(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref)
 """
-function cokurtosis(kte::CokurtosisEstimator, X::MatNum, pnl::Option{<:AssetPanel};
-                    dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+function cokurtosis(kte::AbstractCokurtosisEstimator, X::MatNum, pnl::Option{<:AssetPanel};
+                    dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                     kwargs...)
-    cmsk, Xc, kw = coverage_keyword_reduction(kte, X, pnl, dims, active_mask; kwargs...)
+    cmsk, Xc, kw = coverage_keyword_reduction(kte, X, pnl, dims, amsk; kwargs...)
     return expand_moment(cokurtosis(kte, Xc; dims = dims, kw...), cmsk, Val(:kt))
 end
 """
@@ -1370,7 +1368,7 @@ A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref) and
 
  1. An estimator that reads a Panel Field, by [`reads_panel_fields`](@ref), needs the panel at each row. Return the refit of [`expanding_panel_series`](@ref).
  2. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
- 3. Allocate `val`, the `NaN` frame, and read `amsk`, the active mask, with [`coverage_series_frame`](@ref). A given keyword `active_mask` takes the place of the active mask of `pnl`.
+ 3. Allocate `val`, the `NaN` frame, and read `amsk`, the active mask, with [`coverage_series_frame`](@ref). A given keyword `amsk` takes the place of the active mask of `pnl`.
  4. For each observation `t`, take `Xt`, rows `1` to `t` of `X`.
  5. Set `cmsk` to the assets that `Xt` covers, with [`coverage_flags`](@ref). The returns of such an asset are finite at every row of `Xt`. When `amsk` is not `nothing`, its entries of `amsk` are `true` at every one of those rows.
  6. Skip row `t` when `cmsk` holds no asset, so the whole row keeps its `NaN`.
@@ -1467,7 +1465,7 @@ function coverage_panel_moment end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-`Nothing` method of [`coverage_panel_moment`](@ref), the Coverage Universe route. It reduces the window, and each keyword with one entry for each asset, with [`coverage_keyword_reduction`](@ref). It fits the plain estimator on the clean block, and frames the result with `expand`. The reduction reads the `active_mask` keyword in the place of the active mask of `pnl` when the caller gives one, and the clean block is active at every row, so the keyword stops here.
+`Nothing` method of [`coverage_panel_moment`](@ref), the Coverage Universe route. It reduces the window, and each keyword with one entry for each asset, with [`coverage_keyword_reduction`](@ref). It fits the plain estimator on the clean block, and frames the result with `expand`. The reduction reads the `amsk` keyword in the place of the active mask of `pnl` when the caller gives one, and the clean block is active at every row, so the keyword stops here.
 
 # Related
 
@@ -1476,9 +1474,9 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 """
 function coverage_panel_moment(f::F, est, ::Nothing, X::MatNum, pnl::Option{<:AssetPanel},
                                expand::E; dims::Int = 1,
-                               active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                               amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                                kwargs...) where {F, E}
-    cmsk, Xc, kw = coverage_keyword_reduction(est, X, pnl, dims, active_mask; kwargs...)
+    cmsk, Xc, kw = coverage_keyword_reduction(est, X, pnl, dims, amsk; kwargs...)
     return expand(f(est, Xc; dims = dims, kw...), cmsk)
 end
 """
@@ -1496,7 +1494,7 @@ function coverage_panel_moment(f::F, est, ::CoveragePolicy, X::MatNum,
                                pnl::Option{<:AssetPanel}, ::E; dims::Int = 1,
                                kwargs...) where {F, E}
     amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return f(est, X; dims = dims, active_mask = amsk, kwargs...)
+    return f(est, X; dims = dims, amsk = amsk, kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1658,7 +1656,7 @@ It fits each window over the whole universe, and does not reduce it to its own C
 # Algorithm
 
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
- 2. Allocate `val`, the `NaN` frame, and read `amsk`, the active mask, with [`coverage_series_frame`](@ref). A given keyword `active_mask` takes the place of the active mask of `pnl`, as in the panel method of `var`. The active mask of an Asset Panel is `observations × assets` already.
+ 2. Allocate `val`, the `NaN` frame, and read `amsk`, the active mask, with [`coverage_series_frame`](@ref). A given keyword `amsk` takes the place of the active mask of `pnl`, as in the panel method of `var`. The active mask of an Asset Panel is `observations × assets` already.
  3. For each observation `t`, fit the variance of the estimator on rows `1` to `t` of `X`, with rows `1` to `t` of `amsk` as its active mask, and write it into row `t` of `val`. Cut the keywords to the same rows with [`windowed_keywords`](@ref). The fit reads the observation weights of the estimator at the same rows, cut with [`obs_weights_view`](@ref).
  4. Return `val`, transposed when `dims == 2`.
 
@@ -1668,7 +1666,7 @@ It fits each window over the whole universe, and does not reduce it to its own C
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: Additional keyword arguments passed to the estimator. `active_mask` is one of them, in the orientation of `X`.
+  - `kwargs...`: Additional keyword arguments passed to the estimator. `amsk` is one of them, in the orientation of `X`.
 
 # Validation
 
@@ -1694,13 +1692,13 @@ function variance_series(ce::Union{Covariance{<:Any, <:Any, <:Any, <:Any, <:Cove
     X = dims_oriented(dims, X)
     kw = dims_oriented_keywords(dims; kwargs...)
     assert_keyword_rows(X, 1; kw...)
-    val, amsk = coverage_series_frame(X, pnl, get(kw, :active_mask, nothing))
+    val, amsk = coverage_series_frame(X, pnl, get(kw, :amsk, nothing))
     # A stated `nothing` turns the mask of the panel off, as it does in the panel method of `var`.
-    amsk = get(kw, :active_mask, amsk)
-    kw = Base.structdiff(kw, NamedTuple{(:active_mask,)})
+    amsk = get(kw, :amsk, amsk)
+    kw = Base.structdiff(kw, NamedTuple{(:amsk,)})
     for t in axes(X, 1)
         val[t, :] = vec(Statistics.var(obs_weights_view(ce, 1:t), view(X, 1:t, :); dims = 1,
-                                       active_mask = windowed_rows(amsk, 1:t, 1),
+                                       amsk = windowed_rows(amsk, 1:t, 1),
                                        windowed_keywords(1:t, 1; kw...)...))
     end
     return isone(dims) ? val : permutedims(val)

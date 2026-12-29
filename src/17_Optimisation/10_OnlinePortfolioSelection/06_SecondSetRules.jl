@@ -63,7 +63,7 @@ julia> rd = ReturnsResult(; nx = ["A", "B"], X = [0.1 -0.1; -0.05 0.05]);
 
 julia> alg = ConfidenceWeightedMeanReversion(; formulation = PassiveUpdate());
 
-julia> optimise(OnlinePortfolioSelection(; alg = alg), rd).w
+julia> optimise(OnlinePortfolioSelection(; rule = alg), rd).w
 2-element Vector{Float64}:
  0.5
  0.5
@@ -1476,7 +1476,7 @@ This is the weak aggregating exponential gradient (WAEG) of [yang2020waeg](@cite
 ```jldoctest
 julia> mix = AggregatingExponentialGradient(; etas = [0.05, 0.1]);
 
-julia> length(mix.experts), mix.alg
+julia> length(mix.experts), mix.weighting
 (2, WeakAggregatingAlgorithm
   proj ┴ EntropicProjection()
 )
@@ -1498,8 +1498,8 @@ function AggregatingExponentialGradient(; etas::AbstractVector{<:Real} = 0.01:0.
                                         proj::EuclideanProjection = EuclideanProjection())::ExpertMixture
     assert_nonempty_gt0_finite_val(etas, :etas)
     experts = map(eta -> ExponentiatedGradient(; eta = eta), etas)
-    return ExpertMixture(; experts = experts, alg = WeakAggregatingAlgorithm(), eset = eset,
-                         proj = proj)
+    return ExpertMixture(; experts = experts, weighting = WeakAggregatingAlgorithm(),
+                         eset = eset, proj = proj)
 end
 export ConfidenceWeightedMeanReversion, VarianceUpdate, StandardDeviationUpdate,
        AntiCorrelation, ExpectationMaximisation, AggregatingAlgorithm, TopK,

@@ -1,6 +1,6 @@
 """
-    cs_exposure_weights(B::Arr3Num, w::Nothing)
-    cs_exposure_weights(B::Arr3Num, w::MatNum)
+    cross_sectional_exposure_weights(B::Arr3Num, w::Nothing)
+    cross_sectional_exposure_weights(B::Arr3Num, w::MatNum)
 
 Return the cross-sectional weight history an exposure diagnostic reads, checking it against the exposure history.
 
@@ -28,11 +28,11 @@ Every diagnostic of this file weights the assets of one observation, and an abse
   - [`exposure_dispersion`](@ref)
   - [`exposure_coverage`](@ref)
 """
-function cs_exposure_weights(B::Arr3Num, ::Nothing)
+function cross_sectional_exposure_weights(B::Arr3Num, ::Nothing)
     @argcheck(!isempty(B), IsEmptyError("B cannot be empty"))
     return ones(real(eltype(B)), size(B, 3), size(B, 1))
 end
-function cs_exposure_weights(B::Arr3Num, w::MatNum)
+function cross_sectional_exposure_weights(B::Arr3Num, w::MatNum)
     @argcheck(!isempty(B), IsEmptyError("B cannot be empty"))
     @argcheck(size(w, 1) == size(B, 3) && size(w, 2) == size(B, 1),
               DimensionMismatch("w ($(size(w, 1))×$(size(w, 2))) must match B ($(size(B, 1)) assets, $(size(B, 3)) observations)"))
@@ -41,7 +41,7 @@ function cs_exposure_weights(B::Arr3Num, w::MatNum)
     return w
 end
 """
-    cs_weighted_correlation(a::AbstractVector, b::AbstractVector, u::AbstractVector;
+    cross_sectional_weighted_correlation(a::AbstractVector, b::AbstractVector, u::AbstractVector;
                             min_count::Integer = 3, eps::Real = 1e-12)
 
 Return the weighted correlation of two cross-sections of one observation.
@@ -87,18 +87,20 @@ Where:
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.cs_weighted_correlation([1.0, 2.0, 3.0], [2.0, 4.0, 6.0], ones(3))
+julia> PortfolioOptimisers.cross_sectional_weighted_correlation([1.0, 2.0, 3.0], [2.0, 4.0, 6.0],
+                                                                ones(3))
 1.0
 ```
 
 # Related
 
-  - [`cs_spearman_correlation`](@ref)
+  - [`cross_sectional_spearman_correlation`](@ref)
   - [`exposure_ic`](@ref)
   - [`exposure_stability`](@ref)
 """
-function cs_weighted_correlation(a::AbstractVector, b::AbstractVector, u::AbstractVector;
-                                 min_count::Integer = 3, eps::Real = 1e-12)
+function cross_sectional_weighted_correlation(a::AbstractVector, b::AbstractVector,
+                                              u::AbstractVector; min_count::Integer = 3,
+                                              eps::Real = 1e-12)
     Tf = typeof(sqrt(one(promote_type(real(eltype(a)), real(eltype(b)), real(eltype(u))))))
     N = length(a)
     n = 0
@@ -108,7 +110,7 @@ function cs_weighted_correlation(a::AbstractVector, b::AbstractVector, u::Abstra
     lo = (Tf(Inf), Tf(Inf))
     hi = (Tf(-Inf), Tf(-Inf))
     for i in 1:N
-        if cs_correlation_enters(a, b, u, i)
+        if cross_sectional_correlation_enters(a, b, u, i)
             n += 1
             wi = Tf(u[i])
             ai = Tf(a[i])
@@ -131,7 +133,7 @@ function cs_weighted_correlation(a::AbstractVector, b::AbstractVector, u::Abstra
     caa = zero(Tf)
     cbb = zero(Tf)
     for i in 1:N
-        if cs_correlation_enters(a, b, u, i)
+        if cross_sectional_correlation_enters(a, b, u, i)
             wi = Tf(u[i])
             da = Tf(a[i]) - ma
             db = Tf(b[i]) - mb
@@ -144,12 +146,12 @@ function cs_weighted_correlation(a::AbstractVector, b::AbstractVector, u::Abstra
     return den > eps ? cab / den : Tf(NaN)
 end
 """
-    cs_correlation_enters(a::AbstractVector, b::AbstractVector, u::AbstractVector,
+    cross_sectional_correlation_enters(a::AbstractVector, b::AbstractVector, u::AbstractVector,
                           i::Integer)
 
 Return whether one asset enters the correlation of two cross-sections.
 
-An asset enters when both of its values are finite and its weight is finite and positive. The two passes of [`cs_weighted_correlation`](@ref) read the same rule, so the rule has one home.
+An asset enters when both of its values are finite and its weight is finite and positive. The two passes of [`cross_sectional_weighted_correlation`](@ref) read the same rule, so the rule has one home.
 
 # Arguments
 
@@ -164,14 +166,14 @@ An asset enters when both of its values are finite and its weight is finite and 
 
 # Related
 
-  - [`cs_weighted_correlation`](@ref)
+  - [`cross_sectional_weighted_correlation`](@ref)
 """
-function cs_correlation_enters(a::AbstractVector, b::AbstractVector, u::AbstractVector,
-                               i::Integer)
+function cross_sectional_correlation_enters(a::AbstractVector, b::AbstractVector,
+                                            u::AbstractVector, i::Integer)
     return isfinite(a[i]) && isfinite(b[i]) && isfinite(u[i]) && u[i] > 0
 end
 """
-    cs_ranks(key::AbstractVector, valid::AbstractVector{Bool}, ties::Symbol)
+    cross_sectional_ranks(key::AbstractVector, valid::AbstractVector{Bool}, ties::Symbol)
 
 Return the rank of every entry of a cross-section, and `NaN` outside a mask.
 
@@ -205,7 +207,7 @@ Where:
 
   - `key`: Sort key of each asset. The key of a masked asset must be `Inf`, so the mask sorts to the end.
   - `valid`: Mask, one entry per asset. A `false` entry gets `NaN`.
-  - $(arg_dict[:cs_ties])
+  - $(arg_dict[:cross_sectional_ties])
 
 # Validation
 
@@ -218,14 +220,14 @@ Where:
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.cs_ranks([3.0, 1.0, 1.0, 2.0], trues(4), :average)
+julia> PortfolioOptimisers.cross_sectional_ranks([3.0, 1.0, 1.0, 2.0], trues(4), :average)
 4-element Vector{Float64}:
  4.0
  1.5
  1.5
  3.0
 
-julia> PortfolioOptimisers.cs_ranks([3.0, 1.0, 1.0, 2.0], trues(4), :ordinal)
+julia> PortfolioOptimisers.cross_sectional_ranks([3.0, 1.0, 1.0, 2.0], trues(4), :ordinal)
 4-element Vector{Float64}:
  4.0
  1.0
@@ -235,10 +237,11 @@ julia> PortfolioOptimisers.cs_ranks([3.0, 1.0, 1.0, 2.0], trues(4), :ordinal)
 
 # Related
 
-  - [`cs_spearman_correlation`](@ref)
+  - [`cross_sectional_spearman_correlation`](@ref)
   - [`forecast_portfolio_weights`](@ref)
 """
-function cs_ranks(key::AbstractVector, valid::AbstractVector{Bool}, ties::Symbol)
+function cross_sectional_ranks(key::AbstractVector, valid::AbstractVector{Bool},
+                               ties::Symbol)
     @argcheck(ties in (:average, :ordinal),
               ConflictingArgumentError("ties must be :average or :ordinal, got :$(ties)"))
     Tf = real(eltype(key))
@@ -263,7 +266,7 @@ function cs_ranks(key::AbstractVector, valid::AbstractVector{Bool}, ties::Symbol
     return r
 end
 """
-    cs_spearman_correlation(a::AbstractVector, b::AbstractVector;
+    cross_sectional_spearman_correlation(a::AbstractVector, b::AbstractVector;
                             min_count::Integer = 3, eps::Real = 1e-12,
                             ties::Symbol = :average)
 
@@ -271,7 +274,7 @@ Return the rank correlation of two cross-sections of one observation.
 
 It is the unweighted correlation of the ranks of the two cross-sections, taken over the assets at which both values are finite. The rank measures the order of the assets and not their level, so one extreme value moves the answer no more than one ordinary value does.
 
-Under the default `ties = :average`, a cross-section that is constant over those assets has constant ranks, so the answer is `NaN`, as it is for [`cs_weighted_correlation`](@ref). Under `ties = :ordinal`, the order of the assets inside a tie sets part of the answer, and a constant cross-section can answer `1` or `-1`.
+Under the default `ties = :average`, a cross-section that is constant over those assets has constant ranks, so the answer is `NaN`, as it is for [`cross_sectional_weighted_correlation`](@ref). Under `ties = :ordinal`, the order of the assets inside a tie sets part of the answer, and a constant cross-section can answer `1` or `-1`.
 
 # Mathematical definition
 
@@ -292,8 +295,8 @@ Where:
 # Algorithm
 
  1. Mark the assets at which both values are finite.
- 2. Rank each cross-section over those assets with [`cs_ranks`](@ref).
- 3. Correlate the two rank vectors with [`cs_weighted_correlation`](@ref) under equal weights.
+ 2. Rank each cross-section over those assets with [`cross_sectional_ranks`](@ref).
+ 3. Correlate the two rank vectors with [`cross_sectional_weighted_correlation`](@ref) under equal weights.
 
 # Arguments
 
@@ -301,11 +304,11 @@ Where:
   - `b`: Second cross-section, one entry per asset.
   - `min_count`: Least number of assets an answer needs.
   - `eps`: Denominator at or under which the answer is `NaN`.
-  - $(arg_dict[:cs_ties])
+  - $(arg_dict[:cross_sectional_ties])
 
 # Validation
 
-  - The rules of [`cs_ranks`](@ref).
+  - The rules of [`cross_sectional_ranks`](@ref).
 
 # Returns
 
@@ -316,22 +319,24 @@ Where:
 ```jldoctest
 julia> a = [1.0, 1.0, 2.0, 2.0];
 
-julia> PortfolioOptimisers.cs_spearman_correlation(a, [1.0, 2.0, 3.0, 4.0]) ≈ 4 / sqrt(20)
+julia> PortfolioOptimisers.cross_sectional_spearman_correlation(a, [1.0, 2.0, 3.0, 4.0]) ≈
+       4 / sqrt(20)
 true
 
-julia> PortfolioOptimisers.cs_spearman_correlation(a, [1.0, 2.0, 3.0, 4.0]; ties = :ordinal)
+julia> PortfolioOptimisers.cross_sectional_spearman_correlation(a, [1.0, 2.0, 3.0, 4.0];
+                                                                ties = :ordinal)
 1.0
 ```
 
 # Related
 
-  - [`cs_ranks`](@ref)
-  - [`cs_weighted_correlation`](@ref)
+  - [`cross_sectional_ranks`](@ref)
+  - [`cross_sectional_weighted_correlation`](@ref)
   - [`exposure_ic`](@ref)
 """
-function cs_spearman_correlation(a::AbstractVector, b::AbstractVector;
-                                 min_count::Integer = 3, eps::Real = 1e-12,
-                                 ties::Symbol = :average)
+function cross_sectional_spearman_correlation(a::AbstractVector, b::AbstractVector;
+                                              min_count::Integer = 3, eps::Real = 1e-12,
+                                              ties::Symbol = :average)
     Tf = typeof(sqrt(one(promote_type(real(eltype(a)), real(eltype(b))))))
     N = length(a)
     ka = Vector{Tf}(undef, N)
@@ -343,9 +348,10 @@ function cs_spearman_correlation(a::AbstractVector, b::AbstractVector;
         ka[i] = v ? Tf(a[i]) : Tf(Inf)
         kb[i] = v ? Tf(b[i]) : Tf(Inf)
     end
-    ra = cs_ranks(ka, valid, ties)
-    rb = cs_ranks(kb, valid, ties)
-    return cs_weighted_correlation(ra, rb, ones(Tf, N); min_count = min_count, eps = eps)
+    ra = cross_sectional_ranks(ka, valid, ties)
+    rb = cross_sectional_ranks(kb, valid, ties)
+    return cross_sectional_weighted_correlation(ra, rb, ones(Tf, N); min_count = min_count,
+                                                eps = eps)
 end
 """
     exposure_correlation(B::Arr3Num, w::Option{<:MatNum} = nothing) -> Matrix{<:Real}
@@ -378,7 +384,7 @@ Where:
 
 # Algorithm
 
- 1. Resolve the weight history with [`cs_exposure_weights`](@ref).
+ 1. Resolve the weight history with [`cross_sectional_exposure_weights`](@ref).
  2. For each observation and each pair, accumulate the weighted sums over the assets at which both exposures are finite and the weight is finite and positive.
  3. Mark the pair as degenerate when either weighted variance falls to the tolerance of its own weighted square sum, and as insufficient when it shares fewer than three assets.
  4. Average the pairs that are neither over the observations. A pair that is degenerate at every observation it covers reads `0`, and one that is never sufficient reads `NaN`.
@@ -389,7 +395,7 @@ Where:
   - `B`: Exposure history `assets × factors × observations`, unlagged.
   - `w`: Cross-sectional weight history `observations × assets`, or `nothing` for equal weights.
   - `csfm`: A cross-sectional factor model block.
-  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history that the verb reads off the block, and [`cs_diagnostic_weights`](@ref) resolves it over the whole observation axis.
+  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history that the verb reads off the block, and [`cross_sectional_diagnostic_weights`](@ref) resolves it over the whole observation axis.
 
 # Validation
 
@@ -405,14 +411,14 @@ Where:
 
 # Related
 
-  - [`cs_exposure_weights`](@ref)
+  - [`cross_sectional_exposure_weights`](@ref)
   - [`exposure_stability`](@ref)
   - [`exposure_vif`](@ref)
-  - [`cs_diagnostic_weights`](@ref)
+  - [`cross_sectional_diagnostic_weights`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
 function exposure_correlation(B::Arr3Num, w::Option{<:MatNum} = nothing)
-    u = cs_exposure_weights(B, w)
+    u = cross_sectional_exposure_weights(B, w)
     K = size(B, 2)
     Tf = typeof(sqrt(one(promote_type(real(eltype(B)), real(eltype(u))))))
     Cm = Matrix{Tf}(undef, K, K)
@@ -425,8 +431,8 @@ function exposure_correlation(B::Arr3Num, w::Option{<:MatNum} = nothing)
 end
 function exposure_correlation(csfm::CrossSectionalFactorModel;
                               weighting::Option{<:AbstractOrthogonalityMetric} = BenchmarkWeightMetric())
-    C = exposure_correlation(cs_diagnostic_exposures(csfm),
-                             cs_diagnostic_weights(weighting, csfm))
+    C = exposure_correlation(cross_sectional_diagnostic_exposures(csfm),
+                             cross_sectional_diagnostic_weights(weighting, csfm))
     return FactorDiagnosticResult(C, csfm.nf, csfm.fam, (1, 2))
 end
 """
@@ -643,7 +649,7 @@ Where:
   - `w`: Cross-sectional weight history `observations × assets`, or `nothing` for equal weights.
   - `step`: Number of observations between the two cross-sections.
   - `csfm`: A cross-sectional factor model block.
-  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history that the verb reads off the block, and [`cs_diagnostic_weights`](@ref) resolves it over the whole observation axis.
+  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history that the verb reads off the block, and [`cross_sectional_diagnostic_weights`](@ref) resolves it over the whole observation axis.
 
 # Validation
 
@@ -658,14 +664,14 @@ Where:
 
 # Related
 
-  - [`cs_weighted_correlation`](@ref)
+  - [`cross_sectional_weighted_correlation`](@ref)
   - [`exposure_correlation`](@ref)
   - [`exposure_dispersion`](@ref)
-  - [`cs_diagnostic_weights`](@ref)
+  - [`cross_sectional_diagnostic_weights`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
 function exposure_stability(B::Arr3Num, w::Option{<:MatNum} = nothing; step::Integer = 21)
-    u = cs_exposure_weights(B, w)
+    u = cross_sectional_exposure_weights(B, w)
     N, K, T = size(B)
     @argcheck(step >= 1, DomainError(step, "step must be >= 1"))
     @argcheck(T > step,
@@ -674,15 +680,16 @@ function exposure_stability(B::Arr3Num, w::Option{<:MatNum} = nothing; step::Int
     P = T - step
     S = Matrix{Tf}(undef, P, K)
     for k in 1:K, t in 1:P
-        S[t, k] = Tf(cs_weighted_correlation(view(B, :, k, t), view(B, :, k, t + step),
-                                             view(u, t, :)))
+        S[t, k] = Tf(cross_sectional_weighted_correlation(view(B, :, k, t),
+                                                          view(B, :, k, t + step),
+                                                          view(u, t, :)))
     end
     return S
 end
 function exposure_stability(csfm::CrossSectionalFactorModel; step::Integer = 21,
                             weighting::Option{<:AbstractOrthogonalityMetric} = BenchmarkWeightMetric())
-    S = exposure_stability(cs_diagnostic_exposures(csfm),
-                           cs_diagnostic_weights(weighting, csfm); step = step)
+    S = exposure_stability(cross_sectional_diagnostic_exposures(csfm),
+                           cross_sectional_diagnostic_weights(weighting, csfm); step = step)
     return FactorDiagnosticResult(S, csfm.nf, csfm.fam, (2,))
 end
 """
@@ -715,7 +722,7 @@ Where:
   - `B`: Exposure history `assets × factors × observations`, unlagged.
   - `w`: Cross-sectional weight history `observations × assets`, or `nothing` for equal weights.
   - `csfm`: A cross-sectional factor model block.
-  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history that the verb reads off the block, and [`cs_diagnostic_weights`](@ref) resolves it over the whole observation axis.
+  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history that the verb reads off the block, and [`cross_sectional_diagnostic_weights`](@ref) resolves it over the whole observation axis.
 
 # Validation
 
@@ -729,14 +736,14 @@ Where:
 
 # Related
 
-  - [`cs_exposure_weights`](@ref)
+  - [`cross_sectional_exposure_weights`](@ref)
   - [`exposure_stability`](@ref)
   - [`exposure_coverage`](@ref)
-  - [`cs_diagnostic_weights`](@ref)
+  - [`cross_sectional_diagnostic_weights`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
 function exposure_dispersion(B::Arr3Num, w::Option{<:MatNum} = nothing)
-    u = cs_exposure_weights(B, w)
+    u = cross_sectional_exposure_weights(B, w)
     N, K, T = size(B)
     Tf = typeof(sqrt(one(promote_type(real(eltype(B)), real(eltype(u))))))
     D = Matrix{Tf}(undef, T, K)
@@ -803,8 +810,8 @@ function exposure_cross_section_std(B::Arr3Num, u::MatNum, t::Integer, k::Intege
 end
 function exposure_dispersion(csfm::CrossSectionalFactorModel;
                              weighting::Option{<:AbstractOrthogonalityMetric} = BenchmarkWeightMetric())
-    D = exposure_dispersion(cs_diagnostic_exposures(csfm),
-                            cs_diagnostic_weights(weighting, csfm))
+    D = exposure_dispersion(cross_sectional_diagnostic_exposures(csfm),
+                            cross_sectional_diagnostic_weights(weighting, csfm))
     return FactorDiagnosticResult(D, csfm.nf, csfm.fam, (2,))
 end
 """
@@ -853,14 +860,14 @@ Where:
 
 # Related
 
-  - [`cs_exposure_weights`](@ref)
+  - [`cross_sectional_exposure_weights`](@ref)
   - [`exposure_dispersion`](@ref)
   - [`exposure_coverage_weights`](@ref)
   - [`factor_model_summary`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
 function exposure_coverage(B::Arr3Num, w::Option{<:MatNum} = nothing)
-    u = cs_exposure_weights(B, w)
+    u = cross_sectional_exposure_weights(B, w)
     N, K, T = size(B)
     Tf = promote_type(real(eltype(B)), real(eltype(u)))
     c = zeros(Tf, K)
@@ -931,7 +938,7 @@ function exposure_covered_count(B::Arr3Num, u::MatNum, t::Integer, k::Integer)
 end
 function exposure_coverage(csfm::CrossSectionalFactorModel;
                            weighting::Option{<:AbstractOrthogonalityMetric} = RegressionWeightMetric())
-    c = exposure_coverage(cs_diagnostic_exposures(csfm),
+    c = exposure_coverage(cross_sectional_diagnostic_exposures(csfm),
                           exposure_coverage_weights(weighting, csfm))
     return FactorDiagnosticResult(c, csfm.nf, csfm.fam, (1,))
 end
@@ -943,7 +950,7 @@ end
 
 Return the weight history that sets the universe of [`exposure_coverage`](@ref).
 
-The regression weights state the estimation universe of the fit. A block that carries none was fitted with a unit weight on every asset, so under [`RegressionWeightMetric`](@ref) the function returns `csfm.rw` as it stands, and `nothing` reads as the universe of every asset. Every other metric reads its history through [`cs_diagnostic_weights`](@ref), which refuses an absent one by name.
+The regression weights state the estimation universe of the fit. A block that carries none was fitted with a unit weight on every asset, so under [`RegressionWeightMetric`](@ref) the function returns `csfm.rw` as it stands, and `nothing` reads as the universe of every asset. Every other metric reads its history through [`cross_sectional_diagnostic_weights`](@ref), which refuses an absent one by name.
 
 # Arguments
 
@@ -961,21 +968,21 @@ The regression weights state the estimation universe of the fit. A block that ca
 # Related
 
   - [`exposure_coverage`](@ref)
-  - [`cs_diagnostic_weights`](@ref)
+  - [`cross_sectional_diagnostic_weights`](@ref)
   - [`RegressionWeightMetric`](@ref)
 """
 function exposure_coverage_weights(weighting::Option{<:AbstractOrthogonalityMetric},
                                    csfm::CrossSectionalFactorModel)
-    return cs_diagnostic_weights(weighting, csfm)
+    return cross_sectional_diagnostic_weights(weighting, csfm)
 end
 function exposure_coverage_weights(::RegressionWeightMetric,
                                    csfm::CrossSectionalFactorModel)
     return csfm.rw
 end
 """
-    cs_diagnostic_exposures(csfm::CrossSectionalFactorModel)
-    cs_diagnostic_exposures(Ms::Nothing)
-    cs_diagnostic_exposures(Ms::Arr3Num)
+    cross_sectional_diagnostic_exposures(csfm::CrossSectionalFactorModel)
+    cross_sectional_diagnostic_exposures(Ms::Nothing)
+    cross_sectional_diagnostic_exposures(Ms::Arr3Num)
 
 Return the unlagged exposure history an exposure diagnostic reads off a factor model block.
 
@@ -998,15 +1005,15 @@ The exposure group reads the history as the panel wrote it, so it takes no lag a
 
   - [`CrossSectionalFactorModel`](@ref)
   - [`exposure_correlation`](@ref)
-  - [`cs_diagnostic_weights`](@ref)
+  - [`cross_sectional_diagnostic_weights`](@ref)
 """
-function cs_diagnostic_exposures(csfm::CrossSectionalFactorModel)
-    return cs_diagnostic_exposures(csfm.Ms)
+function cross_sectional_diagnostic_exposures(csfm::CrossSectionalFactorModel)
+    return cross_sectional_diagnostic_exposures(csfm.Ms)
 end
-function cs_diagnostic_exposures(::Nothing)
+function cross_sectional_diagnostic_exposures(::Nothing)
     return throw(IsNothingError("Ms cannot be nothing: an exposure diagnostic reads the exposure history of the block"))
 end
-function cs_diagnostic_exposures(Ms::Arr3Num)
+function cross_sectional_diagnostic_exposures(Ms::Arr3Num)
     return Ms
 end
 """
@@ -1028,22 +1035,22 @@ The factor is ``1 / (1 - R_{k}^{2})``, where ``R_{k}^{2}`` is the uncentred coef
 
 Where:
 
-  - ``\\mathbf{G}_{t}``: Gram matrix of observation ``t``, which [`cs_gram`](@ref) defines.
-  - ``(\\mathbf{G}_{t}^{-1})_{kk}``: Diagonal of the inverse of ``\\mathbf{G}_{t}``, which [`cs_gram_inverse_diagonal`](@ref) defines. It is `Inf` for a column the slice does not identify, so the product is `Inf`, or `NaN` when ``(\\mathbf{G}_{t})_{kk}`` is zero.
+  - ``\\mathbf{G}_{t}``: Gram matrix of observation ``t``, which [`cross_sectional_gram`](@ref) defines.
+  - ``(\\mathbf{G}_{t}^{-1})_{kk}``: Diagonal of the inverse of ``\\mathbf{G}_{t}``, which [`cross_sectional_gram_inverse_diagonal`](@ref) defines. It is `Inf` for a column the slice does not identify, so the product is `Inf`, or `NaN` when ``(\\mathbf{G}_{t})_{kk}`` is zero.
   - ``\\mathrm{VIF}_{t,k}``: Variance inflation factor of factor ``k`` at observation ``t``.
 
 # Algorithm
 
- 1. On the method over a Gram history, take the diagonal of the inverse of every slice with [`cs_gram_inverse_diagonal`](@ref), and multiply it entry by entry by the diagonal of the slice itself.
- 2. On the methods that read a design, take the weighted design of every observation with [`cs_design_slice`](@ref), the diagonal of its inverse Gram matrix with [`cs_inverse_diagonal!`](@ref) at the rank of the fit, and multiply it by the squared norm of each column. A Gram matrix formed in floating point squares the condition number of the design, so these methods do not form one, and they keep a factor that the fit keeps on a design whose condition number exceeds about ``10^{8}``.
+ 1. On the method over a Gram history, take the diagonal of the inverse of every slice with [`cross_sectional_gram_inverse_diagonal`](@ref), and multiply it entry by entry by the diagonal of the slice itself.
+ 2. On the methods that read a design, take the weighted design of every observation with [`cross_sectional_design_slice`](@ref), the diagonal of its inverse Gram matrix with [`cross_sectional_inverse_diagonal!`](@ref) at the rank of the fit, and multiply it by the squared norm of each column. A Gram matrix formed in floating point squares the condition number of the design, so these methods do not form one, and they keep a factor that the fit keeps on a design whose condition number exceeds about ``10^{8}``.
  3. On the methods that read a design, answer `NaN` at an observation whose eligible asset count does not exceed the factor count, because such a design determines no variance.
 
 # Arguments
 
-  - `G`: Gram history `factors × factors × observations`, which [`cs_gram`](@ref) returns.
+  - `G`: Gram history `factors × factors × observations`, which [`cross_sectional_gram`](@ref) returns.
   - `B`: Exposure history `assets × factors × observations`, already lagged.
   - `w`: Regression weight history `observations × assets`, or `nothing` for equal weights.
-  - `csfm`: A cross-sectional factor model block. The answer is on the reduced factor axis when the block carries a family re-basis. At an observation with an Unseen Member the answer reads the design that the fit regressed on, which [`cs_regression_design`](@ref) changes. An Unseen Member has a zero column there, and so has the member that carries the condition when the family drops an Unseen Member, so their factor is `NaN`.
+  - `csfm`: A cross-sectional factor model block. The answer is on the reduced factor axis when the block carries a family re-basis. At an observation with an Unseen Member the answer reads the design that the fit regressed on, which [`cross_sectional_regression_design`](@ref) changes. An Unseen Member has a zero column there, and so has the member that carries the condition when the family drops an Unseen Member, so their factor is `NaN`.
 
 # Validation
 
@@ -1060,23 +1067,23 @@ Where:
 ```jldoctest
 julia> B = reshape([1.0, 0.0, 0.0, 1.0], 2, 2, 1);
 
-julia> exposure_vif(cs_gram(B))
+julia> exposure_vif(cross_sectional_gram(B))
 1×2 Matrix{Float64}:
  1.0  1.0
 ```
 
 # Related
 
-  - [`cs_gram`](@ref)
-  - [`cs_gram_inverse_diagonal`](@ref)
+  - [`cross_sectional_gram`](@ref)
+  - [`cross_sectional_gram_inverse_diagonal`](@ref)
   - [`exposure_condition_number`](@ref)
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
 function exposure_vif(G::Arr3Num)
     T = size(G, 3)
     K = size(G, 1)
-    D = cs_gram_inverse_diagonal(G)
+    D = cross_sectional_gram_inverse_diagonal(G)
     Tf = eltype(D)
     vif = Matrix{Tf}(undef, T, K)
     for k in 1:K, t in 1:T
@@ -1085,16 +1092,16 @@ function exposure_vif(G::Arr3Num)
     return vif
 end
 function exposure_vif(B::Arr3Num, w::Option{<:MatNum})
-    mask, u = cs_estimation_mask_weights(B, w)
-    return cs_masked_vif(B, mask, u)
+    mask, u = cross_sectional_estimation_mask_weights(B, w)
+    return cross_sectional_masked_vif(B, mask, u)
 end
 function exposure_vif(csfm::CrossSectionalFactorModel)
-    data = cs_regression_data(csfm)
-    mask, u = cs_diagnostic_mask_weights(data.B, data.eps, data.w)
-    return cs_design_result(csfm, cs_masked_vif(data.B, mask, u))
+    data = cross_sectional_regression_data(csfm)
+    mask, u = cross_sectional_diagnostic_mask_weights(data.B, data.eps, data.w)
+    return cross_sectional_design_result(csfm, cross_sectional_masked_vif(data.B, mask, u))
 end
 """
-    cs_masked_vif(B::Arr3Num, mask::AbstractMatrix{Bool}, u::MatNum)
+    cross_sectional_masked_vif(B::Arr3Num, mask::AbstractMatrix{Bool}, u::MatNum)
 
 Return the variance inflation factors of a design whose mask a caller has already resolved.
 
@@ -1112,7 +1119,7 @@ Return the variance inflation factors of a design whose mask a caller has alread
 
   - [`exposure_vif`](@ref)
 """
-function cs_masked_vif(B::Arr3Num, mask::AbstractMatrix{Bool}, u::MatNum)
+function cross_sectional_masked_vif(B::Arr3Num, mask::AbstractMatrix{Bool}, u::MatNum)
     _, K, T = size(B)
     # A decomposition leaves a `Rational` type, as a square root does.
     Tf = typeof(sqrt(one(promote_type(real(eltype(B)), real(eltype(u))))))
@@ -1122,8 +1129,8 @@ function cs_masked_vif(B::Arr3Num, mask::AbstractMatrix{Bool}, u::MatNum)
         if count(view(mask, t, :)) <= K
             continue
         end
-        Dt = cs_design_slice(B, u, t, Tf)
-        cs_inverse_diagonal!(vif, Dt, t)
+        Dt = cross_sectional_design_slice(B, u, t, Tf)
+        cross_sectional_inverse_diagonal!(vif, Dt, t)
         for k in 1:K
             vif[t, k] *= sum(abs2, view(Dt, :, k))
         end
@@ -1147,16 +1154,16 @@ The condition number reads the whole design at once, where a variance inflation 
 
 Where:
 
-  - ``\\mathbf{G}_{t}``: Gram matrix of observation ``t``, which [`cs_gram`](@ref) defines.
-  - ``\\mathbf{D}_{t}``: Weighted design of observation ``t``, which [`cs_design_slice`](@ref) defines, so ``\\mathbf{G}_{t} = \\mathbf{D}_{t}^{\\intercal} \\mathbf{D}_{t}``.
+  - ``\\mathbf{G}_{t}``: Gram matrix of observation ``t``, which [`cross_sectional_gram`](@ref) defines.
+  - ``\\mathbf{D}_{t}``: Weighted design of observation ``t``, which [`cross_sectional_design_slice`](@ref) defines, so ``\\mathbf{G}_{t} = \\mathbf{D}_{t}^{\\intercal} \\mathbf{D}_{t}``.
   - ``\\sigma_{\\max}``, ``\\sigma_{\\min}``: Largest and smallest singular values.
 
 # Arguments
 
-  - `G`: Gram history `factors × factors × observations`, which [`cs_gram`](@ref) returns.
+  - `G`: Gram history `factors × factors × observations`, which [`cross_sectional_gram`](@ref) returns.
   - `B`: Exposure history `assets × factors × observations`, already lagged.
   - `w`: Regression weight history `observations × assets`, or `nothing` for equal weights.
-  - `csfm`: A cross-sectional factor model block. The answer is on the reduced factor axis when the block carries a family re-basis. At an observation with an Unseen Member the answer reads the design that the fit regressed on, which [`cs_regression_design`](@ref) changes.
+  - `csfm`: A cross-sectional factor model block. The answer is on the reduced factor axis when the block carries a family re-basis. At an observation with an Unseen Member the answer reads the design that the fit regressed on, which [`cross_sectional_regression_design`](@ref) changes.
 
 # Validation
 
@@ -1172,14 +1179,14 @@ Where:
 ```jldoctest
 julia> B = reshape([1.0, 0.0, 0.0, 1.0], 2, 2, 1);
 
-julia> exposure_condition_number(cs_gram(B))
+julia> exposure_condition_number(cross_sectional_gram(B))
 1-element Vector{Float64}:
  1.0
 ```
 
 # Related
 
-  - [`cs_gram`](@ref)
+  - [`cross_sectional_gram`](@ref)
   - [`exposure_vif`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
@@ -1190,22 +1197,22 @@ function exposure_condition_number(G::Arr3Num)
     kappa = Vector{Tf}(undef, T)
     Gt = Matrix{Tf}(undef, K, K)
     for t in 1:T
-        cs_gram_slice!(Gt, G, t)
+        cross_sectional_gram_slice!(Gt, G, t)
         kappa[t] = LinearAlgebra.cond(Gt)
     end
     return kappa
 end
 function exposure_condition_number(B::Arr3Num, w::Option{<:MatNum})
-    mask, u = cs_estimation_mask_weights(B, w)
-    return cs_masked_condition_number(B, mask, u)
+    mask, u = cross_sectional_estimation_mask_weights(B, w)
+    return cross_sectional_masked_condition_number(B, mask, u)
 end
 function exposure_condition_number(csfm::CrossSectionalFactorModel)
-    data = cs_regression_data(csfm)
-    mask, u = cs_diagnostic_mask_weights(data.B, data.eps, data.w)
-    return cs_masked_condition_number(data.B, mask, u)
+    data = cross_sectional_regression_data(csfm)
+    mask, u = cross_sectional_diagnostic_mask_weights(data.B, data.eps, data.w)
+    return cross_sectional_masked_condition_number(data.B, mask, u)
 end
 """
-    cs_masked_condition_number(B::Arr3Num, mask::AbstractMatrix{Bool}, u::MatNum)
+    cross_sectional_masked_condition_number(B::Arr3Num, mask::AbstractMatrix{Bool}, u::MatNum)
 
 Return the condition numbers of a design whose mask a caller has already resolved.
 
@@ -1223,14 +1230,15 @@ Return the condition numbers of a design whose mask a caller has already resolve
 
   - [`exposure_condition_number`](@ref)
 """
-function cs_masked_condition_number(B::Arr3Num, mask::AbstractMatrix{Bool}, u::MatNum)
+function cross_sectional_masked_condition_number(B::Arr3Num, mask::AbstractMatrix{Bool},
+                                                 u::MatNum)
     _, K, T = size(B)
     # A decomposition leaves a `Rational` type, as a square root does.
     Tf = typeof(sqrt(one(promote_type(real(eltype(B)), real(eltype(u))))))
     kappa = fill(Tf(NaN), T)
     for t in 1:T
         if count(view(mask, t, :)) > K
-            kappa[t] = LinearAlgebra.cond(cs_design_slice(B, u, t, Tf))^2
+            kappa[t] = LinearAlgebra.cond(cross_sectional_design_slice(B, u, t, Tf))^2
         end
     end
     return kappa

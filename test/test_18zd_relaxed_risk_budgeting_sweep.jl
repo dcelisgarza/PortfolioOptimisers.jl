@@ -65,16 +65,16 @@ function rrs_solve(alg; rba = AssetRiskBudgeting(), R = nothing, kwargs...)
         ArithmeticReturn(; settings = JuMPReturnsSettings(; lb = R))
     end
     opt = JuMPOptimiser(; pe = RRS_PR, slv = RRS_SLV, ret = ret, kwargs...)
-    return optimise(RelaxedRiskBudgeting(; opt = opt, rba = rba, alg = alg), RRS_RD)
+    return optimise(RelaxedRiskBudgeting(; opt = opt, rba = rba, relaxation = alg), RRS_RD)
 end
 
 @testset "RelaxedRiskBudgeting sweep: Models (A), (B) and (C) of gambetakwon2020" begin
     mu_rp = dot(RRS_PR.mu, rrs_oracle(:A))
     cases = ((BasicRelaxedRiskBudgeting(), :A, 1.0),
              (RegularisedRelaxedRiskBudgeting(), :B, 1.0),
-             (RegularisedPenalisedRelaxedRiskBudgeting(; p = 0.2), :C, 0.2),
+             (RegularisedPenalisedRelaxedRiskBudgeting(; pen = 0.2), :C, 0.2),
              (RegularisedPenalisedRelaxedRiskBudgeting(), :C, 1.0),
-             (RegularisedPenalisedRelaxedRiskBudgeting(; p = 5), :C, 5.0))
+             (RegularisedPenalisedRelaxedRiskBudgeting(; pen = 5), :C, 5.0))
     # Without a target return every model gives the equal contributions. With the target
     # return of equation 16, Models (B) and (C) at lambda = 5 leave the portfolio of
     # Model (A), so a regulating term that misses the factor n fails here.
@@ -88,7 +88,7 @@ end
     end
     wa = rrs_solve(BasicRelaxedRiskBudgeting(); R = 1.2 * mu_rp).w
     wb = rrs_solve(RegularisedRelaxedRiskBudgeting(); R = 1.2 * mu_rp).w
-    wc = rrs_solve(RegularisedPenalisedRelaxedRiskBudgeting(; p = 5); R = 1.2 * mu_rp).w
+    wc = rrs_solve(RegularisedPenalisedRelaxedRiskBudgeting(; pen = 5); R = 1.2 * mu_rp).w
     @test maximum(abs, wb - wa) > 1e-2
     @test maximum(abs, wc - wa) > 1e-2
 end
@@ -163,8 +163,8 @@ end
 end
 
 @testset "RelaxedRiskBudgeting sweep: validation" begin
-    @test_throws DomainError RegularisedPenalisedRelaxedRiskBudgeting(; p = 0)
-    @test_throws DomainError RegularisedPenalisedRelaxedRiskBudgeting(; p = Inf)
+    @test_throws DomainError RegularisedPenalisedRelaxedRiskBudgeting(; pen = 0)
+    @test_throws DomainError RegularisedPenalisedRelaxedRiskBudgeting(; pen = Inf)
     @test_throws IsEmptyError RelaxedRiskBudgeting(; opt = JuMPOptimiser(; slv = RRS_SLV),
-                                                   wi = Float64[])
+                                                   w_ini = Float64[])
 end

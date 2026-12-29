@@ -1,16 +1,16 @@
 ```@meta
-Description = "Base Risk Measures, private API of PortfolioOptimisers.jl: AbstractBaseRiskMeasure, NonOptimisationRiskMeasure, OptimisationRiskMeasure, …"
+Description = "Base Risk Measures, private API of PortfolioOptimisers.jl: AbstractBaseRiskMeasure, AbstractNonOptimisationRiskMeasure, AbstractOptimisationRiskMeasure, …"
 ```
 
 # Base Risk Measures: private API
 
 ```@docs
 AbstractBaseRiskMeasure
-NonOptimisationRiskMeasure
-OptimisationRiskMeasure
-JuMPRiskMeasureSettings
-NonHierarchicalScalariser
-HierarchicalScalariser
+AbstractNonOptimisationRiskMeasure
+AbstractOptimisationRiskMeasure
+AbstractJuMPRiskMeasureSettings
+AbstractNonHierarchicalScalariser
+AbstractHierarchicalScalariser
 DeferredQuantity
 MuSlot
 SigmaSlot
@@ -25,7 +25,7 @@ RM_VecRM
 TrackedRiskBound
 RkRtBounds
 Front_NumVec
-RiskInputKind
+AbstractRiskInputKind
 NetReturnsInput
 WeightsReturnsFeesInput
 WeightsInput

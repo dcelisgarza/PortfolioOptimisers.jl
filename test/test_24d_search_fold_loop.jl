@@ -53,7 +53,7 @@ The fixture is the online fold loop's, because the identities are structural.
                    WeightBounds(; lb = 0.1, ub = 1.0)]]
     gs(cv, grid; kwargs...) = GridSearchCrossValidation(grid; cv = cv, r = r, kwargs...)
     function weight_tol(opt)
-        solved = isa(opt, po.JuMPOptimisationEstimator) || isa(opt, NestedClustered)
+        solved = isa(opt, po.AbstractJuMPOptimisationEstimator) || isa(opt, NestedClustered)
         return isa(opt, RiskBudgeting) ? 5e-5 : (solved ? 1e-5 : 1e-10)
     end
 
@@ -90,7 +90,7 @@ The fixture is the online fold loop's, because the identities are structural.
         # A batch search with no `pws`, no previous-weights term and no schedule is bit for
         # bit the hand loop of the per-fold refit, under a `KFold` and a walk-forward.
         l1 = po.parse_lens("opt.l1")
-        for cv in (KFold(; n = 4), batch_cv, IndexWalkForward(w, t; purged_size = p))
+        for cv in (KFold(; n_folds = 4), batch_cv, IndexWalkForward(w, t; purged_size = p))
             cvr = split(cv, rd)
             res = search_cross_validation(mr, gs(cv, jgrid; train_score = true), rd)
             for (i, val) in enumerate(jgrid[1][2]), j in eachindex(cvr.train_idx)
@@ -188,7 +188,7 @@ The fixture is the online fold loop's, because the identities are structural.
                                                                 me = partial_fit!(SimpleExpectedReturns(),
                                                                                   X[1:5, :])),
                                             slv = slv))
-        for cv in (batch_cv, online_cv, KFold(; n = 4)),
+        for cv in (batch_cv, online_cv, KFold(; n_folds = 4)),
             (opt, path) in ((warm, "`opt.cache`"), (deep, "`opt.pe.me.cache`"))
 
             err = try
@@ -383,7 +383,8 @@ The fixture is the online fold loop's, because the identities are structural.
             @test isa(err, IsEmptyError) && occursin("`opt.l1`", sprint(showerror, err))
         end
         err = try
-            search_cross_validation(mr, gs(KFold(; n = 3), ["opt.l1" => Float64[]]), rd)
+            search_cross_validation(mr, gs(KFold(; n_folds = 3), ["opt.l1" => Float64[]]),
+                                    rd)
             nothing
         catch e
             e
@@ -505,7 +506,7 @@ The fixture is the online fold loop's, because the identities are structural.
         cgrid = ["opt.wb" => wbgrid[1][2],
                  "opt.pe.ce.ce.ce.ce" => [SimpleCovariance(; corrected = true),
                                           SimpleCovariance(; corrected = false)]]
-        kcv = KFold(; n = 4)
+        kcv = KFold(; n_folds = 4)
         gres = search_cross_validation(hrp, gs(kcv, cgrid; ex = SequentialEx()), rd)
         rs6 = RandomisedSearchCrossValidation(cgrid; cv = kcv, r = r, ex = SequentialEx(),
                                               n_iter = 6, seed = 1)
@@ -526,10 +527,11 @@ The fixture is the online fold loop's, because the identities are structural.
     value `candidate_scores` of the scorer.
     =#
     @testset "12. The search keeps its n best candidates in rank order" begin
-        @eval struct OnlyIndexScore <: PortfolioOptimisers.CrossValidationSearchScorer end
+        @eval struct OnlyIndexScore <:
+                     PortfolioOptimisers.AbstractCrossValidationSearchScorer end
         @eval (::OnlyIndexScore)(X::AbstractMatrix) = argmax(vec(minimum(X; dims = 1)))
         hms = HighestMeanScore()
-        kcv = KFold(; n = 4)
+        kcv = KFold(; n_folds = 4)
         cgrid = ["opt.wb" => wbgrid[1][2],
                  "opt.pe.ce.ce.ce.ce" => [SimpleCovariance(; corrected = true),
                                           SimpleCovariance(; corrected = false)]]
@@ -639,7 +641,8 @@ The fixture is the online fold loop's, because the identities are structural.
               occursin("candidate_scores", err.msg)
         # A subtype's method on any matrix type is more specific than the fallback, so it is
         # never ambiguous with it.
-        @eval struct WorstFoldScore <: PortfolioOptimisers.CrossValidationSearchScorer end
+        @eval struct WorstFoldScore <:
+                     PortfolioOptimisers.AbstractCrossValidationSearchScorer end
         @eval function PortfolioOptimisers.candidate_scores(::WorstFoldScore,
                                                             X::AbstractMatrix)
             return vec(minimum(X; dims = 1))
@@ -650,17 +653,17 @@ The fixture is the online fold loop's, because the identities are structural.
         # order. A short vector picked a wrong candidate at n_best = 1 with no error, a long
         # one raised a BoundsError, and a NaN gave an order that depends on the sort. An
         # infinite value keeps its place.
-        @eval struct ShortScore <: PortfolioOptimisers.CrossValidationSearchScorer end
+        @eval struct ShortScore <: PortfolioOptimisers.AbstractCrossValidationSearchScorer end
         @eval PortfolioOptimisers.candidate_scores(::ShortScore, X::AbstractMatrix) = [1.0]
-        @eval struct LongScore <: PortfolioOptimisers.CrossValidationSearchScorer end
+        @eval struct LongScore <: PortfolioOptimisers.AbstractCrossValidationSearchScorer end
         @eval function PortfolioOptimisers.candidate_scores(::LongScore, X::AbstractMatrix)
             return fill(1.0, size(X, 2) + 1)
         end
-        @eval struct NaNScore <: PortfolioOptimisers.CrossValidationSearchScorer end
+        @eval struct NaNScore <: PortfolioOptimisers.AbstractCrossValidationSearchScorer end
         @eval function PortfolioOptimisers.candidate_scores(::NaNScore, X::AbstractMatrix)
             return [1.0, NaN, 0.5, 0.25]
         end
-        @eval struct InfScore <: PortfolioOptimisers.CrossValidationSearchScorer end
+        @eval struct InfScore <: PortfolioOptimisers.AbstractCrossValidationSearchScorer end
         @eval function PortfolioOptimisers.candidate_scores(::InfScore, X::AbstractMatrix)
             return [1.0, Inf, -Inf, 0.5]
         end
@@ -738,7 +741,7 @@ The fixture is the online fold loop's, because the identities are structural.
         rv = [ConditionalValueatRisk(), MeanReturn()]
         oriented(f, x) = f([-expected_risk(rv[1], x), expected_risk(rv[2], x)])
         l1 = po.parse_lens("opt.l1")
-        kcv = KFold(; n = 4)
+        kcv = KFold(; n_folds = 4)
         kcvr = split(kcv, rd)
         for (sca, f) in ((SumScalariser(), sum), (MaximumScalariser(), maximum),
                          (MedianValue(), median), (minimum, minimum))
@@ -789,15 +792,15 @@ The fixture is the online fold loop's, because the identities are structural.
                                      gs(kcv, [["opt.l1" => [v[1]]] for v in rr.val_grid];
                                         r = rv, r_sca = MaximumScalariser()), rd)
         @test rr.test_scores == rg.test_scores
-        # The reduction is the field `r_sca`, so both constructors refuse it in `kwargs`.
+        # The reduction is the field `r_sca`, so both constructors refuse it in `r_kwargs`.
         for err in (try
-                        GridSearchCrossValidation(jgrid; kwargs = (; sca = MaximumScalariser()))
+                        GridSearchCrossValidation(jgrid; r_kwargs = (; sca = MaximumScalariser()))
                         nothing
                     catch e
                         e
                     end,
                     try
-                        RandomisedSearchCrossValidation(rgrid; kwargs = (; sca = MaximumScalariser()))
+                        RandomisedSearchCrossValidation(rgrid; r_kwargs = (; sca = MaximumScalariser()))
                         nothing
                     catch e
                         e
@@ -825,7 +828,7 @@ The fixture is the online fold loop's, because the identities are structural.
     each candidate to one. A function gives what a scorer gives, a vector or an index.
     =#
     @testset "14. A vector of search scorers reduces per candidate through `s_sca` (#2000)" begin
-        kcv = KFold(; n = 4)
+        kcv = KFold(; n_folds = 4)
         hms = HighestMeanScore()
         means(S) = vec(mean(S; dims = 1))
         worst = X -> vec(minimum(X; dims = 1))
@@ -927,7 +930,7 @@ The fixture is the online fold loop's, because the identities are structural.
     what a search of that value alone gives, with the scale of its measure or scorer.
     =#
     @testset "15. `EachValue` gives one ranking for each value per candidate (#2001)" begin
-        kcv = KFold(; n = 4)
+        kcv = KFold(; n_folds = 4)
         hms = HighestMeanScore()
         means(S) = vec(mean(S; dims = 1))
         worst = X -> vec(minimum(X; dims = 1))
@@ -1112,7 +1115,7 @@ The fixture is the online fold loop's, because the identities are structural.
     search keeps the `K` matrices of `EachValue`, and gives one ranking.
     =#
     @testset "16. `PerCandidate` combines the measures after the search scorer (#2002)" begin
-        kcv = KFold(; n = 4)
+        kcv = KFold(; n_folds = 4)
         hms = HighestMeanScore()
         means(S) = vec(mean(S; dims = 1))
         worst = X -> vec(minimum(X; dims = 1))
@@ -1287,7 +1290,7 @@ The fixture is the online fold loop's, because the identities are structural.
     prediction, with the sign of the search, is column `rank_idx[j]` of `test_scores`.
     =#
     @testset "17. `rank_prediction` keeps the prediction of each kept candidate (#2058)" begin
-        kcv = KFold(; n = 4)
+        kcv = KFold(; n_folds = 4)
         ccv = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 2)
         mcv = MultipleRandomised(batch_cv; subset_size = 5, n_subsets = 2, seed = 7)
         grid = ["opt.wb" => [WeightBounds(; lb = 0.0, ub = 1.0),
@@ -1530,7 +1533,8 @@ The fixture is the online fold loop's, because the identities are structural.
         @test order(nothing, nothing, worst, M, 2) == ([1, 2], [-Inf, -Inf])
         # A subtype gets one call when it gives values, and none when it gives an index and
         # no column is left.
-        @eval struct CountedValues <: PortfolioOptimisers.CrossValidationSearchScorer
+        @eval struct CountedValues <:
+                     PortfolioOptimisers.AbstractCrossValidationSearchScorer
             seen::Vector{Matrix{Float64}}
         end
         @eval function PortfolioOptimisers.candidate_scores(s::CountedValues,
@@ -1538,7 +1542,7 @@ The fixture is the online fold loop's, because the identities are structural.
             push!(s.seen, collect(X))
             return vec(minimum(X; dims = 1))
         end
-        @eval struct CountedIndex <: PortfolioOptimisers.CrossValidationSearchScorer
+        @eval struct CountedIndex <: PortfolioOptimisers.AbstractCrossValidationSearchScorer
             seen::Vector{Matrix{Float64}}
         end
         @eval function (s::CountedIndex)(X::AbstractMatrix)
@@ -1560,7 +1564,8 @@ The fixture is the online fold loop's, because the identities are structural.
         A scorer that returns `nothing` by mistake is refused by its return, and it does not
         read as a search with no candidate left. Columns 2 and 7 are finite.
         =#
-        @eval struct NothingScorer <: PortfolioOptimisers.CrossValidationSearchScorer end
+        @eval struct NothingScorer <:
+                     PortfolioOptimisers.AbstractCrossValidationSearchScorer end
         @eval (::NothingScorer)(::AbstractMatrix) = nothing
         F = S[:, [2, 7]]
         refused(args...) = (err = err_of(() -> order(args...));
@@ -1587,9 +1592,9 @@ The fixture is the online fold loop's, because the identities are structural.
         srch(wb; kwargs...) = search_cross_validation(EqualWeighted(),
                                                       GridSearchCrossValidation(["wb" => wb];
                                                                                 cv = KFold(;
-                                                                                           n = 3),
+                                                                                           n_folds = 3),
                                                                                 r = MeanReturnRiskRatio(;
-                                                                                                        rk = MaximumDrawdown()),
+                                                                                                        r = MaximumDrawdown()),
                                                                                 kwargs...),
                                                       rdr)
         res = srch(wbs; n_best = 2)
@@ -1611,7 +1616,7 @@ The fixture is the online fold loop's, because the identities are structural.
         scores of the four candidates over the three folds are, in the order of the grid:
         both signs, `-Inf` once, `Inf` once, and -1 in each fold. Candidate 3 is the best.
         =#
-        @eval struct FoldSignRisk <: PortfolioOptimisers.NonOptimisationRiskMeasure end
+        @eval struct FoldSignRisk <: PortfolioOptimisers.AbstractNonOptimisationRiskMeasure end
         @eval function PortfolioOptimisers.risk_input_kind(::FoldSignRisk)
             return PortfolioOptimisers.NetReturnsInput()
         end
@@ -1628,7 +1633,8 @@ The fixture is the online fold loop's, because the identities are structural.
         for (sc, ranks) in ((index, [3]), (means, [3, 4, 2]))
             res = search_cross_validation(EqualWeighted(),
                                           GridSearchCrossValidation(["wb" => wbs];
-                                                                    cv = KFold(; n = 3),
+                                                                    cv = KFold(;
+                                                                               n_folds = 3),
                                                                     r = FoldSignRisk(),
                                                                     scorer = sc,
                                                                     n_best = length(ranks)),

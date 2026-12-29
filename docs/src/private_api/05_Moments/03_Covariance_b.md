@@ -16,10 +16,10 @@ PortfolioOptimisers.covariance_step!
 PortfolioOptimisers.coverage_covariance_step!
 PortfolioOptimisers.coverage_pair_step!
 PortfolioOptimisers.spare_covariance_step
-PortfolioOptimisers.fold_spare(ce::Union{GeneralCovariance{<:Any, <:Any, <:CovarianceState}, Covariance{<:Any, <:Any, <:FullMoment, <:Any, <:Any, <:Any, <:CovarianceState}}, spare, X::PortfolioOptimisers.MatNum)
+PortfolioOptimisers.fold_spare(ce::Union{GeneralCovariance{<:Any, <:Any, <:CovarianceState}, Covariance{<:Any, <:Any, <:FullDeviation, <:Any, <:Any, <:Any, <:CovarianceState}}, spare, X::PortfolioOptimisers.MatNum)
 partial_fit_corrected(ce::StatsBase.SimpleCovariance)
 partial_fit_corrected(ce::GeneralCovariance)
-partial_fit_corrected(ce::Covariance{<:Any, <:Any, <:FullMoment})
+partial_fit_corrected(ce::Covariance{<:Any, <:Any, <:FullDeviation})
 partial_fit_corrected(ce::StatsBase.CovarianceEstimator)
 welford_folds
 ```
@@ -29,8 +29,8 @@ welford_folds
 The methods below read the estimate from a state. With a [`CoveragePolicy`](@ref), each pair of assets has its own count. The `pair_variance` rule of the policy then names the variances that normalise the pair. Under the default rule, the state holds the squares of each asset over the observations that it shares with each other asset.
 
 ```@docs
-PortfolioOptimisers.coverage_covariance(ce::Union{GeneralCovariance, Covariance{<:Any, <:Any, <:FullMoment}}, ::Nothing, state::CovarianceState)
-PortfolioOptimisers.coverage_covariance(ce::Covariance{<:Any, <:Any, <:FullMoment}, cvg::CoveragePolicy, state::CovarianceState)
+PortfolioOptimisers.coverage_covariance(ce::Union{GeneralCovariance, Covariance{<:Any, <:Any, <:FullDeviation}}, ::Nothing, state::CovarianceState)
+PortfolioOptimisers.coverage_covariance(ce::Covariance{<:Any, <:Any, <:FullDeviation}, cvg::CoveragePolicy, state::CovarianceState)
 PortfolioOptimisers.coverage_policy
 PortfolioOptimisers.coverage_pair_covariance
 PortfolioOptimisers.coverage_shared_step!

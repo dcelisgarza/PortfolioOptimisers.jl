@@ -105,14 +105,14 @@ construct it with `Variance`.
 =#
 
 try
-    ScoreSelector(; score = Variance(), rule = ThresholdRule(; lo = 0.0))
+    ScoreSelector(; score = Variance(), rule = ThresholdRule(; lb = 0.0))
 catch e
     println(e.msg)
 end
 
 #=
 The error names the replacement, `SCM()`. It is the second central moment, an alias for
-[`LowOrderMoment`](@ref) with [`SecondMoment`](@ref) and [`FullMoment`](@ref). It computes the
+[`LowOrderMoment`](@ref) with [`SecondMoment`](@ref) and [`FullDeviation`](@ref). It computes the
 same quantity from a return series, and it can score an asset. We print its scores for three
 assets beside the variances that `var` computes.
 =#
@@ -127,7 +127,7 @@ A [selection rule](@ref PortfolioOptimisers.AbstractSelectionRule) turns the sco
 the assets to keep. There are two kinds of rule, and they treat the scores differently.
 
 A literal rule compares the scores with fixed values. [`ThresholdRule`](@ref) compares each score
-with the bounds `lo` and `hi`, both optional and both inclusive, and ignores `bigger_is_better`. A
+with the bounds `lb` and `ub`, both optional and both inclusive, and ignores `bigger_is_better`. A
 filter for zero variance must drop the assets of low variance, and a rule that kept the better
 assets by the trait would keep those assets instead.
 
@@ -180,7 +180,7 @@ DataFrame(; rule = ["best = 5", "worst = 5"],
 ### 3.1 Degenerate columns
 
 [`ZeroVarianceFilter`](@ref) is
-`ScoreSelector(; score = SCM(), rule = ThresholdRule(; lo = nextfloat(tol)))` under its own name. A constant column has zero variance, adds nothing to a portfolio, and makes a
+`ScoreSelector(; score = SCM(), rule = ThresholdRule(; lb = nextfloat(tol)))` under its own name. A constant column has zero variance, adds nothing to a portfolio, and makes a
 covariance matrix singular. We set the returns of one asset to zero, and the filter drops it.
 
 [`CompleteAssetSelector`](@ref) drops the assets with a non-finite return. Use it when a
@@ -234,14 +234,14 @@ stays.
 =#
 
 rd_dup = ReturnsResult(; nx = [rd.nx; "AAPL_copy"], X = hcat(rd.X, rd.X[:, 1]))
-dup_kept = fit_preprocessing(RedundancySelector(; alg = PairwiseCorrelation(; t = 0.99),
+dup_kept = fit_preprocessing(RedundancySelector(; rule = PairwiseCorrelation(; t = 0.99),
                                                 score = SCM()), rd_dup).nx
 ("AAPL" in dup_kept, "AAPL_copy" in dup_kept, length(dup_kept))
 
 #=
 ## 5. Redundancy: pairwise pruning and connected components
 
-[`RedundancySelector`](@ref) has two parts. `alg` decides which assets are redundant, and `score`
+[`RedundancySelector`](@ref) has two parts. `rule` decides which assets are redundant, and `score`
 decides which member of a redundant group stays. If you leave `score` as `nothing`, the
 correlation algorithms keep the asset with the lowest summary correlation to the rest of the
 universe, the least redundant one.
@@ -260,9 +260,9 @@ Chains form on real data too. We run both algorithms at the same threshold and p
 correlation between two assets the greedy algorithm keeps.
 =#
 
-greedy = RedundancySelector(; alg = PairwiseCorrelation(; t = 0.65, absolute = true),
+greedy = RedundancySelector(; rule = PairwiseCorrelation(; t = 0.65, absolute = true),
                             score = SCM())
-comps = RedundancySelector(; alg = CorrelationComponents(; t = 0.65, absolute = true),
+comps = RedundancySelector(; rule = CorrelationComponents(; t = 0.65, absolute = true),
                            score = SCM())
 
 kept_g = fit_preprocessing(greedy, rd).nx
@@ -294,12 +294,12 @@ default rule for which asset stays, so it needs a `score`, and the second cell p
 get without one.
 =#
 
-clustered = RedundancySelector(; alg = ClusterGroups(), score = SCM())
+clustered = RedundancySelector(; rule = ClusterGroups(), score = SCM())
 kept_cl = fit_preprocessing(clustered, rd).nx
 length(kept_cl), join(kept_cl, ", ")
 
 try
-    RedundancySelector(; alg = ClusterGroups())
+    RedundancySelector(; rule = ClusterGroups())
 catch e
     println(e.msg)
 end
@@ -423,10 +423,10 @@ in one window keeps its score from the other windows.
 We score the CVaR of each asset over five folds with both statistics.
 =#
 
-cv5 = KFold(; n = 5)
+cv5 = KFold(; n_folds = 5)
 fold_value = FoldRiskScorer(; r = ConditionalValueatRisk(), cv = cv5)
 fold_rank = FoldRiskScorer(; r = ConditionalValueatRisk(), cv = cv5,
-                           agg = MeanFoldScore(; alg = Rank()))
+                           agg = MeanFoldScore(; stat = Rank()))
 pretty_table(sort(DataFrame(; asset = rd.nx, in_sample = cvar,
                             mean_value = PortfolioOptimisers.asset_scores(fold_value, rd),
                             mean_rank = PortfolioOptimisers.asset_scores(fold_rank, rd)),
@@ -458,7 +458,7 @@ statistic is the largest CVaR, or the largest rank, over the windows.
 ### 8.1 Score the weight that an optimiser gives
 
 [`WeightMassScorer`](@ref) runs an optimiser, or a pipeline, through a cross-validation scheme,
-and scores each asset by its mean weight over the folds. A grid `p`, in the form that
+and scores each asset by its mean weight over the folds. A grid `grid`, in the form that
 [`GridSearchCrossValidation`](@ref) takes, adds configurations, and the scorer pools the folds of
 all of them. With `tol`, the score is the share of the folds in which the absolute weight of the
 asset is above `tol`. The score reads the whole cross-section of each fold, so no risk measure on
@@ -509,13 +509,13 @@ algorithm drops through chains, and it closes at the thresholds where the graph 
 
 thrs = 0.5:0.025:0.85
 n_greedy = [length(fit_preprocessing(RedundancySelector(;
-                                                        alg = PairwiseCorrelation(; t = t,
-                                                                                  absolute = true),
+                                                        rule = PairwiseCorrelation(; t = t,
+                                                                                   absolute = true),
                                                         score = SCM()), rd).nx)
             for t in thrs]
 n_comps = [length(fit_preprocessing(RedundancySelector(;
-                                                       alg = CorrelationComponents(; t = t,
-                                                                                   absolute = true),
+                                                       rule = CorrelationComponents(; t = t,
+                                                                                    absolute = true),
                                                        score = SCM()), rd).nx)
            for t in thrs]
 
@@ -564,7 +564,7 @@ plot!(; xlabel = "|correlation| threshold", ylabel = "assets kept",
 #src     * Tie demo is honest: duplicating the 2nd-lowest-variance column makes ranks 2 and 3
 #src       tie, so best=2 returns 1 asset and best=3 returns 3. Do not "fix" this.
 #src     * search_cross_validation over "select.rule" picks best = 10 on IndexWalkForward(500, 250).
-#src - Section 8 (asset scorers, ADR 0225), verified under Kaimon on the same slice, KFold(n = 5):
+#src - Section 8 (asset scorers, ADR 0225), verified under Kaimon on the same slice, KFold(n_folds = 5):
 #src     * RankRule(best = 10): in sample keeps MSFT, the mean CVaR over the folds keeps JPM,
 #src       and the mean rank keeps HD; the other nine assets are common to all three.
 #src     * WeightMassScorer(MeanRisk) with RankRule(best = FractionOf(0.2)) keeps JNJ, KO, MRK, WMT.

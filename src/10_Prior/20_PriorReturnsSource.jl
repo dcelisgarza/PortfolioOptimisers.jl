@@ -408,8 +408,8 @@ function fit_rows_message(x::Union{AbstractPhylogenyEstimator, AbstractSeriation
                                    AbstractPhylogenyConstraintEstimator,
                                    CentralityConstraint}, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
-                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fields_rows_message(x, X, pnl, active_mask)
+                          amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return fields_rows_message(x, X, pnl, amsk)
 end
 """
     graph_reader_rows_message(x, imsk::Option{<:BitVector}, pr::Pr_RR,
@@ -1181,7 +1181,7 @@ The method that Julia selects is the algorithm.
 
  1. [`EmpiricalPrior`](@ref) and [`LowDimensionEnsemblePrior`](@ref) fit no regression, so the answer is `true`.
  2. A prior that forwards the regression of the prior that it embeds, [`HighOrderPriorEstimator`](@ref), [`BlackLittermanPrior`](@ref), [`BayesianBlackLittermanPrior`](@ref), [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref), answers for its `pe`.
- 3. [`OpinionPoolingPrior`](@ref) returns the regression of the prior that it refits on the pooled weights, so it answers for its `pe2`.
+ 3. [`OpinionPoolingPrior`](@ref) returns the regression of the prior that it refits on the pooled weights, so it answers for its `pe`.
 
 Every other prior of the library gives loadings, and the fallback answers `false`.
 
@@ -1207,7 +1207,7 @@ function refits_regression(pe::Union{HighOrderPriorEstimator, BlackLittermanPrio
     return refits_regression(pe.pe)
 end
 function refits_regression(pe::OpinionPoolingPrior)
-    return refits_regression(pe.pe2)
+    return refits_regression(pe.pe)
 end
 """
     stamp_returns_source(pr::AbstractPriorResult, pe) -> AbstractPriorResult

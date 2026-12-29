@@ -386,7 +386,7 @@ function expected_max_sharpe_ratio(N::Number, sigma::Number, mu::Number = 0)
 end
 """
     deflated_sharpe_ratio(x::VecNum_MatNum, srs::VecNum; rf::Number = 0,
-                          ntrials::Option{<:Number} = nothing,
+                          n_trials::Option{<:Number} = nothing,
                           constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Compute the Deflated Sharpe Ratio, the probability that the true Sharpe ratio of the best of several trials is greater than zero.
@@ -419,7 +419,7 @@ Where:
 
  1. Check `srs`, as `# Validation` states, and drop its `NaN` entries.
  2. Take `M`, the number of entries that remain, and `sigma`, their corrected sample standard deviation. When `M = 1`, `sigma` is zero.
- 3. Take the number of trials `ntrials`, or `M` when it is `nothing`, and compute the expected maximum Sharpe ratio at a zero mean with [`expected_max_sharpe_ratio`](@ref), to get `bsr`.
+ 3. Take the number of trials `n_trials`, or `M` when it is `nothing`, and compute the expected maximum Sharpe ratio at a zero mean with [`expected_max_sharpe_ratio`](@ref), to get `bsr`.
  4. Compute the [`probabilistic_sharpe_ratio`](@ref) of `x` against `bsr`, under `constant`.
 
 # Arguments
@@ -427,14 +427,14 @@ Where:
   - $(arg_dict[:sr_x]) It holds the selected trial. Every column of a matrix meets the same benchmark.
   - `srs`: Sharpe ratios per period of every trial of the search, the selected trial included. Their number and their dispersion set the benchmark.
   - $(arg_dict[:rf]) It defaults to `0`, in the frequency of `x`.
-  - `ntrials`: Number of independent trials. It defaults to `nothing`, which counts every entry of `srs` that is not `NaN`. That count is right for trials that share one common correlation, because the dispersion of `srs` already holds it. When the trials form groups, take the count from [`number_effective_trials`](@ref) with [`MatchedMaximumTrials`](@ref), which reads the returns of the trials.
+  - `n_trials`: Number of independent trials. It defaults to `nothing`, which counts every entry of `srs` that is not `NaN`. That count is right for trials that share one common correlation, because the dispersion of `srs` already holds it. When the trials form groups, take the count from [`number_effective_trials`](@ref) with [`MatchedMaximumTrials`](@ref), which reads the returns of the trials.
   - $(arg_dict[:constant_series])
 
 # Validation
 
   - No entry of `srs` is infinite.
   - At least one entry of `srs` is not `NaN`.
-  - The checks of [`expected_max_sharpe_ratio`](@ref) on `ntrials`, and the checks of [`probabilistic_sharpe_ratio`](@ref) on `rf`.
+  - The checks of [`expected_max_sharpe_ratio`](@ref) on `n_trials`, and the checks of [`probabilistic_sharpe_ratio`](@ref) on `rf`.
 
 # Returns
 
@@ -461,7 +461,7 @@ julia> round(deflated_sharpe_ratio(x, [0.1, 0.3, 0.5, 0.2, 0.4]); digits = 6)
   - $(ref_dict[:bailey2014deflated]) Equation 2.
 """
 function deflated_sharpe_ratio(x::VecNum_MatNum, srs::VecNum; rf::Number = 0,
-                               ntrials::Option{<:Number} = nothing,
+                               n_trials::Option{<:Number} = nothing,
                                constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     @argcheck(!any(isinf, srs), IsNonFiniteError("srs must not hold an infinite entry"))
     srs = filter(!isnan, srs)
@@ -470,7 +470,7 @@ function deflated_sharpe_ratio(x::VecNum_MatNum, srs::VecNum; rf::Number = 0,
     M = length(srs)
     s = std(srs)
     sigma = M > 1 ? s : zero(s)
-    bsr = expected_max_sharpe_ratio(something(ntrials, M), sigma)
+    bsr = expected_max_sharpe_ratio(something(n_trials, M), sigma)
     return probabilistic_sharpe_ratio(x; bsr = bsr, rf = rf, constant = constant)
 end
 """

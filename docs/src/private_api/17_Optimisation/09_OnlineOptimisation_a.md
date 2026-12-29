@@ -18,7 +18,7 @@ PortfolioOptimisers.carry_fold_state(est::Union{PortfolioOptimisers.Hierarchical
 PortfolioOptimisers.carry_fold_state(est::Stacking, res::PortfolioOptimisers.StackingResult, umap::PortfolioOptimisers.Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
 PortfolioOptimisers.universe_map
 PortfolioOptimisers.fold_context_names
-PortfolioOptimisers.update_online_estimator(opt::PortfolioOptimisers.JuMPOptimisationEstimator)
+PortfolioOptimisers.update_online_estimator(opt::PortfolioOptimisers.AbstractJuMPOptimisationEstimator)
 PortfolioOptimisers.online_unreached_path
 PortfolioOptimisers.assert_online_entry(::TimeDependent)
 PortfolioOptimisers.assert_online_fee_source(::Any, ::Any)
@@ -26,7 +26,7 @@ PortfolioOptimisers.assert_step_tracks_no_series
 PortfolioOptimisers.step_fallback
 PortfolioOptimisers.fallback_result
 PortfolioOptimisers.read_out_fallback
-PortfolioOptimisers.returns_result(host::Union{JuMPOptimiser, PortfolioOptimisers.BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, PortfolioOptimisers.BaseStackingOptimisationEstimator, PortfolioOptimisers.BaseSubsetResamplingOptimisationEstimator})
+PortfolioOptimisers.returns_result(host::Union{JuMPOptimiser, PortfolioOptimisers.AbstractBaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, PortfolioOptimisers.AbstractBaseStackingOptimisationEstimator, PortfolioOptimisers.AbstractBaseSubsetResamplingOptimisationEstimator})
 PortfolioOptimisers.held_timestamps
 PortfolioOptimisers.optimiser_shared_series_rows
 PortfolioOptimisers.prior_shared_series_rows

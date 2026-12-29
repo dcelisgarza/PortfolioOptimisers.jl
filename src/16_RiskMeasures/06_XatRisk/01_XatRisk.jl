@@ -5,7 +5,7 @@ Selects whether a Value-at-Risk measure computes its quantile from the sample or
 
 The formulation selects the estimand, not only the encoding. [`MIPValueatRisk`](@ref) reports the empirical quantile of the sample, and [`DistributionValueatRisk`](@ref) reports the quantile of a parametric distribution fitted to the prior's moments. The two are different numbers on the same data. A measure that holds one formulation reports that number in its optimisation model and in its functor alike.
 
-All concrete subtypes should subtype `ValueatRiskFormulation`.
+All concrete subtypes should subtype `AbstractValueatRiskFormulation`.
 
 # Related
 
@@ -15,9 +15,9 @@ All concrete subtypes should subtype `ValueatRiskFormulation`.
   - [`ValueatRisk`](@ref)
   - [`ValueatRiskRange`](@ref)
 """
-abstract type ValueatRiskFormulation <: AbstractAlgorithm end
+abstract type AbstractValueatRiskFormulation <: AbstractAlgorithm end
 """
-    port_opt_view(r::ValueatRiskFormulation, i, args...) -> ValueatRiskFormulation
+    port_opt_view(r::AbstractValueatRiskFormulation, i, args...) -> AbstractValueatRiskFormulation
 
 Return the Value-at-Risk formulation `r` unchanged for the asset selection `i`.
 
@@ -35,10 +35,11 @@ A formulation that holds no per-asset data has nothing to slice. [`DistributionV
 
 # Related
 
-  - [`ValueatRiskFormulation`](@ref)
+  - [`AbstractValueatRiskFormulation`](@ref)
   - [`DistributionValueatRisk`](@ref)
 """
-function port_opt_view(r::ValueatRiskFormulation, ::Any, args...)::ValueatRiskFormulation
+function port_opt_view(r::AbstractValueatRiskFormulation, ::Any,
+                       args...)::AbstractValueatRiskFormulation
     return r
 end
 """
@@ -207,7 +208,7 @@ Computes the Value-at-Risk as the empirical quantile of the sample, through a mi
 
 The programme has one binary indicator per observation. The functor of the measure that holds this formulation computes the same order statistic directly, so the model and the functor report one number.
 
-A solver accepts an indicator that is within its integrality tolerance ``\\varepsilon`` of zero as zero. The exceedance row of that observation then holds for a risk as low as ``\\ell_{t} - b \\varepsilon``. So the risk that the model reports can be smaller than the order statistic of the weights that it returns, by up to ``b \\varepsilon``, and those weights need not be optimal. A constant ``b = 1000`` and a tolerance of ``10^{-6}`` give a gap of up to ``10^{-3}``, which is large next to the scale of daily returns. So the default `b = nothing` derives the smallest exact constant from the data, with [`mip_big_m`](@ref). It is the largest spread of the losses of one asset times a bound on the gross exposure of the weights, about ``10^{-1}`` for a long-only portfolio of daily returns. Where the model admits no such bound, for example under [`MaximumRatio`](@ref), the default is ``b = 1000``, and a tighter integrality tolerance of the solver makes the gap smaller.
+A solver accepts an indicator that is within its integrality tolerance ``\\varepsilon`` of zero as zero. The exceedance row of that observation then holds for a risk as low as ``\\ell_{t} - b \\varepsilon``. So the risk that the model reports can be smaller than the order statistic of the weights that it returns, by up to ``b \\varepsilon``, and those weights need not be optimal. A constant ``b = 1000`` and a tolerance of ``10^{-6}`` give a gap of up to ``10^{-3}``, which is large next to the scale of daily returns. So the default `big_m = nothing` derives the smallest exact constant from the data, with [`mip_big_m`](@ref). It is the largest spread of the losses of one asset times a bound on the gross exposure of the weights, about ``10^{-1}`` for a long-only portfolio of daily returns. Where the model admits no such bound, for example under [`MaximumRatio`](@ref), the default is ``b = 1000``, and a tighter integrality tolerance of the solver makes the gap smaller.
 
 # Mathematical definition
 
@@ -227,7 +228,7 @@ Where:
   - ``r``: Value-at-Risk variable.
   - ``\\ell_{t}``: Loss of observation ``t``. It is ``-x_{t}`` for [`ValueatRisk`](@ref) and ``-d_{t}`` for [`DrawdownatRisk`](@ref).
   - ``z_{t}``: Exceedance indicator of observation ``t``. It is one when the bound on ``r`` does not apply to the observation.
-  - ``b``: Big-M constant, the `b` field.
+  - ``b``: Big-M constant, the `big_m` field.
   - $(math_dict[:s_mip_slack])
   - $(math_dict[:w_t_obs]) Every ``w_{t}`` is one when no observation weights are set.
   - $(math_dict[:W_T_total])
@@ -249,7 +250,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MIPValueatRisk(;
-        b::Option{<:Number} = nothing,
+        big_m::Option{<:Number} = nothing,
         s::Option{<:Number} = nothing
     ) -> MIPValueatRisk
 
@@ -257,22 +258,22 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `b` is not `nothing`: `b > 0` and finite.
+  - If `big_m` is not `nothing`: `big_m > 0` and finite.
   - If `s` is not `nothing`: `s > 0` and finite.
-  - If both `b` and `s` are not `nothing`: `b > s`.
+  - If both `big_m` and `s` are not `nothing`: `big_m > s`.
 
 # Examples
 
 ```jldoctest
 julia> MIPValueatRisk()
 MIPValueatRisk
-  b ┼ nothing
-  s ┴ nothing
+  big_m ┼ nothing
+      s ┴ nothing
 ```
 
 # Related
 
-  - [`ValueatRiskFormulation`](@ref)
+  - [`AbstractValueatRiskFormulation`](@ref)
   - [`DistributionValueatRisk`](@ref)
   - [`ValueatRisk`](@ref)
   - [`DrawdownatRisk`](@ref): builds the same programme over the drawdowns.
@@ -283,35 +284,35 @@ MIPValueatRisk
   - $(ref_dict[:artzner1999]) Section 3.3, Definition 3.3.
   - $(ref_dict[:cajas2025]) Section 7.2.2.3, Equations 7.50 and 7.51. $(ref_dict[:no_original_source])
 """
-@concrete struct MIPValueatRisk <: ValueatRiskFormulation
+@concrete struct MIPValueatRisk <: AbstractValueatRiskFormulation
     """
     $(field_dict[:b_mip])
     """
-    b
+    big_m
     """
     $(field_dict[:s_mip])
     """
     s
-    function MIPValueatRisk(b::Option{<:Number}, s::Option{<:Number})
-        bflag = !isnothing(b)
+    function MIPValueatRisk(big_m::Option{<:Number}, s::Option{<:Number})
+        bflag = !isnothing(big_m)
         sflag = !isnothing(s)
         if bflag
-            assert_nonempty_gt0_finite_val(b, :b)
+            assert_nonempty_gt0_finite_val(big_m, :big_m)
         end
         if sflag
             assert_nonempty_gt0_finite_val(s, :s)
         end
         if bflag && sflag
-            @argcheck(b > s,
-                      DomainError((b, s),
-                                  "`b` is $b and `s` is $s. The big-M constant `b` must be larger than the slack `s`."))
+            @argcheck(big_m > s,
+                      DomainError((big_m, s),
+                                  "`big_m` is $big_m and `s` is $s. The big-M constant `big_m` must be larger than the slack `s`."))
         end
-        return new{typeof(b), typeof(s)}(b, s)
+        return new{typeof(big_m), typeof(s)}(big_m, s)
     end
 end
-function MIPValueatRisk(; b::Option{<:Number} = nothing,
+function MIPValueatRisk(; big_m::Option{<:Number} = nothing,
                         s::Option{<:Number} = nothing)::MIPValueatRisk
-    return MIPValueatRisk(b, s)
+    return MIPValueatRisk(big_m, s)
 end
 """
     mip_var_bounds(b, s) -> Tuple
@@ -429,7 +430,7 @@ DistributionValueatRisk
 
 # Related
 
-  - [`ValueatRiskFormulation`](@ref)
+  - [`AbstractValueatRiskFormulation`](@ref)
   - [`MIPValueatRisk`](@ref)
   - [`ValueatRisk`](@ref)
   - [`gain_tail_distribution`](@ref)
@@ -445,7 +446,7 @@ DistributionValueatRisk
   - $(ref_dict[:lobo1998]) Section 2.6, Equation 13.
   - $(ref_dict[:cajas2025]) Section 11.2, Equation 11.5. $(ref_dict[:no_original_source])
 """
-@propagatable @concrete struct DistributionValueatRisk <: ValueatRiskFormulation
+@propagatable @concrete struct DistributionValueatRisk <: AbstractValueatRiskFormulation
     """
     $(field_dict[:mu_dvar_slot])
     """
@@ -585,7 +586,7 @@ function port_opt_view(alg::DistributionValueatRisk, i, args...)::DistributionVa
                                    dist = alg.dist, mtx_sqrt = alg.mtx_sqrt)
 end
 """
-    assert_quantile_level(::ValueatRiskFormulation, val, sym::Sym_Str)
+    assert_quantile_level(::AbstractValueatRiskFormulation, val, sym::Sym_Str)
     assert_quantile_level(::MIPValueatRisk, val, sym::Sym_Str)
     assert_quantile_level(::DistributionValueatRisk, val::Number, sym::Sym_Str)
     assert_quantile_level(::DistributionValueatRisk, ::Option{<:UnresolvedValue}, ::Sym_Str)
@@ -615,7 +616,7 @@ The sample has a value at both ends, its largest and its smallest loss, so [`MIP
   - [`ValueatRiskRange`](@ref)
   - [`assert_unit_interval`](@ref)
 """
-function assert_quantile_level(::ValueatRiskFormulation, val, sym::Sym_Str)::Nothing
+function assert_quantile_level(::AbstractValueatRiskFormulation, val, sym::Sym_Str)::Nothing
     return assert_unit_interval(val, sym)
 end
 function assert_quantile_level(::MIPValueatRisk, val, sym::Sym_Str)::Nothing
@@ -637,7 +638,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the Value-at-Risk (VaR), the loss that the portfolio exceeds with probability `alpha`.
 
-`alg` selects the estimand. [`MIPValueatRisk`](@ref), the default, gives the empirical quantile of the sample, which the definition below states. [`DistributionValueatRisk`](@ref) gives the quantile of a parametric distribution, which that type states. The measure is not convex, so its empirical model is a mixed-integer programme.
+`formulation` selects the estimand. [`MIPValueatRisk`](@ref), the default, gives the empirical quantile of the sample, which the definition below states. [`DistributionValueatRisk`](@ref) gives the quantile of a parametric distribution, which that type states. The measure is not convex, so its empirical model is a mixed-integer programme.
 
 # Mathematical definition
 
@@ -683,7 +684,7 @@ $(DocStringExtensions.FIELDS)
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         alpha::Num_SigCal = 0.05,
         w::Option{<:ObsWeights} = nothing,
-        alg::ValueatRiskFormulation = MIPValueatRisk()
+        formulation::AbstractValueatRiskFormulation = MIPValueatRisk()
     ) -> ValueatRisk
 
 Keywords correspond to the struct's fields.
@@ -699,27 +700,27 @@ Keywords correspond to the struct's fields.
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
   - `w`: Replaced with the incoming [`ObsWeights`](@ref).
-  - `alg`: Recursively updated through [`factory`](@ref).
+  - `formulation`: Recursively updated through [`factory`](@ref).
 
 ## View parameters
 
 [`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
 
-  - `alg`: Recursively viewed through [`port_opt_view`](@ref).
+  - `formulation`: Recursively viewed through [`port_opt_view`](@ref).
 
 ## Observation weight parameters
 
 [`obs_weights_view`](@ref) indexes these fields to the selected observations:
 
   - `w`: Indexed to the selected observations through [`obs_weights_view`](@ref).
-  - `alg`: Recursively indexed through [`obs_weights_view`](@ref).
+  - `formulation`: Recursively indexed through [`obs_weights_view`](@ref).
 
 # Functor
 
     (r::ValueatRisk)(x::VecNum)
     (r::ValueatRisk{<:Any, <:Any, <:Any, <:DistributionValueatRisk})(w::VecNum, X, fees)
 
-`alg` selects the quantity, and each method reports the value that its own `JuMP` model builds. The first computes the empirical quantile of a portfolio returns vector, weighted by `w` when the measure states observation weights, and leaves `x` unchanged. The second computes the parametric quantile from the moments that [`DistributionValueatRisk`](@ref) holds, so it takes the asset weights instead. It does not read `X` and `fees`, because the terms of the model are the prior's moments and no return series enters them.
+`formulation` selects the quantity, and each method reports the value that its own `JuMP` model builds. The first computes the empirical quantile of a portfolio returns vector, weighted by `w` when the measure states observation weights, and leaves `x` unchanged. The second computes the parametric quantile from the moments that [`DistributionValueatRisk`](@ref) holds, so it takes the asset weights instead. It does not read `X` and `fees`, because the terms of the model are the prior's moments and no return series enters them.
 
 ## Arguments
 
@@ -731,20 +732,20 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> ValueatRisk()
 ValueatRisk
-  settings ┼ RiskMeasureSettings
-           │   scale ┼ Float64: 1.0
-           │      ub ┼ nothing
-           │     rke ┴ Bool: true
-     alpha ┼ Float64: 0.05
-         w ┼ nothing
-       alg ┼ MIPValueatRisk
-           │   b ┼ nothing
-           │   s ┴ nothing
+     settings ┼ RiskMeasureSettings
+              │   scale ┼ Float64: 1.0
+              │      ub ┼ nothing
+              │     rke ┴ Bool: true
+        alpha ┼ Float64: 0.05
+            w ┼ nothing
+  formulation ┼ MIPValueatRisk
+              │   big_m ┼ nothing
+              │       s ┴ nothing
 ```
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`MIPValueatRisk`](@ref)
   - [`DistributionValueatRisk`](@ref)
@@ -759,7 +760,7 @@ ValueatRisk
   - $(ref_dict[:artzner1999]) Section 3.3, Definition 3.3.
   - $(ref_dict[:cajas2025]) Section 7.2.2.3, Equations 7.50 and 7.51.
 """
-@propagatable @concrete struct ValueatRisk <: RiskMeasure
+@propagatable @concrete struct ValueatRisk <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -775,35 +776,38 @@ ValueatRisk
     """
     $(field_dict[:alg])
     """
-    @fprop @vprop alg
+    @fprop @vprop formulation
     function ValueatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
-                         w::Option{<:ObsWeights}, alg::ValueatRiskFormulation)
-        assert_quantile_level(alg, alpha, :alpha)
+                         w::Option{<:ObsWeights},
+                         formulation::AbstractValueatRiskFormulation)
+        assert_quantile_level(formulation, alpha, :alpha)
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(alpha), typeof(w), typeof(alg)}(settings, alpha,
-                                                                            w, alg)
+        return new{typeof(settings), typeof(alpha), typeof(w), typeof(formulation)}(settings,
+                                                                                    alpha,
+                                                                                    w,
+                                                                                    formulation)
     end
 end
 function ValueatRisk(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                      alpha::Num_SigCal = 0.05, w::Option{<:ObsWeights} = nothing,
-                     alg::ValueatRiskFormulation = MIPValueatRisk())::ValueatRisk
-    return ValueatRisk(settings, alpha, w, alg)
+                     formulation::AbstractValueatRiskFormulation = MIPValueatRisk())::ValueatRisk
+    return ValueatRisk(settings, alpha, w, formulation)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Resolve the significance level `alpha` of a [`ValueatRisk`](@ref) against prior result `pr`, and resolve the formulation `alg` beside it.
+Resolve the significance level `alpha` of a [`ValueatRisk`](@ref) against prior result `pr`, and resolve the formulation `formulation` beside it.
 
 `alpha` can hold a Calibration Rule in place of a number, so it resolves here. The rebuild goes through [`rebuild_with_slots`](@ref), whose call to the inner constructor checks the level with [`assert_quantile_level`](@ref) again on the calibrated number. So the check that a number of the caller meets also refuses a rule that returns a value outside the slot.
 
-This method is more specific than the derived recursion, so it takes over the `alg` slot that [`deferred_slots`](@ref) declares. It resolves that slot through `resolve_deferred_quantities` itself, as the derived recursion resolves each slot.
+This method is more specific than the derived recursion, so it takes over the `formulation` slot that [`deferred_slots`](@ref) declares. It resolves that slot through `resolve_deferred_quantities` itself, as the derived recursion resolves each slot.
 
 # Algorithm
 
  1. Set `ws` to the observation weights of the measure, or to those of `pr` when the measure states none.
  2. Resolve `alpha` with [`resolve_calibration_slot`](@ref), which gives the rule `pr`, `ws` and the solver `slv`. The measure holds no solver of its own.
- 3. Resolve `alg` with `resolve_deferred_quantities`.
- 4. Rebuild the measure with the resolved `alpha` and `alg`.
+ 3. Resolve `formulation` with `resolve_deferred_quantities`.
+ 4. Rebuild the measure with the resolved `alpha` and `formulation`.
 
 # Related
 
@@ -815,17 +819,17 @@ This method is more specific than the derived recursion, so it takes over the `a
 function resolve_deferred_quantities(x::ValueatRisk, pr::AbstractPriorResult, slv = nothing)
     ws = sel(x.w, pr.w)
     alpha = resolve_calibration_slot(x.alpha, :alpha, pr, ws, slv)
-    alg = resolve_deferred_quantities(x.alg, pr, slv)
-    return rebuild_with_slots(x, (; alpha = alpha, alg = alg))
+    alg = resolve_deferred_quantities(x.formulation, pr, slv)
+    return rebuild_with_slots(x, (; alpha = alpha, formulation = alg))
 end
 # Calibration slots — see `calibration_slots`. The significance level is the one quantity of
 # this measure that a rule may compute.
 calibration_slots(x::ValueatRisk) = (; alpha = x.alpha)
 # The empirical order statistic is the `MIPValueatRisk` estimand, so the functor below names
-# that formulation. Leaving `alg` free makes it overlap the parametric method further down,
+# that formulation. Leaving `formulation` free makes it overlap the parametric method further down,
 # which no rule of specificity can order.
 function (r::ValueatRisk{<:Any, <:Any, <:Any, <:MIPValueatRisk})(x::VecNum)
-    _, s = mip_var_bounds(r.alg.b, r.alg.s)
+    _, s = mip_var_bounds(r.formulation.big_m, r.formulation.s)
     w = checked_observation_weights(r.w, x)
     return empirical_value_at_risk(isnothing(w) ? copy(x) : x, r.alpha, s, w)
 end
@@ -837,7 +841,7 @@ end
 function (r::ValueatRisk{<:Any, <:Any, <:Any, <:DistributionValueatRisk})(w::VecNum,
                                                                           ::Any = nothing,
                                                                           ::Any = nothing)
-    alg = r.alg
+    alg = r.formulation
     z = compute_value_at_risk_z(alg.dist, r.alpha)
     return zero_safe_neg(LinearAlgebra.dot(alg.mu, w)) +
            z * sqrt(checked_quadratic_form(w, alg.sigma))
@@ -847,7 +851,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the Value-at-Risk Range, the spread between the loss quantile at `alpha` and the gain quantile at `beta`.
 
-The range sums the [`ValueatRisk`](@ref) of the portfolio returns and the Value-at-Risk of the negated returns. `alg` selects the estimand of both tails, as it does for [`ValueatRisk`](@ref).
+The range sums the [`ValueatRisk`](@ref) of the portfolio returns and the Value-at-Risk of the negated returns. `formulation` selects the estimand of both tails, as it does for [`ValueatRisk`](@ref).
 
 # Mathematical definition
 
@@ -897,7 +901,7 @@ $(DocStringExtensions.FIELDS)
         alpha::Num_SigCal = 0.05,
         beta::Num_SigCal = alpha,
         w::Option{<:ObsWeights} = nothing,
-        alg::ValueatRiskFormulation = MIPValueatRisk()
+        formulation::AbstractValueatRiskFormulation = MIPValueatRisk()
     ) -> ValueatRiskRange
 
 Keywords correspond to the struct's fields.
@@ -913,27 +917,27 @@ Keywords correspond to the struct's fields.
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
   - `w`: Replaced with the incoming [`ObsWeights`](@ref).
-  - `alg`: Recursively updated through [`factory`](@ref).
+  - `formulation`: Recursively updated through [`factory`](@ref).
 
 ## View parameters
 
 [`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
 
-  - `alg`: Recursively viewed through [`port_opt_view`](@ref).
+  - `formulation`: Recursively viewed through [`port_opt_view`](@ref).
 
 ## Observation weight parameters
 
 [`obs_weights_view`](@ref) indexes these fields to the selected observations:
 
   - `w`: Indexed to the selected observations through [`obs_weights_view`](@ref).
-  - `alg`: Recursively indexed through [`obs_weights_view`](@ref).
+  - `formulation`: Recursively indexed through [`obs_weights_view`](@ref).
 
 # Functor
 
     (r::ValueatRiskRange)(x::VecNum)
     (r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:DistributionValueatRisk})(w::VecNum, X, fees)
 
-`alg` selects the quantity, as it does for [`ValueatRisk`](@ref). The first method computes the sum of the two empirical tail quantiles of a portfolio returns vector, and leaves `x` unchanged. The second computes the parametric range that [`DistributionValueatRisk`](@ref) states. It does not read `X` and `fees`.
+`formulation` selects the quantity, as it does for [`ValueatRisk`](@ref). The first method computes the sum of the two empirical tail quantiles of a portfolio returns vector, and leaves `x` unchanged. The second computes the parametric range that [`DistributionValueatRisk`](@ref) states. It does not read `X` and `fees`.
 
 ## Arguments
 
@@ -945,21 +949,21 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> ValueatRiskRange()
 ValueatRiskRange
-  settings ┼ RiskMeasureSettings
-           │   scale ┼ Float64: 1.0
-           │      ub ┼ nothing
-           │     rke ┴ Bool: true
-     alpha ┼ Float64: 0.05
-      beta ┼ Float64: 0.05
-         w ┼ nothing
-       alg ┼ MIPValueatRisk
-           │   b ┼ nothing
-           │   s ┴ nothing
+     settings ┼ RiskMeasureSettings
+              │   scale ┼ Float64: 1.0
+              │      ub ┼ nothing
+              │     rke ┴ Bool: true
+        alpha ┼ Float64: 0.05
+         beta ┼ Float64: 0.05
+            w ┼ nothing
+  formulation ┼ MIPValueatRisk
+              │   big_m ┼ nothing
+              │       s ┴ nothing
 ```
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`ValueatRisk`](@ref)
   - [`ConditionalValueatRiskRange`](@ref)
@@ -973,7 +977,7 @@ ValueatRiskRange
   - $(ref_dict[:cajas2025]) Section 7.2.3. $(ref_dict[:no_original_source])
   - $(ref_dict[:owa1])
 """
-@propagatable @concrete struct ValueatRiskRange <: RangeRiskMeasure
+@propagatable @concrete struct ValueatRiskRange <: AbstractRangeRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -993,42 +997,39 @@ ValueatRiskRange
     """
     $(field_dict[:alg])
     """
-    @fprop @vprop alg
+    @fprop @vprop formulation
     function ValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
                               beta::Num_SigCal, w::Option{<:ObsWeights},
-                              alg::ValueatRiskFormulation)
-        assert_quantile_level(alg, alpha, :alpha)
-        assert_quantile_level(alg, beta, :beta)
+                              formulation::AbstractValueatRiskFormulation)
+        assert_quantile_level(formulation, alpha, :alpha)
+        assert_quantile_level(formulation, beta, :beta)
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(alpha), typeof(beta), typeof(w), typeof(alg)}(settings,
-                                                                                          alpha,
-                                                                                          beta,
-                                                                                          w,
-                                                                                          alg)
+        return new{typeof(settings), typeof(alpha), typeof(beta), typeof(w),
+                   typeof(formulation)}(settings, alpha, beta, w, formulation)
     end
 end
 function ValueatRiskRange(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                           alpha::Num_SigCal = 0.05, beta::Num_SigCal = alpha,
                           w::Option{<:ObsWeights} = nothing,
-                          alg::ValueatRiskFormulation = MIPValueatRisk())::ValueatRiskRange
-    return ValueatRiskRange(settings, alpha, beta, w, alg)
+                          formulation::AbstractValueatRiskFormulation = MIPValueatRisk())::ValueatRiskRange
+    return ValueatRiskRange(settings, alpha, beta, w, formulation)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Resolve the two significance levels of a [`ValueatRiskRange`](@ref) against prior result `pr`, and resolve the formulation `alg` beside them.
+Resolve the two significance levels of a [`ValueatRiskRange`](@ref) against prior result `pr`, and resolve the formulation `formulation` beside them.
 
 Each tail has its own slot and its own bound, so a rule for the loss tail and a rule for the gain tail resolve independently. `beta` defaults to `alpha`, so a rule stated for the loss tail alone reaches both tails. The rule states the method, and the slot states the tail. The rebuild goes through [`rebuild_with_slots`](@ref), whose call to the inner constructor checks both levels again on the calibrated numbers.
 
-This method is more specific than the derived recursion, so it takes over the `alg` slot that [`deferred_slots`](@ref) declares, and resolves it through `resolve_deferred_quantities` itself.
+This method is more specific than the derived recursion, so it takes over the `formulation` slot that [`deferred_slots`](@ref) declares, and resolves it through `resolve_deferred_quantities` itself.
 
 # Algorithm
 
  1. Set `ws` to the observation weights of the measure, or to those of `pr` when the measure states none.
  2. Resolve `alpha` with [`resolve_calibration_slot`](@ref), which gives the rule `pr`, `ws` and the solver `slv`.
  3. Resolve `beta` in the same way.
- 4. Resolve `alg` with `resolve_deferred_quantities`.
- 5. Rebuild the measure with the resolved `alpha`, `beta` and `alg`.
+ 4. Resolve `formulation` with `resolve_deferred_quantities`.
+ 5. Rebuild the measure with the resolved `alpha`, `beta` and `formulation`.
 
 # Related
 
@@ -1042,33 +1043,33 @@ function resolve_deferred_quantities(x::ValueatRiskRange, pr::AbstractPriorResul
     ws = sel(x.w, pr.w)
     alpha = resolve_calibration_slot(x.alpha, :alpha, pr, ws, slv)
     beta = resolve_calibration_slot(x.beta, :beta, pr, ws, slv)
-    alg = resolve_deferred_quantities(x.alg, pr, slv)
-    return rebuild_with_slots(x, (; alpha = alpha, beta = beta, alg = alg))
+    alg = resolve_deferred_quantities(x.formulation, pr, slv)
+    return rebuild_with_slots(x, (; alpha = alpha, beta = beta, formulation = alg))
 end
 # Calibration slots — see `calibration_slots`. One slot per tail, each with its own role.
 calibration_slots(x::ValueatRiskRange) = (; alpha = x.alpha, beta = x.beta)
 # Deferrable slots — see `deferred_slots`. The formulation carries them, so both the check and
-# the derived recursion in `resolve_deferred_quantities` reach them through `alg`.
+# the derived recursion in `resolve_deferred_quantities` reach them through `formulation`.
 # `MIPValueatRisk` defers nothing, so the recursion is the identity for it.
-deferred_slots(r::ValueatRisk) = (; alg = r.alg)
+deferred_slots(r::ValueatRisk) = (; formulation = r.formulation)
 # Deferrable slots — see `deferred_slots`.
-deferred_slots(r::ValueatRiskRange) = (; alg = r.alg)
+deferred_slots(r::ValueatRiskRange) = (; formulation = r.formulation)
 # Tail decomposition — see `range_tails`. Declared for the MIP formulation only: the
 # `DistributionValueatRisk` range shares one `g_var` cone between its two tails, so it fuses
 # rather than duplicating, and has no two sub-models to build.
 function range_tails(r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:MIPValueatRisk})
     settings = RiskMeasureSettings(; rke = false)
     return RangeTails(ValueatRisk(; settings = settings, alpha = r.alpha, w = r.w,
-                                  alg = r.alg),
+                                  formulation = r.formulation),
                       ValueatRisk(; settings = settings, alpha = r.beta, w = r.w,
-                                  alg = r.alg))
+                                  formulation = r.formulation))
 end
 # The empirical order statistic is the `MIPValueatRisk` estimand, so the functor below names
-# that formulation. Leaving `alg` free makes it overlap the parametric method further down,
+# that formulation. Leaving `formulation` free makes it overlap the parametric method further down,
 # which no rule of specificity can order. The gain tail is the same kernel over `-x`, as the
 # model builds it over the negated series.
 function (r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:MIPValueatRisk})(x::VecNum)
-    _, s = mip_var_bounds(r.alg.b, r.alg.s)
+    _, s = mip_var_bounds(r.formulation.big_m, r.formulation.s)
     w = checked_observation_weights(r.w, x)
     loss = empirical_value_at_risk(isnothing(w) ? copy(x) : x, r.alpha, s, w)
     gain = empirical_value_at_risk(-x, r.beta, s, w)
@@ -1080,7 +1081,7 @@ end
 function (r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:DistributionValueatRisk})(w::VecNum,
                                                                                       ::Any = nothing,
                                                                                       ::Any = nothing)
-    alg = r.alg
+    alg = r.formulation
     z_l = compute_value_at_risk_z(alg.dist, r.alpha)
     z_h = compute_value_at_risk_cz(alg.dist, r.beta)
     v = (z_l - z_h) * sqrt(checked_quadratic_form(w, alg.sigma))
@@ -1093,7 +1094,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the Drawdown-at-Risk (DaR), the uncompounded drawdown that the portfolio exceeds with probability `alpha`.
 
-It is the [`ValueatRisk`](@ref) of the drawdown series in place of the returns. Its optimisation model is the mixed-integer programme of [`MIPValueatRisk`](@ref) over the drawdowns, so `b` and `s` have the same meaning here as they have there. The measure is not convex.
+It is the [`ValueatRisk`](@ref) of the drawdown series in place of the returns. Its optimisation model is the mixed-integer programme of [`MIPValueatRisk`](@ref) over the drawdowns, so `big_m` and `s` have the same meaning here as they have there. The measure is not convex.
 
 # Mathematical definition
 
@@ -1140,7 +1141,7 @@ $(DocStringExtensions.FIELDS)
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         alpha::Num_SigCal = 0.05,
         w::Option{<:ObsWeights} = nothing,
-        b::Option{<:Number} = nothing,
+        big_m::Option{<:Number} = nothing,
         s::Option{<:Number} = nothing
     ) -> DrawdownatRisk
 
@@ -1150,9 +1151,9 @@ Keywords correspond to the struct's fields.
 
   - $(val_dict[:alpha_quantile])
   - $(val_dict[:oow_rm])
-  - If `b` is not `nothing`: `b > 0` and finite.
+  - If `big_m` is not `nothing`: `big_m > 0` and finite.
   - If `s` is not `nothing`: `s > 0` and finite.
-  - If both `b` and `s` are not `nothing`: `b > s`.
+  - If both `big_m` and `s` are not `nothing`: `big_m > s`.
 
 ## Propagated parameters
 
@@ -1187,13 +1188,13 @@ DrawdownatRisk
            │     rke ┴ Bool: true
      alpha ┼ Float64: 0.05
          w ┼ nothing
-         b ┼ nothing
+     big_m ┼ nothing
          s ┴ nothing
 ```
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`ConditionalDrawdownatRisk`](@ref)
   - [`RelativeDrawdownatRisk`](@ref)
@@ -1207,7 +1208,7 @@ DrawdownatRisk
   - $(ref_dict[:cdar]) Section 3, Equations 3.2, 3.6 and 3.8.
   - $(ref_dict[:cajas2025]) Section 7.2.4.3, Equation 7.90.
 """
-@propagatable @concrete struct DrawdownatRisk <: RiskMeasure
+@propagatable @concrete struct DrawdownatRisk <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -1223,40 +1224,41 @@ DrawdownatRisk
     """
     $(field_dict[:b_mip])
     """
-    b
+    big_m
     """
     $(field_dict[:s_mip])
     """
     s
     function DrawdownatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
-                            w::Option{<:ObsWeights}, b::Option{<:Number},
+                            w::Option{<:ObsWeights}, big_m::Option{<:Number},
                             s::Option{<:Number})
         assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_nonneg_finite_val(w, :w)
-        bflag = !isnothing(b)
+        bflag = !isnothing(big_m)
         sflag = !isnothing(s)
         if bflag
-            assert_nonempty_gt0_finite_val(b, :b)
+            assert_nonempty_gt0_finite_val(big_m, :big_m)
         end
         if sflag
             assert_nonempty_gt0_finite_val(s, :s)
         end
         if bflag && sflag
-            @argcheck(b > s,
-                      DomainError((b, s),
-                                  "`b` is $b and `s` is $s. The big-M constant `b` must be larger than the slack `s`."))
+            @argcheck(big_m > s,
+                      DomainError((big_m, s),
+                                  "`big_m` is $big_m and `s` is $s. The big-M constant `big_m` must be larger than the slack `s`."))
         end
-        return new{typeof(settings), typeof(alpha), typeof(w), typeof(b), typeof(s)}(settings,
-                                                                                     alpha,
-                                                                                     w, b,
-                                                                                     s)
+        return new{typeof(settings), typeof(alpha), typeof(w), typeof(big_m), typeof(s)}(settings,
+                                                                                         alpha,
+                                                                                         w,
+                                                                                         big_m,
+                                                                                         s)
     end
 end
 function DrawdownatRisk(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                         alpha::Num_SigCal = 0.05, w::Option{<:ObsWeights} = nothing,
-                        b::Option{<:Number} = nothing,
+                        big_m::Option{<:Number} = nothing,
                         s::Option{<:Number} = nothing)::DrawdownatRisk
-    return DrawdownatRisk(settings, alpha, w, b, s)
+    return DrawdownatRisk(settings, alpha, w, big_m, s)
 end
 # Calibration slots — see `calibration_slots`.
 calibration_slots(x::DrawdownatRisk) = (; alpha = x.alpha)
@@ -1422,7 +1424,7 @@ function empirical_value_at_risk(x::VecNum, alpha::Real, s::Real, w::VecNum)
     return k > length(x) ? best_positive_weight_loss(x, w) : zero_safe_neg(x[order[k]])
 end
 function (r::DrawdownatRisk)(x::VecNum)
-    _, s = mip_var_bounds(r.b, r.s)
+    _, s = mip_var_bounds(r.big_m, r.s)
     return empirical_value_at_risk(absolute_drawdown_vec(x), r.alpha, s,
                                    checked_observation_weights(r.w, x))
 end
@@ -1431,7 +1433,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the Relative Drawdown-at-Risk, the compounded drawdown that the portfolio exceeds with probability `alpha`.
 
-It is the [`ValueatRisk`](@ref) of the relative drawdown series. The compounded wealth is a product of linear functions of the weights, so the library states no JuMP formulation of the measure, and it is a [`HierarchicalRiskMeasure`](@ref).
+It is the [`ValueatRisk`](@ref) of the relative drawdown series. The compounded wealth is a product of linear functions of the weights, so the library states no JuMP formulation of the measure, and it is an [`AbstractHierarchicalRiskMeasure`](@ref).
 
 # Mathematical definition
 
@@ -1522,7 +1524,7 @@ RelativeDrawdownatRisk
 
 # Related
 
-  - [`HierarchicalRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
   - [`DrawdownatRisk`](@ref)
   - [`RelativeConditionalDrawdownatRisk`](@ref)
@@ -1534,7 +1536,7 @@ RelativeDrawdownatRisk
 
   - $(ref_dict[:cdar]) Section 3, Equation 3.2.
 """
-@propagatable @concrete struct RelativeDrawdownatRisk <: HierarchicalRiskMeasure
+@propagatable @concrete struct RelativeDrawdownatRisk <: AbstractHierarchicalRiskMeasure
     """
     $(field_dict[:settings_rm])
     """

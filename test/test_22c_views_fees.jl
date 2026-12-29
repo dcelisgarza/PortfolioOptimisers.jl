@@ -48,9 +48,9 @@ end
                                                                        slv = mip_slv,
                                                                        scard = [2, 1],
                                                                        smtx = [AssetSetsMatrixEstimator(;
-                                                                                                        val = "nx_clusters1"),
+                                                                                                        group = "nx_clusters1"),
                                                                                asset_sets_matrix(AssetSetsMatrixEstimator(;
-                                                                                                                          val = "nx_clusters2"),
+                                                                                                                          group = "nx_clusters2"),
                                                                                                  sets)],
                                                                        sets = sets)),
                                    opto = MeanRisk(; opt = JuMPOptimiser(; slv = slv))), rd)

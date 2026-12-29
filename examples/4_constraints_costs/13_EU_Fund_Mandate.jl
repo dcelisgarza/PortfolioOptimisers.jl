@@ -88,7 +88,8 @@ it twice.
 
 res_free = optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pr, slv = slv)))
 
-ucits = ConcentrationLimitEstimator(; set = AssetSetsMatrixEstimator(; val = "nx_issuer"))
+ucits = ConcentrationLimitEstimator(;
+                                    smtx = AssetSetsMatrixEstimator(; group = "nx_issuer"))
 margins_free = concentration_margins(ucits, res_free.w; sets = sets)
 @assert maximum(margins_free.cap) > 0 && margins_free.total > 0
 (; largest_over_cap = maximum(margins_free.cap), sum_over_limit = margins_free.total)
@@ -147,7 +148,7 @@ without names.
 
 [`ConcentrationLimitEstimator`](@ref) holds the rule. Its defaults are the UCITS numbers: the
 threshold `t = 0.05`, the cap `c = 0.1` and the limit `s = 0.4` of the sum of the positions over
-the threshold. The `set` field says what a position is.
+the threshold. The `smtx` field says what a position is.
 [`AssetSetsMatrixEstimator`](@ref) groups the assets by the key `"nx_issuer"`, so the rule applies
 to issuers, as the directive states it. We pass the rule to the `conc` keyword.
 
@@ -183,14 +184,14 @@ threshold, to that tolerance, out of the sum.
 =#
 
 margins = concentration_margins(ucits, res_fund.w; sets = sets, tol = 1e-6)
-large = margins.x[margins.x .> 0.05 + 1e-6]
-@assert maximum(margins.x) <= 0.1 + 1e-6
+large = margins.position[margins.position .> 0.05 + 1e-6]
+@assert maximum(margins.position) <= 0.1 + 1e-6
 @assert sum(large) <= 0.4 + 1e-6
 @assert length(large) == 4
 @assert dot(esg, res_fund.w) >= 73 - 1e-6 && dot(carbon, res_fund.w) <= 140 + 1e-6
 @assert all(abs.(res_fund.w[excluded]) .< 1e-6)
 
-(; largest_issuer = maximum(margins.x), large_issuers = sum(large),
+(; largest_issuer = maximum(margins.position), large_issuers = sum(large),
  esg = dot(esg, res_fund.w), carbon = dot(carbon, res_fund.w))
 
 #=
@@ -228,7 +229,7 @@ holds 5 % of each stock, and the exact form finds a portfolio with less variance
 =#
 
 rule_exact = ConcentrationLimitEstimator()
-rule_linear = ConcentrationLimitEstimator(; alg = SumLargestConcentration())
+rule_linear = ConcentrationLimitEstimator(; formulation = SumLargestConcentration())
 res_exact = optimise(MeanRisk(;
                               opt = JuMPOptimiser(; pe = pr, slv = mip_slv,
                                                   conc = rule_exact)))

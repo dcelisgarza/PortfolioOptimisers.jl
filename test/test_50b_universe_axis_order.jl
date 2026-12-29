@@ -68,7 +68,7 @@ quietly(f) = with_logger(f, NullLogger())
         # One universe that two estimators share.
         shared = InverseVolatility(; pe = EntropyPoolingPrior(; sets = good, mu_views = mv),
                                    sets = good)
-        @test optimise(shared, rd) isa PortfolioOptimisers.OptimisationResult
+        @test optimise(shared, rd) isa PortfolioOptimisers.AbstractOptimisationResult
     end
     @testset "A child fit on the factor returns names the factors of rd" begin
         fep(names) = EntropyPoolingPrior(; sets = usets(names), mu_views = fv)
@@ -113,7 +113,7 @@ quietly(f) = with_logger(f, NullLogger())
                                             sets = usets(names))
         @test_throws ArgumentError quietly(() -> optimise(frc(["F2", "F1"]), rdf))
         @test quietly(() -> optimise(frc(["F1", "F2"]), rdf)) isa
-              PortfolioOptimisers.OptimisationResult
+              PortfolioOptimisers.AbstractOptimisationResult
         # A universe that names the factors under the asset key of an asset consumer.
         e = try
             prior(EntropyPoolingPrior(; sets = usets(rdf.nf), mu_views = mv), rdf)
@@ -134,17 +134,18 @@ quietly(f) = with_logger(f, NullLogger())
                     BudgetedHindsightPath(; L = 1.0, slv = slv, sets = s)]
         for r in (rd, rdg), (hb, hg) in zip(heads(order), heads(good))
             @test_throws ArgumentError quietly(() -> optimise(hb, r))
-            @test quietly(() -> optimise(hg, r)) isa PortfolioOptimisers.OptimisationResult
+            @test quietly(() -> optimise(hg, r)) isa
+                  PortfolioOptimisers.AbstractOptimisationResult
         end
         # The walk stops at a nested head, which checks its own tree when it runs.
         @test optimise(EqualWeighted(; sets = good, fb = InverseVolatility(; sets = order)),
-                       rd) isa PortfolioOptimisers.OptimisationResult
+                       rd) isa PortfolioOptimisers.AbstractOptimisationResult
     end
     @testset "An online head refuses it" begin
-        ops(s) = OnlinePortfolioSelection(; alg = ConstantRebalancedPortfolio(),
+        ops(s) = OnlinePortfolioSelection(; rule = ConstantRebalancedPortfolio(),
                                           set = BoundedAllocationSet(; sets = s))
         @test_throws ArgumentError optimise(ops(order), rd)
-        @test optimise(ops(good), rd) isa PortfolioOptimisers.OptimisationResult
+        @test optimise(ops(good), rd) isa PortfolioOptimisers.AbstractOptimisationResult
     end
     @testset "The axis lists" begin
         po = PortfolioOptimisers

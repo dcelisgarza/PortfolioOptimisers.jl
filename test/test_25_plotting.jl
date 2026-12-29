@@ -1,8 +1,8 @@
 using PortfolioOptimisers, StatsBase, Test
 # Two dynamic rules of the observation weights: one gives a type with no bias correction, and
 # the other a type that has one.
-struct PlainPlotWeights <: PortfolioOptimisers.DynamicAbstractWeights end
-struct AnalyticPlotWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+struct PlainPlotWeights <: PortfolioOptimisers.AbstractDynamicWeights end
+struct AnalyticPlotWeights <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::PlainPlotWeights,
                                                      X::PortfolioOptimisers.VecNum;
                                                      kwargs...)
@@ -58,8 +58,8 @@ end
     # w_rd matches the number of assets in rd (SP500 slice, typically 20)
     w_rd = fill(1 / size(rd.X, 2), size(rd.X, 2))
 
-    pr  = prior(EmpiricalPrior(), rd)
-    fpr = prior(FactorPrior(), rd)
+    pr = prior(EmpiricalPrior(), rd)
+    f_pr = prior(FactorPrior(), rd)
 
     slv = [Solver(; name = :c1, solver = Clarabel.Optimizer,
                   check_sol = (; allow_local = true, allow_almost = true),
@@ -87,8 +87,8 @@ end
         # points validated in plot_histogram
         @test_throws DomainError plot_histogram(w, X; points = -1)
         # rolling validated in plot_rolling_measure, plot_rolling_drawdowns
-        @test_throws DomainError plot_rolling_measure(r_cvr, w, X; rolling = -1)
-        @test_throws DomainError plot_rolling_drawdowns(w, X; rolling = -1)
+        @test_throws DomainError plot_rolling_measure(r_cvr, w, X; window = -1)
+        @test_throws DomainError plot_rolling_drawdowns(w, X; window = -1)
     end
 
     @testset "A plot function with no extension names its trigger packages (#1952)" begin
@@ -374,7 +374,7 @@ end
             @test at(p, "Mean:") ≈ mu_w
             @test at(p, "Mean - Std") ≈ mu_w - std(fin, v; corrected = true)
             @test at(p, "Mean - MAD") ≈
-                  mu_w - LowOrderMoment(; w = v, alg = MeanAbsoluteDeviation())(fin)
+                  mu_w - LowOrderMoment(; w = v, moment = MeanAbsoluteDeviation())(fin)
             @test at(p, "% VaR") ≈ -ValueatRisk(; w = v)(fin)
             @test at(p, "% CVaR") ≈ -ConditionalValueatRisk(; w = v)(fin)
             # The Normal law is the maximum likelihood fit under the weights.
@@ -558,33 +558,33 @@ end
     end
 
     @testset "plot_factor_loadings" begin
-        @test is_plot(plot_factor_loadings(fpr))
-        @test is_plot(plot_factor_loadings(fpr, rd.nx, rd.nf))
-        @test is_plot(plot_factor_loadings(fpr, rd))
+        @test is_plot(plot_factor_loadings(f_pr))
+        @test is_plot(plot_factor_loadings(f_pr, rd.nx, rd.nf))
+        @test is_plot(plot_factor_loadings(f_pr, rd))
     end
 
     @testset "plot_factor_sigma" begin
-        @test is_plot(plot_factor_sigma(fpr.f_sigma, rd.nf))
-        @test is_plot(plot_factor_sigma(fpr))
-        @test is_plot(plot_factor_sigma(fpr, rd.nf))
-        @test is_plot(plot_factor_sigma(fpr, rd))
+        @test is_plot(plot_factor_sigma(f_pr.f_sigma, rd.nf))
+        @test is_plot(plot_factor_sigma(f_pr))
+        @test is_plot(plot_factor_sigma(f_pr, rd.nf))
+        @test is_plot(plot_factor_sigma(f_pr, rd))
     end
 
     @testset "plot_eigenspectrum" begin
         @test is_plot(plot_eigenspectrum(sigma))
-        @test is_plot(plot_eigenspectrum(sigma; N_obs = T, reference = true))
+        @test is_plot(plot_eigenspectrum(sigma; n_obs = T, reference = true))
     end
 
     @testset "plot_rolling_measure" begin
         # use return-based risk measure (CVaR), not covariance-based (Variance)
         @test is_plot(plot_rolling_measure(r_cvr, w, X))
-        @test is_plot(plot_rolling_measure(r_cvr, w, X; rolling = 20))
+        @test is_plot(plot_rolling_measure(r_cvr, w, X; window = 20))
         # The method rolls the series through `rolling_window_measure` rather than through a
-        # second copy of the loop, so a `rolling` longer than the sample now raises. It used
+        # second copy of the loop, so a `window` longer than the sample now raises. It used
         # to give an empty vector of risks and an empty plot, which the neighbouring
         # docstring already called a caller error (#770).
-        @test is_plot(plot_rolling_measure(r_cvr, w, X; rolling = size(X, 1)))
-        @test_throws DomainError plot_rolling_measure(r_cvr, w, X; rolling = size(X, 1) + 1)
+        @test is_plot(plot_rolling_measure(r_cvr, w, X; window = size(X, 1)))
+        @test_throws DomainError plot_rolling_measure(r_cvr, w, X; window = size(X, 1) + 1)
     end
 
     @testset "plot_cv_scores" begin
@@ -608,11 +608,11 @@ end
     end
 
     @testset "plot_factor_mu" begin
-        @test is_plot(plot_factor_mu(fpr.f_mu))
-        @test is_plot(plot_factor_mu(fpr.f_mu, rd.nf))
-        @test is_plot(plot_factor_mu(fpr))
-        @test is_plot(plot_factor_mu(fpr, rd.nf))
-        @test is_plot(plot_factor_mu(fpr, rd))
+        @test is_plot(plot_factor_mu(f_pr.f_mu))
+        @test is_plot(plot_factor_mu(f_pr.f_mu, rd.nf))
+        @test is_plot(plot_factor_mu(f_pr))
+        @test is_plot(plot_factor_mu(f_pr, rd.nf))
+        @test is_plot(plot_factor_mu(f_pr, rd))
     end
 
     @testset "Factor entry points guard the factor block" begin
@@ -626,7 +626,7 @@ end
         # `1:length(pr.f_mu)` — which Julia evaluates before the body, so the one-argument
         # form died on `size(::Nothing, ::Int64)` / `length(::Nothing)` instead.
         @test isnothing(pr.rr)
-        @test isnothing(pr.fpr)
+        @test isnothing(pr.f_pr)
         for f in (plot_factor_loadings, plot_factor_sigma, plot_factor_mu)
             @test_throws PortfolioOptimisers.IsNothingError f(pr)
             @test_throws PortfolioOptimisers.IsNothingError f(pr, rd)
@@ -652,7 +652,7 @@ end
         catch e
             e
         end
-        @test occursin("`plot_factor_mu` draws the factor expected returns `fpr.mu`",
+        @test occursin("`plot_factor_mu` draws the factor expected returns `f_pr.mu`",
                        err_mu.msg)
         @test occursin(PortfolioOptimisers.prior_regression_remedy, err_mu.msg)
     end
@@ -827,13 +827,13 @@ end
         # The mean at an observation reads the members that have a return there. So a failed
         # fold, or a path of failed folds, takes no observation from the other members, and an
         # observation that no member has stays absent.
-        rolling_cvar(p) = plot_rolling_measure(r_cvr, p; rolling = 20)
+        rolling_cvar(p) = plot_rolling_measure(r_cvr, p; window = 20)
         # The rolling figure of a path has a gap at each window that holds a row of the failed
         # fold, for a tail, a moment and a drawdown measure.
         touch = [any(!, view(o, (t - 19):t)) for t in 20:length(o)]
         for r in (r_cvr, LowOrderMoment(), MaximumDrawdown())
-            yr = only(ys(plot_rolling_measure(r, mixed; rolling = 20)))
-            y0 = only(ys(plot_rolling_measure(r, mpred; rolling = 20)))
+            yr = only(ys(plot_rolling_measure(r, mixed; window = 20)))
+            y0 = only(ys(plot_rolling_measure(r, mpred; window = 20)))
             @test isnan.(yr) == touch
             @test yr[.!touch] == y0[.!touch]
         end
@@ -951,7 +951,7 @@ end
         @test is_plot(plot_performance_summary(w, X; benchmark = fill(0.001, size(X, 1))))
         ps_b = performance_summary(mpred_p; benchmark = bench)
         @test all(isfinite,
-                  (ps_b.excess_ret, ps_b.tracking_error, ps_b.information_ratio,
+                  (ps_b.excess_return, ps_b.tracking_error, ps_b.information_ratio,
                    ps_b.turnover))
         @test is_plot(plot_performance_summary(ps_b))
         # A prediction over returns data with a benchmark draws the three excess bars with
@@ -961,11 +961,12 @@ end
                              B = fill(0.001, size(rd.X, 1)))
         pred_b = cross_val_predict(EqualWeighted(), rd_b, IndexWalkForward(80, 40))
         ps_d = performance_summary(pred_b)
-        @test all(isfinite, (ps_d.excess_ret, ps_d.tracking_error, ps_d.information_ratio))
+        @test all(isfinite,
+                  (ps_d.excess_return, ps_d.tracking_error, ps_d.information_ratio))
         @test isequal(plot_performance_summary(pred_b).series_list[1][:y],
                       plot_performance_summary(ps_d).series_list[1][:y])
         ps_n = performance_summary(pred_b; benchmark = nothing)
-        @test isnan(ps_n.excess_ret)
+        @test isnan(ps_n.excess_return)
         @test isequal(plot_performance_summary(pred_b; benchmark = nothing).series_list[1][:y],
                       plot_performance_summary(ps_n).series_list[1][:y])
         # Many entries draw one panel for each figure, with one bar for each entry, and an
@@ -1006,7 +1007,7 @@ end
     @testset "plot_rolling_drawdowns" begin
         @test is_plot(plot_rolling_drawdowns(w, X))
         @test is_plot(plot_rolling_drawdowns(w_rd, rd))
-        @test is_plot(plot_rolling_drawdowns(w, X; rolling = 20))
+        @test is_plot(plot_rolling_drawdowns(w, X; window = 20))
         @test is_plot(plot_rolling_drawdowns(w, X; compound = true))
         mr_d  = MeanRisk(; opt = JuMPOptimiser(; slv = slv))
         res_d = optimise(mr_d, rd)
@@ -1017,7 +1018,7 @@ end
 
     @testset "Error dispatch – unsupported PredictionResult" begin
         mr   = MeanRisk(; opt = JuMPOptimiser(; slv = slv))
-        raw  = cross_val_predict(mr, rd, KFold(; n = 2)).pred
+        raw  = cross_val_predict(mr, rd, KFold(; n_folds = 2)).pred
         pred = isa(raw[1], PredictionResult) ? raw[1] : raw[1].pred[1]
 
         @test is_plot(plot_asset_cumulative_returns(pred))
@@ -1029,7 +1030,7 @@ end
         # record: that record keeps the fold's asset returns, which is exactly what the
         # refusal said a `PredictionResult` had lost.
         mr = MeanRisk(; opt = JuMPOptimiser(; slv = slv))
-        raw = cross_val_predict(mr, rd, KFold(; n = 2, wd = SelfFinancingDrift())).pred
+        raw = cross_val_predict(mr, rd, KFold(; n_folds = 2, wd = SelfFinancingDrift())).pred
         pred = isa(raw[1], PredictionResult) ? raw[1] : raw[1].pred[1]
 
         @test !isnothing(pred.hw)
@@ -1076,37 +1077,40 @@ end
                                             csr = csr_cs, Ms = Ms_cs,
                                             rw = abs.(randn(rng_cs, Tc, Nc)) .+ 0.1,
                                             nf = ["value", "size", "momentum"], lag = 1)
-        # `rr` and `fpr` are the factor block and travel together, so the factor prior is
+        # `rr` and `f_pr` are the factor block and travel together, so the factor prior is
         # built alongside the loadings even though these figures never read it.
         fpr_cs = LowOrderPrior(; X = randn(rng_cs, Tc, Kc), mu = zeros(Kc),
                                sigma = Matrix(1.0 * I, Kc, Kc))
         pr_cs = LowOrderPrior(; X = randn(rng_cs, Tc, Nc), mu = zeros(Nc),
-                              sigma = Matrix(1.0 * I, Nc, Nc), rr = csfm_cs, fpr = fpr_cs)
+                              sigma = Matrix(1.0 * I, Nc, Nc), rr = csfm_cs, f_pr = fpr_cs)
 
-        for plt in
-            (plot_cs_regression_r2, plot_cs_regression_adjusted_r2, plot_cs_regression_aic,
-             plot_cs_regression_bic, plot_exposure_condition_number)
+        for plt in (plot_cross_sectional_regression_r2,
+                    plot_cross_sectional_regression_adjusted_r2,
+                    plot_cross_sectional_regression_aic, plot_cross_sectional_regression_bic,
+                    plot_exposure_condition_number)
             @test is_plot(plt(csfm_cs))
             @test is_plot(plt(pr_cs))
         end
-        for plt in (plot_cs_regression_t_stats, plot_exposure_vif)
+        for plt in (plot_cross_sectional_regression_t_stats, plot_exposure_vif)
             @test is_plot(plt(csfm_cs))
             @test is_plot(plt(pr_cs))
             @test is_plot(plt(csfm_cs; nf = ["a", "b", "c"]))
         end
-        @test is_plot(plot_cs_regression_t_stat_exceedance_rate(csfm_cs))
-        @test is_plot(plot_cs_regression_t_stat_exceedance_rate(pr_cs))
-        @test is_plot(plot_cs_regression_t_stat_exceedance_rate(csfm_cs; threshold = 1,
-                                                                nf = ["a", "b", "c"]))
+        @test is_plot(plot_cross_sectional_regression_t_stat_exceedance_rate(csfm_cs))
+        @test is_plot(plot_cross_sectional_regression_t_stat_exceedance_rate(pr_cs))
+        @test is_plot(plot_cross_sectional_regression_t_stat_exceedance_rate(csfm_cs;
+                                                                             threshold = 1,
+                                                                             nf = ["a", "b",
+                                                                                   "c"]))
         # A block that names no factor is labelled by position.
         bare = CrossSectionalFactorModel(; M = Ms_cs[:, :, Tc], b = zeros(Nc), csr = csr_cs,
                                          Ms = Ms_cs, lag = 1)
         @test is_plot(plot_exposure_vif(bare))
         # Each figure draws a view of the answer, labelled with the names the view keeps.
         PO = PortfolioOptimisers
-        t_cs = PO.port_opt_view(cs_regression_t_stats(csfm_cs), [1, 3])
-        for plt in (plot_cs_regression_t_stats, plot_exposure_vif,
-                    plot_cs_regression_t_stat_exceedance_rate)
+        t_cs = PO.port_opt_view(cross_sectional_regression_t_stats(csfm_cs), [1, 3])
+        for plt in (plot_cross_sectional_regression_t_stats, plot_exposure_vif,
+                    plot_cross_sectional_regression_t_stat_exceedance_rate)
             r_cs = if plt === plot_exposure_vif
                 PO.port_opt_view(exposure_vif(csfm_cs), [1, 3])
             else
@@ -1114,14 +1118,14 @@ end
             end
             @test is_plot(plt(r_cs))
         end
-        p_tv = plot_cs_regression_t_stats(t_cs)
+        p_tv = plot_cross_sectional_regression_t_stats(t_cs)
         @test [x[:label] for x in p_tv.series_list] == string.(t_cs.nf)
         @test isequal(p_tv.series_list[2][:y], t_cs.X[:, 2])
         # A prior result that carries no factor block names the remedy.
         no_rr = LowOrderPrior(; X = randn(rng_cs, Tc, Nc), mu = zeros(Nc),
                               sigma = Matrix(1.0 * I, Nc, Nc))
         @test_throws PortfolioOptimisers.IsNothingError plot_exposure_vif(no_rr)
-        @test_throws PortfolioOptimisers.IsNothingError plot_cs_regression_r2(no_rr)
+        @test_throws PortfolioOptimisers.IsNothingError plot_cross_sectional_regression_r2(no_rr)
     end
     @testset "The four factor attribution plots" begin
         # A hand-built factor model block, so the plots are exercised without a panel fit. The two
@@ -1148,7 +1152,7 @@ end
         mu_fa = rr_fa.M * fpr_fa.mu .+ rr_fa.b
         sigma_fa = rr_fa.M * fpr_fa.sigma * transpose(rr_fa.M) + Diagonal(rr_fa.esigma)
         pr_fa = LowOrderPrior(; X = X_fa, mu = mu_fa, sigma = sigma_fa, rr = rr_fa,
-                              fpr = fpr_fa)
+                              f_pr = fpr_fa)
         w_fa = [0.5, 0.3, 0.2]
         fa_r = factor_attribution(w_fa, pr_fa, X_fa; se = true)
         fa_p = factor_attribution(w_fa, pr_fa)
@@ -1171,7 +1175,7 @@ end
         no_fam = CrossSectionalFactorModel(; M = rr_fa.M, b = rr_fa.b, csr = csr_fa,
                                            Ms = Ms_fa, esigma = rr_fa.esigma, lag = 0)
         pr_nf = LowOrderPrior(; X = X_fa, mu = mu_fa, sigma = sigma_fa, rr = no_fam,
-                              fpr = fpr_fa)
+                              f_pr = fpr_fa)
         fa_nf = factor_attribution(w_fa, pr_nf)
         @test isnothing(fa_nf.fmbd)
         for plt in (plot_attribution_vol_contrib, plot_attribution_mu_contrib,
@@ -1197,7 +1201,7 @@ end
         fpr_ex = LowOrderPrior(; X = randn(rng_ex, Te, Ke), mu = zeros(Ke),
                                sigma = Matrix(1.0 * I, Ke, Ke))
         pr_ex = LowOrderPrior(; X = randn(rng_ex, Te, Ne), mu = zeros(Ne),
-                              sigma = Matrix(1.0 * I, Ne, Ne), rr = csfm_ex, fpr = fpr_ex)
+                              sigma = Matrix(1.0 * I, Ne, Ne), rr = csfm_ex, f_pr = fpr_ex)
 
         for plt in (plot_exposure_correlation, plot_exposure_dispersion)
             @test is_plot(plt(csfm_ex))
@@ -1289,7 +1293,7 @@ end
         fpr_fs = LowOrderPrior(; X = randn(rng_fs, Tf, Kf), mu = zeros(Kf),
                                sigma = f_sigma_fs)
         pr_fs = LowOrderPrior(; X = randn(rng_fs, Tf, Nf), mu = zeros(Nf),
-                              sigma = Matrix(1.0 * I, Nf, Nf), rr = csfm_fs, fpr = fpr_fs)
+                              sigma = Matrix(1.0 * I, Nf, Nf), rr = csfm_fs, f_pr = fpr_fs)
 
         fs = factor_model_summary(csfm_fs; ppy = 252, step = 3)
         @test is_plot(plot_factor_model_summary(fs))
@@ -1385,7 +1389,7 @@ end
         fpr_id = LowOrderPrior(; X = randn(rng_id, Ti, Ki), mu = zeros(Ki),
                                sigma = Matrix(1.0 * I, Ki, Ki))
         pr_id = LowOrderPrior(; X = randn(rng_id, Ti, Ni), mu = zeros(Ni),
-                              sigma = Matrix(1.0 * I, Ni, Ni), rr = csfm_id, fpr = fpr_id)
+                              sigma = Matrix(1.0 * I, Ni, Ni), rr = csfm_id, f_pr = fpr_id)
         for plt in (plot_idio_calibration, plot_idio_kurtosis, plot_idio_skewness,
                     plot_idio_vol_ic, plot_idio_vol_residual_dependence)
             @test is_plot(plt(csfm_id))
@@ -1455,7 +1459,7 @@ end
                                                   weighting = RegressionWeightMetric(),
                                                   min_count = 4))
 
-        p_ric = plot_forecast_rolling_ic(fe_fp; rolling = 4)
+        p_ric = plot_forecast_rolling_ic(fe_fp; window = 4)
         @test is_plot(p_ric)
         @test length(p_ric.series_list) == 2
         @test p_ric[1][:title] == "Rolling Forecast IC (window=4)"
@@ -1463,13 +1467,13 @@ end
         @test all(isnan, p_ric.series_list[1][:y][1:3])
         @test isfinite(p_ric.series_list[1][:y][4])
         @test p_ric.series_list[1][:y][4] ≈ Statistics.mean(ic_fp[1:4, 1])
-        # `rolling = 0` takes the square root of the number of evaluation dates.
-        w0_fp = ceil(Int, sqrt(length(fe_fp.dates)))
+        # `window = 0` takes the square root of the number of evaluation dates.
+        w0_fp = ceil(Int, sqrt(length(fe_fp.idx)))
         @test plot_forecast_rolling_ic(fe_fp)[1][:title] ==
               "Rolling Forecast IC (window=$(w0_fp))"
         @test_throws DomainError plot_forecast_rolling_ic(fe_fp;
-                                                          rolling = length(fe_fp.dates) + 1)
-        @test is_plot(plot_forecast_rolling_ic(fe_fp, csfm_fp; rolling = 5))
+                                                          window = length(fe_fp.idx) + 1)
+        @test is_plot(plot_forecast_rolling_ic(fe_fp, csfm_fp; window = 5))
 
         # ── the two book figures ──────────────────────────────────────────────
         p_cr = plot_forecast_cumulative_returns(fe_fp)
@@ -1477,12 +1481,12 @@ end
         @test length(p_cr.series_list) == 2
         @test p_cr[1][:title] == "Forecast Book Cumulative Returns (Uncompounded)"
         @test [s[:label] for s in p_cr.series_list] == ["Rank", "Z-Score"]
-        rank_ret_fp = forecast_portfolio(fe_fp; kind = :rank).ret
+        rank_ret_fp = forecast_portfolio(fe_fp; book = :rank).ret
         @test p_cr.series_list[1][:y][end] ≈ sum(filter(isfinite, rank_ret_fp))
         @test plot_forecast_cumulative_returns(fe_fp; compound = true)[1][:title] ==
               "Forecast Book Cumulative Returns (Compounded)"
         # One book alone draws one series.
-        @test length(plot_forecast_cumulative_returns(fe_fp; kinds = (:zscore,)).series_list) ==
+        @test length(plot_forecast_cumulative_returns(fe_fp; books = (:zscore,)).series_list) ==
               1
 
         # ── the two comparison overlays (#1072) ───────────────────────────────
@@ -1526,11 +1530,11 @@ end
         @test p_ocr.series_list[2][:y] ≈ -p_cr.series_list[1][:y]
         @test p_ocr.series_list[3][:seriestype] == :straightline
         @test all(iszero, p_ocr.series_list[3][:y])
-        p_ozr = plot_forecast_cumulative_returns([fe_fp, fe2_fp]; kind = :zscore,
+        p_ozr = plot_forecast_cumulative_returns([fe_fp, fe2_fp]; book = :zscore,
                                                  compound = true)
         @test p_ozr[1][:title] == "Forecast Z-Score Book Cumulative Returns (Compounded)"
         @test p_ozr.series_list[1][:y] ≈
-              plot_forecast_cumulative_returns(fe_fp; kinds = (:zscore,), compound = true).series_list[1][:y]
+              plot_forecast_cumulative_returns(fe_fp; books = (:zscore,), compound = true).series_list[1][:y]
         # Two forecasts on different dates overlay nothing, and a name per forecast is
         # owed: the overlay refuses what the summary refuses. The last row of the target
         # is not scorable, so the shorter panel loses two dates and not one.
@@ -1561,13 +1565,13 @@ end
             feh_fp = forecast_evaluation(alpha_fp, yh_fp; horizon = 2, step = step_fp)
             path_fp(x) = cumsum(span_fp .* map(v -> isfinite(v) ? v : 0.0, x))
             wealth_fp(x) = cumprod(1 .+ span_fp .* map(v -> isfinite(v) ? v : 0.0, x))
-            ret_fp = forecast_portfolio(feh_fp; kind = :zscore).ret
+            ret_fp = forecast_portfolio(feh_fp; book = :zscore).ret
             kw_fp = (; kinds = (:zscore,))
             @test plot_forecast_cumulative_returns(feh_fp; kw_fp...).series_list[1][:y] ≈
                   path_fp(ret_fp)
             @test plot_forecast_cumulative_returns(feh_fp; compound = true, kw_fp...).series_list[1][:y] ≈
                   wealth_fp(ret_fp)
-            @test plot_forecast_cumulative_returns([feh_fp]; kind = :zscore).series_list[1][:y] ≈
+            @test plot_forecast_cumulative_returns([feh_fp]; book = :zscore).series_list[1][:y] ≈
                   path_fp(ret_fp)
             sp_fp = forecast_quantile_spread(feh_fp; quantiles = (0.3,)).spread[:, 1]
             @test plot_forecast_quantile_returns(feh_fp; quantiles = (0.3,)).series_list[1][:y] ≈
@@ -1587,46 +1591,49 @@ end
         @test is_plot(plot_forecast_calibration(fe_fp, csfm_fp; bins = 4))
 
         # ── the four window figures ───────────────────────────────────────────
-        t_hp = forecast_holding_period(fe_fp, eps_fp; n = 3)
-        p_hic = plot_forecast_ic_by_holding_period(fe_fp, eps_fp; n = 3)
+        t_hp = forecast_holding_period(fe_fp, eps_fp; n_periods = 3)
+        p_hic = plot_forecast_ic_by_holding_period(fe_fp, eps_fp; n_periods = 3)
         @test is_plot(p_hic)
         @test length(p_hic.series_list) == 2
         @test p_hic[1][:title] == "Forecast IC by Holding Period"
         @test p_hic.series_list[1][:x] == t_hp.period
         @test all(isequal.(p_hic.series_list[1][:y], t_hp.spearman_mean_ic))
         @test all(isequal.(p_hic.series_list[2][:y], t_hp.pearson_mean_ic))
-        p_hbk = plot_forecast_portfolio_by_holding_period(fe_fp, eps_fp; n = 3)
+        p_hbk = plot_forecast_portfolio_by_holding_period(fe_fp, eps_fp; n_periods = 3)
         @test length(p_hbk.series_list) == 4
         @test p_hbk[1][:title] == "Forecast Books by Holding Period"
         @test all(isequal.(p_hbk.series_list[2][:y], t_hp.rank_sharpe))
         @test all(isequal.(p_hbk.series_list[3][:y], t_hp.zscore_ann_return))
 
-        t_dc = forecast_decay(fe_fp, eps_fp; n = 3)
-        p_dic = plot_forecast_ic_decay(fe_fp, eps_fp; n = 3)
+        t_dc = forecast_decay(fe_fp, eps_fp; n_periods = 3)
+        p_dic = plot_forecast_ic_decay(fe_fp, eps_fp; n_periods = 3)
         @test length(p_dic.series_list) == 2
         @test p_dic[1][:title] == "Forecast IC Decay"
         @test all(isequal.(p_dic.series_list[2][:y], t_dc.pearson_mean_ic))
-        p_dbk = plot_forecast_portfolio_decay(fe_fp, eps_fp; n = 3)
+        p_dbk = plot_forecast_portfolio_decay(fe_fp, eps_fp; n_periods = 3)
         @test length(p_dbk.series_list) == 4
         @test p_dbk[1][:title] == "Forecast Books by Decay Window"
         @test all(isequal.(p_dbk.series_list[4][:y], t_dc.zscore_sharpe))
         # `ppy` reaches the table of each book figure (R10 of #1630). It fell into `kwargs...`,
         # so the figure drew the columns at the `ppy` of the evaluation.
         p2 = 2 * fe_fp.ppy
-        t_dc2 = forecast_decay(fe_fp, eps_fp; n = 3, ppy = p2)
-        t_hp2 = forecast_holding_period(fe_fp, eps_fp; n = 3, ppy = p2)
+        t_dc2 = forecast_decay(fe_fp, eps_fp; n_periods = 3, ppy = p2)
+        t_hp2 = forecast_holding_period(fe_fp, eps_fp; n_periods = 3, ppy = p2)
         @test !all(isequal.(t_dc2.rank_ann_return, t_dc.rank_ann_return))
-        @test all(isequal.(plot_forecast_portfolio_decay(fe_fp, eps_fp; n = 3, ppy = p2).series_list[1][:y],
+        @test all(isequal.(plot_forecast_portfolio_decay(fe_fp, eps_fp; n_periods = 3,
+                                                         ppy = p2).series_list[1][:y],
                            t_dc2.rank_ann_return))
-        @test all(isequal.(plot_forecast_portfolio_by_holding_period(fe_fp, eps_fp; n = 3,
+        @test all(isequal.(plot_forecast_portfolio_by_holding_period(fe_fp, eps_fp;
+                                                                     n_periods = 3,
                                                                      ppy = p2).series_list[1][:y],
                            t_hp2.rank_ann_return))
-        @test all(isequal.(plot_forecast_portfolio_decay(fe_fp, rd_fp, csfm_fp; n = 3,
-                                                         ppy = p2).series_list[1][:y],
+        @test all(isequal.(plot_forecast_portfolio_decay(fe_fp, rd_fp, csfm_fp;
+                                                         n_periods = 3, ppy = p2).series_list[1][:y],
                            t_dc2.rank_ann_return))
         # The Mean Test and the rule of a constant series reach the table of each window
         # figure (#3071). They fell into `kwargs...` too, and the chart took them in silence.
-        t_dcf = forecast_decay(fe_fp, eps_fp; n = 3, constant = EveryPlottedConstant())
+        t_dcf = forecast_decay(fe_fp, eps_fp; n_periods = 3,
+                               constant = EveryPlottedConstant())
         @test !isequal(t_dcf.rank_sharpe, t_dc.rank_sharpe)
         for (f, verb) in ((plot_forecast_ic_by_holding_period, forecast_holding_period),
                           (plot_forecast_portfolio_by_holding_period, forecast_holding_period),
@@ -1635,8 +1642,8 @@ end
             args in ((fe_fp, eps_fp), (fe_fp, rd_fp, csfm_fp))
 
             mt, mv = CountedPlotTest(), CountedPlotTest()
-            p_mt = f(args...; n = 3, mt = mt, constant = EveryPlottedConstant())
-            t_mt = verb(args...; n = 3, mt = mv, constant = EveryPlottedConstant())
+            p_mt = f(args...; n_periods = 3, mt = mt, constant = EveryPlottedConstant())
+            t_mt = verb(args...; n_periods = 3, mt = mv, constant = EveryPlottedConstant())
             @test mt.calls[] == mv.calls[] > 0
             if length(p_mt.series_list) == 4
                 @test isequal(p_mt.series_list[2][:y], t_mt.rank_sharpe)
@@ -1645,12 +1652,13 @@ end
         end
         # The carrier-and-block arity builds the target history off the block, so it draws
         # the same table without the caller holding one.
-        @test all(isequal.(plot_forecast_ic_decay(fe_fp, rd_fp, csfm_fp; n = 3).series_list[2][:y],
+        @test all(isequal.(plot_forecast_ic_decay(fe_fp, rd_fp, csfm_fp; n_periods = 3).series_list[2][:y],
                            t_dc.pearson_mean_ic))
-        @test is_plot(plot_forecast_ic_by_holding_period(fe_fp, rd_fp, csfm_fp; n = 2))
+        @test is_plot(plot_forecast_ic_by_holding_period(fe_fp, rd_fp, csfm_fp;
+                                                         n_periods = 2))
         @test is_plot(plot_forecast_portfolio_by_holding_period(fe_fp, rd_fp, csfm_fp;
-                                                                n = 2))
-        @test is_plot(plot_forecast_portfolio_decay(fe_fp, rd_fp, csfm_fp; n = 2))
+                                                                n_periods = 2))
+        @test is_plot(plot_forecast_portfolio_decay(fe_fp, rd_fp, csfm_fp; n_periods = 2))
 
         # ── the factor correlation ────────────────────────────────────────────
         p_fc = plot_forecast_factor_correlation(fe_fp, Ms_fp)
@@ -1663,13 +1671,12 @@ end
         # The figure draws every observation by default, and the evaluation grid when the
         # caller names it: the x-axis is the row set, the y-axis its answer (#1071).
         @test p_fc.series_list[2][:x] == collect(axes(fe_fp.alpha, 1))
-        p_fcg = plot_forecast_factor_correlation(fe_fp, Ms_fp; dates = fe_fp.dates)
-        @test p_fcg.series_list[2][:x] == fe_fp.dates
+        p_fcg = plot_forecast_factor_correlation(fe_fp, Ms_fp; idx = fe_fp.idx)
+        @test p_fcg.series_list[2][:x] == fe_fp.idx
         @test all(isequal.(p_fcg.series_list[2][:y],
-                           forecast_factor_correlation(fe_fp, Ms_fp; dates = fe_fp.dates)[:,
-                                                                                          2]))
-        @test plot_forecast_factor_correlation(fe_fp, csfm_fp; dates = fe_fp.dates).series_list[1][:x] ==
-              fe_fp.dates
+                           forecast_factor_correlation(fe_fp, Ms_fp; idx = fe_fp.idx)[:, 2]))
+        @test plot_forecast_factor_correlation(fe_fp, csfm_fp; idx = fe_fp.idx).series_list[1][:x] ==
+              fe_fp.idx
         @test plot_forecast_factor_correlation(fe_fp, Ms_fp; rank = true)[1][:title] ==
               "Forecast Factor Correlation (Spearman)"
         # The block arity labels its series off the block's own factor names.
@@ -2293,17 +2300,17 @@ end
         p_sw = plot_rolling_measure(r_sw, w_sw, X_sw)
         @test p_sw.series_list[1][:y] ≈ PO_sw.rolling_window_measure(r_sw, ret_sw, W_sw)
         @test p_sw.series_list[1][:x][1] == W_sw
-        p_sw = plot_rolling_drawdowns(w_sw, X_sw; rolling = 10)
+        p_sw = plot_rolling_drawdowns(w_sw, X_sw; window = 10)
         dd_sw = [100 * minimum(drawdowns(ret_sw[(t - 9):t], false)) for t in 10:T_sw]
         @test p_sw.series_list[1][:y] ≈ dd_sw
         @test maximum(dd_sw) <= 0
         # A window longer than the series draws nothing, so it raises.
-        @test_throws DomainError plot_rolling_drawdowns(w_sw, X_sw; rolling = T_sw + 1)
+        @test_throws DomainError plot_rolling_drawdowns(w_sw, X_sw; window = T_sw + 1)
         ps_sw = performance_summary(w_sw, X_sw)
         v_sw = [ps_sw.ann_return * 100, ps_sw.ann_volatility * 100, ps_sw.sharpe,
                 ps_sw.sortino, ps_sw.calmar, ps_sw.max_drawdown * 100, ps_sw.cvar * 100,
-                ps_sw.excess_ret * 100, ps_sw.tracking_error * 100, ps_sw.information_ratio,
-                ps_sw.turnover * 100]
+                ps_sw.excess_return * 100, ps_sw.tracking_error * 100,
+                ps_sw.information_ratio, ps_sw.turnover * 100]
         p_sw = plot_performance_summary(ps_sw)
         @test length(p_sw[1][:xaxis][:ticks][2]) == 11
         @test all(isnan, v_sw[8:11])
@@ -2316,12 +2323,12 @@ end
         S_sw = cov(X_sw)
         q_sw = N_sw / T_sw
         s2_sw = tr(S_sw) / N_sw
-        p_sw = plot_eigenspectrum(S_sw; N_obs = T_sw)
+        p_sw = plot_eigenspectrum(S_sw; n_obs = T_sw)
         @test bars_sw(p_sw) ≈ sort(eigvals(Symmetric(S_sw)); rev = true)
         @test p_sw.series_list[3][:y][1] ≈ s2_sw * (1 + sqrt(q_sw))^2
         @test p_sw.series_list[4][:y][1] ≈ s2_sw * (1 - sqrt(q_sw))^2
         # With more assets than observations the lower edge is not drawn.
-        @test length(plot_eigenspectrum(S_sw; N_obs = 3).series_list) == 3
+        @test length(plot_eigenspectrum(S_sw; n_obs = 3).series_list) == 3
         hpr_sw = prior(HighOrderPriorEstimator(), rd_sw)
         kt_sw = hpr_sw.kt
         @test level_sw(plot_cokurtosis(kt_sw)) ≈ tr(kt_sw) / size(kt_sw, 1)
@@ -2352,14 +2359,14 @@ end
         rdF_sw = ReturnsResult(; X = X_sw, nx = nx_sw, F = F_sw, nf = ["f1", "f2"])
         fpr_sw = prior(FactorPrior(), rdF_sw)
         hof_sw = prior(HighOrderPriorEstimator(; pe = FactorPrior()), rdF_sw)
-        @test isnothing(hof_sw.fpr)
-        @test PO_sw.factor_plot_prior(hof_sw) === hof_sw.pr.fpr
+        @test isnothing(hof_sw.f_pr)
+        @test PO_sw.factor_plot_prior(hof_sw) === hof_sw.pr.f_pr
         # The four factor figures raised a `FieldError` on this carrier.
-        @test bars_sw(plot_factor_mu(hof_sw; N = 2)) ≈ fpr_sw.fpr.mu
+        @test bars_sw(plot_factor_mu(hof_sw; N = 2)) ≈ fpr_sw.f_pr.mu
         @test is_plot(plot_factor_sigma(hof_sw))
         @test plot_factor_forecast_correlation(hof_sw)[1][:clims] == (-1.0, 1.0)
         p_sw = plot_factor_forecast_volatilities(hof_sw; ppy = 252)
-        @test p_sw.series_list[1][:x][1:6:end] ≈ sort(sqrt.(diag(fpr_sw.fpr.sigma) .* 252))
+        @test p_sw.series_list[1][:x][1:6:end] ≈ sort(sqrt.(diag(fpr_sw.f_pr.sigma) .* 252))
 
         # ── the clustering figures pass `dims` and reduce a gapped prior ──────────────
         cle_sw = ClustersEstimator()
@@ -2423,7 +2430,8 @@ end
                                             nf = ["value", "size", "momentum"], lag = 1)
         # The line was fixed at 0.05 whatever the threshold.
         for c_sw in (2, 3)
-            p_sw = plot_cs_regression_t_stat_exceedance_rate(csfm_sw; threshold = c_sw)
+            p_sw = plot_cross_sectional_regression_t_stat_exceedance_rate(csfm_sw;
+                                                                          threshold = c_sw)
             @test level_sw(p_sw) ≈ 2 * Distributions.ccdf(Distributions.Normal(), c_sw)
         end
         @test level_sw(plot_exposure_vif(csfm_sw)) == 1.0
@@ -2442,7 +2450,7 @@ end
         roll_sw = [t < 3 ? NaN : let v = filter(isfinite, ic_sw[(t - 2):t, 1])
                        isempty(v) ? NaN : mean(v)
                    end for t in axes(ic_sw, 1)]
-        @test isapprox(plot_forecast_rolling_ic(fes_sw[1]; rolling = 3).series_list[1][:y],
+        @test isapprox(plot_forecast_rolling_ic(fes_sw[1]; window = 3).series_list[1][:y],
                        roll_sw; nans = true)
     end
 end

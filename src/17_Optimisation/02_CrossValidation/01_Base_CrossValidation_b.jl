@@ -22,7 +22,7 @@ The prediction is in-sample, so it measures the fit and not a backtest. Use
 
 # Related
 
-  - [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
+  - [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
   - [`PredictionResult`](@ref)
   - [`fit_and_predict`](@ref)
 """
@@ -31,7 +31,7 @@ function fit_predict(opt::OptE_Opt, rd::ReturnsResult)
     return StatsAPI.predict(res, rd)
 end
 """
-    reconstruct_rd(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult, X, hw = nothing, w = res.w)
+    reconstruct_rd(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult, X, hw = nothing, w = res.w)
 
 Reconstruct a `PredictionReturnsResult` from an optimisation result and returns data.
 
@@ -51,7 +51,7 @@ The fold does not collapse the panel of `rd`. A *square* feature matrix needs th
 
 # Arguments
 
-  - `res::NonFiniteAllocationOptimisationResult`: Fitted optimisation result.
+  - `res::AbstractNonFiniteAllocationOptimisationResult`: Fitted optimisation result.
   - `rd::ReturnsResult`: Original returns data.
   - `X`: Portfolio returns (vector or vector of vectors).
   - `hw`: Held Weights record of the fold, or `nothing`.
@@ -63,14 +63,15 @@ The fold does not collapse the panel of `rd`. A *square* feature matrix needs th
 
 # Related
 
-  - [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
+  - [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
   - [`PredictionReturnsResult`](@ref)
   - [`rebuild_returns_result`](@ref)
   - [`collapse_benchmark`](@ref)
   - [`HeldWeightsResult`](@ref)
 """
-function reconstruct_rd(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
-                        X::VecNum, hw::Option{<:HeldWeightsResult} = nothing,
+function reconstruct_rd(res::AbstractNonFiniteAllocationOptimisationResult,
+                        rd::ReturnsResult, X::VecNum,
+                        hw::Option{<:HeldWeightsResult} = nothing,
                         w::VecNum_VecVecNum = res.w)
     B = collapse_benchmark(benchmark_cells(rd), w, hw)
     iv = rd.iv
@@ -93,8 +94,9 @@ function reconstruct_rd(res::NonFiniteAllocationOptimisationResult, rd::ReturnsR
                                    B = B, ne = rd.ne, E = rd.E, ng = rd.ng, G = rd.G,
                                    ts = rd.ts, iv = iv, ivpa = ivpa)
 end
-function reconstruct_rd(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
-                        X::VecVecNum, hw::Option{<:HeldWeightsResult} = nothing,
+function reconstruct_rd(res::AbstractNonFiniteAllocationOptimisationResult,
+                        rd::ReturnsResult, X::VecVecNum,
+                        hw::Option{<:HeldWeightsResult} = nothing,
                         w::VecNum_VecVecNum = res.w)
     nb = rd.nb
     B = collapse_benchmark(benchmark_cells(rd), w, hw)
@@ -166,7 +168,7 @@ The method that Julia selects is the algorithm. A population with one return cod
   - [`held_weights_result`](@ref)
   - [`HeldWeightsResult`](@ref)
   - [`previous_weights`](@ref)
-  - [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
+  - [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
 """
 function held_start_weights(::OptimisationSuccess, w::VecNum_VecVecNum, ::Any)
     return w
@@ -202,7 +204,7 @@ function held_start_weights(retcode::VecOptRetCode, w::VecVecNum, w_prev::VecVec
             for (rc, wi, wp) in zip(retcode, w, w_prev)]
 end
 """
-    predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)
+    predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)
     predict(res, rd, test_idx, cols = :)
     predict(res, rd, test_idxs::VecVecInt, cols = :)
 
@@ -257,7 +259,7 @@ The method over `test_idxs` runs the method over one `test_idx` for each fold.
 
 # Arguments
 
-  - `res::NonFiniteAllocationOptimisationResult`: Fitted optimisation result.
+  - `res::AbstractNonFiniteAllocationOptimisationResult`: Fitted optimisation result.
   - `rd::ReturnsResult`: Returns data for the prediction period.
   - `test_idx`: Observation index or vector of observation indices for the test fold.
   - `cols`: Column selector. Defaults to `:` (all assets).
@@ -285,8 +287,8 @@ The method over `test_idxs` runs the method over one `test_idx` for each fold.
   - [`override_fee_amortisation`](@ref)
   - [`held_start_weights`](@ref)
 """
-function StatsAPI.predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult;
-                          wd::Option{<:AbstractWeightDrift} = nothing,
+function StatsAPI.predict(res::AbstractNonFiniteAllocationOptimisationResult,
+                          rd::ReturnsResult; wd::Option{<:AbstractWeightDrift} = nothing,
                           hwd::Option{<:AbstractWeightDrift} = wd,
                           fa::Option{<:AbstractFeeAmortisation} = nothing,
                           store_weight_path::Bool = false, strict::Bool = false,
@@ -312,8 +314,8 @@ function StatsAPI.predict(res::NonFiniteAllocationOptimisationResult, rd::Return
     rdv = reconstruct_rd(res, rdv, X, hw, w)
     return PredictionResult(; res = res, rd = rdv, hw = expand_held_weights(imsk, hw))
 end
-function StatsAPI.predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
-                          test_idx::VecInt, cols = :;
+function StatsAPI.predict(res::AbstractNonFiniteAllocationOptimisationResult,
+                          rd::ReturnsResult, test_idx::VecInt, cols = :;
                           wd::Option{<:AbstractWeightDrift} = nothing,
                           hwd::Option{<:AbstractWeightDrift} = wd,
                           fa::Option{<:AbstractFeeAmortisation} = nothing,
@@ -336,8 +338,8 @@ function StatsAPI.predict(res::NonFiniteAllocationOptimisationResult, rd::Return
     return PredictionResult(; res = res, rd = rdi, hw = expand_held_weights(imsk, hw),
                             idx = test_idx)
 end
-function StatsAPI.predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
-                          test_idxs::VecVecInt, cols = :; kwargs...)
+function StatsAPI.predict(res::AbstractNonFiniteAllocationOptimisationResult,
+                          rd::ReturnsResult, test_idxs::VecVecInt, cols = :; kwargs...)
     return [StatsAPI.predict(res, rd, test_idx, cols; kwargs...) for test_idx in test_idxs]
 end
 """
@@ -345,7 +347,7 @@ end
     fit_and_predict(opt, rd::ReturnsResult, cv::CombCVER, cv_res = split(cv, rd); cols, ex) -> PopulationPredictionResult
     fit_and_predict(opt, rd::ReturnsResult, train_idx, test_idx, cols = :; kwargs...) -> PredictionResult
     fit_and_predict(est::ScheduledOnlineEstimator, data::Prices_RR, train_idx, test_idx, cols = :; kwargs...) -> PredictionResult
-    fit_and_predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult, train_idx, test_idx, cols = :; kwargs...) -> PredictionResult
+    fit_and_predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult, train_idx, test_idx, cols = :; kwargs...) -> PredictionResult
     fit_and_predict(pipe::AbstractPipelineEstimator, data::Prices_RR, train_idx, test_idx, cols = :; kwargs...) -> PredictionResult
     fit_and_predict(res::AbstractPipelineResult, data::Prices_RR, train_idx, test_idx, cols = :; kwargs...) -> PredictionResult
 
@@ -403,20 +405,20 @@ For a scheme `cv` that is not combinatorial:
 
 # Related
 
-  - [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
+  - [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
   - [`optimise`](@ref)
   - [`fit_fold_result`](@ref)
   - [`KFold`](@ref)
   - [`CombinatorialCrossValidation`](@ref)
 """
-function fit_and_predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
-                         ::Option{<:VecInt}, test_idx::VecInt_VecVecInt, cols = :;
-                         kwargs...)
+function fit_and_predict(res::AbstractNonFiniteAllocationOptimisationResult,
+                         rd::ReturnsResult, ::Option{<:VecInt}, test_idx::VecInt_VecVecInt,
+                         cols = :; kwargs...)
     return StatsAPI.predict(res, rd, test_idx, cols; kwargs...)
 end
 """
     sort_predictions(res::VecVecInt, predictions::VecPredRes) -> VecPredRes
-    sort_predictions(res::CrossValidationResult, predictions::VecPredRes) -> VecPredRes
+    sort_predictions(res::AbstractCrossValidationResult, predictions::VecPredRes) -> VecPredRes
 
 Sort the prediction results of the folds by the first observation of their test windows.
 
@@ -435,7 +437,7 @@ The function returns a sorted copy, and does not change `predictions`. The key i
   - `res`:
 
       + `::VecVecInt`: Vector of test index vectors.
-      + `::CrossValidationResult`: Cross validation result object, uses the test indices stored in `res.test_idx`.
+      + `::AbstractCrossValidationResult`: Cross validation result object, uses the test indices stored in `res.test_idx`.
 
   - `predictions`: Vector of prediction results, one per fold, in split order.
 
@@ -458,7 +460,7 @@ function sort_predictions(test_idx::VecVecInt, predictions::VecPredRes)
     idx = sortperm(test_idx; by = x -> x[1])
     return predictions[idx]
 end
-function sort_predictions(res::CrossValidationResult, predictions::VecPredRes)
+function sort_predictions(res::AbstractCrossValidationResult, predictions::VecPredRes)
     return sort_predictions(res.test_idx, predictions)
 end
 """
@@ -923,7 +925,7 @@ function fold_loop(fit_fold, est, n::Integer, ex::FLoops.Transducers.Executor,
     end
 end
 function fit_and_predict(opt::OptE_Opt_TD, rd::ReturnsResult, cv::NonSeqCVER,
-                         cv_res::NonSequentialCrossValidationResult = split(cv, rd);
+                         cv_res::AbstractNonSequentialCrossValidationResult = split(cv, rd);
                          cols = :, ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                          id = nothing)
     (; train_idx, test_idx) = cv_res

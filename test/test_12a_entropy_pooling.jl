@@ -32,14 +32,14 @@ using HiGHS
     pr = prior(EntropyPoolingPrior(;
                                    pe = FactorPrior(;
                                                     re = DimensionReductionRegression(;
-                                                                                      retgt = GeneralisedLinearModel())),
+                                                                                      target = GeneralisedLinearModel())),
                                    sets = sets, mu_views = mu_views), rd)
     @test isapprox(pr.mu[1], 0.002, rtol = 5e-4)
     @test isapprox(pr.w,
                    prior(EntropyPoolingPrior(;
                                              pe = FactorPrior(;
                                                               re = DimensionReductionRegression(;
-                                                                                                retgt = GeneralisedLinearModel())),
+                                                                                                target = GeneralisedLinearModel())),
                                              sets = sets, opt = jopt, mu_views = mu_views),
                          rd).w, rtol = 5e-6)
 
@@ -50,7 +50,7 @@ using HiGHS
     # so the nested fit selects the unweighted sets, and the miss is the 5.0e-4 of the fit
     # with no `w` above.
     pr = prior(EntropyPoolingPrior(; w = StatsBase.pweights(range(iT, iT; length = T)),
-                                   alg = H0_EntropyPooling(),
+                                   stages = H0_EntropyPooling(),
                                    pe = FactorPrior(;
                                                     re = StepwiseRegression(; crit = :bic)),
                                    sets = sets, mu_views = mu_views), rd)
@@ -59,24 +59,24 @@ using HiGHS
                    prior(EntropyPoolingPrior(;
                                              w = StatsBase.pweights(range(iT, iT;
                                                                           length = T)),
-                                             alg = H0_EntropyPooling(),
+                                             stages = H0_EntropyPooling(),
                                              pe = FactorPrior(;
                                                               re = StepwiseRegression(;
                                                                                       crit = :bic)),
                                              sets = sets, opt = jopt, mu_views = mu_views),
                          rd).w, rtol = 5e-6)
 
-    pr = prior(EntropyPoolingPrior(; alg = H0_EntropyPooling(),
+    pr = prior(EntropyPoolingPrior(; stages = H0_EntropyPooling(),
                                    pe = FactorPrior(;
                                                     re = DimensionReductionRegression(;
-                                                                                      retgt = GeneralisedLinearModel())),
+                                                                                      target = GeneralisedLinearModel())),
                                    sets = sets, mu_views = mu_views), rd)
     @test isapprox(pr.mu[1], 0.002, rtol = 5e-4)
     @test isapprox(pr.w,
-                   prior(EntropyPoolingPrior(; alg = H0_EntropyPooling(),
+                   prior(EntropyPoolingPrior(; stages = H0_EntropyPooling(),
                                              pe = FactorPrior(;
                                                               re = DimensionReductionRegression(;
-                                                                                                retgt = GeneralisedLinearModel())),
+                                                                                                target = GeneralisedLinearModel())),
                                              sets = sets, opt = jopt, mu_views = mu_views),
                          rd).w, rtol = 5e-6)
 
@@ -152,10 +152,10 @@ using HiGHS
 
     #=
     Issue #537. `OptimEntropyPooling`'s `g!` wrote the UNSCALED gradient into `G` and returned
-    `sc1 * G`. `Optim` reads the mutated `G` and discards the return value, so `sc1` scaled
-    the objective and not the gradient. The two disagreed, and `sc1` reached nothing: every
+    `sc1 * G`. `Optim` reads the mutated `G` and discards the return value, so `so` scaled
+    the objective and not the gradient. The two disagreed, and `so` reached nothing: every
     value of it returned the same posterior to the last bit. With the gradient scaled to
-    match, `sc1` is the knob its description promises, and raising it tightens both the view
+    match, `so` is the knob its description promises, and raising it tightens both the view
     and the sum to one.
     =#
     epc_sc1 = Dict{Symbol, Any}()
@@ -164,10 +164,9 @@ using HiGHS
     w_sc1 = fill(inv(size(rd.X, 1)), size(rd.X, 1))
     for alg in (ExpEntropyPooling(), LogEntropyPooling())
         lo = PortfolioOptimisers.entropy_pooling(w_sc1, epc_sc1,
-                                                 OptimEntropyPooling(; sc1 = 1, alg = alg))
+                                                 OptimEntropyPooling(; so = 1, alg = alg))
         hi = PortfolioOptimisers.entropy_pooling(w_sc1, epc_sc1,
-                                                 OptimEntropyPooling(; sc1 = 1e6,
-                                                                     alg = alg))
+                                                 OptimEntropyPooling(; so = 1e6, alg = alg))
         @test abs(dot(hi, rd.X[:, 1]) - 0.002) < abs(dot(lo, rd.X[:, 1]) - 0.002)
         @test abs(sum(hi) - 1) < abs(sum(lo) - 1)
     end
@@ -223,7 +222,7 @@ using HiGHS
     sigma_views = LinearConstraintEstimator(; val = "AAPL == 0.0007")
     pr = prior(EntropyPoolingPrior(; sets = sets, sigma_views = sigma_views), rd)
     r = LowOrderMoment(; w = pr.w, mu = pr.mu[1],
-                       alg = SecondMoment(; ve = SimpleVariance(; w = pr.w)))
+                       moment = SecondMoment(; ve = SimpleVariance(; w = pr.w)))
     # The view pins the uncorrected second moment, and the variance reports the corrected
     # one, so it lands at the correction of the posterior weights above the target (#1687).
     @test isapprox(r([1], reshape(pr.X[:, 1], :, 1)), 0.0007 / (1 - sum(abs2, pr.w)),
@@ -284,7 +283,7 @@ using HiGHS
 
     kt_views = LinearConstraintEstimator(; val = "AAPL == 7.5")
     pr = prior(EntropyPoolingPrior(; sets = sets, kt_views = kt_views), rd)
-    @test isapprox(HighOrderMoment(; w = pr.w, alg = FourthMoment(),
+    @test isapprox(HighOrderMoment(; w = pr.w, moment = FourthMoment(),
                                    ve = SimpleVariance(; w = pr.w))([1],
                                                                     reshape(pr.X[:, 1], :,
                                                                             1)), 7.5,
@@ -306,7 +305,7 @@ using HiGHS
     # bind there, so the posterior stays at that prior.
     pk = prior(EntropyPoolingPrior(; sets = sets, mu_views = mu_views,
                                    sigma_views = sigma_views), rd)
-    kt = wi -> HighOrderMoment(; w = wi, alg = FourthMoment(),
+    kt = wi -> HighOrderMoment(; w = wi, moment = FourthMoment(),
                                ve = SimpleVariance(; me = nothing))([1],
                                                                     reshape(pr.X[:, 1], :,
                                                                             1))
@@ -379,7 +378,8 @@ using HiGHS
                                                     [([1, 2], [3, 4])])
 
     pr = prior(HighOrderPriorEstimator(;
-                                       pe = EntropyPoolingPrior(; alg = H2_EntropyPooling(),
+                                       pe = EntropyPoolingPrior(;
+                                                                stages = H2_EntropyPooling(),
                                                                 sets = sets,
                                                                 mu_views = LinearConstraintEstimator(;
                                                                                                      val = ["AAPL<=0.92*prior(AAPL)",
@@ -424,7 +424,7 @@ using HiGHS
     cvar_views = LinearConstraintEstimator(; val = ["AAPL == 0.053", "XOM==0.045"])
     pr = prior(HighOrderPriorEstimator(;
                                        pe = MeucciEntropyPoolingPrior(; sets = sets,
-                                                                      alg = H2_EntropyPooling(),
+                                                                      stages = H2_EntropyPooling(),
                                                                       cvar_views = ConditionalValueatRiskView(;
                                                                                                               views = cvar_views))),
                rd)
@@ -434,7 +434,7 @@ using HiGHS
                    prior(HighOrderPriorEstimator(;
                                                  pe = MeucciEntropyPoolingPrior(;
                                                                                 sets = sets,
-                                                                                alg = H1_EntropyPooling(),
+                                                                                stages = H1_EntropyPooling(),
                                                                                 cvar_views = ConditionalValueatRiskView(;
                                                                                                                         views = cvar_views))),
                          rd).w, rtol = 5e-3)
@@ -450,7 +450,8 @@ using HiGHS
     kt_views = LinearConstraintEstimator(; val = "AAPL >= prior(AAPL)*0.3")
     sk_views = LinearConstraintEstimator(; val = "WMT == prior(WMT)*1.4")
     pr = prior(HighOrderPriorEstimator(;
-                                       pe = EntropyPoolingPrior(; alg = H0_EntropyPooling(),
+                                       pe = EntropyPoolingPrior(;
+                                                                stages = H0_EntropyPooling(),
                                                                 sets = sets,
                                                                 mu_views = mu_views,
                                                                 sigma_views = sigma_views,
@@ -464,14 +465,14 @@ using HiGHS
     @test isapprox(pr.sigma[19, 19], 1.4 * pr0.sigma[19, 19], rtol = 5e-3)
     @test !isapprox(StatsBase.cov2cor(pr.sigma)[1, end], 0.35; rtol = 5e-4)
     @test pr0.sigma[13, 14] * 0.8 >= pr.sigma[13, 14]
-    @test HighOrderMoment(; w = pr.w, alg = FourthMoment(),
+    @test HighOrderMoment(; w = pr.w, moment = FourthMoment(),
                           ve = SimpleVariance(; w = pr.w))([1],
                                                            reshape(pr.X[:, 1], :, 1)) >=
-          HighOrderMoment(; alg = FourthMoment(), ve = SimpleVariance(; me = nothing))([1],
-                                                                                       reshape(pr.X[:,
-                                                                                                    1],
-                                                                                               :,
-                                                                                               1)) *
+          HighOrderMoment(; moment = FourthMoment(), ve = SimpleVariance(; me = nothing))([1],
+                                                                                          reshape(pr.X[:,
+                                                                                                       1],
+                                                                                                  :,
+                                                                                                  1)) *
           0.3
     @test !isapprox(ThirdCentralMoment(; w = pr.w, ve = SimpleVariance(; w = pr.w))([1],
                                                                                     reshape(pr.X[:,
@@ -552,26 +553,26 @@ end
     @test isapprox(rg[2, end], 0.3, rtol = 5e-4)
 end
 
-# `sc2` bounds the slack of the relaxed fixed equalities, so a negative value inverts the
+# `slack_pen` bounds the slack of the relaxed fixed equalities, so a negative value inverts the
 # box. `JuMPEntropyPooling` has always rejected it; `OptimEntropyPooling` documented the
 # same rule and never checked it (#379).
-@testset "OptimEntropyPooling validates sc2" begin
-    @test_throws DomainError OptimEntropyPooling(; sc2 = -1)
-    @test_throws DomainError OptimEntropyPooling(; sc1 = -1)
-    @test OptimEntropyPooling(; sc2 = 0).sc2 == 0
-    # `sc1` multiplies the dual objective and the rows, and `so` the JuMP objective. A zero
+@testset "OptimEntropyPooling validates slack_pen" begin
+    @test_throws DomainError OptimEntropyPooling(; slack_pen = -1)
+    @test_throws DomainError OptimEntropyPooling(; so = -1)
+    @test OptimEntropyPooling(; slack_pen = 0).slack_pen == 0
+    # `so` multiplies the dual objective and the rows, and `so` the JuMP objective. A zero
     # or negative value removed or flipped them, so each is finite and positive.
-    @test_throws DomainError OptimEntropyPooling(; sc1 = 0)
-    @test_throws DomainError OptimEntropyPooling(; sc1 = Inf)
+    @test_throws DomainError OptimEntropyPooling(; so = 0)
+    @test_throws DomainError OptimEntropyPooling(; so = Inf)
     jslv = Solver(; name = :fake_solver, solver = :MySolver)
-    @test_throws DomainError JuMPEntropyPooling(; slv = jslv, sc1 = 0)
-    @test_throws DomainError JuMPEntropyPooling(; slv = jslv, sc1 = -1)
+    @test_throws DomainError JuMPEntropyPooling(; slv = jslv, sc = 0)
+    @test_throws DomainError JuMPEntropyPooling(; slv = jslv, sc = -1)
     @test_throws DomainError JuMPEntropyPooling(; slv = jslv, so = 0)
     @test_throws DomainError JuMPEntropyPooling(; slv = jslv, so = -1)
-    @test JuMPEntropyPooling(; slv = jslv, sc2 = 0).sc2 == 0
-    # The penalty of the slack is `so * sc2 * tc`, so an infinite `sc2` put an infinite
+    @test JuMPEntropyPooling(; slv = jslv, slack_pen = 0).slack_pen == 0
+    # The penalty of the slack is `so * slack_pen * tc`, so an infinite `slack_pen` put an infinite
     # coefficient in the objective.
-    @test_throws DomainError JuMPEntropyPooling(; slv = jslv, sc2 = Inf)
+    @test_throws DomainError JuMPEntropyPooling(; slv = jslv, slack_pen = Inf)
 end
 
 # #538, #3021: a view naming an asset the universe does not hold. A row is one statement, so
@@ -880,8 +881,8 @@ end
     @test isapprox(cw(3, 4), t2, rtol = 5e-6)
 end
 
-# #538: `wb` boxes a `:feq` dual variable by `sc2`, and the start was `1/sqrt(T)` for every
-# coordinate. Any `sc2` below that value put the start outside the box, and `Optim` raised
+# #538: `wb` boxes a `:feq` dual variable by `slack_pen`, and the start was `1/sqrt(T)` for every
+# coordinate. Any `slack_pen` below that value put the start outside the box, and `Optim` raised
 # `ArgumentError: Initial x[(3,)]=0.0315 is outside of [-0.031, 0.031]` instead of solving.
 @testset "OptimEntropyPooling starts inside its box" begin
     pr0 = prior(EmpiricalPrior(), rd)
@@ -900,14 +901,15 @@ end
     end
     post(opt) = sum(collect(PortfolioOptimisers.entropy_pooling(w, epc_with_fix(), opt)) .*
                     X[:, 1])
-    # `1/sqrt(T)` is the start, so these three `sc2` values bracket it from below.
+    # `1/sqrt(T)` is the start, so these three `slack_pen` values bracket it from below.
     for sc2 in (1e-4, 0.031, inv(sqrt(size(X, 1))))
-        @test isapprox(post(OptimEntropyPooling(; sc2 = sc2)), target, rtol = 5e-7)
-        @test isapprox(post(OptimEntropyPooling(; sc2 = sc2, alg = LogEntropyPooling())),
-                       target, rtol = 5e-7)
+        @test isapprox(post(OptimEntropyPooling(; slack_pen = sc2)), target, rtol = 5e-7)
+        @test isapprox(post(OptimEntropyPooling(; slack_pen = sc2,
+                                                alg = LogEntropyPooling())), target,
+                       rtol = 5e-7)
     end
-    # `sc2 = 0` pins the `:feq` dual variable to zero, so the fix carries no weight. That is
-    # what the JuMP route's penalty of weight `sc2` already gave, and the two now agree.
+    # `slack_pen = 0` pins the `:feq` dual variable to zero, so the fix carries no weight. That is
+    # what the JuMP route's penalty of weight `slack_pen` already gave, and the two now agree.
     epc_eq_only = Dict{Symbol,
                        Tuple{<:PortfolioOptimisers.MatNum, <:PortfolioOptimisers.VecNum}}()
     PortfolioOptimisers.ep_mu_views!(LinearConstraintEstimator(; val = "AAPL == $(target)"),
@@ -915,10 +917,11 @@ end
     eq_only = sum(collect(PortfolioOptimisers.entropy_pooling(w, epc_eq_only,
                                                               OptimEntropyPooling())) .*
                   X[:, 1])
-    @test isapprox(post(OptimEntropyPooling(; sc2 = 0)), eq_only, rtol = 1e-12)
-    @test isapprox(post(OptimEntropyPooling(; sc2 = 0, alg = LogEntropyPooling())), eq_only,
-                   rtol = 1e-12)
-    @test isapprox(post(JuMPEntropyPooling(; slv = slv, sc2 = 0)), eq_only, rtol = 5e-7)
+    @test isapprox(post(OptimEntropyPooling(; slack_pen = 0)), eq_only, rtol = 1e-12)
+    @test isapprox(post(OptimEntropyPooling(; slack_pen = 0, alg = LogEntropyPooling())),
+                   eq_only, rtol = 1e-12)
+    @test isapprox(post(JuMPEntropyPooling(; slv = slv, slack_pen = 0)), eq_only,
+                   rtol = 5e-7)
 
     # The documented key set is `:eq`, `:ineq`, `:feq`, `:cvar_eq` and `:cvar_ineq`. Both
     # algorithms raise on anything else. `:cvar_ineq` holds the rows of the CVaR views at the
@@ -1263,7 +1266,7 @@ end
     # A view group carrying a formulation has nothing to apply it to on this route.
     @test_throws ArgumentError prior(MeucciEntropyPoolingPrior(; sets = sets,
                                                                cvar_views = ConditionalValueatRiskView(;
-                                                                                                       alg = LinearConditionalValueatRiskView(),
+                                                                                                       formulation = LinearConditionalValueatRiskView(),
                                                                                                        views = LinearConstraintEstimator(;
                                                                                                                                          val = "AAPL == 0.07"))),
                                      rd)
@@ -1359,7 +1362,7 @@ end
     for (alg, opt) in ((H1_EntropyPooling(), OptimEntropyPooling()),
                        (H0_EntropyPooling(), OptimEntropyPooling()),
                        (H1_EntropyPooling(), JuMPEntropyPooling(; slv = slv)))
-        pr = prior(MeucciEntropyPoolingPrior(; sets = sets, alg = alg, opt = opt,
+        pr = prior(MeucciEntropyPoolingPrior(; sets = sets, stages = alg, opt = opt,
                                              cvar_views = view_at(a, views)), rd201)
         @test isapprox(cvar(a, pr.w, X201[:, 1]), hi; rtol = 1e-6)
         @test isapprox(cvar(a, pr.w, X201[:, 3]), v; rtol = 1e-4)
@@ -1811,8 +1814,8 @@ end
     prn = prior(MeucciEntropyPoolingPrior(; sets = sets, opt = EP_TIGHT, cvar_views = cvv),
                 rd)
     for alg in (H1_EntropyPooling(), H0_EntropyPooling())
-        pe = MeucciEntropyPoolingPrior(; sets = sets, alg = alg, w = mkw(), opt = EP_TIGHT,
-                                       cvar_views = cvv)
+        pe = MeucciEntropyPoolingPrior(; sets = sets, stages = alg, w = mkw(),
+                                       opt = EP_TIGHT, cvar_views = cvv)
         @test isapprox(sum(pe.w), 1, rtol = 1e-10)
         pr = prior(pe, rd)
         # #573 measured this view missing, 0.0698 and 0.0478 against 0.07, on the stale
@@ -1828,7 +1831,7 @@ end
     # A length that does not match the number of observations is refused on both routes.
     for alg in (H1_EntropyPooling(), H0_EntropyPooling())
         @test_throws DimensionMismatch prior(MeucciEntropyPoolingPrior(; sets = sets,
-                                                                       alg = alg,
+                                                                       stages = alg,
                                                                        w = StatsBase.pweights(fill(inv(7),
                                                                                                    7)),
                                                                        cvar_views = cvv),
@@ -1851,7 +1854,7 @@ end
     rho_v = LinearConstraintEstimator(; val = "(AAPL, XOM) == 0.35")
     kt_v = LinearConstraintEstimator(; val = "AAPL >= prior(AAPL)*0.3")
     sk_v = LinearConstraintEstimator(; val = "WMT == prior(WMT)*1.4")
-    mk = alg -> MeucciEntropyPoolingPrior(; sets = sets, alg = alg, opt = EP_TIGHT,
+    mk = alg -> MeucciEntropyPoolingPrior(; sets = sets, stages = alg, opt = EP_TIGHT,
                                           mu_views = mu_v, sigma_views = sig_v,
                                           cov_views = cov_v, rho_views = rho_v,
                                           kt_views = kt_v, sk_views = sk_v)
@@ -1977,7 +1980,7 @@ end
     # The variance view shrinks AAPL while the CVaR view fattens AAPL's tail. No posterior
     # carries both. `H2` is left out because it shares the staged route with `H1` and each run
     # of this pair is slow.
-    mk = alg -> MeucciEntropyPoolingPrior(; sets = sets, alg = alg,
+    mk = alg -> MeucciEntropyPoolingPrior(; sets = sets, stages = alg,
                                           sigma_views = LinearConstraintEstimator(;
                                                                                   val = "AAPL == 0.2*prior(AAPL)"),
                                           cvar_views = cvv)
@@ -2104,7 +2107,7 @@ end
     for alg in (H1_EntropyPooling(), H2_EntropyPooling())
         # #573 measured this solve throwing, and its view missing, on the stale cache of
         # #2031.
-        prs = prior(MeucciEntropyPoolingPrior(; sets = sets, w = wnu, alg = alg,
+        prs = prior(MeucciEntropyPoolingPrior(; sets = sets, w = wnu, stages = alg,
                                               cvar_views = cvv,
                                               sigma_views = LinearConstraintEstimator(;
                                                                                       val = "WMT == 1.2*prior(WMT)")),
@@ -2219,24 +2222,25 @@ prior probabilities, as it is when the caller states none.
     for alg in (H0_EntropyPooling(), H1_EntropyPooling(), H2_EntropyPooling()),
         mk in (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
 
-        inner = mk(; sets = sets, alg = alg, mu_views = mv3)
+        inner = mk(; sets = sets, stages = alg, mu_views = mv3)
         # The same nested prior, with the caller's `w` as its own prior probabilities.
-        pr_in = prior(mk(; sets = sets, alg = alg, mu_views = mv3, w = w0), X)
-        pr = prior(mk(; sets = sets, alg = alg, pe = inner, w = w0), X)
+        pr_in = prior(mk(; sets = sets, stages = alg, mu_views = mv3, w = w0), X)
+        pr = prior(mk(; sets = sets, stages = alg, pe = inner, w = w0), X)
         @test maximum(abs, pr.mu - transpose(X) * pr.w) < 1e-15
         @test isapprox(pr.mu[3], 0.001; rtol = 1e-6)
         @test pr.w ≈ pr_in.w
         @test iszero(pr.kld)
-        pr = prior(mk(; sets = sets, alg = alg, pe = inner, w = w0, mu_views = mv2), X)
+        pr = prior(mk(; sets = sets, stages = alg, pe = inner, w = w0, mu_views = mv2), X)
         @test maximum(abs, pr.mu - transpose(X) * pr.w) < 1e-15
         @test isapprox(pr.mu[2], 0.002; rtol = 1e-6)
         @test isapprox(pr.kld, StatsBase.kldivergence(pr.w, pr_in.w); rtol = 1e-6)
         # A factor prior over a nested pooling prior of the factors answers its posterior,
         # and the factor mean is the mean of the factors under the reported `w`.
-        fin = EntropyPoolingPrior(; sets = fsets, alg = alg,
+        fin = EntropyPoolingPrior(; sets = fsets, stages = alg,
                                   mu_views = LinearConstraintEstimator(;
                                                                        val = "F2 == 0.001"))
-        pr = prior(mk(; sets = sets, alg = alg, pe = FactorPrior(; pe = fin), w = w0), X, F)
+        pr = prior(mk(; sets = sets, stages = alg, pe = FactorPrior(; pe = fin), w = w0), X,
+                   F)
         @test pr.w == pr.f_w
         @test maximum(abs, pr.f_mu - transpose(F) * pr.w) < 1e-15
         @test isapprox(pr.f_mu[2], 0.001; rtol = 1e-6)
@@ -2324,7 +2328,7 @@ the row names no asset.
     with_logger(SimpleLogger(stderr, Logging.Error)) do
         for pe in (EntropyPoolingPrior(; sets = nsets, mu_views = lce("1 == 0.004")),
                    EntropyPoolingPrior(; sets = nsets, mu_views = lce("1 == 0.004"),
-                                       alg = H0_EntropyPooling()),
+                                       stages = H0_EntropyPooling()),
                    EntropyPoolingPrior(; sets = nsets, sk_views = lce("1 == 0.1")),
                    EntropyPoolingPrior(; sets = nsets, sigma_views = lce("1 == 0.0004"),
                                        kt_views = lce("1 == 3")),
@@ -2424,7 +2428,7 @@ end
         EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
         alg in (H0_EntropyPooling(), H1_EntropyPooling())
 
-        e = @test_throws DomainError prior(EP(; sets = sets, alg = alg, fam => lce(val)),
+        e = @test_throws DomainError prior(EP(; sets = sets, stages = alg, fam => lce(val)),
                                            rd)
         @test occursin("The $(name) view `", e.value.msg)
         @test occursin("open interval", e.value.msg)
@@ -2507,7 +2511,7 @@ end
     for EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
         alg in (H0_EntropyPooling(), H1_EntropyPooling(), H2_EntropyPooling())
 
-        pr = prior(EP(; alg = alg), X)
+        pr = prior(EP(; stages = alg), X)
         @test pr.w ≈ fill(inv(60), 60) rtol = 1e-14
         @test iszero(pr.kld)
         @test pr.mu ≈ pr0.mu
@@ -2540,7 +2544,7 @@ end
          (:sigma_views, "Z == 0.0"), (:sigma_views, "B - C == 0.0"),
          (:cov_views, "(A, Z) == 0.0")), EP in fits, alg in algs, opt in opts
 
-        pr = prior(EP(; sets = sz, alg = alg, opt = opt, fam => lce(val)), rdz)
+        pr = prior(EP(; sets = sz, stages = alg, opt = opt, fam => lce(val)), rdz)
         @test pr.w ≈ fill(inv(60), 60) rtol = 1e-14
         @test iszero(pr.kld)
     end
@@ -2557,8 +2561,8 @@ end
                            (; sigma_views = lce(sv), cov_views = lce("(A, Z) == 0.0")))),
         EP in fits, alg in algs, opt in opts
 
-        a = prior(EP(; sets = sz, alg = alg, opt = opt, alone...), rdz)
-        b = prior(EP(; sets = sz, alg = alg, opt = opt, both...), rdz)
+        a = prior(EP(; sets = sz, stages = alg, opt = opt, alone...), rdz)
+        b = prior(EP(; sets = sz, stages = alg, opt = opt, both...), rdz)
         @test a.kld > 0
         @test b.w ≈ a.w rtol = 1e-6
     end
@@ -2625,7 +2629,7 @@ end
     for (fam, views) in cases, EP in fits, alg in
                                            (H0_EntropyPooling(), H1_EntropyPooling())
 
-        pr = prior(EP(; sets = se, alg = alg, fam => views), rde)
+        pr = prior(EP(; sets = se, stages = alg, fam => views), rde)
         @test pr.w ≈ fill(inv(60), 60) rtol = 1e-14
         @test iszero(pr.kld)
     end
@@ -2887,10 +2891,10 @@ end
                                                  "row", Float64)
     @test_throws Meta.ParseError lin("C == sin(prior(A))")
     # Only an entropy pooling view reads a prior value.
-    for bl_flag in (false, true)
+    for group_mean in (false, true)
         @test_throws r"can only be used in entropy pooling" PO.replace_group_by_assets(parse_equation("C == sqrt(prior(A))"),
                                                                                        se,
-                                                                                       bl_flag)
+                                                                                       group_mean)
     end
     @test_throws r"can only be used for rho_views" lin("C == sqrt(prior(A, B))")
     @test_throws r"prior can only be of the form" pair("(A, B) == sqrt(prior(A))")
@@ -3143,8 +3147,8 @@ end
         EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
         alg in (H0_EntropyPooling(), H1_EntropyPooling())
 
-        a = prior(EP(; sets = s, alg = alg, views...), rd)
-        b = prior(EP(; sets = sz, alg = alg, views...), rdz)
+        a = prior(EP(; sets = s, stages = alg, views...), rd)
+        b = prior(EP(; sets = sz, stages = alg, views...), rdz)
         @test a.kld > 0
         @test b.w ≈ a.w rtol = 1e-8
     end
@@ -3322,21 +3326,21 @@ end
     Xs = [0.0 2.0; 0.0 0.0; 2.0 0.0]
     rds = ReturnsResult(; nx = ["A", "B"], X = Xs)
     ss = UniverseSets(; dict = Dict("nx" => ["A", "B"]))
-    mk(EP, v; d = clr, opt = OptimEntropyPooling(), alg = H1_EntropyPooling(), kw...) = EP(;
-                                                                                           sets = ss,
-                                                                                           opt = opt,
-                                                                                           diagnose = d,
-                                                                                           alg = alg,
-                                                                                           mu_views = lce(["A == $v",
-                                                                                                           "B == $v"]),
-                                                                                           kw...)
+    mk(EP, v; d = clr, opt = OptimEntropyPooling(), stages = H1_EntropyPooling(), kw...) = EP(;
+                                                                                              sets = ss,
+                                                                                              opt = opt,
+                                                                                              diagnose = d,
+                                                                                              stages = stages,
+                                                                                              mu_views = lce(["A == $v",
+                                                                                                              "B == $v"]),
+                                                                                              kw...)
     # Without the check, the dual overflows and the fit fails in a consumer of the weights.
     @test_throws ArgumentError prior(mk(EntropyPoolingPrior, 1.2; d = nothing), rds)
     for EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
         alg in (H0_EntropyPooling(), H1_EntropyPooling())
 
-        @test prior(mk(EP, 0.9; alg = alg), rds) isa LowOrderPrior
-        e = @test_throws DomainError prior(mk(EP, 1.2; alg = alg), rds)
+        @test prior(mk(EP, 0.9; stages = alg), rds) isa LowOrderPrior
+        e = @test_throws DomainError prior(mk(EP, 1.2; stages = alg), rds)
         @test occursin("meets the views of `mu_views` together", e.value.msg)
     end
     # The JuMP route raises the same named error before its own solve.
@@ -3359,7 +3363,7 @@ end
     # An exact tail view joins the programme. The means give the conditional value at risk at
     # `alpha = 0.6` of `A` the value `-1/6`, and the prior gives it zero.
     cvv(c) = ConditionalValueatRiskView(; alpha = 0.6,
-                                        alg = LinearConditionalValueatRiskView(),
+                                        formulation = LinearConditionalValueatRiskView(),
                                         views = lce("A >= $c"))
     @test prior(mk(EntropyPoolingPrior, 0.9; opt = jo, cvar_views = cvv(-0.2)), rds) isa
           LowOrderPrior
@@ -3378,7 +3382,7 @@ end
     sX = rd.X[(end - 200):end, :]
     srd = ReturnsResult(; nx = rd.nx, X = sX)
     tq = 0.85 * ConditionalValueatRisk(; alpha = 0.05)(sX[:, 1])
-    sv = ConditionalValueatRiskView(; alg = SequentialTailView(),
+    sv = ConditionalValueatRiskView(; formulation = SequentialTailView(),
                                     views = lce("AAPL <= $tq"))
     @test prior(EntropyPoolingPrior(; sets = sets, opt = jo, diagnose = clr,
                                     cvar_views = sv), srd).w ==
@@ -3395,8 +3399,8 @@ end
     for EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
         alg in (H0_EntropyPooling(), H1_EntropyPooling(), H2_EntropyPooling())
 
-        @test prior(EP(; sets = sets, alg = alg, diagnose = clr, vw...), rd).w ==
-              prior(EP(; sets = sets, alg = alg, vw...), rd).w
+        @test prior(EP(; sets = sets, stages = alg, diagnose = clr, vw...), rd).w ==
+              prior(EP(; sets = sets, stages = alg, vw...), rd).w
     end
     cv = ConditionalValueatRiskView(; views = lce("AAPL == 1.1prior(AAPL)"))
     @test prior(MeucciEntropyPoolingPrior(; sets = sets, diagnose = clr, cvar_views = cv),
@@ -3420,7 +3424,7 @@ end
     sets = UniverseSets(; xkey = "nx", dict = Dict("nx" => ["A$i" for i in 1:N]))
     mv = LinearConstraintEstimator(; val = "A1 == 0.004")
     sv = LinearConstraintEstimator(; val = "A2 == 3.0e-5")
-    pca = DimensionReductionRegression(; drtgt = PCA(; kwargs = (; maxoutdim = 2)))
+    pca = DimensionReductionRegression(; dr_target = PCA(; kwargs = (; maxoutdim = 2)))
     for fp in (FactorPrior(), FactorPrior(; re = pca))
         pr0 = prior(fp, X, F)
         d = pr0.rr.esigma
@@ -3429,9 +3433,10 @@ end
         # variance view reads. `H0_EntropyPooling` pins nothing, so its row states the
         # variance about the mean of the fit that the views read.
         for (mk, pinned) in
-            (((; kw...) -> EntropyPoolingPrior(; alg = H0_EntropyPooling(), kw...), false),
-             ((; kw...) -> EntropyPoolingPrior(; alg = H2_EntropyPooling(), kw...), true),
-             ((; kw...) -> MeucciEntropyPoolingPrior(; kw...), true))
+            (((; kw...) -> EntropyPoolingPrior(; stages = H0_EntropyPooling(), kw...),
+              false),
+             ((; kw...) -> EntropyPoolingPrior(; stages = H2_EntropyPooling(), kw...),
+              true), ((; kw...) -> MeucciEntropyPoolingPrior(; kw...), true))
             # The refit holds the model of the fit that the views read, so the rows and the
             # loadings do not move, and the mean view holds on the read-out. Before the fix
             # the read-out was 0.004022 and 0.003954.
@@ -3465,7 +3470,7 @@ end
         # scenarios at the variance of the model, and the read-out rose by the residual block.
         kv = LinearConstraintEstimator(; val = "A2 == 0.1")
         pr = prior(EntropyPoolingPrior(; sets = sets, sk_views = kv, pe = fp,
-                                       alg = H2_EntropyPooling()), X, F)
+                                       stages = H2_EntropyPooling()), X, F)
         @test isapprox(pr.sigma[2, 2], pr0.sigma[2, 2], rtol = 2e-2)
     end
     # An asset view over a factor prior and the equivalent factor view under a factor prior
@@ -3508,22 +3513,22 @@ end
     @test isapprox(pr.mu, transpose(pr.X) * pr.w, rtol = 1e-10)
     @test isa(PortfolioOptimisers.scenario_factory(fep, pr.w, nothing, X, F, nothing).pe,
               EmpiricalPrior)
-    # An opinion pool reweights scenarios too, so the refit holds the rows of `pe1` and the
-    # model of `pe2` under the pooled weights, and the opinions do not pool again. Before the
+    # An opinion pool reweights scenarios too, so the refit holds the rows of `data_pe` and the
+    # model of `pe` under the pooled weights, and the opinions do not pool again. Before the
     # fix the view of the host read 0.0028 over `EmpiricalPrior` pools.
     ops = [EntropyPoolingPrior(; sets = sets,
                                mu_views = LinearConstraintEstimator(; val = "A3 == 0.001")),
            EntropyPoolingPrior(; sets = sets,
                                mu_views = LinearConstraintEstimator(; val = "A4 == -0.001"))]
     for op in (OpinionPoolingPrior(; pes = ops),
-               OpinionPoolingPrior(; pes = ops, pe1 = FactorPrior(), pe2 = FactorPrior()))
+               OpinionPoolingPrior(; pes = ops, data_pe = FactorPrior(), pe = FactorPrior()))
         pr = prior(EntropyPoolingPrior(; sets = sets, mu_views = mv, pe = op), X, F)
         @test isapprox(pr.mu[1], 0.004, rtol = 1e-6)
         @test isapprox(pr.mu, transpose(pr.X) * pr.w, rtol = 1e-10)
         @test pr.X == prior(op, X, F).X
     end
     # A pool of the factors, inside a factor prior or a Black-Litterman prior, pools on the
-    # rows of the fit that the views read, and the refit reweights the model of `pe2` under
+    # rows of the fit that the views read, and the refit reweights the model of `pe` under
     # the posterior weights. So each read-out is the wrapping prior over the factors under
     # those weights. Before the fix the pool pooled again from the posterior weights, and the
     # view of the host read 0.0033538 under a `FactorPrior` (#1652).
@@ -3565,10 +3570,10 @@ end
                                              f_views = fv2, sets = sets2), X, F)
     @test isapprox(pr.mu, ref.mu, rtol = 1e-10)
     @test isapprox(pr.sigma, ref.sigma, rtol = 1e-10)
-    # A pool with `pe1` reads the rows of `pe1`, which no estimator fitted on the factor
+    # A pool with `data_pe` reads the rows of `data_pe`, which no estimator fitted on the factor
     # returns states, so the host refuses it when it is built. A pool that the host embeds
-    # directly keeps its `pe1`.
-    rpool = OpinionPoolingPrior(; pes = fops, pe1 = EmpiricalPrior())
+    # directly keeps its `data_pe`.
+    rpool = OpinionPoolingPrior(; pes = fops, data_pe = EmpiricalPrior())
     for mk in ((; kw...) -> EntropyPoolingPrior(; kw...),
                (; kw...) -> MeucciEntropyPoolingPrior(; kw...))
         @test_throws ArgumentError mk(; sets = sets, mu_views = mv,
@@ -3580,10 +3585,10 @@ end
                                                                         sets = sets2))
         @test_throws ArgumentError mk(; sets = sets, mu_views = mv,
                                       pe = OpinionPoolingPrior(; pes = ops,
-                                                               pe2 = FactorPrior(;
-                                                                                 pe = rpool)))
+                                                               pe = FactorPrior(;
+                                                                                pe = rpool)))
         @test isa(mk(; sets = sets, mu_views = mv,
-                     pe = OpinionPoolingPrior(; pes = ops, pe1 = FactorPrior())),
+                     pe = OpinionPoolingPrior(; pes = ops, data_pe = FactorPrior())),
                   PortfolioOptimisers.AbstractPriorEstimator)
     end
     # A prior with no residual block beyond its scenarios answers zero.
@@ -3653,7 +3658,7 @@ end
                              pes = [EntropyPoolingPrior(; sets = sets,
                                                         mu_views = LinearConstraintEstimator(;
                                                                                              val = "A2 == 0.002"))],
-                             pe1 = EmpiricalPrior(; max_scenarios = 40))
+                             data_pe = EmpiricalPrior(; max_scenarios = 40))
     h = prior(HighOrderPriorEstimator(; pe = op), X)
     @test length(h.pr.w) == 40
     @test h.kt ≈ cokurtosis(factory(Cokurtosis(), h.pr.w), X[21:end, :])
@@ -3688,8 +3693,8 @@ end
                                                                      pe = FactorPrior())),
               X, F)
     @test !(h.pr.w ≈ fill(inv(size(X, 1)), size(X, 1)))
-    @test h.fpr.sk ≈ coskewness(factory(Coskewness(), h.pr.w), F)[1]
-    @test h.fpr.kt ≈ cokurtosis(factory(Cokurtosis(), h.pr.w), F)
+    @test h.f_pr.sk ≈ coskewness(factory(Coskewness(), h.pr.w), F)[1]
+    @test h.f_pr.kt ≈ cokurtosis(factory(Cokurtosis(), h.pr.w), F)
     fv = LinearConstraintEstimator(; val = "F1 == 0.4")
     h = prior(HighOrderFactorPriorEstimator(;
                                             pe = FactorPrior(;
@@ -3698,8 +3703,8 @@ end
                                                                                       sk_views = fv))),
               X, F)
     w = h.pr.w
-    @test h.fpr.sk ≈ coskewness(factory(Coskewness(), w), F)[1]
-    @test isapprox(h.fpr.sk[1, 1] / sum(w .* (F[:, 1] .- sum(w .* F[:, 1])) .^ 2)^1.5, 0.4;
+    @test h.f_pr.sk ≈ coskewness(factory(Coskewness(), w), F)[1]
+    @test isapprox(h.f_pr.sk[1, 1] / sum(w .* (F[:, 1] .- sum(w .* F[:, 1])) .^ 2)^1.5, 0.4;
                    rtol = 1e-6)
     # With no view the factor co-moments are the plain ones.
     h = prior(HighOrderFactorPriorEstimator(;
@@ -3724,7 +3729,7 @@ end
     sv = LinearConstraintEstimator(; val = "A3 == 2.0e-5")
     cap = EmpiricalPrior(; max_scenarios = 40)
     w0 = pweights(LinearAlgebra.normalize(collect(range(1, 2; length = 40)), 1))
-    mks = ((; kw...) -> EntropyPoolingPrior(; alg = H0_EntropyPooling(), kw...),
+    mks = ((; kw...) -> EntropyPoolingPrior(; stages = H0_EntropyPooling(), kw...),
            (; kw...) -> EntropyPoolingPrior(; kw...),
            (; kw...) -> MeucciEntropyPoolingPrior(; kw...))
     for (pe, args) in ((cap, (X,)), (FactorPrior(; pe = cap), (X, F)))
@@ -3840,7 +3845,7 @@ R13 of #1630. A Scenario Cap keeps 40 of 60 rows, and a caller's `w` weighs thos
 Three paths gave the 40 weights to a field that reads all 60 rows, and failed with a bare error
 of the regression or of `StatsBase`: the pin of a `PinnedChoice` (`pin_prior_choice`), the
 refit of a nested entropy pooling prior that holds its own `w` (`scenario_factory`,
-`scenario_prior`), and a pool whose `pe1` holds the cap (`prior_probability_factory`). Each
+`scenario_prior`), and a pool whose `data_pe` holds the cap (`prior_probability_factory`). Each
 path now puts the weights on the rows that the field reads, with a zero weight on each row that
 the cap removed (ADR 0209). An ensemble prior reads no weights, so its refit ignored the
 posterior and the views did not reach `mu`; it is now refused when the entropy pooling prior
@@ -3874,8 +3879,8 @@ is built.
         inner = EntropyPoolingPrior(; sets = sets, mu_views = mv3, w = w0,
                                     pe = FactorPrior(; pe = cap))
         @test meets(prior(mk(; sets = sets, mu_views = mv, pe = inner), X, F))
-        # A pool whose `pe1` holds the cap.
-        op = OpinionPoolingPrior(; pe1 = cap,
+        # A pool whose `data_pe` holds the cap.
+        op = OpinionPoolingPrior(; data_pe = cap,
                                  pes = [EntropyPoolingPrior(; sets = sets, mu_views = mv3)])
         pw = prior(mk(; sets = sets, mu_views = mv, pe = op, w = w0), X)
         @test meets(pw)
@@ -3898,7 +3903,7 @@ end
     T = size(X, 1)
     sets = UniverseSets(; xkey = "nx", dict = Dict("nx" => ["A$i" for i in 1:N]))
     skf = (w, x) -> ThirdCentralMoment(; w = w, ve = SimpleVariance())(x)
-    ktf = (w, x) -> HighOrderMoment(; w = w, alg = FourthMoment(),
+    ktf = (w, x) -> HighOrderMoment(; w = w, moment = FourthMoment(),
                                     ve = SimpleVariance(; me = nothing))(x)
     v = collect(range(1, 2; length = T))
     wv = aweights(v ./ sum(v))
@@ -3924,7 +3929,7 @@ end
     for alg in (H0_EntropyPooling(), H1_EntropyPooling(), H2_EntropyPooling()),
         mk in (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
 
-        p1 = prior(mk(; sets = sets, alg = alg, mu_views = mv, w = wv), X)
+        p1 = prior(mk(; sets = sets, stages = alg, mu_views = mv, w = wv), X)
         ws = isa(alg, H0_EntropyPooling) ? wv : p1.w
         for (f, key, j) in ((skf, :sk_views, 2), (ktf, :kt_views, 3))
             val = f(ws, X[:, j])
@@ -3932,8 +3937,8 @@ end
             vref = NamedTuple{(key,)}((LinearConstraintEstimator(;
                                                                  val = "A$j == prior(A$j)"),))
             vnum = NamedTuple{(key,)}((LinearConstraintEstimator(; val = "A$j == $val"),))
-            pa = prior(mk(; sets = sets, alg = alg, mu_views = mv, w = wv, vref...), X)
-            pb = prior(mk(; sets = sets, alg = alg, mu_views = mv, w = wv, vnum...), X)
+            pa = prior(mk(; sets = sets, stages = alg, mu_views = mv, w = wv, vref...), X)
+            pb = prior(mk(; sets = sets, stages = alg, mu_views = mv, w = wv, vnum...), X)
             @test isapprox(pa.w, pb.w; rtol = 1e-12)
         end
     end
@@ -3962,7 +3967,7 @@ PortfolioOptimisers.keeps_observations(::FitCountPrior{true}) = true
     @test !ko(MeucciEntropyPoolingPrior(; pe = FactorPrior(; pe = cap)))
     @test !ko(HighOrderPriorEstimator(; pe = cap))
     @test ko(OpinionPoolingPrior(; pes = [EntropyPoolingPrior()]))
-    @test !ko(OpinionPoolingPrior(; pe1 = cap, pes = [EntropyPoolingPrior()]))
+    @test !ko(OpinionPoolingPrior(; data_pe = cap, pes = [EntropyPoolingPrior()]))
     @test !ko(Online(EmpiricalPrior()))
     @test !ko(CrossSectionalFactorPrior(; factors = ["market" => ConstantExposure()]))
     asets = UniverseSets(; xkey = "nx", dict = Dict("nx" => ["A1"], "nf" => ["F1"]))
@@ -3987,9 +3992,9 @@ PortfolioOptimisers.keeps_observations(::FitCountPrior{true}) = true
                       (MeucciEntropyPoolingPrior, H1_EntropyPooling()))
         nc, nk = Ref(0), Ref(0)
         pc = prior(mk(; pe = FitCountPrior{false}(EmpiricalPrior(), nc), w = w, sets = sets,
-                      alg = alg, mu_views = mv), X)
+                      stages = alg, mu_views = mv), X)
         pk = prior(mk(; pe = FitCountPrior{true}(EmpiricalPrior(), nk), w = w, sets = sets,
-                      alg = alg, mu_views = mv), X)
+                      stages = alg, mu_views = mv), X)
         @test (nc[], nk[]) == (3, 2)
         @test pk.mu == pc.mu
         @test pk.sigma == pc.sigma
@@ -4034,7 +4039,7 @@ end
                      (EmpiricalPrior(; max_scenarios = 500), nothing), (FactorPrior(; pe = cap), F),
                      (FactorPrior(), F), (HighOrderPriorEstimator(; pe = cap), nothing),
                      (EntropyPoolingPrior(; pe = FactorPrior(; pe = cap)), F),
-                     (OpinionPoolingPrior(; pe1 = cap, pes = [EntropyPoolingPrior()]), nothing),
+                     (OpinionPoolingPrior(; data_pe = cap, pes = [EntropyPoolingPrior()]), nothing),
                      (abl(EmpiricalPrior(; max_scenarios = 30), EmpiricalPrior(; max_scenarios = 40)), F))
         n = size(prior(pe, X, Fi).X, 1)
         @test ks(pe, size(X, 1)) == n
@@ -4069,7 +4074,7 @@ end
            EntropyPoolingPrior(; sets = sets, mu_views = lce("A4 == -0.001"))]
     w = aweights(LinearAlgebra.normalize(rand(rng, 60) .+ 0.5, 1))
     for pe1 in (nothing, FitCountPrior{false}(EmpiricalPrior(), n1))
-        op = OpinionPoolingPrior(; pes = ops, pe1 = pe1)
+        op = OpinionPoolingPrior(; pes = ops, data_pe = pe1)
         pr = prior(op, X)
         prc = prior(op, X; cache_reg = true)
         # A plain fit stores no cache, and the cache changes no number.
@@ -4084,7 +4089,7 @@ end
         no[] = 0
         n1[] = 0
         cached = PO.scenario_prior(op, w, prc, X, nothing, nothing)
-        # The refit reads the rows and the pooled weights, so no opinion and no `pe1` runs.
+        # The refit reads the rows and the pooled weights, so no opinion and no `data_pe` runs.
         @test no[] == 0
         @test n1[] == 0
         @test cached.mu == full.mu
@@ -4101,12 +4106,12 @@ end
         @test isapprox(LinearAlgebra.dot(ep.w, ep.X[:, 1]), 0.004; rtol = 1e-6)
         @test ep.pc.w == prc.w
     end
-    # A factor prior gives its factor prior the cache, and the refit reads it from `fpr`.
+    # A factor prior gives its factor prior the cache, and the refit reads it from `f_pr`.
     fops = [EntropyPoolingPrior(; pe = FitCountPrior{true}(EmpiricalPrior(), no),
                                 sets = fsets, mu_views = lce("F1 == 0.002"))]
     fpool = OpinionPoolingPrior(; pes = fops)
-    @test !isnothing(prior(FactorPrior(; pe = fpool), X, F; cache_reg = true).fpr.pc)
-    @test isnothing(prior(FactorPrior(; pe = fpool), X, F).fpr.pc)
+    @test !isnothing(prior(FactorPrior(; pe = fpool), X, F; cache_reg = true).f_pr.pc)
+    @test isnothing(prior(FactorPrior(; pe = fpool), X, F).f_pr.pc)
     # A feasible view sits near the prior mean of the asset.
     near(p) = p.mu[1] + sqrt(p.sigma[1, 1]) / 10
     t1 = near(prior(FactorPrior(; pe = fpool), X, F))
@@ -4121,7 +4126,7 @@ end
                                      "nf" => ["F1", "F2"]))
     abl = AugmentedBlackLittermanPrior(; f_pe = fpool, a_views = lce("A2 == 0.001"),
                                        f_views = lce("F2 == 0.001"), sets = sets2)
-    @test !isnothing(prior(abl, X, F; cache_reg = true).fpr.pc)
+    @test !isnothing(prior(abl, X, F; cache_reg = true).f_pr.pc)
     t2 = near(prior(abl, X, F))
     no[] = 0
     ep = prior(EntropyPoolingPrior(; pe = abl, sets = sets, mu_views = lce("A1 == $t2")), X,
@@ -4131,12 +4136,12 @@ end
     # The keywords of the asset axis do not reach the factor prior. An active mask of `X`
     # reached the fit of `f_pe` on `F` and raised a `DimensionMismatch` (R17 of #1630).
     amsk = trues(size(X))
-    @test prior(abl, X, F; active_mask = amsk).mu == prior(abl, X, F).mu
+    @test prior(abl, X, F; amsk = amsk).mu == prior(abl, X, F).mu
     # A factor Black-Litterman prior gives its factor prior the cache too. Before R17 of #1630
     # it did not, and the refit pooled the opinions again.
     fbl = FactorBlackLittermanPrior(; pe = fpool, views = lce("F2 == 0.001"), sets = sets2)
-    @test !isnothing(prior(fbl, X, F; cache_reg = true).fpr.pc)
-    @test isnothing(prior(fbl, X, F).fpr.pc)
+    @test !isnothing(prior(fbl, X, F; cache_reg = true).f_pr.pc)
+    @test isnothing(prior(fbl, X, F).f_pr.pc)
     t3 = near(prior(fbl, X, F))
     no[] = 0
     ep = prior(EntropyPoolingPrior(; pe = fbl, sets = sets, mu_views = lce("A1 == $t3")), X,
@@ -4152,7 +4157,7 @@ end
     @test isnothing(PO.port_opt_view(lp, [1, 2]).pc)
     @test isnothing(PO.opinion_pooling_cache(nothing))
     @test PO.opinion_pooling_cache(lp) === lp.pc
-    # A result with no field `pc` takes no cache. In the library only the refit of a `pe2` of
+    # A result with no field `pc` takes no cache. In the library only the refit of a `pe` of
     # a user, whose `prior` returns another result type, reaches this method (G1 of #1817,
     # extension 9).
     hp = prior(HighOrderPriorEstimator(), X)
@@ -4162,7 +4167,7 @@ end
     for p in (EmpiricalPrior(), EmpiricalPrior(; max_scenarios = 30),
               OpinionPoolingPrior(; pes = [EntropyPoolingPrior()]),
               OpinionPoolingPrior(; pes = [EntropyPoolingPrior()],
-                                  pe1 = EmpiricalPrior(; max_scenarios = 30)))
+                                  data_pe = EmpiricalPrior(; max_scenarios = 30)))
         w0 = aweights(fill(inv(30), 30))
         a = PO.prior_probability_factory(p, w0, X[1:30, :], F[1:30, :], nothing)
         b = PO.prior_probability_factory(p, w0, 30)
@@ -4211,15 +4216,15 @@ end
     # The refit under the posterior weights `w` holds scenarios weighted by `w`.
     qe = PO.scenario_factory(epw, ep_w.w, nothing, X[1:30, :], F[1:30, :], nothing)
     @test prior(qe, X[1:30, :], F[1:30, :]).mu ≈ vec(transpose(X[1:30, :]) * ep_w.w)
-    # A pool in `pe2` reads its own pooled weights in the refit, not those of the pool that
-    # holds it. The factor model of the inner `pe2` is fitted under the inner weights, so a
+    # A pool in `pe` reads its own pooled weights in the refit, not those of the pool that
+    # holds it. The factor model of the inner `pe` is fitted under the inner weights, so a
     # refit that read the outer weights moved `mu` by 76 % on these data.
     inner = OpinionPoolingPrior(;
                                 pes = [EntropyPoolingPrior(; sets = sets,
                                                            mu_views = lce("A1 == 0.003")),
                                        EntropyPoolingPrior(; sets = sets,
                                                            mu_views = lce("A2 == -0.002"))],
-                                pe2 = FactorPrior())
+                                pe = FactorPrior())
     for pe2 in (inner,
                 EntropyPoolingPrior(; pe = inner, sets = sets, mu_views = lce("A2 == 0.001")))
         outer = OpinionPoolingPrior(;
@@ -4227,21 +4232,21 @@ end
                                                                mu_views = lce("A3 == 0.002")),
                                            EntropyPoolingPrior(; sets = sets,
                                                                mu_views = lce("A4 == -0.003"))],
-                                    pe2 = pe2)
+                                    pe = pe2)
         prc = prior(outer, X, F; cache_reg = true)
         # The cache of the inner pool rides in the cache of the outer one.
-        @test !isnothing(prc.pc.pe2)
-        @test prc.pc.pe2.w != prc.pc.w
+        @test !isnothing(prc.pc.pe)
+        @test prc.pc.pe.w != prc.pc.w
         full = PO.scenario_prior(outer, w, nothing, X, F, nothing)
         cached = PO.scenario_prior(outer, w, prc, X, F, nothing)
         @test cached.X == full.X
         @test cached.mu ≈ full.mu
         @test cached.sigma ≈ full.sigma
         @test cached.pc === prc.pc
-        # A cache that holds no cache of `pe2`, as the fit of a `pe2` that stores none gives,
-        # clears the cache of the result that the refit of `pe2` reads. The inner pool then
+        # A cache that holds no cache of `pe`, as the fit of a `pe` that stores none gives,
+        # clears the cache of the result that the refit of `pe` reads. The inner pool then
         # pools its own opinions again. A refit that kept the outer cache moved `mu` by 157 %.
-        prn = PO.forward_prior(prc; pc = (; X = prc.pc.X, w = prc.pc.w, pe2 = nothing))
+        prn = PO.forward_prior(prc; pc = (; X = prc.pc.X, w = prc.pc.w, pe = nothing))
         bare = PO.scenario_prior(outer, w, prn, X, F, nothing)
         @test bare.X == full.X
         @test bare.mu ≈ full.mu
@@ -4528,18 +4533,19 @@ end
     jopt = JuMPEntropyPooling(; slv = slv)
     function ev(alg, s)
         return (; opt = jopt,
-                evar_views = EntropicValueatRiskView(; alpha = 0.05, alg = alg,
+                evar_views = EntropicValueatRiskView(; alpha = 0.05, formulation = alg,
                                                      views = lce(s)))
     end
     cases = ((EntropyPoolingPrior, (; mu_views = lce("A == 0.002")),
               (p, X) -> dot(p, view(X, :, 1)), 0.002),
              (EntropyPoolingPrior, (; kt_views = lce("A == 3.5")), kt, 3.5),
              (EntropyPoolingPrior,
-              (; alg = H0_EntropyPooling(), kt_views = lce("A == 3.5"), opt = jopt),
+              (; stages = H0_EntropyPooling(), kt_views = lce("A == 3.5"), opt = jopt),
               nothing, nothing),
              (MeucciEntropyPoolingPrior, (; kt_views = lce("A == 3.5")), kt, 3.5),
              (MeucciEntropyPoolingPrior,
-              (; alg = H0_EntropyPooling(), kt_views = lce("A == 3.5")), nothing, nothing),
+              (; stages = H0_EntropyPooling(), kt_views = lce("A == 3.5")), nothing,
+              nothing),
              (EntropyPoolingPrior, ev(nothing, "A >= $(1.1 * e0)"), evar, 1.1 * e0),
              (EntropyPoolingPrior, ev(GridTailView(), "A >= $(1.1 * e0)"), nothing,
               nothing),

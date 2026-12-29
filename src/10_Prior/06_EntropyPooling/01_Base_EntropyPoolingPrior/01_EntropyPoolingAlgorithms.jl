@@ -261,30 +261,30 @@ $(DocStringExtensions.FIELDS)
     OptimEntropyPooling(;
         args::Tuple = (),
         kwargs::NamedTuple = (;),
-        sc1::Number = 1,
-        sc2::Number = 1e3,
+        so::Number = 1,
+        slack_pen::Number = 1e3,
         alg::AbstractEntropyPoolingOptimisationAlgorithm = ExpEntropyPooling(),
-        err::Option{<:NormError} = nothing
+        norm::Option{<:AbstractNormError} = nothing
     ) -> OptimEntropyPooling
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `sc1` is finite and `> 0`. A negative `sc1` maximises the dual objective, and a zero one removes it.
-  - `sc2 >= 0`. A zero `sc2` fixes the dual variables of the fixed rows of the earlier stages at zero, which drops those rows.
+  - `so` is finite and `> 0`. A negative `so` maximises the dual objective, and a zero one removes it.
+  - `slack_pen >= 0`. A zero `slack_pen` fixes the dual variables of the fixed rows of the earlier stages at zero, which drops those rows.
 
 # Examples
 
 ```jldoctest
 julia> OptimEntropyPooling()
 OptimEntropyPooling
-    args ┼ Tuple{}: ()
-  kwargs ┼ @NamedTuple{}: NamedTuple()
-     sc1 ┼ Int64: 1
-     sc2 ┼ Float64: 1000.0
-     alg ┼ ExpEntropyPooling()
-     err ┴ nothing
+       args ┼ Tuple{}: ()
+     kwargs ┼ @NamedTuple{}: NamedTuple()
+         so ┼ Int64: 1
+  slack_pen ┼ Float64: 1000.0
+        alg ┼ ExpEntropyPooling()
+       norm ┴ nothing
 ```
 
 # Related
@@ -297,7 +297,7 @@ OptimEntropyPooling
   - [`MeucciEntropyPoolingPrior`](@ref)
   - [`EntropyPoolingPrior`](@ref)
   - [`Optim.jl`](https://julianlsolvers.github.io/Optim.jl/stable/)
-  - [`NormError`](@ref)
+  - [`AbstractNormError`](@ref)
 
 # References
 
@@ -315,11 +315,11 @@ OptimEntropyPooling
     """
     $(field_dict[:sc1]) It multiplies the dual objective and its gradient, so it does not change the minimiser. A larger value makes the residual smaller at the point where `Optim` stops.
     """
-    sc1
+    so
     """
-    `sc2`: Half-width of the box that holds the dual variables of the fixed equality rows. The box is the dual of a penalty of weight `sc2` on the norm of the slack of the primal problem, so a larger value makes that slack smaller.
+    `slack_pen`: Half-width of the box that holds the dual variables of the fixed equality rows. The box is the dual of a penalty of weight `slack_pen` on the norm of the slack of the primal problem, so a larger value makes that slack smaller.
     """
-    sc2
+    slack_pen
     """
     $(field_dict[:epoptalg])
     """
@@ -327,23 +327,25 @@ OptimEntropyPooling
     """
     Norm of the errors of the CVaR views. The recursive CVaR search of [`MeucciEntropyPoolingPrior`](@ref) reads it only for a group of more than one CVaR view. If `nothing`, the search uses the L2 norm.
     """
-    err
-    function OptimEntropyPooling(args::Tuple, kwargs::NamedTuple, sc1::Number, sc2::Number,
+    norm
+    function OptimEntropyPooling(args::Tuple, kwargs::NamedTuple, so::Number,
+                                 slack_pen::Number,
                                  alg::AbstractEntropyPoolingOptimisationAlgorithm,
-                                 err::Option{<:NormError})
-        # A negative `sc1` maximises the dual objective, and a zero one removes it. A zero
-        # `sc2` is a choice: it drops the fixed rows of the earlier stages.
-        assert_nonempty_gt0_finite_val(sc1, :sc1)
-        @argcheck(sc2 >= zero(sc2), DomainError(sc2, "sc2 must be >= 0"))
-        return new{typeof(args), typeof(kwargs), typeof(sc1), typeof(sc2), typeof(alg),
-                   typeof(err)}(args, kwargs, sc1, sc2, alg, err)
+                                 norm::Option{<:AbstractNormError})
+        # A negative `so` maximises the dual objective, and a zero one removes it. A zero
+        # `slack_pen` is a choice: it drops the fixed rows of the earlier stages.
+        assert_nonempty_gt0_finite_val(so, :so)
+        @argcheck(slack_pen >= zero(slack_pen),
+                  DomainError(slack_pen, "slack_pen must be >= 0"))
+        return new{typeof(args), typeof(kwargs), typeof(so), typeof(slack_pen), typeof(alg),
+                   typeof(norm)}(args, kwargs, so, slack_pen, alg, norm)
     end
 end
-function OptimEntropyPooling(; args::Tuple = (), kwargs::NamedTuple = (;), sc1::Number = 1,
-                             sc2::Number = 1e3,
+function OptimEntropyPooling(; args::Tuple = (), kwargs::NamedTuple = (;), so::Number = 1,
+                             slack_pen::Number = 1e3,
                              alg::AbstractEntropyPoolingOptimisationAlgorithm = ExpEntropyPooling(),
-                             err::Option{<:NormError} = nothing)::OptimEntropyPooling
-    return OptimEntropyPooling(args, kwargs, sc1, sc2, alg, err)
+                             norm::Option{<:AbstractNormError} = nothing)::OptimEntropyPooling
+    return OptimEntropyPooling(args, kwargs, so, slack_pen, alg, norm)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -385,8 +387,8 @@ $(DocStringExtensions.FIELDS)
 
     JuMPEntropyPooling(;
         slv::Slv_VecSlv,
-        sc1::Number = 1,
-        sc2::Number = 1e5,
+        sc::Number = 1,
+        slack_pen::Number = 1e5,
         so::Number = 1,
         alg::AbstractEntropyPoolingOptimisationAlgorithm = ExpEntropyPooling()
     ) -> JuMPEntropyPooling
@@ -396,24 +398,24 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - If `slv` is a vector, `!isempty(slv)`.
-  - `sc1` and `so` are finite and `> 0`. A negative `sc1` flips each row and a zero one removes it. A scale `so` that is not positive flips or removes the objective.
-  - `sc2` is finite and `>= 0`. A zero `sc2` puts no weight on the slack of the fixed rows of the earlier stages, which drops those rows.
+  - `sc` and `so` are finite and `> 0`. A negative `sc` flips each row and a zero one removes it. A scale `so` that is not positive flips or removes the objective.
+  - `slack_pen` is finite and `>= 0`. A zero `slack_pen` puts no weight on the slack of the fixed rows of the earlier stages, which drops those rows.
 
 # Examples
 
 ```jldoctest
 julia> JuMPEntropyPooling(; slv = Solver(; name = :fake_solver, solver = :MySolver))
 JuMPEntropyPooling
-  slv ┼ Solver
-      │          name ┼ Symbol: :fake_solver
-      │        solver ┼ Symbol: :MySolver
-      │      settings ┼ nothing
-      │     check_sol ┼ @NamedTuple{}: NamedTuple()
-      │   add_bridges ┴ Bool: true
-  sc1 ┼ Int64: 1
-  sc2 ┼ Float64: 100000.0
-   so ┼ Int64: 1
-  alg ┴ ExpEntropyPooling()
+        slv ┼ Solver
+            │          name ┼ Symbol: :fake_solver
+            │        solver ┼ Symbol: :MySolver
+            │      settings ┼ nothing
+            │     check_sol ┼ @NamedTuple{}: NamedTuple()
+            │   add_bridges ┴ Bool: true
+         sc ┼ Int64: 1
+  slack_pen ┼ Float64: 100000.0
+         so ┼ Int64: 1
+        alg ┴ ExpEntropyPooling()
 ```
 
 # Related
@@ -437,13 +439,13 @@ JuMPEntropyPooling
     """
     slv
     """
-    `sc1`: Scale of every row that the model registers. It multiplies both sides of a row, so a positive value does not change the feasible set.
+    `sc`: Scale of every row that the model registers. It multiplies both sides of a row, so a positive value does not change the feasible set.
     """
-    sc1
+    sc
     """
     $(field_dict[:sc2]) A larger value makes that slack smaller.
     """
-    sc2
+    slack_pen
     """
     $(field_dict[:so])
     """
@@ -452,27 +454,29 @@ JuMPEntropyPooling
     $(field_dict[:epoptalg])
     """
     alg
-    function JuMPEntropyPooling(slv::Slv_VecSlv, sc1::Number, sc2::Number, so::Number,
+    function JuMPEntropyPooling(slv::Slv_VecSlv, sc::Number, slack_pen::Number, so::Number,
                                 alg::AbstractEntropyPoolingOptimisationAlgorithm)
         if isa(slv, VecSlv)
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
-        # A negative `sc1` flips each row and a zero one removes it, and a scale `so` that is
-        # not positive flips or removes the objective. A zero `sc2` is a choice: it drops the
-        # fixed rows of the earlier stages. An infinite `sc2` puts an infinite coefficient
+        # A negative `sc` flips each row and a zero one removes it, and a scale `so` that is
+        # not positive flips or removes the objective. A zero `slack_pen` is a choice: it drops the
+        # fixed rows of the earlier stages. An infinite `slack_pen` puts an infinite coefficient
         # in the objective.
-        assert_nonempty_gt0_finite_val(sc1, :sc1)
-        assert_nonempty_nonneg_finite_val(sc2, :sc2)
+        assert_nonempty_gt0_finite_val(sc, :sc)
+        assert_nonempty_nonneg_finite_val(slack_pen, :slack_pen)
         assert_nonempty_gt0_finite_val(so, :so)
-        return new{typeof(slv), typeof(sc1), typeof(sc2), typeof(so), typeof(alg)}(slv, sc1,
-                                                                                   sc2, so,
-                                                                                   alg)
+        return new{typeof(slv), typeof(sc), typeof(slack_pen), typeof(so), typeof(alg)}(slv,
+                                                                                        sc,
+                                                                                        slack_pen,
+                                                                                        so,
+                                                                                        alg)
     end
 end
-function JuMPEntropyPooling(; slv::Slv_VecSlv, sc1::Number = 1, sc2::Number = 1e5,
+function JuMPEntropyPooling(; slv::Slv_VecSlv, sc::Number = 1, slack_pen::Number = 1e5,
                             so::Number = 1,
                             alg::AbstractEntropyPoolingOptimisationAlgorithm = ExpEntropyPooling())::JuMPEntropyPooling
-    return JuMPEntropyPooling(slv, sc1, sc2, so, alg)
+    return JuMPEntropyPooling(slv, sc, slack_pen, so, alg)
 end
 """
     const NonCVaREP = Union{OptimEntropyPooling, JuMPEntropyPooling}

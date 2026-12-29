@@ -532,12 +532,12 @@ end
 function empty_pair_distance!(D::MatNum, fb::FeatureFallback, E::AbstractVector,
                               de::FeatureDistance, win::NamedTuple)
     (; Z, dims, A, nx) = win
-    Zf = active_collapse(fb.alg, asset_major(Z, dims), collapse_weights(fb.w, Z), A, nx)
+    Zf = active_collapse(fb.agg, asset_major(Z, dims), collapse_weights(fb.w, Z), A, nx)
     for (i, j) in E
         D[i, j] = D[j, i] = pair_distance(de.metric,
-                                          fallback_features(de.alg, view(Zf, i, :),
+                                          fallback_features(de.collapse, view(Zf, i, :),
                                                             size(Z, 3)),
-                                          fallback_features(de.alg, view(Zf, j, :),
+                                          fallback_features(de.collapse, view(Zf, j, :),
                                                             size(Z, 3)))
     end
     return D
@@ -637,7 +637,7 @@ Under [`AggregateFeatures`](@ref), ``D_{i,\\,j}`` is the metric of the collapsed
 
 # Algorithm
 
-The type of `de.alg` selects one of four methods.
+The type of `de.collapse` selects one of four methods.
 
  1. Under [`LastRow`](@ref), or when every asset is active at the last row, measure the last row.
  2. Under [`LastActiveRow`](@ref) otherwise, read the features of each asset at its last active row, giving `zs`, and measure the stack of `zs`.
@@ -668,10 +668,10 @@ The type of `de.alg` selects one of four methods.
   - [`stack_rescale`](@ref)
   - [`empty_pair_distance!`](@ref)
 """
-function active_feature_distance(de::FeatureDistance{<:Any, <:LastObservation},
+function active_feature_distance(de::FeatureDistance{<:Any, <:AbstractLastObservation},
                                  win::NamedTuple)
     (; Z, dims, A) = win
-    if isa(de.alg, LastRow) || all(view(A, size(A, 1), :))
+    if isa(de.collapse, LastRow) || all(view(A, size(A, 1), :))
         return feature_distance(de.metric, view(Z, :, :, size(Z, 3)), dims)
     end
     Zd = asset_major(Z, dims)
@@ -681,14 +681,14 @@ end
 function active_feature_distance(de::FeatureDistance{<:Any, <:AggregateFeatures},
                                  win::NamedTuple)
     (; Z, dims, A, nx) = win
-    Zc = active_collapse(de.alg.alg, asset_major(Z, dims), collapse_weights(de.alg.w, Z), A,
-                         nx)
+    Zc = active_collapse(de.collapse.agg, asset_major(Z, dims),
+                         collapse_weights(de.collapse.w, Z), A, nx)
     return feature_distance(de.metric, Zc, 1)
 end
 function active_feature_distance(de::FeatureDistance{<:Any, <:AggregateDistances},
                                  win::NamedTuple)
     (; Z, dims, A) = win
-    w = collapse_weights(de.alg.w, Z)
+    w = collapse_weights(de.collapse.w, Z)
     metric = de.metric
     #! The entries are weighted means, so the integer count of a metric such as `Hamming`
     #! needs a float type.
@@ -712,7 +712,7 @@ function active_feature_distance(de::FeatureDistance{<:Any, <:AggregateDistances
               ArgumentError("FeatureDistance reads each asset at its active rows, and the observation weights of those rows sum to zero for $(feature_asset_labels(win.nx, z)), so no distance of the asset has a value to read. Give a positive weight to one active row of each asset."))
     E = [(i, j) for j in axes(S, 2) for i in 1:(j - 1) if iszero(S[i, j])]
     D ./= S
-    return resolve_empty_pairs!(D, de.alg.pair, E, de, win)
+    return resolve_empty_pairs!(D, de.collapse.pair, E, de, win)
 end
 """
     accumulate_active_pairs!(D::MatNum, S::MatNum, Dt::MatNum, wt::Number, m::AbstractVector{Bool})
@@ -768,7 +768,7 @@ function active_feature_distance(de::FeatureDistance{<:Any, <:StackObservations}
                                                       size(A, 1))
         end
     end
-    return resolve_empty_pairs!(D, de.alg.pair, E, de, win)
+    return resolve_empty_pairs!(D, de.collapse.pair, E, de, win)
 end
 """
     shared_stack_distance(metric::Distances.SemiMetric, Zs::MatNum, (i, j), rows::AbstractVector, T::Integer)
@@ -865,7 +865,7 @@ end
 function feature_readable_mask(de::FeatureDistance{<:Any, <:Any, <:Any, Nothing},
                                imsk::Option{<:BitVector}, rd::ReturnsResult)
     return announce_unreadable_assets(de, imsk,
-                                      compose_readable_mask(de.alg,
+                                      compose_readable_mask(de.collapse,
                                                             entry_activity(de, rd.pnl),
                                                             imsk), rd)
 end
@@ -873,7 +873,8 @@ function feature_readable_mask(de::FeatureDistance{<:Any, <:Any, <:Any,
                                                    <:AbstractAssetPanelEstimator},
                                imsk::Option{<:BitVector}, rd::ReturnsResult)
     A = window_activity(readable_assets(de.ape, rd, de.sel), :)
-    return announce_unreadable_assets(de, imsk, compose_readable_mask(de.alg, A, imsk), rd)
+    return announce_unreadable_assets(de, imsk, compose_readable_mask(de.collapse, A, imsk),
+                                      rd)
 end
 """
     announce_unreadable_assets(de::FeatureDistance, imsk::Option{<:BitVector},
@@ -1040,7 +1041,8 @@ function entry_activity(::FeatureDistance, ::Nothing)
     return nothing
 end
 function entry_activity(de::FeatureDistance, pnl::AssetPanel)
-    return last(feature_window_mask(de.alg, pnl, select_fields(pnl, de.sel, de.strict)))
+    return last(feature_window_mask(de.collapse, pnl,
+                                    select_fields(pnl, de.sel, de.strict)))
 end
 """
     feature_window_mask(alg, pnl::AssetPanel, cols::AbstractVector{Tuple{Int, Int, Symbol}}) -> (rows, A)

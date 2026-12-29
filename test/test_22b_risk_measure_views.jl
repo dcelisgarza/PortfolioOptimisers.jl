@@ -2,7 +2,7 @@ include(joinpath(@__DIR__, "test22_setup.jl"))
 
 @testset "Risk measure views" begin
     ucse = NormalUncertaintySet(; pe = EmpiricalPrior(), rng = StableRNG(987654321),
-                                alg = BoxUncertaintySetAlgorithm())
+                                shape = BoxUncertaintySetAlgorithm())
     ucs = sigma_ucs(ucse, rd.X)
     jopti = JuMPOptimiser(; pe = pr, slv = slv, sets = sets)
     jopto = JuMPOptimiser(; slv = slv,
@@ -42,20 +42,20 @@ include(joinpath(@__DIR__, "test22_setup.jl"))
     resa = optimise(NestedClustered(; cle = clr,
                                     opti = MeanRisk(;
                                                     r = LowOrderMoment(;
-                                                                       alg = MeanAbsoluteDeviation()),
+                                                                       moment = MeanAbsoluteDeviation()),
                                                     opt = jopti),
                                     opto = MeanRisk(;
                                                     r = LowOrderMoment(;
-                                                                       alg = MeanAbsoluteDeviation()),
+                                                                       moment = MeanAbsoluteDeviation()),
                                                     opt = jopto)), rd)
     resb = optimise(NestedClustered(; cle = clr,
                                     opti = MeanRisk(;
                                                     r = LowOrderMoment(; mu = pr.mu,
-                                                                       alg = MeanAbsoluteDeviation()),
+                                                                       moment = MeanAbsoluteDeviation()),
                                                     opt = jopti),
                                     opto = MeanRisk(;
                                                     r = LowOrderMoment(;
-                                                                       alg = MeanAbsoluteDeviation()),
+                                                                       moment = MeanAbsoluteDeviation()),
                                                     opt = jopto)), rd)
     @test resa.w == resb.w
 
@@ -105,26 +105,26 @@ include(joinpath(@__DIR__, "test22_setup.jl"))
     resa = optimise(NestedClustered(; cle = clr,
                                     opti = MeanRisk(;
                                                     r = ValueatRisk(;
-                                                                    alg = DistributionValueatRisk()),
+                                                                    formulation = DistributionValueatRisk()),
                                                     opt = JuMPOptimiser(; pe = pr,
                                                                         slv = slv,
                                                                         sets = sets)),
                                     opto = MeanRisk(;
                                                     r = ValueatRisk(;
-                                                                    alg = DistributionValueatRisk()),
+                                                                    formulation = DistributionValueatRisk()),
                                                     opt = JuMPOptimiser(; slv = slv))), rd)
     resb = optimise(NestedClustered(; cle = clr,
                                     opti = MeanRisk(;
                                                     r = ValueatRisk(;
-                                                                    alg = DistributionValueatRisk(;
-                                                                                                  mu = pr.mu,
-                                                                                                  sigma = pr.sigma)),
+                                                                    formulation = DistributionValueatRisk(;
+                                                                                                          mu = pr.mu,
+                                                                                                          sigma = pr.sigma)),
                                                     opt = JuMPOptimiser(; pe = pr,
                                                                         slv = slv,
                                                                         sets = sets)),
                                     opto = MeanRisk(;
                                                     r = ValueatRisk(;
-                                                                    alg = DistributionValueatRisk()),
+                                                                    formulation = DistributionValueatRisk()),
                                                     opt = JuMPOptimiser(; slv = slv))), rd)
     @test resa.w == resb.w
 
@@ -147,26 +147,26 @@ include(joinpath(@__DIR__, "test22_setup.jl"))
     resa = optimise(NestedClustered(; cle = clr,
                                     opti = MeanRisk(;
                                                     r = ValueatRiskRange(;
-                                                                         alg = DistributionValueatRisk()),
+                                                                         formulation = DistributionValueatRisk()),
                                                     opt = JuMPOptimiser(; pe = pr,
                                                                         slv = slv,
                                                                         sets = sets)),
                                     opto = MeanRisk(;
                                                     r = ValueatRiskRange(;
-                                                                         alg = DistributionValueatRisk()),
+                                                                         formulation = DistributionValueatRisk()),
                                                     opt = JuMPOptimiser(; slv = slv))), rd)
     resb = optimise(NestedClustered(; cle = clr,
                                     opti = MeanRisk(;
                                                     r = ValueatRiskRange(;
-                                                                         alg = DistributionValueatRisk(;
-                                                                                                       mu = pr.mu,
-                                                                                                       sigma = pr.sigma)),
+                                                                         formulation = DistributionValueatRisk(;
+                                                                                                               mu = pr.mu,
+                                                                                                               sigma = pr.sigma)),
                                                     opt = JuMPOptimiser(; pe = pr,
                                                                         slv = slv,
                                                                         sets = sets)),
                                     opto = MeanRisk(;
                                                     r = ValueatRiskRange(;
-                                                                         alg = DistributionValueatRisk()),
+                                                                         formulation = DistributionValueatRisk()),
                                                     opt = JuMPOptimiser(; slv = slv))), rd)
     @test resa.w == resb.w
 

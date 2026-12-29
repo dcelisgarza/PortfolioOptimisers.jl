@@ -20,9 +20,9 @@ regime_log_variance
 regime_bias!
 regime_bias_open
 blend_regime_state
-process_observation!(cache::RegimeAdjustedVarianceState, ce::RegimeAdjustedExpWeightedVariance, X::VecNum, estimation_mask::Option{<:AbstractVector{<:Bool}}, active_mask::Option{<:AbstractVector{<:Bool}})
+process_observation!(cache::RegimeAdjustedVarianceState, ce::RegimeAdjustedExpWeightedVariance, X::VecNum, emsk::Option{<:AbstractVector{<:Bool}}, amsk::Option{<:AbstractVector{<:Bool}})
 regime_adjusted_variance_pass!
 regime_adjusted_variance
-variance_series(ce::RegimeAdjustedExpWeightedVariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+variance_series(ce::RegimeAdjustedExpWeightedVariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
 Base.copy(x::PortfolioOptimisers.RegimeAdjustedVarianceState)
 ```

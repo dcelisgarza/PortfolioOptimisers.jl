@@ -137,13 +137,13 @@ end
             @test b ≈ max.(s, J) ./ 20 rtol = 1e-12
         end
         @test NonlinearShrinkage() ===
-              NonlinearShrinkage(; alg = ObservationLawShrinkage(; neighbours = 1))
+              NonlinearShrinkage(; form = ObservationLawShrinkage(; neighbours = 1))
         for bad in (0, -1, Inf, NaN)
             @test_throws DomainError ObservationLawShrinkage(; neighbours = bad)
         end
         S = [1.0 0.8 0.1; 0.8 1.0 0.2; 0.1 0.2 1.0]
         @test denoise(NonlinearShrinkage(;
-                                         alg = ObservationLawShrinkage(; neighbours = 0.1)),
+                                         form = ObservationLawShrinkage(; neighbours = 0.1)),
                       S, 20, 3) != denoise(NonlinearShrinkage(), S, 20, 3)
     end
     @testset "The root solves the equation on the branch of the positive axis" begin
@@ -289,7 +289,7 @@ end
         w = 0.95 .^ (0:59)
         f = repeat([1.0, 2.0], 50)
         for alg in (QuadraticInverseShrinkage(), ObservationLawShrinkage())
-            dn = NonlinearShrinkage(; alg = alg)
+            dn = NonlinearShrinkage(; form = alg)
             # Fewer observations than assets, frequency weights, and duplicated assets. The last one
             # has a rank below the number of assets and of observations.
             for (N, u, J) in
@@ -307,7 +307,7 @@ end
         end
         # A form of a user reads the weights, and its scale has no effect.
         S = Matrix(ticket2983_sample(rng, ticket2983_population(20), w ./ sum(w)))
-        dn = NonlinearShrinkage(; alg = Ticket2983Flat())
+        dn = NonlinearShrinkage(; form = Ticket2983Flat())
         @test denoise(dn, S, w, 20) ≈ Diagonal(diag(S)) rtol = 1e-10
     end
     @testset "The matrix form" begin
@@ -421,8 +421,8 @@ end
         X = randn(rng, 80, 6) ./ 100
         for ce in (Covariance(), ExpWeightedCovariance(; decay = 0.95),
                    RegimeAdjustedExpWeightedCovariance(; decay = 0.95)),
-            dn in
-            (NonlinearShrinkage(), NonlinearShrinkage(; alg = QuadraticInverseShrinkage()))
+            dn in (NonlinearShrinkage(),
+                   NonlinearShrinkage(; form = QuadraticInverseShrinkage()))
 
             pce = PortfolioOptimisersCovariance(; ce = ce, mp = MatrixProcessing(; dn = dn))
             online = partial_fit!(pce, X[1:50, :])

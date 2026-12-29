@@ -1,5 +1,5 @@
 """
-    cs_regression_r2(csr::CrossSectionalRegression, Z::Arr3Num, X::MatNum,
+    cross_sectional_regression_r2(csr::CrossSectionalRegression, Z::Arr3Num, X::MatNum,
                      W::MatNum) -> VecNum
 
 Return the weighted coefficient of determination of every observation of a fit, from the data of that fit.
@@ -55,7 +55,7 @@ julia> Z = reshape([1.0, 0.0, 0.5, 0.0, 1.0, 0.5], 3, 2, 1);
 julia> csr = cross_sectional_regression(CrossSectionalLinearRegression(), Z, [1.0 2.0 1.5],
                                         ones(1, 3));
 
-julia> cs_regression_r2(csr, Z, [1.0 2.0 1.5], ones(1, 3))
+julia> cross_sectional_regression_r2(csr, Z, [1.0 2.0 1.5], ones(1, 3))
 1-element Vector{Float64}:
  1.0
 ```
@@ -65,10 +65,10 @@ julia> cs_regression_r2(csr, Z, [1.0 2.0 1.5], ones(1, 3))
   - [`CrossSectionalRegression`](@ref)
   - [`mean_cross_sectional_regression_r2`](@ref)
   - [`cross_sectional_regression`](@ref)
-  - [`cs_regression_adjusted_r2`](@ref)
+  - [`cross_sectional_regression_adjusted_r2`](@ref)
 """
-function cs_regression_r2(csr::CrossSectionalRegression, Z::Arr3Num, X::MatNum,
-                          W::MatNum)::VecNum
+function cross_sectional_regression_r2(csr::CrossSectionalRegression, Z::Arr3Num, X::MatNum,
+                                       W::MatNum)::VecNum
     act = cross_sectional_design_mask(Z, X, W)
     Xh = StatsAPI.predict(csr, Z)
     # The ratio keeps the type of the inputs, so a `Float32` fit answers a `Float32` ratio
@@ -104,7 +104,7 @@ The mean skips every observation whose ratio is undefined, and it is `NaN` when 
 
 # Algorithm
 
- 1. Take the per-observation vector through [`cs_regression_r2`](@ref).
+ 1. Take the per-observation vector through [`cross_sectional_regression_r2`](@ref).
  2. Return the mean of its finite entries, and `NaN` when it holds none.
 
 # Arguments
@@ -137,11 +137,11 @@ julia> mean_cross_sectional_regression_r2(csr, Z, [1.0 2.0 1.5], ones(1, 3))
 # Related
 
   - [`CrossSectionalRegression`](@ref)
-  - [`cs_regression_r2`](@ref)
+  - [`cross_sectional_regression_r2`](@ref)
 """
 function mean_cross_sectional_regression_r2(csr::CrossSectionalRegression, Z::Arr3Num,
                                             X::MatNum, W::MatNum)::Number
-    r2 = cs_regression_r2(csr, Z, X, W)
+    r2 = cross_sectional_regression_r2(csr, Z, X, W)
     keep = filter(isfinite, r2)
     return isempty(keep) ? convert(eltype(r2), NaN) : sum(keep) / length(keep)
 end

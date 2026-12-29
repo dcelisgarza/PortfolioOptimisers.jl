@@ -7,11 +7,11 @@ Description = "OWA risk measures (a), private API of PortfolioOptimisers.jl: Abs
 ```@docs
 AbstractOrderedWeightsArrayEstimator
 AbstractOrderedWeightsArrayAlgorithm
-SquaredOrderedWeightsArrayAlgorithm
+AbstractSquaredOrderedWeightsArrayAlgorithm
 UnionAllSOCRiskExpression
 UnionSOCRiskExpression
 UnionRSOCSOCRiskExpression
-EntropyFormulation
+AbstractEntropyFormulation
 owa_constraint_scale
 owa_objective_scale
 owa_l_moment_crm_sumsq_obj

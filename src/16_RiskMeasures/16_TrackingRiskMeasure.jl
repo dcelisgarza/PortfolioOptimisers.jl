@@ -16,7 +16,7 @@ The model charges the fee of the portfolio on the returns that the tracked measu
 
 # Mathematical definition
 
-The `alg` field selects which of two quantities `err` bounds. The independent mode, [`IndependentVariableTracking`](@ref), bounds the risk of the weight difference. The dependent mode, [`DependentVariableTracking`](@ref), bounds the absolute difference of the two risks.
+The `tracking` field selects which of two quantities `err` bounds. The independent mode, [`IndependentVariableTracking`](@ref), bounds the risk of the weight difference. The dependent mode, [`DependentVariableTracking`](@ref), bounds the absolute difference of the two risks.
 
 ```math
 \\begin{align}
@@ -44,7 +44,7 @@ $(DocStringExtensions.FIELDS)
         tr::WeightsTracking,
         r::AbstractBaseRiskMeasure = StandardDeviation(),
         err::Number = 0.0,
-        alg::VariableTracking = IndependentVariableTracking()
+        tracking::AbstractVariableTracking = IndependentVariableTracking()
     ) -> RiskTrackingError
 
 Keywords correspond to the struct's fields.
@@ -61,27 +61,27 @@ The constructor passes `r` through [`no_bounds_no_risk_expr_risk_measure`](@ref)
 
   - `tr` recurses through [`port_opt_view`](@ref) with the asset indices alone, which slices the benchmark weights.
   - `r` recurses through [`port_opt_view`](@ref) with the asset indices and the returns matrix, because a measure can slice a moment that it holds.
-  - `err` and `alg` pass through unchanged.
+  - `err` and `tracking` pass through unchanged.
 
 # Examples
 
 ```jldoctest
 julia> RiskTrackingError(; tr = WeightsTracking(; w = [0.5, 0.5]), err = 0.05)
 RiskTrackingError
-   tr ┼ WeightsTracking
-      │    fees ┼ nothing
-      │       w ┼ Vector{Float64}: [0.5, 0.5]
-      │   fixed ┴ Bool: false
-    r ┼ StandardDeviation
-      │   settings ┼ RiskMeasureSettings
-      │            │   scale ┼ Float64: 1.0
-      │            │      ub ┼ nothing
-      │            │     rke ┴ Bool: false
-      │      sigma ┼ nothing
-      │       chol ┼ nothing
-      │   mtx_sqrt ┴ EigenFallbackSquareRoot()
-  err ┼ Float64: 0.05
-  alg ┴ IndependentVariableTracking()
+        tr ┼ WeightsTracking
+           │    fees ┼ nothing
+           │       w ┼ Vector{Float64}: [0.5, 0.5]
+           │   fixed ┴ Bool: false
+         r ┼ StandardDeviation
+           │   settings ┼ RiskMeasureSettings
+           │            │   scale ┼ Float64: 1.0
+           │            │      ub ┼ nothing
+           │            │     rke ┴ Bool: false
+           │      sigma ┼ nothing
+           │       chol ┼ nothing
+           │   mtx_sqrt ┴ EigenFallbackSquareRoot()
+       err ┼ Float64: 0.05
+  tracking ┴ IndependentVariableTracking()
 ```
 
 # Related
@@ -116,19 +116,20 @@ RiskTrackingError
     """
     $(field_dict[:rtralg])
     """
-    alg
+    tracking
     function RiskTrackingError(tr::WeightsTracking, r::AbstractBaseRiskMeasure, err::Number,
-                               alg::VariableTracking)
+                               tracking::AbstractVariableTracking)
         assert_nonempty_nonneg_finite_val(err, :err)
         r = no_bounds_no_risk_expr_risk_measure(r)
-        return new{typeof(tr), typeof(r), typeof(err), typeof(alg)}(tr, r, err, alg)
+        return new{typeof(tr), typeof(r), typeof(err), typeof(tracking)}(tr, r, err,
+                                                                         tracking)
     end
 end
 function RiskTrackingError(; tr::WeightsTracking,
                            r::AbstractBaseRiskMeasure = StandardDeviation(),
                            err::Number = 0.0,
-                           alg::VariableTracking = IndependentVariableTracking())::RiskTrackingError
-    return RiskTrackingError(tr, r, err, alg)
+                           tracking::AbstractVariableTracking = IndependentVariableTracking())::RiskTrackingError
+    return RiskTrackingError(tr, r, err, tracking)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -141,7 +142,7 @@ A hierarchical or clustering optimiser calls it to build the constraint of one c
 
  1. Slice the benchmark with `port_opt_view(tr.tr, i)`.
  2. Slice the tracked measure with `port_opt_view(tr.r, i, X)`.
- 3. Rebuild `tr` with the two slices, with [`rebuild_struct`](@ref). `tr.err` and `tr.alg` do not change.
+ 3. Rebuild `tr` with the two slices, with [`rebuild_struct`](@ref). `tr.err` and `tr.tracking` do not change.
 
 # Related
 
@@ -162,7 +163,7 @@ Return a [`RiskTrackingError`](@ref) whose tracked measure is resolved against a
 
  1. Advance the benchmark with `factory(tr.tr, w)`. The benchmark stays as it is when `w` is `nothing`, or when its `fixed` flag is `true`.
  2. Resolve the tracked measure with `factory(tr.r, pr, slv, ucs, w, args...; kwargs...)`, which fills the moments that it reads from `pr`.
- 3. Rebuild `tr` with the two results, with [`rebuild_struct`](@ref). `tr.err` and `tr.alg` do not change.
+ 3. Rebuild `tr` with the two results, with [`rebuild_struct`](@ref). `tr.err` and `tr.tracking` do not change.
 
 # Related
 
@@ -201,7 +202,7 @@ Return a [`RiskTrackingError`](@ref) whose benchmark and tracked measure take th
 
  1. Advance the benchmark with `factory(tr.tr, w)`. A [`WeightsTracking`](@ref) whose `fixed` flag is `true` stays as it is.
  2. Advance the tracked measure with `factory(tr.r, w)`.
- 3. Rebuild `tr` with the two results, with [`rebuild_struct`](@ref). `tr.err` and `tr.alg` do not change.
+ 3. Rebuild `tr` with the two results, with [`rebuild_struct`](@ref). `tr.err` and `tr.tracking` do not change.
 
 # Related
 
@@ -221,7 +222,7 @@ The benchmark is a return series in a [`ReturnsTracking`](@ref), and a weight ve
 
 # Mathematical definition
 
-The `alg` field selects the norm and the divisor that scales it.
+The `norm` field selects the norm and the divisor that scales it.
 
 ```math
 \\begin{align}
@@ -258,7 +259,7 @@ $(DocStringExtensions.FIELDS)
     TrackingRiskMeasure(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         tr::AbstractTrackingAlgorithm,
-        alg::NormError = L2Norm()
+        norm::AbstractNormError = L2Norm()
     ) -> TrackingRiskMeasure
 
 Keywords correspond to the struct's fields.
@@ -303,26 +304,26 @@ need the portfolio weights. On a series they throw an `ArgumentError`, and so do
 # Examples
 
 ```jldoctest
-julia> TrackingRiskMeasure(; tr = ReturnsTracking(; w = [0.1, -0.2, 0.3]))
+julia> TrackingRiskMeasure(; tr = ReturnsTracking(; B = [0.1, -0.2, 0.3]))
 TrackingRiskMeasure
   settings ┼ RiskMeasureSettings
            │   scale ┼ Float64: 1.0
            │      ub ┼ nothing
            │     rke ┴ Bool: true
         tr ┼ ReturnsTracking
-           │   w ┴ Vector{Float64}: [0.1, -0.2, 0.3]
-       alg ┼ L2Norm
+           │   B ┴ Vector{Float64}: [0.1, -0.2, 0.3]
+      norm ┼ L2Norm
            │   ddof ┴ Int64: 1
 ```
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`TurnoverRiskMeasure`](@ref)
   - [`RiskTrackingRiskMeasure`](@ref)
   - [`AbstractTrackingAlgorithm`](@ref): The table of the series that each form tracks under the source of the prior.
-  - [`NormError`](@ref)
+  - [`AbstractNormError`](@ref)
   - [`norm_error`](@ref)
   - [`port_opt_view`](@ref)
   - [`obs_weights_view`](@ref)
@@ -337,7 +338,7 @@ TrackingRiskMeasure
   - $(ref_dict[:palomar2025]) Section 13.3.1, Equation 13.5.
   - $(ref_dict[:benidis2018])
 """
-@propagatable @concrete struct TrackingRiskMeasure <: RiskMeasure
+@propagatable @concrete struct TrackingRiskMeasure <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -349,29 +350,29 @@ TrackingRiskMeasure
     """
     $(field_dict[:tralg])
     """
-    alg
+    norm
     function TrackingRiskMeasure(settings::RiskMeasureSettings,
-                                 tr::AbstractTrackingAlgorithm, alg::NormError)
-        return new{typeof(settings), typeof(tr), typeof(alg)}(settings, tr, alg)
+                                 tr::AbstractTrackingAlgorithm, norm::AbstractNormError)
+        return new{typeof(settings), typeof(tr), typeof(norm)}(settings, tr, norm)
     end
 end
 function TrackingRiskMeasure(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                              tr::AbstractTrackingAlgorithm,
-                             alg::NormError = L2Norm())::TrackingRiskMeasure
-    return TrackingRiskMeasure(settings, tr, alg)
+                             norm::AbstractNormError = L2Norm())::TrackingRiskMeasure
+    return TrackingRiskMeasure(settings, tr, norm)
 end
 function (r::TrackingRiskMeasure)(w::VecNum, X::MatNum, fees::Option{<:Fees} = nothing)
     benchmark = collapse_benchmark(tracking_benchmark(r.tr, X), w, nothing)
-    return norm_error(r.alg, calc_net_returns(w, X, fees), benchmark, size(X, 1))
+    return norm_error(r.norm, calc_net_returns(w, X, fees), benchmark, size(X, 1))
 end
 function (r::TrackingRiskMeasure{<:Any, <:ReturnsTracking})(x::VecNum)
     benchmark = tracking_benchmark(r.tr, x)
-    return norm_error(r.alg, x, benchmark, length(x))
+    return norm_error(r.norm, x, benchmark, length(x))
 end
 function (r::TrackingRiskMeasure{<:Any, <:DataBenchmarkTracking})(x::VecNum)
     @argcheck(!isa(r.tr.B, MatNum),
               ArgumentError("`TrackingRiskMeasure` with a `DataBenchmarkTracking` bound to a matrix benchmark cannot be computed from a precomputed portfolio return series, because the benchmark of the portfolio is `B * w` and needs the portfolio weights. Call `r(w, X, fees)` with the weights and the asset returns matrix."))
-    return norm_error(r.alg, x, tracking_benchmark(r.tr, x), length(x))
+    return norm_error(r.norm, x, tracking_benchmark(r.tr, x), length(x))
 end
 function (r::TrackingRiskMeasure{<:Any, <:WeightsTracking})(::VecNum)
     return throw(ArgumentError("`TrackingRiskMeasure` with a `WeightsTracking` algorithm cannot be computed from a precomputed portfolio return series, because the benchmark is rebuilt from the asset returns and needs the portfolio weights. Call `r(w, X, fees)` with the weights and the asset returns matrix, or use `ReturnsTracking` to track a return series directly."))
@@ -396,7 +397,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return a [`TrackingRiskMeasure`](@ref) whose benchmark takes the portfolio weights `w`.
 
-`factory(r.tr, w)` advances the benchmark. A [`WeightsTracking`](@ref) whose `fixed` flag is `false` takes `w` as its new benchmark weights, and any other benchmark stays as it is. [`rebuild_struct`](@ref) rebuilds `r` with the benchmark, and `r.settings` and `r.alg` pass through unchanged.
+`factory(r.tr, w)` advances the benchmark. A [`WeightsTracking`](@ref) whose `fixed` flag is `false` takes `w` as its new benchmark weights, and any other benchmark stays as it is. [`rebuild_struct`](@ref) rebuilds `r` with the benchmark, and `r.settings` and `r.norm` pass through unchanged.
 
 # Related
 
@@ -428,7 +429,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures how far the risk of a portfolio is from the risk of a benchmark portfolio, under any risk measure.
 
-The `alg` field selects the mode. The independent mode, [`IndependentVariableTracking`](@ref), takes the risk of the weight difference. The dependent mode, [`DependentVariableTracking`](@ref), takes the absolute difference of the two risks. [`RiskTrackingError`](@ref) bounds the same quantity in an optimisation, and [`TrackingRiskMeasure`](@ref) measures a norm of the gap between two return series in its place.
+The `tracking` field selects the mode. The independent mode, [`IndependentVariableTracking`](@ref), takes the risk of the weight difference. The dependent mode, [`DependentVariableTracking`](@ref), takes the absolute difference of the two risks. [`RiskTrackingError`](@ref) bounds the same quantity in an optimisation, and [`TrackingRiskMeasure`](@ref) measures a norm of the gap between two return series in its place.
 
 In an optimisation the independent mode is exact, and the dependent mode holds from one side only. The model states the portfolio risk through an upper bound that the solver can raise. So the model penalises a portfolio that is riskier than the benchmark, and it can report zero for a portfolio that is less risky. This is true of every measure whose model is an upper bound, among them [`ConditionalValueatRisk`](@ref), [`StandardDeviation`](@ref) and [`Variance`](@ref).
 
@@ -464,7 +465,7 @@ $(DocStringExtensions.FIELDS)
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         tr::WeightsTracking,
         r::AbstractBaseRiskMeasure = Variance(),
-        alg::VariableTracking = IndependentVariableTracking()
+        tracking::AbstractVariableTracking = IndependentVariableTracking()
     ) -> RiskTrackingRiskMeasure
 
 Keywords correspond to the struct's fields.
@@ -477,13 +478,13 @@ The constructor passes `r` through [`no_bounds_no_risk_expr_risk_measure`](@ref)
 
   - `tr` recurses through [`port_opt_view`](@ref) with the asset indices alone, which slices the benchmark weights.
   - `r` recurses through [`port_opt_view`](@ref) with the asset indices and the returns matrix, because a measure can slice a moment that it holds.
-  - `settings` and `alg` pass through unchanged.
+  - `settings` and `tracking` pass through unchanged.
 
 # Functor
 
     (r::RiskTrackingRiskMeasure)(w::VecNum, X::MatNum, fees = nothing)
 
-Computes the risk tracking of the portfolio weights `w` on the returns matrix `X`, in the mode that `r.alg` selects.
+Computes the risk tracking of the portfolio weights `w` on the returns matrix `X`, in the mode that `r.tracking` selects.
 
 ## Arguments
 
@@ -505,23 +506,23 @@ RiskTrackingRiskMeasure
            │       w ┼ Vector{Float64}: [0.5, 0.5]
            │   fixed ┴ Bool: false
          r ┼ Variance
-           │    settings ┼ RiskMeasureSettings
-           │             │   scale ┼ Float64: 1.0
-           │             │      ub ┼ nothing
-           │             │     rke ┴ Bool: false
-           │       sigma ┼ nothing
-           │        chol ┼ nothing
-           │          rc ┼ nothing
-           │         alg ┼ SquaredSOCRiskExpression()
-           │    mtx_sqrt ┼ EigenFallbackSquareRoot()
-           │   ratio_alg ┼ SquareRootRatio()
-           │      corner ┴ nothing
-       alg ┴ IndependentVariableTracking()
+           │            settings ┼ RiskMeasureSettings
+           │                     │   scale ┼ Float64: 1.0
+           │                     │      ub ┼ nothing
+           │                     │     rke ┴ Bool: false
+           │               sigma ┼ nothing
+           │                chol ┼ nothing
+           │                  rc ┼ nothing
+           │         formulation ┼ SquaredSOCRiskExpression()
+           │            mtx_sqrt ┼ EigenFallbackSquareRoot()
+           │   ratio_formulation ┼ SquareRootRatio()
+           │              corner ┴ nothing
+  tracking ┴ IndependentVariableTracking()
 ```
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`TrackingRiskMeasure`](@ref)
   - [`TurnoverRiskMeasure`](@ref)
@@ -535,7 +536,7 @@ RiskTrackingRiskMeasure
   - $(ref_dict[:roll1992]) Page 15.
   - $(ref_dict[:cajas2025]) Section 9.2, Equation 9.18.
 """
-@concrete struct RiskTrackingRiskMeasure <: RiskMeasure
+@concrete struct RiskTrackingRiskMeasure <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -551,19 +552,20 @@ RiskTrackingRiskMeasure
     """
     $(field_dict[:rtralg])
     """
-    alg
+    tracking
     function RiskTrackingRiskMeasure(settings::RiskMeasureSettings, tr::WeightsTracking,
-                                     r::AbstractBaseRiskMeasure, alg::VariableTracking)
+                                     r::AbstractBaseRiskMeasure,
+                                     tracking::AbstractVariableTracking)
         r = no_bounds_no_risk_expr_risk_measure(r)
-        return new{typeof(settings), typeof(tr), typeof(r), typeof(alg)}(settings, tr, r,
-                                                                         alg)
+        return new{typeof(settings), typeof(tr), typeof(r), typeof(tracking)}(settings, tr,
+                                                                              r, tracking)
     end
 end
 function RiskTrackingRiskMeasure(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                                  tr::WeightsTracking,
                                  r::AbstractBaseRiskMeasure = Variance(),
-                                 alg::VariableTracking = IndependentVariableTracking())
-    return RiskTrackingRiskMeasure(settings, tr, r, alg)
+                                 tracking::AbstractVariableTracking = IndependentVariableTracking())
+    return RiskTrackingRiskMeasure(settings, tr, r, tracking)
 end
 """
     obs_weights_view(r::Union{RiskTrackingError, RiskTrackingRiskMeasure}, i)
@@ -583,7 +585,7 @@ function obs_weights_view(r::Union{RiskTrackingError, RiskTrackingRiskMeasure}, 
 end
 # Deferrable slots — see `deferred_slots`. The tracked measure carries its own, so both the
 # check and the derived recursion in `resolve_deferred_quantities` reach them through `r`.
-# `tr` holds the benchmark weights and `alg` the tracking variable, neither of which defers.
+# `tr` holds the benchmark weights and `tracking` the tracking variable, neither of which defers.
 deferred_slots(r::RiskTrackingRiskMeasure) = (; r = r.r)
 function (r::RiskTrackingRiskMeasure{<:Any, <:Any, <:AbstractBaseRiskMeasure,
                                      <:IndependentVariableTracking})(w::VecNum, X::MatNum,
@@ -611,7 +613,7 @@ A hierarchical or clustering optimiser calls it to build the measure of one clus
 
  1. Slice the benchmark with `port_opt_view(r.tr, i)`.
  2. Slice the tracked measure with `port_opt_view(r.r, i, X)`.
- 3. Rebuild `r` with the two slices, with [`rebuild_struct`](@ref). `r.settings` and `r.alg` do not change.
+ 3. Rebuild `r` with the two slices, with [`rebuild_struct`](@ref). `r.settings` and `r.tracking` do not change.
 
 # Related
 
@@ -662,7 +664,7 @@ Return a [`RiskTrackingRiskMeasure`](@ref) whose benchmark and tracked measure t
 
  1. Advance the benchmark with `factory(r.tr, w)`. A [`WeightsTracking`](@ref) whose `fixed` flag is `true` stays as it is.
  2. Advance the tracked measure with `factory(r.r, w)`.
- 3. Rebuild `r` with the two results, with [`rebuild_struct`](@ref). `r.settings` and `r.alg` do not change.
+ 3. Rebuild `r` with the two results, with [`rebuild_struct`](@ref). `r.settings` and `r.tracking` do not change.
 
 # Related
 

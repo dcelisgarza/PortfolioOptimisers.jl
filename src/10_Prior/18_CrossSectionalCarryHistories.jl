@@ -298,7 +298,7 @@ Where:
 The method that Julia selects is the algorithm.
 
  1. Under [`ZeroUnseenMember`](@ref) or [`SolvedUnseenMember`](@ref), with [`CrossSectionalLinearRegression`](@ref), rewrite the basis `st.fcb` with the method on a [`FactorFamilyBasis`](@ref).
- 2. Under the same rules, with [`CrossSectionalTargetRegression`](@ref), rewrite the basis as step 1 does when [`is_basis_invariant`](@ref) answers `true` for `cre.tgt`, and answer `nothing` otherwise.
+ 2. Under the same rules, with [`CrossSectionalTargetRegression`](@ref), rewrite the basis as step 1 does when [`is_basis_invariant`](@ref) answers `true` for `cre.target`, and answer `nothing` otherwise.
  3. Under any other pair, answer `nothing`.
  4. On a [`FactorFamilyBasis`](@ref), find the position of each new dropped member in its family, and rewrite the ratios of each family with [`cross_sectional_rebase_family`](@ref). Answer `nothing` when a family answers `nothing`.
 
@@ -334,7 +334,7 @@ function cross_sectional_move_basis(::Union{ZeroUnseenMember, SolvedUnseenMember
                                     cre::CrossSectionalTargetRegression,
                                     st::CrossSectionalCarryState,
                                     families::AbstractVector{<:Pair})
-    if !is_basis_invariant(cre.tgt)
+    if !is_basis_invariant(cre.target)
         return nothing
     end
     return cross_sectional_move_basis(st.fcb, families, st.nf)
@@ -499,7 +499,7 @@ function cross_sectional_move_row_marks(pe::CrossSectionalFactorPrior,
     mcl = cross_sectional_rows(st.mcap, s:s)
     msk = cross_sectional_eligible(Xr, Zl, view(st.emsk, t:t, :))
     cross_sectional_cap_finite!(msk, mcl)
-    W1 = cs_weights_initial(pe.wa, mcl, msk)
+    W1 = cross_sectional_weights_initial(pe.wa, mcl, msk)
     W = st.W[s:s, :]
     Z1 = unseen_member_design(pe.unseen, sl, B, Zl, W1).Z
     Z = unseen_member_design(pe.unseen, sl, B, Zl, W).Z
@@ -773,7 +773,7 @@ A factor that comes alive at a step was empty at every fitted observation: its e
 
 The method that Julia selects is the algorithm.
 
- 1. A [`CrossSectionalLinearRegression`](@ref) or a [`CrossSectionalTargetRegression`](@ref) answers for its solve algorithm `cre.alg`: `true` under [`PseudoInverseFallback`](@ref), [`MinimumNormSolve`](@ref) and [`DependentColumnDrop`](@ref), and `false` under every other algorithm.
+ 1. A [`CrossSectionalLinearRegression`](@ref) or a [`CrossSectionalTargetRegression`](@ref) answers for its solve algorithm `cre.solve`: `true` under [`PseudoInverseFallback`](@ref), [`MinimumNormSolve`](@ref) and [`DependentColumnDrop`](@ref), and `false` under every other algorithm.
  2. Every other estimator answers `false`.
 
 # Arguments
@@ -796,7 +796,7 @@ function cross_sectional_alive_folds(::AbstractCrossSectionalRegressionEstimator
 end
 function cross_sectional_alive_folds(cre::Union{CrossSectionalLinearRegression,
                                                 CrossSectionalTargetRegression})::Bool
-    return cross_sectional_alive_folds(cre.alg)
+    return cross_sectional_alive_folds(cre.solve)
 end
 function cross_sectional_alive_folds(::AbstractCrossSectionalSolveAlgorithm)::Bool
     return false

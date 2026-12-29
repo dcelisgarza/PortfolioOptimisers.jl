@@ -32,14 +32,14 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :mic_rts => "`mic`: Whether to subtract the market impact cost from this return term. Set it to `false` for a term that is not in return units, or to leave the cost to the budget constraint alone.",#
                  # Risk measure fields.
                  :rc => "`rc`: Risk contribution constraint.",#
-                 :alg => "`alg`: Risk measure optimisation formulation algorithm.",#
-                 :alg_robust_tail => "`alg`: The [`RobustTailFormulation`](@ref) that states the difference of the two dual vectors in the exceedance rows of the compact form. The model writes that form on every sample.",#
-                 :ratio_alg => "`ratio_alg`: The ratio that [`MaximumRatio`](@ref) maximises when the model states the measure on a lifted weight matrix. [`SquareRootRatio`](@ref) divides the excess return by the square root of the measure, which is the Sharpe ratio for a plain variance. [`LinearRatio`](@ref) divides it by the measure itself. A formulation that lifts nothing, a bound, and every other objective ignore it.",#
+                 :alg => "`formulation`: Risk measure optimisation formulation algorithm.",#
+                 :alg_robust_tail => "`formulation`: The [`AbstractRobustTailFormulation`](@ref) that states the difference of the two dual vectors in the exceedance rows of the compact form. The model writes that form on every sample.",#
+                 :ratio_formulation => "`ratio_formulation`: The ratio that [`MaximumRatio`](@ref) maximises when the model states the measure on a lifted weight matrix. [`SquareRootRatio`](@ref) divides the excess return by the square root of the measure, which is the Sharpe ratio for a plain variance. [`LinearRatio`](@ref) divides it by the measure itself. A formulation that lifts nothing, a bound, and every other objective ignore it.",#
                  :corner_sdp => "`corner`: The constant corner ``c`` of the lift of the objective term, a finite number ``c > 0``. Only [`SquareRootRatio`](@ref) reads it. If `nothing`, the model derives it from the objective and the prior, [`set_sdp_lift_corner!`](@ref). The corner changes the scale of the lifted matrix, and so the conditioning of the solve, but not the weights.",#
                  :cal_c => "`c`: Rate coefficient. The significance level is this coefficient divided by the square root of the count of the scenarios that the measure prices, so the tail holds this coefficient times that square root.",#
                  :cal_target => "`target`: Target value of the Kaniadakis logarithm. It is the coefficient by which [`set_relativistic_risk_constraints!`](@ref) multiplies its dual variable, and the radius of the Kaniadakis ball of [`RRM`](@ref). The rule returns the deformation parameter that gives this value.",#
-                 :cal_kmin => "`kmin`: Floor under the number of order statistics that the Hill estimate reads. The count is `ceil(alpha * T * N)` over the pool. The rule refuses a count below this floor, because a Hill estimate over too few order statistics changes from fold to fold with no cause in the data, and the deformation parameter changes with it.",#
-                 :cal_kmin_rad => "`kmin`: Floor under the number of order statistics that the Hill estimate reads. The count is `ceil(alpha * T)` over the radial series. The rule refuses a count below this floor, because a Hill estimate over too few order statistics changes from fold to fold with no cause in the data, and the deformation parameter changes with it. The radial series holds one entry per observation, so this floor refuses a sample that the same floor over a pool accepts.",#
+                 :cal_kmin => "`min_k`: Floor under the number of order statistics that the Hill estimate reads. The count is `ceil(alpha * T * N)` over the pool. The rule refuses a count below this floor, because a Hill estimate over too few order statistics changes from fold to fold with no cause in the data, and the deformation parameter changes with it.",#
+                 :cal_kmin_rad => "`min_k`: Floor under the number of order statistics that the Hill estimate reads. The count is `ceil(alpha * T)` over the radial series. The rule refuses a count below this floor, because a Hill estimate over too few order statistics changes from fold to fold with no cause in the data, and the deformation parameter changes with it. The radial series holds one entry per observation, so this floor refuses a sample that the same floor over a pool accepts.",#
                  :cal_ctx_alpha => "`alpha`: Significance level of a sibling slot that the owner resolved first, or `nothing` when the site gives none. The resolution method of the owner resolves `alpha` first, and it puts the number in the context of the slot that reads it.",#
                  :cal_ctx_series => "`series`: The series that the slot owner prices: [`ReturnsSeries`](@ref), [`AbsoluteDrawdownSeries`](@ref) or [`RelativeDrawdownSeries`](@ref). [`calibration_series`](@ref) gives it. A drawdown marker replaces each column of `pr.X` with the drawdown series of that column, and each rule reads the replacement in its own way.",#
                  :cal_confidence => "`confidence`: Confidence level of the chi-squared quantile that sets the radius. A higher level gives a larger ball, so the model prices a wider set of probability measures.",#
@@ -63,7 +63,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :l_b => "`l_b`: Weight of the tail term in the Esfahani-Kuhn loss of the upper tail. The mean term is not scaled by it. The bound is [`Num_AmbTwtCal`](@ref), so the slot takes the weight itself, an [`AbstractAmbiguityTailWeightCalibrationAlgorithm`](@ref) that computes it from the prior result, or a plain function of the same five arguments.",#
                  :r_b => "`r_b`: Radius of the type-1 Wasserstein ambiguity ball of the upper tail. It multiplies a decision variable, so it is not a constant offset. The bound is [`Num_AmbRadCal`](@ref), so the slot takes the radius itself, an [`AbstractAmbiguityRadiusCalibrationAlgorithm`](@ref) that computes it from the prior result, or a plain function of the same five arguments.",#
                  :gamma => "`gamma`: Log-sum-exp scalariser smoothing parameter.",#
-                 :b_mip => "`b`: Big-M constant of the MIP formulation. It relaxes the bound on an observation that the model flags as an exceedance. If `nothing`, the model derives the smallest exact constant from the data and the weight bounds with [`mip_big_m`](@ref), and uses `1000` where the model admits no bound on the gross exposure.",#
+                 :b_mip => "`big_m`: Big-M constant of the MIP formulation. It relaxes the bound on an observation that the model flags as an exceedance. If `nothing`, the model derives the smallest exact constant from the data and the weight bounds with [`mip_big_m`](@ref), and uses `1000` where the model admits no bound on the gross exposure.",#
                  :s_mip => "`s`: Cardinality slack of the MIP formulation. It caps the weight of the flagged observations at `(alpha + s)` times the total weight, which is `(alpha + s) * T` without observation weights, so it absorbs the rounding error of `alpha` times the total weight. The functor selects its order statistic with the same slack. If `nothing`, the model and the functor use `1e-9`.",#
                  :slv => "`slv`: Solver or vector of solvers.",#
                  :p_rm => "`p`: Power or order parameter.",#
@@ -81,14 +81,14 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :sk_slot => "`sk`: Optional coskewness matrix `assets × assets^2`. Also admits a **Deferred Quantity** — a coskewness estimator or a prior estimator that computes the matrix against the optimisation's own prior, at [`factory`](@ref) time (see [`SkSlot`](@ref) and [`resolve_deferred_quantities`](@ref)). A coskewness estimator supplies `mu` as well, from its own `me`, so that the tensor and the centre it was taken about come out of one object. If `nothing`, the prior supplies it.",#
                  :V_slot => "`V`: Optional sum of the negative spectral slices of the coskewness matrix `assets × assets`. Derived from `sk`, so it never defers: it arrives as one pair with whatever `sk` resolves to, and the matrix processing estimator that built it travels with it and replaces `mp`. Give it with a matrix `sk` and with neither otherwise. Stating it while `sk` holds a Deferred Quantity is refused at construction.",#
                  :mu_dvar_slot => "`mu`: Optional expected returns vector `assets × 1`, the location of `dist`. Also admits a **Deferred Quantity** — an expected returns estimator or a prior estimator that computes the vector against the optimisation's own prior, at [`factory`](@ref) time (see [`MuSlot`](@ref) and [`resolve_deferred_quantities`](@ref)). If `nothing`, the prior supplies it.",#
-                 :mu_mad_slot => "`mu`: Centre the absolute deviation is taken about. It is a [`MedianCenteringFunction`](@ref) that centres the portfolio series at the point of use, a scalar or a vector `assets × 1`, or a **Deferred Quantity** — an expected returns estimator or a prior estimator that computes the centre against the optimisation's own prior, at [`factory`](@ref) time (see [`MedAbsDevMu`](@ref) and [`resolve_deferred_quantities`](@ref)). There is no `nothing` state; the default is [`MedianCentering`](@ref).",#
+                 :mu_mad_slot => "`mu`: Centre the absolute deviation is taken about. It is an [`AbstractMedianCentringFunction`](@ref) that centres the portfolio series at the point of use, a scalar or a vector `assets × 1`, or a **Deferred Quantity** — an expected returns estimator or a prior estimator that computes the centre against the optimisation's own prior, at [`factory`](@ref) time (see [`MedAbsDevMu`](@ref) and [`resolve_deferred_quantities`](@ref)). There is no `nothing` state; the default is [`MedianCentring`](@ref).",#
                  :mu_ret_slot => "`mu`: Optional expected returns vector `assets × 1`. It also admits a Deferred Quantity, an expected returns estimator or a prior estimator that computes the vector from the optimisation's own prior when [`factory`](@ref) runs. [`ArithRetMu`](@ref) is its bound, and [`resolve_deferred_quantities`](@ref) resolves it. A `ucs` that carries its own centre outranks it, and it outranks the prior's own vector. If `nothing`, the prior supplies it.",#
                  :ddof => "`ddof`: Degrees-of-freedom correction, an integer that the library subtracts from the number of observations itself.",#
                  # Turnover.
                  :w_tn => "`w`: Reference portfolio weight vector. The deviation of each asset is the difference between the candidate weight and this weight. It is never the candidate weight vector that an optimiser solves for.",#
                  :val_tn => "`val`: Turnover bound. A number is one bound for every asset, and a vector holds one bound per asset. A [`TurnoverEstimator`](@ref) can also name the bounds by asset or by group, and [`turnover_constraints`](@ref) resolves the names to one bound per asset. A [`Fees`](@ref) reads the `val` of its [`Turnover`](@ref) as a fee rate per asset, not as a bound.",#
                  :w_ref => "`w`: Reference portfolio weights vector.",#
-                 :w_bm_ret => "`w`: Benchmark return series. It holds `T` returns, one for each observation, not `N` weights. Its length must equal the number of rows of the return matrix of the model.",#
+                 :w_bm_ret => "`B`: Benchmark return series. It holds `T` returns, one for each observation, not `N` weights. Its length must equal the number of rows of the return matrix of the model.",#
                  :B_data_tr => "`B`: Benchmark returns of the rows that a reader holds, from the `B` field of the [`ReturnsResult`](@ref) of the reader. A vector `T × 1` is the benchmark series. A matrix `T × N` holds one benchmark for each asset, and its series is `B * w`. Every reader that holds the returns data replaces it with the `B` of its own rows through [`bind_data_benchmark`](@ref). It is `nothing` until a reader binds it.",#
                  :fixed => "`fixed`: If `true`, [`factory`](@ref) keeps the reference weights `w` and ignores the new weights. If `false`, `factory` replaces `w` with the new weights.",#
                  # Tracking specification.
@@ -96,8 +96,8 @@ unique_key_dict!(arg_dict, :arg_dict,
                  # Power norm parameters. `PowerNormValueatRisk` and its two drawdown
                  # siblings share `p_pnvar`.
                  :p_pnvar => "`p`: Order of the power norm of the tail, `p > 1`. As `p` falls to one, the measure falls to the Conditional Value-at-Risk of the same series at the same level. The value does not fall as `p` rises, and it is the largest loss of the series once `p` is large enough.",#
-                 :pa_rm => "`pa`: Order of the power norm of the loss tail, `pa > 1`.",#
-                 :pb_rm => "`pb`: Order of the power norm of the gain tail, `pb > 1`.",#
+                 :pa_rm => "`p_a`: Order of the power norm of the loss tail, `p_a > 1`.",#
+                 :pb_rm => "`p_b`: Order of the power norm of the gain tail, `p_b > 1`.",#
                  # Generic Value-at-Risk range components.
                  :loss_rm => "`loss`: Tail measure of the losses, a member of [`ValueatRiskRMs`](@ref). The range applies it to the portfolio returns.",#
                  :gain_rm => "`gain`: Tail measure of the gains, a member of [`ValueatRiskRMs`](@ref). The range applies it to the negated portfolio returns.",#
@@ -118,18 +118,18 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :imsk_fees => "`imsk`: The Investable Mask that [`investable_fees_view`](@ref) reduced this fee on, or `nothing` when the fee is a caller's statement over the full universe. [`investable_fees_view`](@ref) writes it. A caller writes it only on a fee that the caller reduced by hand. When it is set, `tn`, `l`, `s`, `fl` and `fs` are on `findall(imsk)`, and `lq` and `flq` are on its complement. `investable_fees_view` returns a marked fee unchanged when it meets it a second time. It drops or slices the two liquidation charges, `lq` and `flq`, of an unmarked fee only.",#
                  # Tracking error.
                  :err => "`err`: Tracking error tolerance.",#
-                 :tralg => "`alg`: Norm of the tracking error.",#
-                 :rtralg => "`alg`: Quantity that the tracking compares with the benchmark, a [`VariableTracking`](@ref).",#
+                 :tralg => "`norm`: Norm of the tracking error.",#
+                 :rtralg => "`tracking`: Quantity that the tracking compares with the benchmark, an [`AbstractVariableTracking`](@ref).",#
                  # The risk measures of a ratio, and the scalarisers that combine them.
-                 :rt => "`rt`: Return estimator, or a vector of them. The measure sums a vector at the `settings.scale` weights of its terms, and it skips a term whose `settings.rte` is `false`. The return axis has no scalariser.",#
-                 :rk => "`rk`: Risk measure for ratio computation, or a vector of them scalarised by `sca`.",#
-                 :r1 => "`r1`: First risk measure.",#
-                 :r2 => "`r2`: Second risk measure.",#
-                 :r1_vec => "`r1`: First risk measure, or a vector of them scalarised by `sca1`.",#
-                 :r2_vec => "`r2`: Second risk measure, or a vector of them scalarised by `sca2`.",#
-                 :sca_rk => "`sca`: Scalariser combining the risk measures in `rk` into one number. `nothing` gives the sum of [`SumScalariser`](@ref). Inert when `rk` holds a single measure. The field beats a `sca` keyword supplied at the call site.",#
-                 :sca_r1 => "`sca1`: Scalariser combining the risk measures in `r1` into one number. `nothing` gives the sum of [`SumScalariser`](@ref). Inert when `r1` holds a single measure.",#
-                 :sca_r2 => "`sca2`: Scalariser combining the risk measures in `r2` into one number. `nothing` gives the sum of [`SumScalariser`](@ref). Inert when `r2` holds a single measure.",#
+                 :rt => "`ret`: Return estimator, or a vector of them. The measure sums a vector at the `settings.scale` weights of its terms, and it skips a term whose `settings.rte` is `false`. The return axis has no scalariser.",#
+                 :rk => "`r`: Risk measure for ratio computation, or a vector of them scalarised by `sca`.",#
+                 :r1 => "`num`: First risk measure.",#
+                 :r2 => "`den`: Second risk measure.",#
+                 :r1_vec => "`num`: First risk measure, or a vector of them scalarised by `num_sca`.",#
+                 :r2_vec => "`den`: Second risk measure, or a vector of them scalarised by `den_sca`.",#
+                 :sca_rk => "`sca`: AbstractScalariser combining the risk measures in `r` into one number. `nothing` gives the sum of [`SumScalariser`](@ref). Inert when `r` holds a single measure. The field beats a `sca` keyword supplied at the call site.",#
+                 :sca_r1 => "`num_sca`: AbstractScalariser combining the risk measures in `num` into one number. `nothing` gives the sum of [`SumScalariser`](@ref). Inert when `num` holds a single measure.",#
+                 :sca_r2 => "`den_sca`: AbstractScalariser combining the risk measures in `den` into one number. `nothing` gives the sum of [`SumScalariser`](@ref). Inert when `den` holds a single measure.",#
                  # Risk measure.
                  :r => "`r`: Risk measure or vector of risk measures.",#
                  # Tracking.
@@ -142,4 +142,4 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :price_window => "`window`: The number of price levels the statistic reads, the current one included; `window - 1` returns reconstruct them.",#
                  :forecaster => "`me`: The forecaster whose mean is the Price Relative Forecast, `x̂ = 1 .+ mu`: folded on the Rule State where it has an exact fold, and refit over the rows the head holds otherwise.",#
                  # Non-optimisation risk measures.
-                 :rt_mean => "`rt`: Mean return estimator.")
+                 :rt_mean => "`ret`: Mean return estimator.")

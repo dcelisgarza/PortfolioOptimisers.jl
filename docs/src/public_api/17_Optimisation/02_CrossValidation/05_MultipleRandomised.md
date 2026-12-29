@@ -1,13 +1,13 @@
 ```@meta
-Description = "Multiple randomised, public API of PortfolioOptimisers.jl: SubsetSizeEstimator, NumberSubsetsEstimator, WindowSizeEstimator, MultipleRandomised, …"
+Description = "Multiple randomised, public API of PortfolioOptimisers.jl: AbstractSubsetSizeEstimator, AbstractNumberSubsetsEstimator, AbstractWindowSizeEstimator, …"
 ```
 
 # Multiple randomised
 
 ```@docs
-PortfolioOptimisers.SubsetSizeEstimator
-PortfolioOptimisers.NumberSubsetsEstimator
-PortfolioOptimisers.WindowSizeEstimator
+PortfolioOptimisers.AbstractSubsetSizeEstimator
+PortfolioOptimisers.AbstractNumberSubsetsEstimator
+PortfolioOptimisers.AbstractWindowSizeEstimator
 MultipleRandomised
 MultipleRandomisedResult
 Base.split(mrcv::MultipleRandomised, rd::Prices_RR, reader = nothing)

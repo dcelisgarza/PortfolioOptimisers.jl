@@ -1,9 +1,9 @@
 """
 $(DocStringExtensions.TYPEDEF)
 
-Measures the risk of `r1` divided by the risk of `r2`, for a hierarchical optimiser.
+Measures the risk of `num` divided by the risk of `den`, for a hierarchical optimiser.
 
-`r1` is the numerator and `r2` is the denominator. Both sides are optimisation risk measures, so a hierarchical optimiser can use the ratio as its risk. `settings.scale` weights the ratio in a vector of measures, and the `scale` of `r1` and of `r2` does not act. The ratio follows IEEE division: a denominator of zero gives `Inf` or `-Inf`, and `0 / 0` gives `NaN`. [`bigger_is_better`](@ref) of the ratio is that of `r1`. The ratio is homogeneous of the degree of `r1` minus the degree of `r2`. When the two degrees are equal, the contributions of [`risk_contribution`](@ref) sum to zero and not to the ratio.
+`num` is the numerator and `den` is the denominator. Both sides are optimisation risk measures, so a hierarchical optimiser can use the ratio as its risk. `settings.scale` weights the ratio in a vector of measures, and the `scale` of `num` and of `den` does not act. The ratio follows IEEE division: a denominator of zero gives `Inf` or `-Inf`, and `0 / 0` gives `NaN`. [`bigger_is_better`](@ref) of the ratio is that of `num`. The ratio is homogeneous of the degree of `num` minus the degree of `den`. When the two degrees are equal, the contributions of [`risk_contribution`](@ref) sum to zero and not to the ratio.
 
 # Mathematical definition
 
@@ -28,8 +28,8 @@ $(DocStringExtensions.FIELDS)
 
     RiskRatio(;
         settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-        r1::OptimisationRiskMeasure = Variance(),
-        r2::OptimisationRiskMeasure = ConditionalValueatRisk()
+        num::AbstractOptimisationRiskMeasure = Variance(),
+        den::AbstractOptimisationRiskMeasure = ConditionalValueatRisk()
     ) -> RiskRatio
 
 Keywords correspond to the struct's fields.
@@ -38,15 +38,15 @@ Keywords correspond to the struct's fields.
 
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
-  - `r1`: Recursively updated through [`factory`](@ref).
-  - `r2`: Recursively updated through [`factory`](@ref).
+  - `num`: Recursively updated through [`factory`](@ref).
+  - `den`: Recursively updated through [`factory`](@ref).
 
 ## View parameters
 
 [`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
 
-  - `r1`: Recursively viewed through [`port_opt_view`](@ref).
-  - `r2`: Recursively viewed through [`port_opt_view`](@ref).
+  - `num`: Recursively viewed through [`port_opt_view`](@ref).
+  - `den`: Recursively viewed through [`port_opt_view`](@ref).
 
 # Examples
 
@@ -55,19 +55,19 @@ julia> RiskRatio()
 RiskRatio
   settings ┼ HierarchicalRiskMeasureSettings
            │   scale ┴ Float64: 1.0
-        r1 ┼ Variance
-           │    settings ┼ RiskMeasureSettings
-           │             │   scale ┼ Float64: 1.0
-           │             │      ub ┼ nothing
-           │             │     rke ┴ Bool: true
-           │       sigma ┼ nothing
-           │        chol ┼ nothing
-           │          rc ┼ nothing
-           │         alg ┼ SquaredSOCRiskExpression()
-           │    mtx_sqrt ┼ EigenFallbackSquareRoot()
-           │   ratio_alg ┼ SquareRootRatio()
-           │      corner ┴ nothing
-        r2 ┼ ConditionalValueatRisk
+       num ┼ Variance
+           │            settings ┼ RiskMeasureSettings
+           │                     │   scale ┼ Float64: 1.0
+           │                     │      ub ┼ nothing
+           │                     │     rke ┴ Bool: true
+           │               sigma ┼ nothing
+           │                chol ┼ nothing
+           │                  rc ┼ nothing
+           │         formulation ┼ SquaredSOCRiskExpression()
+           │            mtx_sqrt ┼ EigenFallbackSquareRoot()
+           │   ratio_formulation ┼ SquareRootRatio()
+           │              corner ┴ nothing
+       den ┼ ConditionalValueatRisk
            │   settings ┼ RiskMeasureSettings
            │            │   scale ┼ Float64: 1.0
            │            │      ub ┼ nothing
@@ -79,19 +79,19 @@ RiskRatio
 On a returns path whose Range is 0.625 and whose worst realisation is 0.25, the ratio is 2.5.
 
 ```jldoctest
-julia> RiskRatio(; r1 = Range(), r2 = WorstRealisation())([0.125, -0.25, 0.0625, -0.125, 0.375])
+julia> RiskRatio(; num = Range(), den = WorstRealisation())([0.125, -0.25, 0.0625, -0.125, 0.375])
 2.5
 ```
 
 # Related
 
-  - [`HierarchicalRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
-  - [`OptimisationRiskMeasure`](@ref)
+  - [`AbstractOptimisationRiskMeasure`](@ref)
   - [`NonOptimisationRiskRatio`](@ref)
   - [`homogeneity_degree`](@ref)
 """
-@propagatable @concrete struct RiskRatio <: HierarchicalRiskMeasure
+@propagatable @concrete struct RiskRatio <: AbstractHierarchicalRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -99,33 +99,34 @@ julia> RiskRatio(; r1 = Range(), r2 = WorstRealisation())([0.125, -0.25, 0.0625,
     """
     $(field_dict[:r1])
     """
-    @fprop @vprop r1
+    @fprop @vprop num
     """
     $(field_dict[:r2])
     """
-    @fprop @vprop r2
+    @fprop @vprop den
     function RiskRatio(settings::HierarchicalRiskMeasureSettings,
-                       r1::OptimisationRiskMeasure, r2::OptimisationRiskMeasure)
-        return new{typeof(settings), typeof(r1), typeof(r2)}(settings, r1, r2)
+                       num::AbstractOptimisationRiskMeasure,
+                       den::AbstractOptimisationRiskMeasure)
+        return new{typeof(settings), typeof(num), typeof(den)}(settings, num, den)
     end
 end
 function RiskRatio(;
                    settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-                   r1::OptimisationRiskMeasure = Variance(),
-                   r2::OptimisationRiskMeasure = ConditionalValueatRisk())::RiskRatio
-    return RiskRatio(settings, r1, r2)
+                   num::AbstractOptimisationRiskMeasure = Variance(),
+                   den::AbstractOptimisationRiskMeasure = ConditionalValueatRisk())::RiskRatio
+    return RiskRatio(settings, num, den)
 end
 # Deferrable slots — see `deferred_slots`. The two measures carry their own, so both the check
 # and the derived recursion in `resolve_deferred_quantities` reach them through the children.
-deferred_slots(r::RiskRatio) = (; r1 = r.r1, r2 = r.r2)
+deferred_slots(r::RiskRatio) = (; num = r.num, den = r.den)
 """
 $(DocStringExtensions.TYPEDEF)
 
-Measures the risk of `r1` divided by the risk of `r2`, for analysis and for scoring.
+Measures the risk of `num` divided by the risk of `den`, for analysis and for scoring.
 
-No optimiser takes the ratio as an objective or as a constraint, so each side can be any base risk measure, such as [`MeanReturn`](@ref), or a vector of them. `r1` is the numerator and `r2` is the denominator. The ratio follows IEEE division: a denominator of zero gives `Inf` or `-Inf`, and `0 / 0` gives `NaN`.
+No optimiser takes the ratio as an objective or as a constraint, so each side can be any base risk measure, such as [`MeanReturn`](@ref), or a vector of them. `num` is the numerator and `den` is the denominator. The ratio follows IEEE division: a denominator of zero gives `Inf` or `-Inf`, and `0 / 0` gives `NaN`.
 
-[`bigger_is_better`](@ref) of the ratio is that of `r1`, so a return over a risk is better when it is larger, and a risk over a return is better when it is smaller. A vector `r1` must agree on its polarity. The ratio is homogeneous of the degree of `r1` minus the degree of `r2` when each side has one degree. When the two degrees are equal, the contributions of [`risk_contribution`](@ref) sum to zero and not to the ratio.
+[`bigger_is_better`](@ref) of the ratio is that of `num`, so a return over a risk is better when it is larger, and a risk over a return is better when it is smaller. A vector `num` must agree on its polarity. The ratio is homogeneous of the degree of `num` minus the degree of `den` when each side has one degree. When the two degrees are equal, the contributions of [`risk_contribution`](@ref) sum to zero and not to the ratio.
 
 # Mathematical definition
 
@@ -141,7 +142,7 @@ Where:
   - $(math_dict[:xret])
   - ``r_1``: Risk measure of the numerator, or a vector of them.
   - ``r_2``: Risk measure of the denominator, or a vector of them.
-  - ``S_1``, ``S_2``: The scalarisers `sca1` and `sca2`, which are the identity on a single measure.
+  - ``S_1``, ``S_2``: The scalarisers `num_sca` and `den_sca`, which are the identity on a single measure.
 
 # Fields
 
@@ -151,42 +152,42 @@ $(DocStringExtensions.FIELDS)
 
     NonOptimisationRiskRatio(;
         settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-        r1::BaseRM_VecBaseRM = Variance(),
-        sca1::Option{<:Scalariser} = nothing,
-        r2::BaseRM_VecBaseRM = ConditionalValueatRisk(),
-        sca2::Option{<:Scalariser} = nothing
+        num::BaseRM_VecBaseRM = Variance(),
+        num_sca::Option{<:AbstractScalariser} = nothing,
+        den::BaseRM_VecBaseRM = ConditionalValueatRisk(),
+        den_sca::Option{<:AbstractScalariser} = nothing
     ) -> NonOptimisationRiskRatio
 
 Keywords correspond to the struct's fields.
 
 ## Multiplicity
 
-Each side takes one risk measure or a vector of them, and each side has its own scalariser. `sca1` combines `r1`, and `sca2` combines `r2`. Each scalariser field comes directly after the field that it combines, and the two scalarisers can differ.
+Each side takes one risk measure or a vector of them, and each side has its own scalariser. `num_sca` combines `num`, and `den_sca` combines `den`. Each scalariser field comes directly after the field that it combines, and the two scalarisers can differ.
 
 !!! warning
 
-    A side that is a vector of one measure type whose elements differ in a type parameter has a `UnionAll` element type. When the elements differ in the type of a part that the bind of a data benchmark reads, the bind cannot find from the type whether the side holds a data benchmark. Such a part is a slot that takes a Deferred Quantity, such as `sigma` in `[Variance(), Variance(; sigma = S)]`, the `tr` of a [`TrackingRiskMeasure`](@ref), or a side of a nested ratio. Then each bind of a data benchmark allocates, also when the side holds none, and Julia cannot infer the type of the bound ratio. A side whose elements differ in another part only, such as two [`ConditionalValueatRisk`](@ref) with different `w`, costs nothing. To get the compiled path, narrow the side yourself with [`concrete_typed_array`](@ref), such as `r1 = concrete_typed_array([Variance(), Variance(; sigma = S)])`. The ratio keeps the vector that you give, and does not narrow it, because each [`factory`](@ref) and each [`port_opt_view`](@ref) of the ratio rebuilds its sides and would pay the copy again. A [`port_opt_view`](@ref) can give a narrowed side back with the `UnionAll` element type. A head takes that view before the bind when an asset is not investable, so there the narrowing gives no gain.
+    A side that is a vector of one measure type whose elements differ in a type parameter has a `UnionAll` element type. When the elements differ in the type of a part that the bind of a data benchmark reads, the bind cannot find from the type whether the side holds a data benchmark. Such a part is a slot that takes a Deferred Quantity, such as `sigma` in `[Variance(), Variance(; sigma = S)]`, the `tr` of a [`TrackingRiskMeasure`](@ref), or a side of a nested ratio. Then each bind of a data benchmark allocates, also when the side holds none, and Julia cannot infer the type of the bound ratio. A side whose elements differ in another part only, such as two [`ConditionalValueatRisk`](@ref) with different `w`, costs nothing. To get the compiled path, narrow the side yourself with [`concrete_typed_array`](@ref), such as `num = concrete_typed_array([Variance(), Variance(; sigma = S)])`. The ratio keeps the vector that you give, and does not narrow it, because each [`factory`](@ref) and each [`port_opt_view`](@ref) of the ratio rebuilds its sides and would pay the copy again. A [`port_opt_view`](@ref) can give a narrowed side back with the `UnionAll` element type. A head takes that view before the bind when an asset is not investable, so there the narrowing gives no gain.
 
 The two fields take precedence over a `sca` keyword of the caller. The ratio does not pass that keyword to its sides, so its value always uses the scalarisers that the type holds.
 
 ## Validation
 
-  - If `r1` is a vector: `!isempty(r1)`.
-  - If `r2` is a vector: `!isempty(r2)`.
+  - If `num` is a vector: `!isempty(num)`.
+  - If `den` is a vector: `!isempty(den)`.
 
 ## Propagated parameters
 
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
-  - `r1`: Recursively updated through [`factory`](@ref).
-  - `r2`: Recursively updated through [`factory`](@ref).
+  - `num`: Recursively updated through [`factory`](@ref).
+  - `den`: Recursively updated through [`factory`](@ref).
 
 ## View parameters
 
 [`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
 
-  - `r1`: Recursively viewed through [`port_opt_view`](@ref).
-  - `r2`: Recursively viewed through [`port_opt_view`](@ref).
+  - `num`: Recursively viewed through [`port_opt_view`](@ref).
+  - `den`: Recursively viewed through [`port_opt_view`](@ref).
 
 # Examples
 
@@ -195,36 +196,37 @@ julia> NonOptimisationRiskRatio()
 NonOptimisationRiskRatio
   settings ┼ HierarchicalRiskMeasureSettings
            │   scale ┴ Float64: 1.0
-        r1 ┼ Variance
-           │    settings ┼ RiskMeasureSettings
-           │             │   scale ┼ Float64: 1.0
-           │             │      ub ┼ nothing
-           │             │     rke ┴ Bool: true
-           │       sigma ┼ nothing
-           │        chol ┼ nothing
-           │          rc ┼ nothing
-           │         alg ┼ SquaredSOCRiskExpression()
-           │    mtx_sqrt ┼ EigenFallbackSquareRoot()
-           │   ratio_alg ┼ SquareRootRatio()
-           │      corner ┴ nothing
-      sca1 ┼ nothing
-        r2 ┼ ConditionalValueatRisk
+       num ┼ Variance
+           │            settings ┼ RiskMeasureSettings
+           │                     │   scale ┼ Float64: 1.0
+           │                     │      ub ┼ nothing
+           │                     │     rke ┴ Bool: true
+           │               sigma ┼ nothing
+           │                chol ┼ nothing
+           │                  rc ┼ nothing
+           │         formulation ┼ SquaredSOCRiskExpression()
+           │            mtx_sqrt ┼ EigenFallbackSquareRoot()
+           │   ratio_formulation ┼ SquareRootRatio()
+           │              corner ┴ nothing
+   num_sca ┼ nothing
+       den ┼ ConditionalValueatRisk
            │   settings ┼ RiskMeasureSettings
            │            │   scale ┼ Float64: 1.0
            │            │      ub ┼ nothing
            │            │     rke ┴ Bool: true
            │      alpha ┼ Float64: 0.05
            │          w ┴ nothing
-      sca2 ┴ nothing
+   den_sca ┴ nothing
 ```
 
 # Related
 
-  - [`NonOptimisationRiskMeasure`](@ref)
+  - [`AbstractNonOptimisationRiskMeasure`](@ref)
   - [`AbstractBaseRiskMeasure`](@ref)
   - [`RiskRatio`](@ref)
 """
-@propagatable @concrete struct NonOptimisationRiskRatio <: NonOptimisationRiskMeasure
+@propagatable @concrete struct NonOptimisationRiskRatio <:
+                               AbstractNonOptimisationRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -232,52 +234,51 @@ NonOptimisationRiskRatio
     """
     $(field_dict[:r1_vec])
     """
-    @fprop @vprop r1
+    @fprop @vprop num
     """
     $(field_dict[:sca_r1])
     """
-    sca1
+    num_sca
     """
     $(field_dict[:r2_vec])
     """
-    @fprop @vprop r2
+    @fprop @vprop den
     """
     $(field_dict[:sca_r2])
     """
-    sca2
+    den_sca
     function NonOptimisationRiskRatio(settings::HierarchicalRiskMeasureSettings,
-                                      r1::BaseRM_VecBaseRM, sca1::Option{<:Scalariser},
-                                      r2::BaseRM_VecBaseRM, sca2::Option{<:Scalariser})
-        if isa(r1, VecBaseRM)
-            @argcheck(!isempty(r1), IsEmptyError("r1 cannot be empty"))
+                                      num::BaseRM_VecBaseRM,
+                                      num_sca::Option{<:AbstractScalariser},
+                                      den::BaseRM_VecBaseRM,
+                                      den_sca::Option{<:AbstractScalariser})
+        if isa(num, VecBaseRM)
+            @argcheck(!isempty(num), IsEmptyError("num cannot be empty"))
         end
-        if isa(r2, VecBaseRM)
-            @argcheck(!isempty(r2), IsEmptyError("r2 cannot be empty"))
+        if isa(den, VecBaseRM)
+            @argcheck(!isempty(den), IsEmptyError("den cannot be empty"))
         end
-        return new{typeof(settings), typeof(r1), typeof(sca1), typeof(r2), typeof(sca2)}(settings,
-                                                                                         r1,
-                                                                                         sca1,
-                                                                                         r2,
-                                                                                         sca2)
+        return new{typeof(settings), typeof(num), typeof(num_sca), typeof(den),
+                   typeof(den_sca)}(settings, num, num_sca, den, den_sca)
     end
 end
 function NonOptimisationRiskRatio(;
                                   settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-                                  r1::BaseRM_VecBaseRM = Variance(),
-                                  sca1::Option{<:Scalariser} = nothing,
-                                  r2::BaseRM_VecBaseRM = ConditionalValueatRisk(),
-                                  sca2::Option{<:Scalariser} = nothing)::NonOptimisationRiskRatio
-    return NonOptimisationRiskRatio(settings, r1, sca1, r2, sca2)
+                                  num::BaseRM_VecBaseRM = Variance(),
+                                  num_sca::Option{<:AbstractScalariser} = nothing,
+                                  den::BaseRM_VecBaseRM = ConditionalValueatRisk(),
+                                  den_sca::Option{<:AbstractScalariser} = nothing)::NonOptimisationRiskRatio
+    return NonOptimisationRiskRatio(settings, num, num_sca, den, den_sca)
 end
 # Deferrable slots — see `deferred_slots`. Each side is one measure or a vector of them, and
 # the derived recursion resolves a vector element by element.
-deferred_slots(r::NonOptimisationRiskRatio) = (; r1 = r.r1, r2 = r.r2)
+deferred_slots(r::NonOptimisationRiskRatio) = (; num = r.num, den = r.den)
 """
     bigger_is_better(r::Union{RiskRatio, NonOptimisationRiskRatio}) -> Bool
 
-Return whether a larger value of the ratio `r` is better, which is the answer of its numerator `r1`.
+Return whether a larger value of the ratio `r` is better, which is the answer of its numerator `num`.
 
-The ratio grows with its numerator and falls with its denominator. So a return over a risk is better when it is larger, and a risk over a risk, or a risk over a return, is better when it is smaller. [`MeanReturnRiskRatio`](@ref) follows the same rule, and returns `true`. A vector `r1` answers through the method for a vector, which throws an `ArgumentError` when its elements disagree.
+The ratio grows with its numerator and falls with its denominator. So a return over a risk is better when it is larger, and a risk over a risk, or a risk over a return, is better when it is smaller. [`MeanReturnRiskRatio`](@ref) follows the same rule, and returns `true`. A vector `num` answers through the method for a vector, which throws an `ArgumentError` when its elements disagree.
 
 # Arguments
 
@@ -285,21 +286,21 @@ The ratio grows with its numerator and falls with its denominator. So a return o
 
 # Validation
 
-  - When `r1` is a vector, its elements agree on `bigger_is_better`.
+  - When `num` is a vector, its elements agree on `bigger_is_better`.
 
 # Returns
 
-  - `Bool`: `bigger_is_better(r.r1)`.
+  - `Bool`: `bigger_is_better(r.num)`.
 
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.bigger_is_better(NonOptimisationRiskRatio(; r1 = MeanReturn(),
-                                                                     r2 = Variance()))
+julia> PortfolioOptimisers.bigger_is_better(NonOptimisationRiskRatio(; num = MeanReturn(),
+                                                                     den = Variance()))
 true
 
-julia> PortfolioOptimisers.bigger_is_better(NonOptimisationRiskRatio(; r1 = Variance(),
-                                                                     r2 = MeanReturn()))
+julia> PortfolioOptimisers.bigger_is_better(NonOptimisationRiskRatio(; num = Variance(),
+                                                                     den = MeanReturn()))
 false
 
 julia> PortfolioOptimisers.bigger_is_better(RiskRatio())
@@ -314,14 +315,14 @@ false
   - [`MeanReturnRiskRatio`](@ref)
 """
 function bigger_is_better(r::Union{RiskRatio, NonOptimisationRiskRatio})::Bool
-    return bigger_is_better(r.r1)
+    return bigger_is_better(r.num)
 end
 """
     const RkRatioRM = Union{RiskRatio, NonOptimisationRiskRatio}
 
 Groups the two ratio measures whose value is one risk divided by another risk.
 
-Both members hold their two risks in the fields `r1` and `r2`, so one method of [`supports_precomputed_returns`](@ref), of [`needs_previous_weights`](@ref) and of [`reader_frames`](@ref) answers for both. Their [`expected_risk`](@ref) methods stay separate, because only [`NonOptimisationRiskRatio`](@ref) carries a scalariser for each field.
+Both members hold their two risks in the fields `num` and `den`, so one method of [`supports_precomputed_returns`](@ref), of [`needs_previous_weights`](@ref) and of [`reader_frames`](@ref) answers for both. Their [`expected_risk`](@ref) methods stay separate, because only [`NonOptimisationRiskRatio`](@ref) carries a scalariser for each field.
 
 # Related
 
@@ -347,7 +348,7 @@ Returns `true` only when both constituent risk measures support precomputed retu
   - [`expected_risk_from_returns`](@ref)
 """
 function supports_precomputed_returns(r::RkRatioRM)
-    return supports_precomputed_returns(r.r1) && supports_precomputed_returns(r.r2)
+    return supports_precomputed_returns(r.num) && supports_precomputed_returns(r.den)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -362,7 +363,7 @@ The ratio reads them when one of its sides does, such as a [`TurnoverRiskMeasure
   - [`needs_previous_weights`](@ref)
 """
 function needs_previous_weights(r::RkRatioRM)
-    return needs_previous_weights(r.r1) || needs_previous_weights(r.r2)
+    return needs_previous_weights(r.num) || needs_previous_weights(r.den)
 end
 """
     reader_frames(r::RkRatioRM, path::AbstractString, refit::Bool) -> ReturnsFrames
@@ -399,13 +400,13 @@ end
 # number is unchanged.
 #
 # `RkRatioRM` splits for the same reason its `expected_risk` methods do: `RiskRatio` has no
-# `sca1`/`sca2` to name.
+# `num_sca`/`den_sca` to name.
 function (r::RiskRatio)(x::VecNum)
-    return expected_risk_from_returns(r.r1, x) / expected_risk_from_returns(r.r2, x)
+    return expected_risk_from_returns(r.num, x) / expected_risk_from_returns(r.den, x)
 end
 function (r::NonOptimisationRiskRatio)(x::VecNum)
-    return expected_risk_from_returns(r.sca1, r.r1, x) /
-           expected_risk_from_returns(r.sca2, r.r2, x)
+    return expected_risk_from_returns(r.num_sca, r.num, x) /
+           expected_risk_from_returns(r.den_sca, r.den, x)
 end
 
 export RiskRatio, NonOptimisationRiskRatio

@@ -203,7 +203,7 @@ Folds the observations of `rd` into the fold context of an optimiser, and seeds 
 # Algorithm
 
  1. Take `cache` as the context `state`. When `cache` is `nothing`, seed an empty [`ReturnsBufferState`](@ref) with the cap `max_history` instead.
- 2. Fold `rd` into `state` with [`partial_fit!`](@ref), under `own_returns`, `own_factors`, `own_exogenous` and `estimation_mask`.
+ 2. Fold `rd` into `state` with [`partial_fit!`](@ref), under `own_returns`, `own_factors`, `own_exogenous` and `emsk`.
 
 # Arguments
 
@@ -213,7 +213,7 @@ Folds the observations of `rd` into the fold context of an optimiser, and seeds 
   - `own_returns`: Whether the context keeps the returns itself. It is `true` for a head that holds no prior.
   - `own_factors`: Whether the context keeps the factor column itself. It is `true` for a head that holds no prior, and for an optimiser whose prior never reads factor returns.
   - `own_exogenous`: Whether the context keeps the Exogenous Series itself. It is `true` for a head that holds no prior, and for an optimiser whose prior never reads the series.
-  - `estimation_mask`: Whether a context that keeps the returns records the estimation mask beside them. It is `true` when an optimiser that the head holds reads the mask, see [`members_read_estimation_mask`](@ref).
+  - `emsk`: Whether a context that keeps the returns records the estimation mask beside them. It is `true` when an optimiser that the head holds reads the mask, see [`members_read_estimation_mask`](@ref).
 
 # Validation
 
@@ -230,10 +230,10 @@ Folds the observations of `rd` into the fold context of an optimiser, and seeds 
 """
 function fold_context(cache::Option{<:ReturnsBufferState}, rd::ReturnsResult,
                       max_history::Option{<:Integer}, own_returns::Bool, own_factors::Bool,
-                      own_exogenous::Bool, estimation_mask::Bool)
+                      own_exogenous::Bool, emsk::Bool)
     state = isnothing(cache) ? ReturnsBufferState(; max_history = max_history) : cache
     return partial_fit!(state, rd; own_returns = own_returns, own_factors = own_factors,
-                        own_exogenous = own_exogenous, estimation_mask = estimation_mask)
+                        own_exogenous = own_exogenous, emsk = emsk)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -299,9 +299,9 @@ function fold_returns(opt, rd::ReturnsResult,
 end
 """
     members_read_estimation_mask(opt) -> Bool
-    members_read_estimation_mask(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator}) -> false
-    members_read_estimation_mask(opt::Union{NestedClustered, BaseStackingOptimisationEstimator}) -> Bool
-    members_read_estimation_mask(opt::BaseSubsetResamplingOptimisationEstimator) -> Bool
+    members_read_estimation_mask(opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator}) -> false
+    members_read_estimation_mask(opt::Union{NestedClustered, AbstractBaseStackingOptimisationEstimator}) -> Bool
+    members_read_estimation_mask(opt::AbstractBaseSubsetResamplingOptimisationEstimator) -> Bool
 
 Answer whether an optimiser that another optimiser holds reads the estimation mask of the Asset Panel.
 
@@ -336,16 +336,16 @@ function members_read_estimation_mask(opt)::Bool
     return reads_estimation_mask(opt.fb)
 end
 function members_read_estimation_mask(::Union{JuMPOptimiser,
-                                              BaseClusteringOptimisationEstimator})::Bool
+                                              AbstractBaseClusteringOptimisationEstimator})::Bool
     return false
 end
 function members_read_estimation_mask(opt::Union{NestedClustered,
-                                                 BaseStackingOptimisationEstimator})::Bool
+                                                 AbstractBaseStackingOptimisationEstimator})::Bool
     return reads_estimation_mask(opt.fb) ||
            reads_estimation_mask(opt.opti) ||
            reads_estimation_mask(opt.opto)
 end
-function members_read_estimation_mask(opt::BaseSubsetResamplingOptimisationEstimator)::Bool
+function members_read_estimation_mask(opt::AbstractBaseSubsetResamplingOptimisationEstimator)::Bool
     return reads_estimation_mask(opt.fb) || reads_estimation_mask(opt.opt)
 end
 """
@@ -381,11 +381,11 @@ function assert_step_tracks_no_series(opt)
     return nothing
 end
 """
-    partial_fit!(opt::Union{JuMPOptimisationEstimator, HierarchicalRiskParity, HierarchicalEqualRiskContribution, SchurComplementHierarchicalRiskParity}, rd::ReturnsResult)
-    partial_fit!(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator}, rd::ReturnsResult)
+    partial_fit!(opt::Union{AbstractJuMPOptimisationEstimator, HierarchicalRiskParity, HierarchicalEqualRiskContribution, SchurComplementHierarchicalRiskParity}, rd::ReturnsResult)
+    partial_fit!(opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, AbstractBaseStackingOptimisationEstimator, AbstractBaseSubsetResamplingOptimisationEstimator}, rd::ReturnsResult)
     partial_fit!(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio}, rd::ReturnsResult)
     partial_fit!(opt::PreviousWeights, rd::ReturnsResult)
-    partial_fit!(opt::FiniteAllocationOptimisationEstimator, rd::ReturnsResult)
+    partial_fit!(opt::AbstractFiniteAllocationOptimisationEstimator, rd::ReturnsResult)
     partial_fit!(td::TD_OptE_Opt, rd::ReturnsResult)
 
 Folds observations into an optimiser, and solves nothing.
@@ -429,34 +429,34 @@ After `t` observations, `optimise(opt)` equals `optimise(opt, rd[1:t])`. The `Re
   - [`returns_result`](@ref)
   - [`update_online_estimator`](@ref)
 """
-function partial_fit!(opt::Union{JuMPOptimisationEstimator, HierarchicalRiskParity,
+function partial_fit!(opt::Union{AbstractJuMPOptimisationEstimator, HierarchicalRiskParity,
                                  HierarchicalEqualRiskContribution,
                                  SchurComplementHierarchicalRiskParity}, rd::ReturnsResult)
     # The configuration does not see the risk measures of the head, so the head passes the
     # source of its whole group, which decides the marks of a gap of a vector benchmark.
     return fold_optimiser(opt, rd, group_source(opt))
 end
-function partial_fit!(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
+function partial_fit!(opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator,
                                  InverseVolatility, NestedClustered,
-                                 BaseStackingOptimisationEstimator,
-                                 BaseSubsetResamplingOptimisationEstimator},
+                                 AbstractBaseStackingOptimisationEstimator,
+                                 AbstractBaseSubsetResamplingOptimisationEstimator},
                       rd::ReturnsResult)
     return fold_optimiser(opt, rd, group_source(opt))
 end
 """
-    fold_optimiser(opt::Union{JuMPOptimisationEstimator, HierarchicalRiskParity,
+    fold_optimiser(opt::Union{AbstractJuMPOptimisationEstimator, HierarchicalRiskParity,
                               HierarchicalEqualRiskContribution,
                               SchurComplementHierarchicalRiskParity},
                    rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
                    emsk::Bool = false)
-    fold_optimiser(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
-                              InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator,
-                              BaseSubsetResamplingOptimisationEstimator},
+    fold_optimiser(opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator,
+                              InverseVolatility, NestedClustered, AbstractBaseStackingOptimisationEstimator,
+                              AbstractBaseSubsetResamplingOptimisationEstimator},
                    rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
                    emsk::Bool = false)
     fold_optimiser(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, Blend},
                    rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource}, emsk::Bool = false)
-    fold_optimiser(opt::OptimisationEstimator, rd::ReturnsResult,
+    fold_optimiser(opt::AbstractPortfolioOptimiser, rd::ReturnsResult,
                    gsrc::Option{<:AbstractReturnsSource}, emsk::Bool = false)
 
 Takes the online step of an optimiser, with the marks of a gap of a vector benchmark under the group source `gsrc`.
@@ -495,7 +495,8 @@ The method that Julia selects is the algorithm.
   - [`fold_returns`](@ref)
   - [`fold_pipeline_owner`](@ref)
 """
-function fold_optimiser(opt::Union{JuMPOptimisationEstimator, HierarchicalRiskParity,
+function fold_optimiser(opt::Union{AbstractJuMPOptimisationEstimator,
+                                   HierarchicalRiskParity,
                                    HierarchicalEqualRiskContribution,
                                    SchurComplementHierarchicalRiskParity},
                         rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
@@ -504,10 +505,11 @@ function fold_optimiser(opt::Union{JuMPOptimisationEstimator, HierarchicalRiskPa
     emsk = emsk || members_read_estimation_mask(opt)
     return rebuild_struct(opt, (; opt = fold_optimiser(opt.opt, rd, gsrc, emsk)))
 end
-function fold_optimiser(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
+function fold_optimiser(opt::Union{JuMPOptimiser,
+                                   AbstractBaseClusteringOptimisationEstimator,
                                    InverseVolatility, NestedClustered,
-                                   BaseStackingOptimisationEstimator,
-                                   BaseSubsetResamplingOptimisationEstimator},
+                                   AbstractBaseStackingOptimisationEstimator,
+                                   AbstractBaseSubsetResamplingOptimisationEstimator},
                         rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
                         emsk::Bool = false)
     assert_step_tracks_no_series(opt)
@@ -526,22 +528,22 @@ function fold_optimiser(opt::Union{EqualWeighted, RandomWeighted,
                                                emsk)))
     return step_head_finaliser(opt, rd)
 end
-function fold_optimiser(opt::OptimisationEstimator, rd::ReturnsResult,
+function fold_optimiser(opt::AbstractPortfolioOptimiser, rd::ReturnsResult,
                         ::Option{<:AbstractReturnsSource}, ::Bool = false)
     return partial_fit!(opt, rd)
 end
 """
     optimiser_shared_series_rows(rd::ReturnsResult,
-                                 opt::Union{OptimisationEstimator, OptimisationResult})
+                                 opt::Union{AbstractPortfolioOptimiser, AbstractOptimisationResult})
     optimiser_shared_series_rows(rd::ReturnsResult,
-                                 opt::Union{JuMPOptimisationEstimator,
+                                 opt::Union{AbstractJuMPOptimisationEstimator,
                                             HierarchicalRiskParity,
                                             HierarchicalEqualRiskContribution,
                                             SchurComplementHierarchicalRiskParity})
     optimiser_shared_series_rows(rd::ReturnsResult,
-                                 opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
+                                 opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator,
                                             InverseVolatility, NestedClustered,
-                                            BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator})
+                                            AbstractBaseStackingOptimisationEstimator, AbstractBaseSubsetResamplingOptimisationEstimator})
 
 Return the observations of `rd` that one solve of `opt` keeps, or `nothing` when it keeps every observation, see [`shared_series_solve`](@ref).
 
@@ -562,11 +564,12 @@ The method that Julia selects is the algorithm.
   - [`prior_shared_series_rows`](@ref)
 """
 function optimiser_shared_series_rows(::ReturnsResult,
-                                      ::Union{OptimisationEstimator, OptimisationResult})
+                                      ::Union{AbstractPortfolioOptimiser,
+                                              AbstractOptimisationResult})
     return nothing
 end
 function optimiser_shared_series_rows(rd::ReturnsResult,
-                                      opt::Union{JuMPOptimisationEstimator,
+                                      opt::Union{AbstractJuMPOptimisationEstimator,
                                                  HierarchicalRiskParity,
                                                  HierarchicalEqualRiskContribution,
                                                  SchurComplementHierarchicalRiskParity})
@@ -574,10 +577,10 @@ function optimiser_shared_series_rows(rd::ReturnsResult,
 end
 function optimiser_shared_series_rows(rd::ReturnsResult,
                                       opt::Union{JuMPOptimiser,
-                                                 BaseClusteringOptimisationEstimator,
+                                                 AbstractBaseClusteringOptimisationEstimator,
                                                  InverseVolatility, NestedClustered,
-                                                 BaseStackingOptimisationEstimator,
-                                                 BaseSubsetResamplingOptimisationEstimator})
+                                                 AbstractBaseStackingOptimisationEstimator,
+                                                 AbstractBaseSubsetResamplingOptimisationEstimator})
     return prior_shared_series_rows(rd, group_source(opt), opt.pe)
 end
 """
@@ -636,16 +639,16 @@ function intersect_kept_rows(a::VecInt, b::VecInt)
 end
 """
     optimiser_shared_series_view(rd::ReturnsResult,
-                                 opt::Union{OptimisationEstimator, OptimisationResult},
+                                 opt::Union{AbstractPortfolioOptimiser, AbstractOptimisationResult},
                                  rows = nothing)
     optimiser_shared_series_view(rd::ReturnsResult,
-                                 opt::Union{JuMPOptimisationEstimator,
+                                 opt::Union{AbstractJuMPOptimisationEstimator,
                                             HierarchicalRiskParity,
                                             HierarchicalEqualRiskContribution,
                                             SchurComplementHierarchicalRiskParity,
-                                            JuMPOptimiser, BaseClusteringOptimisationEstimator,
+                                            JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator,
                                             InverseVolatility, NestedClustered,
-                                            BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator},
+                                            AbstractBaseStackingOptimisationEstimator, AbstractBaseSubsetResamplingOptimisationEstimator},
                                  rows::Option{<:VecInt} = optimiser_shared_series_rows(rd, opt))
 
 Return the returns data that one solve of `opt` reads, with the observations that [`optimiser_shared_series_rows`](@ref) drops dropped, see [`shared_series_solve`](@ref).
@@ -659,20 +662,20 @@ An optimiser that holds a prior cuts `rd` with [`shared_series_cut`](@ref) under
   - [`shared_series_cut`](@ref)
 """
 function optimiser_shared_series_view(rd::ReturnsResult,
-                                      ::Union{OptimisationEstimator, OptimisationResult},
-                                      ::Any = nothing)
+                                      ::Union{AbstractPortfolioOptimiser,
+                                              AbstractOptimisationResult}, ::Any = nothing)
     return rd
 end
 function optimiser_shared_series_view(rd::ReturnsResult,
-                                      opt::Union{JuMPOptimisationEstimator,
+                                      opt::Union{AbstractJuMPOptimisationEstimator,
                                                  HierarchicalRiskParity,
                                                  HierarchicalEqualRiskContribution,
                                                  SchurComplementHierarchicalRiskParity,
                                                  JuMPOptimiser,
-                                                 BaseClusteringOptimisationEstimator,
+                                                 AbstractBaseClusteringOptimisationEstimator,
                                                  InverseVolatility, NestedClustered,
-                                                 BaseStackingOptimisationEstimator,
-                                                 BaseSubsetResamplingOptimisationEstimator},
+                                                 AbstractBaseStackingOptimisationEstimator,
+                                                 AbstractBaseSubsetResamplingOptimisationEstimator},
                                       rows::Option{<:VecInt} = optimiser_shared_series_rows(rd,
                                                                                             opt))
     return shared_series_cut(rd, group_source(opt), rows)
@@ -723,19 +726,19 @@ function window_coverage_flags(rows::ReturnsResult, gsrc::Option{<:AbstractRetur
 end
 """
     optimiser_coverage_flags(rd::ReturnsResult,
-                             opt::Union{OptimisationEstimator, OptimisationResult},
+                             opt::Union{AbstractPortfolioOptimiser, AbstractOptimisationResult},
                              iv::Bool = true, grp = nothing) -> BitVector
     optimiser_coverage_flags(rd::ReturnsResult,
-                             opt::Union{JuMPOptimisationEstimator,
+                             opt::Union{AbstractJuMPOptimisationEstimator,
                                         HierarchicalRiskParity,
                                         HierarchicalEqualRiskContribution,
                                         SchurComplementHierarchicalRiskParity},
                              iv::Bool = true, grp = opt) -> BitVector
     optimiser_coverage_flags(rd::ReturnsResult,
-                             opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
+                             opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator,
                                         InverseVolatility, NestedClustered,
-                                        BaseStackingOptimisationEstimator,
-                                        BaseSubsetResamplingOptimisationEstimator},
+                                        AbstractBaseStackingOptimisationEstimator,
+                                        AbstractBaseSubsetResamplingOptimisationEstimator},
                              iv::Bool = true, grp = opt) -> BitVector
 
 Flags each asset that is in the Coverage Universe of the returns data `rd` in the frame of one solve of `opt`.
@@ -769,12 +772,13 @@ The method that Julia selects is the algorithm.
   - [`cv_live_assets`](@ref)
 """
 function optimiser_coverage_flags(rd::ReturnsResult,
-                                  ::Union{OptimisationEstimator, OptimisationResult},
-                                  iv::Bool = true, ::Any = nothing)
+                                  ::Union{AbstractPortfolioOptimiser,
+                                          AbstractOptimisationResult}, iv::Bool = true,
+                                  ::Any = nothing)
     return window_coverage_flags(rd, nothing, nothing, false, iv)
 end
 function optimiser_coverage_flags(rd::ReturnsResult,
-                                  opt::Union{JuMPOptimisationEstimator,
+                                  opt::Union{AbstractJuMPOptimisationEstimator,
                                              HierarchicalRiskParity,
                                              HierarchicalEqualRiskContribution,
                                              SchurComplementHierarchicalRiskParity},
@@ -786,10 +790,10 @@ function optimiser_coverage_flags(rd::ReturnsResult,
 end
 function optimiser_coverage_flags(rd::ReturnsResult,
                                   opt::Union{JuMPOptimiser,
-                                             BaseClusteringOptimisationEstimator,
+                                             AbstractBaseClusteringOptimisationEstimator,
                                              InverseVolatility, NestedClustered,
-                                             BaseStackingOptimisationEstimator,
-                                             BaseSubsetResamplingOptimisationEstimator},
+                                             AbstractBaseStackingOptimisationEstimator,
+                                             AbstractBaseSubsetResamplingOptimisationEstimator},
                                   iv::Bool = true, grp = opt)
     x_src = returns_source(opt.pe)
     return window_coverage_flags(rd, optimiser_gap_source(rd, grp, x_src), x_src,
@@ -829,11 +833,11 @@ function optimiser_gap_source(rd::ReturnsResult, opt,
     return isa(rd.B, AbstractVector) ? gap_source(group_source(opt), x_src) : x_src
 end
 """
-    fits_prior(opt::Union{JuMPOptimisationEstimator, HierarchicalRiskParity,
+    fits_prior(opt::Union{AbstractJuMPOptimisationEstimator, HierarchicalRiskParity,
                           HierarchicalEqualRiskContribution,
                           SchurComplementHierarchicalRiskParity})
-    fits_prior(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator, InverseVolatility,
-                          NestedClustered, BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator})
+    fits_prior(opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator, InverseVolatility,
+                          NestedClustered, AbstractBaseStackingOptimisationEstimator, AbstractBaseSubsetResamplingOptimisationEstimator})
 
 Answer `true` when one solve of `opt` fits its prior on the returns data, so that the prior of its result counts the observations of the data after the cut of the solve.
 
@@ -847,15 +851,15 @@ A prior that is already a result is not fitted again, and it keeps the record of
 
   - [`shared_series_solve`](@ref)
 """
-function fits_prior(opt::Union{JuMPOptimisationEstimator, HierarchicalRiskParity,
+function fits_prior(opt::Union{AbstractJuMPOptimisationEstimator, HierarchicalRiskParity,
                                HierarchicalEqualRiskContribution,
                                SchurComplementHierarchicalRiskParity})
     return fits_prior(opt.opt)
 end
-function fits_prior(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
+function fits_prior(opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator,
                                InverseVolatility, NestedClustered,
-                               BaseStackingOptimisationEstimator,
-                               BaseSubsetResamplingOptimisationEstimator})
+                               AbstractBaseStackingOptimisationEstimator,
+                               AbstractBaseSubsetResamplingOptimisationEstimator})
     return !isa(opt.pe, AbstractPriorResult)
 end
 """
@@ -867,8 +871,8 @@ end
     set_result_prior(res::VecRcb, f::Function)
     set_result_prior(res::ResolvedJuMPOptimiser, f::Function)
     set_result_prior(res::JuMPOptimisationResult, f::Function)
-    set_result_prior(res::Union{RiskJuMPOptimisationResult,
-                                NonRiskJuMPOptimisationResult,
+    set_result_prior(res::Union{AbstractRiskJuMPOptimisationResult,
+                                AbstractNonRiskJuMPOptimisationResult,
                                 HierarchicalRiskParityResult,
                                 HierarchicalEqualRiskContributionResult},
                      f::Function)
@@ -921,8 +925,8 @@ function set_result_prior(res::JuMPOptimisationResult, f::Function)
     return JuMPOptimisationResult(set_result_prior(getfield(res, :jor), f), res.retcode,
                                   res.sol, res.model)
 end
-function set_result_prior(res::Union{RiskJuMPOptimisationResult,
-                                     NonRiskJuMPOptimisationResult,
+function set_result_prior(res::Union{AbstractRiskJuMPOptimisationResult,
+                                     AbstractNonRiskJuMPOptimisationResult,
                                      HierarchicalRiskParityResult,
                                      HierarchicalEqualRiskContributionResult}, f::Function)
     flds = ntuple(i -> getfield(res, i), Val(fieldcount(typeof(res))))
@@ -936,7 +940,7 @@ function partial_fit!(opt::PreviousWeights, rd::ReturnsResult)
     return rebuild_struct(opt, (; fb = step_fallback(opt.fb, rd)))
 end
 """
-    step_fallback(fb::OptimisationEstimator, rd::ReturnsResult)
+    step_fallback(fb::AbstractPortfolioOptimiser, rd::ReturnsResult)
     step_fallback(fb, rd::ReturnsResult)
 
 Folds the rows of an online step into the fallback of a head that rebuilds no returns data.
@@ -965,7 +969,7 @@ In the fold loop, the entry of a schedule in the fallback of a `PreviousWeights`
   - [`OnlinePortfolioSelection`](@ref)
   - [`PreviousWeights`](@ref)
 """
-function step_fallback(fb::OptimisationEstimator, rd::ReturnsResult)
+function step_fallback(fb::AbstractPortfolioOptimiser, rd::ReturnsResult)
     return partial_fit!(fb, rd)
 end
 function step_fallback(fb, ::ReturnsResult)
@@ -999,7 +1003,7 @@ A fallback that stepped with the head holds its own state, and the head keeps no
 
 # Returns
 
-  - `res::OptimisationResult`: The Result of the fallback.
+  - `res::AbstractOptimisationResult`: The Result of the fallback.
 
 # Related
 
@@ -1020,7 +1024,7 @@ function fallback_result(fb, rows::ReturnsBufferState; kwargs...)
     return optimise(partial_fit!(update_online_estimator(fb), rd); kwargs...)
 end
 """
-    read_out_fallback(opt::OptimisationEstimator, res::OptimisationResult, rows::Option{<:ReturnsBufferState} = nothing; kwargs...)
+    read_out_fallback(opt::AbstractPortfolioOptimiser, res::AbstractOptimisationResult, rows::Option{<:ReturnsBufferState} = nothing; kwargs...)
 
 Walks the fallback chain of a head that reads out with no data, after its own result `res`. The two callers are the methods of `optimise(opt)` with no data for [`OnlinePortfolioSelection`](@ref) and [`PreviousWeights`](@ref).
 
@@ -1041,7 +1045,7 @@ The batch verb hands the returns data of the head to each fallback. A head that 
 
 # Returns
 
-  - `res::OptimisationResult`: `res`, or the Result of the fallback chain when `res` failed.
+  - `res::AbstractOptimisationResult`: `res`, or the Result of the fallback chain when `res` failed.
 
 # Related
 
@@ -1050,21 +1054,21 @@ The batch verb hands the returns data of the head to each fallback. A head that 
   - [`optimise`](@ref)
   - [`FbChain`](@ref)
 """
-function read_out_fallback(opt::OptimisationEstimator, res::OptimisationResult,
+function read_out_fallback(opt::AbstractPortfolioOptimiser, res::AbstractOptimisationResult,
                            rows::Option{<:ReturnsBufferState} = nothing; kwargs...)
     if any_solved(res.retcode) || isnothing(opt.fb)
         return res
     end
-    fb = Tuple{OptimisationEstimator, OptimisationResult}[(opt, res)]
+    fb = Tuple{AbstractPortfolioOptimiser, AbstractOptimisationResult}[(opt, res)]
     @warn("Using fallback method. Please ignore previous optimisation failure warnings.",
           maxlog = log_limit(:warn), _id = @log_id(typeof(opt)))
     fbres = fallback_result(opt.fb, rows; kwargs...)
-    if isa(opt.fb, OptimisationEstimator) && isa(fbres.fb, FbChain)
+    if isa(opt.fb, AbstractPortfolioOptimiser) && isa(fbres.fb, FbChain)
         append!(fb, fbres.fb)
     end
     return factory(fbres, fb)
 end
-function partial_fit!(opt::FiniteAllocationOptimisationEstimator, ::ReturnsResult)
+function partial_fit!(opt::AbstractFiniteAllocationOptimisationEstimator, ::ReturnsResult)
     return throw(ArgumentError("a `$(typeof(opt))` has no online step: a finite allocation converts a weight vector and prices into share counts and reads no returns window, so there is nothing to fold. Take the step on the optimiser that produces the weights, and allocate its result with `optimise(da, FiniteAllocationInput(res; prices))`, or end a `Pipeline` with a `WeightsToShares` step, which allocates at the last price row."))
 end
 function partial_fit!(::TD_OptE_Opt, ::ReturnsResult)
@@ -1072,7 +1076,7 @@ function partial_fit!(::TD_OptE_Opt, ::ReturnsResult)
 end
 """
     online_state_seed(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio}, max_history)
-    online_state_seed(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator}, max_history)
+    online_state_seed(opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, AbstractBaseStackingOptimisationEstimator, AbstractBaseSubsetResamplingOptimisationEstimator}, max_history)
 
 Seeds the fold context that an [`Online`](@ref) wrapper declares on a head with no prior, and refuses the wrapper on an optimiser that holds a prior.
 
@@ -1102,10 +1106,11 @@ function online_state_seed(::Union{EqualWeighted, RandomWeighted,
                            max_history::Option{<:Integer})
     return ReturnsBufferState(; max_history = max_history)
 end
-function online_state_seed(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
+function online_state_seed(opt::Union{JuMPOptimiser,
+                                      AbstractBaseClusteringOptimisationEstimator,
                                       InverseVolatility, NestedClustered,
-                                      BaseStackingOptimisationEstimator,
-                                      BaseSubsetResamplingOptimisationEstimator},
+                                      AbstractBaseStackingOptimisationEstimator,
+                                      AbstractBaseSubsetResamplingOptimisationEstimator},
                            ::Option{<:Integer})
     return throw(ArgumentError("`Online` wraps the prior, not the `$(typeof(opt).name.name)` that holds it: the optimiser's window is its prior's, so declare the step as `pe = Online(prior; max_history = …)` and the fold context follows the prior's buffer."))
 end
@@ -1249,7 +1254,7 @@ function universe_map(nx::AbstractVector, snx::AbstractVector)
     return Vector{Int}(indexin(snx, nx)), length(nx)
 end
 """
-    fold_context_names(opt::Union{BaseClusteringOptimisationEstimator, BaseStackingOptimisationEstimator})
+    fold_context_names(opt::Union{AbstractBaseClusteringOptimisationEstimator, AbstractBaseStackingOptimisationEstimator})
     fold_context_names(opt::Union{HierarchicalRiskParity, SchurComplementHierarchicalRiskParity})
     fold_context_names(bl::Blend)
 
@@ -1274,8 +1279,8 @@ An optimisation step that owns the rows of a [`Pipeline`](@ref) keeps the Fold C
   - [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref)
   - [`held_timestamps`](@ref)
 """
-function fold_context_names(opt::Union{BaseClusteringOptimisationEstimator,
-                                       BaseStackingOptimisationEstimator})
+function fold_context_names(opt::Union{AbstractBaseClusteringOptimisationEstimator,
+                                       AbstractBaseStackingOptimisationEstimator})
     return partial_fit_cache(opt).nx
 end
 function fold_context_names(opt::Union{HierarchicalRiskParity,
@@ -1283,10 +1288,10 @@ function fold_context_names(opt::Union{HierarchicalRiskParity,
     return fold_context_names(opt.opt)
 end
 """
-    update_online_estimator(opt::JuMPOptimisationEstimator)
+    update_online_estimator(opt::AbstractJuMPOptimisationEstimator)
     update_online_estimator(opt::Union{HierarchicalRiskParity, HierarchicalEqualRiskContribution, SchurComplementHierarchicalRiskParity})
     update_online_estimator(opt::JuMPOptimiser)
-    update_online_estimator(opt::Union{BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator})
+    update_online_estimator(opt::Union{AbstractBaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, AbstractBaseStackingOptimisationEstimator, AbstractBaseSubsetResamplingOptimisationEstimator})
     update_online_estimator(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio})
 
 Resolves the [`Online`](@ref) wrappers in the prior of an optimiser, and in the prior `pe` of its weight finaliser, at the warm-up.
@@ -1314,7 +1319,7 @@ Every optimiser that holds a weight finaliser `wf` also resolves the wrappers in
   - [`online_unreached_path`](@ref)
   - [`partial_fit!`](@ref)
 """
-function update_online_estimator(opt::JuMPOptimisationEstimator)
+function update_online_estimator(opt::AbstractJuMPOptimisationEstimator)
     return rebuild_struct(opt, (; opt = update_online_estimator(opt.opt)))
 end
 function update_online_estimator(opt::Union{HierarchicalRiskParity,
@@ -1325,10 +1330,10 @@ end
 function update_online_estimator(opt::JuMPOptimiser)
     return rebuild_struct(opt, (; pe = update_online_estimator(opt.pe)))
 end
-function update_online_estimator(opt::Union{BaseClusteringOptimisationEstimator,
+function update_online_estimator(opt::Union{AbstractBaseClusteringOptimisationEstimator,
                                             InverseVolatility, NestedClustered,
-                                            BaseStackingOptimisationEstimator,
-                                            BaseSubsetResamplingOptimisationEstimator})
+                                            AbstractBaseStackingOptimisationEstimator,
+                                            AbstractBaseSubsetResamplingOptimisationEstimator})
     return rebuild_struct(opt,
                           (; pe = update_online_estimator(opt.pe),
                            wf = update_online_estimator(opt.wf)))
@@ -1373,7 +1378,7 @@ function online_unreached_path(opt)
     return online_wrapper_path(update_online_estimator(opt))
 end
 function resolve_step_schedules(f,
-                                opt::Union{JuMPOptimisationEstimator,
+                                opt::Union{AbstractJuMPOptimisationEstimator,
                                            HierarchicalRiskParity,
                                            HierarchicalEqualRiskContribution,
                                            SchurComplementHierarchicalRiskParity})
@@ -1386,10 +1391,10 @@ function resolve_step_schedules(f,
 end
 function resolve_step_schedules(f,
                                 opt::Union{JuMPOptimiser,
-                                           BaseClusteringOptimisationEstimator,
+                                           AbstractBaseClusteringOptimisationEstimator,
                                            InverseVolatility, NestedClustered,
-                                           BaseStackingOptimisationEstimator,
-                                           BaseSubsetResamplingOptimisationEstimator})
+                                           AbstractBaseStackingOptimisationEstimator,
+                                           AbstractBaseSubsetResamplingOptimisationEstimator})
     pe, entries = resolve_schedule_value(resolve_step_schedules, f, opt.pe)
     return if isempty(entries)
         (opt, ())
@@ -1488,9 +1493,9 @@ function assert_online_entry(est)
     return nothing
 end
 """
-    returns_result(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator})
+    returns_result(opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, AbstractBaseStackingOptimisationEstimator, AbstractBaseSubsetResamplingOptimisationEstimator})
     returns_result(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio})
-    returns_result(opt::JuMPOptimisationEstimator)
+    returns_result(opt::AbstractJuMPOptimisationEstimator)
     returns_result(opt::Union{HierarchicalRiskParity, HierarchicalEqualRiskContribution, SchurComplementHierarchicalRiskParity})
 
 Rebuilds the [`ReturnsResult`](@ref) of the observations that an optimiser has folded.
@@ -1516,10 +1521,11 @@ This is the step of `optimise(opt)` with no returns that rebuilds the returns da
   - [`partial_fit!`](@ref)
   - [`optimise`](@ref)
 """
-function returns_result(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
+function returns_result(opt::Union{JuMPOptimiser,
+                                   AbstractBaseClusteringOptimisationEstimator,
                                    InverseVolatility, NestedClustered,
-                                   BaseStackingOptimisationEstimator,
-                                   BaseSubsetResamplingOptimisationEstimator})
+                                   AbstractBaseStackingOptimisationEstimator,
+                                   AbstractBaseSubsetResamplingOptimisationEstimator})
     return returns_result(partial_fit_cache(opt), prior_returns_buffer(opt.pe))
 end
 function returns_result(opt::Union{EqualWeighted, RandomWeighted,
@@ -1527,7 +1533,7 @@ function returns_result(opt::Union{EqualWeighted, RandomWeighted,
     state = partial_fit_cache(opt)
     return returns_result(state, state.X)
 end
-function returns_result(opt::JuMPOptimisationEstimator)
+function returns_result(opt::AbstractJuMPOptimisationEstimator)
     return returns_result(opt.opt)
 end
 function returns_result(opt::Union{HierarchicalRiskParity,
@@ -1536,10 +1542,10 @@ function returns_result(opt::Union{HierarchicalRiskParity,
     return returns_result(opt.opt)
 end
 """
-    held_timestamps(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator, EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio})
-    held_timestamps(opt::JuMPOptimisationEstimator)
+    held_timestamps(opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, AbstractBaseStackingOptimisationEstimator, AbstractBaseSubsetResamplingOptimisationEstimator, EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio})
+    held_timestamps(opt::AbstractJuMPOptimisationEstimator)
     held_timestamps(opt::Union{HierarchicalRiskParity, HierarchicalEqualRiskContribution, SchurComplementHierarchicalRiskParity})
-    held_timestamps(::Union{PreviousWeights, OptimisationResult})
+    held_timestamps(::Union{PreviousWeights, AbstractOptimisationResult})
     held_timestamps(est::ScheduledOnlineEstimator)
     held_timestamps(cache::ReturnsBufferState)
     held_timestamps(::Nothing)
@@ -1566,10 +1572,11 @@ A [`ScheduledOnlineEstimator`](@ref) answers for the estimator that it stepped. 
   - [`Resume`](@ref)
   - [`Pipeline`](@ref): its method reads the state that the row owner keeps.
 """
-function held_timestamps(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
+function held_timestamps(opt::Union{JuMPOptimiser,
+                                    AbstractBaseClusteringOptimisationEstimator,
                                     InverseVolatility, NestedClustered,
-                                    BaseStackingOptimisationEstimator,
-                                    BaseSubsetResamplingOptimisationEstimator,
+                                    AbstractBaseStackingOptimisationEstimator,
+                                    AbstractBaseSubsetResamplingOptimisationEstimator,
                                     EqualWeighted, RandomWeighted,
                                     BestConstantRebalancedPortfolio})
     return held_timestamps(opt.cache)
@@ -1580,7 +1587,7 @@ end
 function held_timestamps(::Nothing)
     return nothing
 end
-function held_timestamps(opt::JuMPOptimisationEstimator)
+function held_timestamps(opt::AbstractJuMPOptimisationEstimator)
     return held_timestamps(opt.opt)
 end
 function held_timestamps(opt::Union{HierarchicalRiskParity,
@@ -1588,7 +1595,7 @@ function held_timestamps(opt::Union{HierarchicalRiskParity,
                                     SchurComplementHierarchicalRiskParity})
     return held_timestamps(opt.opt)
 end
-function held_timestamps(::Union{PreviousWeights, OptimisationResult})
+function held_timestamps(::Union{PreviousWeights, AbstractOptimisationResult})
     return nothing
 end
 function held_timestamps(est::ScheduledOnlineEstimator)

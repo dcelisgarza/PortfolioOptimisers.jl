@@ -346,7 +346,7 @@ For an angular distance ``D_{i,\\,j} = \\arccos(\\rho_{i,\\,j}) / \\pi`` this me
 
 It is correct on the [`FeatureDistance`](@ref) path, which is the one path that pairs a metric with its inverse. On that path, [`default_similarity`](@ref) selects this member for [`AngularDistance`](@ref), and the recovered ``\\rho`` is exact.
 
-It is not a member of [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref), so `alg` of [`NetworkEstimator`](@ref), `sim` of [`DBHT`](@ref) and `sim` of [`LoGo`](@ref) refuse it at construction. No domain precondition can admit it. With the correct metric, this member is negative at each ``\\rho_{i,\\,j} < 0``, which is ordinary data, and the consumers of [`PMFG_T2s`](@ref) cannot take a negative weight.
+It is not a member of [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref), so `graph` of [`NetworkEstimator`](@ref), `sim` of [`DBHT`](@ref) and `sim` of [`LoGo`](@ref) refuse it at construction. No domain precondition can admit it. With the correct metric, this member is negative at each ``\\rho_{i,\\,j} < 0``, which is ordinary data, and the consumers of [`PMFG_T2s`](@ref) cannot take a negative weight.
 
 !!! warning "The library does not check the pair"
 

@@ -18,7 +18,7 @@ is_time_dependent(s::WeightsToShares)
 ```@docs
 run_step(s::WeightsToShares, ctx::PipelineContext, ::Option{PipelineStep})
 allocation_prices
-maybe_inject_step(alg::FiniteAllocationOptimisationEstimator, ::PipelineContext)
+maybe_inject_step(alg::AbstractFiniteAllocationOptimisationEstimator, ::PipelineContext)
 pipeline_step_view(s::WeightsToShares, idx, X)
 allocation_input_view
 held_prices

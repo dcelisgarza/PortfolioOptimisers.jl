@@ -302,8 +302,8 @@ plot_stacked_area_composition(ress[1].w, rd.nx; xlabel = "Portfolios", ylabel = 
                               title = "EmpiricalPrior", legend = :outerright)
 # Empirical prior frontier.
 r = StandardDeviation()
-plot_measures(ress[1].w, prs[1]; x = r, y = ExpectedReturn(; rt = ress[1].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[1].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[1].w, prs[1]; x = r, y = ExpectedReturn(; ret = ress[1].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[1].ret, r = r, rf = 4.2 / 100 / 252),
               title = "EmpiricalPrior", xlabel = "SD", ylabel = "Arithmetic Return",
               colorbar_title = "\nReturn/Risk Ratio", right_margin = 6Plots.mm)
 
@@ -312,8 +312,8 @@ plot_stacked_area_composition(ress[2].w, rd.nx; xlabel = "Portfolios", ylabel = 
                               title = "FactorPrior(Step)", legend = :outerright)
 # Factor prior frontier with stepwise regression.
 r = StandardDeviation()
-plot_measures(ress[2].w, prs[2]; x = r, y = ExpectedReturn(; rt = ress[2].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[2].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[2].w, prs[2]; x = r, y = ExpectedReturn(; ret = ress[2].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[2].ret, r = r, rf = 4.2 / 100 / 252),
               title = "FactorPrior(Step)", xlabel = "SD", ylabel = "Arithmetic Return",
               colorbar_title = "\nReturn/Risk Ratio", right_margin = 6Plots.mm)
 # Factor prior composition with dimension reduction regression.
@@ -321,8 +321,8 @@ plot_stacked_area_composition(ress[3].w, rd.nx; xlabel = "Portfolios", ylabel = 
                               title = "FactorPrior(DimRed)", legend = :outerright)
 # Factor prior frontier with dimension reduction regression.
 r = StandardDeviation()
-plot_measures(ress[3].w, prs[3]; x = r, y = ExpectedReturn(; rt = ress[3].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[3].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[3].w, prs[3]; x = r, y = ExpectedReturn(; ret = ress[3].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[3].ret, r = r, rf = 4.2 / 100 / 252),
               title = "FactorPrior(DimRed)", xlabel = "SD", ylabel = "Arithmetic Return",
               colorbar_title = "\nReturn/Risk Ratio", right_margin = 6Plots.mm)
 
@@ -377,8 +377,8 @@ plot_stacked_area_composition(ress[1].w, rd.nx; xlabel = "Portfolios", ylabel = 
                               title = "HighOrderPriorEstimator", legend = :outerright)
 # Empirical high-order prior frontier.
 r = NegativeSkewness()
-plot_measures(ress[1].w, prs[4]; x = r, y = ExpectedReturn(; rt = ress[1].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[1].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[1].w, prs[4]; x = r, y = ExpectedReturn(; ret = ress[1].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[1].ret, r = r, rf = 4.2 / 100 / 252),
               title = "HighOrderPriorEstimator", xlabel = "NegativeSkewness",
               ylabel = "Arithmetic Return", colorbar_title = "\nReturn/Risk Ratio",
               right_margin = 6Plots.mm)
@@ -389,8 +389,8 @@ plot_stacked_area_composition(ress[2].w, rd.nx; xlabel = "Portfolios", ylabel = 
                               legend = :outerright)
 # High-order factor prior frontier with stepwise regression.
 r = NegativeSkewness()
-plot_measures(ress[2].w, prs[7]; x = r, y = ExpectedReturn(; rt = ress[2].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[2].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[2].w, prs[7]; x = r, y = ExpectedReturn(; ret = ress[2].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[2].ret, r = r, rf = 4.2 / 100 / 252),
               title = "HighOrderFactorPriorEstimator(Step)", xlabel = "NegativeSkewness",
               ylabel = "Arithmetic Return", colorbar_title = "\nReturn/Risk Ratio",
               right_margin = 6Plots.mm)
@@ -400,8 +400,8 @@ plot_stacked_area_composition(ress[3].w, rd.nx; xlabel = "Portfolios", ylabel = 
                               legend = :outerright)
 # High-order factor prior frontier with dimension reduction regression.
 r = NegativeSkewness()
-plot_measures(ress[3].w, prs[8]; x = r, y = ExpectedReturn(; rt = ress[3].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[3].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[3].w, prs[8]; x = r, y = ExpectedReturn(; ret = ress[3].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[3].ret, r = r, rf = 4.2 / 100 / 252),
               title = "HighOrderFactorPriorEstimator(DimRed)", xlabel = "NegativeSkewness",
               ylabel = "Arithmetic Return", colorbar_title = "\nReturn/Risk Ratio",
               right_margin = 6Plots.mm)
@@ -459,8 +459,8 @@ plot_stacked_area_composition(ress[1].w, rd.nx; xlabel = "Portfolios", ylabel = 
                               title = "HighOrderPriorEstimator", legend = :outerright)
 # Empirical high-order prior frontier.
 r = Kurtosis()
-plot_measures(ress[1].w, prs[4]; x = r, y = ExpectedReturn(; rt = ress[1].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[1].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[1].w, prs[4]; x = r, y = ExpectedReturn(; ret = ress[1].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[1].ret, r = r, rf = 4.2 / 100 / 252),
               title = "HighOrderPriorEstimator", xlabel = "Kurtosis",
               ylabel = "Arithmetic Return", colorbar_title = "\nReturn/Risk Ratio",
               right_margin = 6Plots.mm)
@@ -471,8 +471,8 @@ plot_stacked_area_composition(ress[2].w, rd.nx; xlabel = "Portfolios", ylabel = 
                               legend = :outerright)
 # High-order factor prior frontier with stepwise regression.
 r = Kurtosis()
-plot_measures(ress[2].w, prs[4]; x = r, y = ExpectedReturn(; rt = ress[2].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[2].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[2].w, prs[4]; x = r, y = ExpectedReturn(; ret = ress[2].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[2].ret, r = r, rf = 4.2 / 100 / 252),
               title = "HighOrderFactorPriorEstimator(Step)", xlabel = "Kurtosis",
               ylabel = "Arithmetic Return", colorbar_title = "\nReturn/Risk Ratio",
               right_margin = 6Plots.mm)
@@ -482,8 +482,8 @@ plot_stacked_area_composition(ress[3].w, rd.nx; xlabel = "Portfolios", ylabel = 
                               legend = :outerright)
 # High-order factor prior frontier with dimension reduction regression.
 r = Kurtosis()
-plot_measures(ress[3].w, prs[4]; x = r, y = ExpectedReturn(; rt = ress[3].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[3].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[3].w, prs[4]; x = r, y = ExpectedReturn(; ret = ress[3].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[3].ret, r = r, rf = 4.2 / 100 / 252),
               title = "HighOrderFactorPriorEstimator(DimRed)", xlabel = "Kurtosis",
               ylabel = "Arithmetic Return", colorbar_title = "\nReturn/Risk Ratio",
               right_margin = 6Plots.mm)

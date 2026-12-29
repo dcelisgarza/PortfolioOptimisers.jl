@@ -122,7 +122,7 @@ function mark_sdp_phylogeny!(model::JuMP.Model, plgs::Option{<:PlC_VecPlC};
     return nothing
 end
 """
-    mark_risk_minimised!(model::JuMP.Model, obj::ObjectiveFunction)
+    mark_risk_minimised!(model::JuMP.Model, obj::AbstractObjectiveFunction)
 
 Mark `risk_minimised` when the objective `obj` minimises the risk term.
 
@@ -148,7 +148,7 @@ Mark `risk_minimised` when the objective `obj` minimises the risk term.
   - [`set_sdp_phylogeny_constraints!`](@ref)
   - [`set_sdp_frc_phylogeny_constraints!`](@ref)
 """
-function mark_risk_minimised!(::JuMP.Model, ::ObjectiveFunction)
+function mark_risk_minimised!(::JuMP.Model, ::AbstractObjectiveFunction)
     return nothing
 end
 function mark_risk_minimised!(model::JuMP.Model, ::MinimumRisk)
@@ -330,7 +330,7 @@ function set_sdp_frc_constraints!(model::JuMP.Model)
     return frc_W
 end
 """
-    set_sdp_lift_corner!(model::JuMP.Model, obj::ObjectiveFunction, pr::AbstractPriorResult)
+    set_sdp_lift_corner!(model::JuMP.Model, obj::AbstractObjectiveFunction, pr::AbstractPriorResult)
 
 Register `sdp_corner`, the corner that a lifted variance takes under [`MaximumRatio`](@ref) when its `corner` is `nothing`.
 
@@ -370,7 +370,8 @@ Where:
   - [`set_maximum_ratio_normalisation!`](@ref)
   - [`maximum_ratio_normalisation`](@ref)
 """
-function set_sdp_lift_corner!(::JuMP.Model, ::ObjectiveFunction, ::AbstractPriorResult)
+function set_sdp_lift_corner!(::JuMP.Model, ::AbstractObjectiveFunction,
+                              ::AbstractPriorResult)
     return nothing
 end
 function set_sdp_lift_corner!(model::JuMP.Model, obj::MaximumRatio, pr::AbstractPriorResult)
@@ -383,17 +384,17 @@ function set_sdp_lift_corner!(model::JuMP.Model, obj::MaximumRatio, pr::Abstract
     return nothing
 end
 """
-    sdp_objective_lift_flag(model::JuMP.Model, ratio_alg::RatioFormulation,
+    sdp_objective_lift_flag(model::JuMP.Model, ratio_formulation::AbstractRatioFormulation,
                             settings::RiskMeasureSettings)
 
 Return `true` when a lifted variance states its objective term on the lift with a constant corner, [`set_sdp_objective_lift!`](@ref).
 
-The term needs that lift only when it is a positive term of the objective of a [`MaximumRatio`](@ref): `ratio_alg` is [`SquareRootRatio`](@ref), the head registered `sdp_corner` with [`set_sdp_lift_corner!`](@ref), `settings.rke` is `true` and `settings.scale > 0`. Under every other objective ``k`` is the constant ``1``, and the two lifts are one matrix. A bound needs degree one, so it reads the lift with the corner ``k``. A term with a negative scale is maximised, and only a bound holds a lifted matrix from above. [`LinearRatio`](@ref) gives `false`.
+The term needs that lift only when it is a positive term of the objective of a [`MaximumRatio`](@ref): `ratio_formulation` is [`SquareRootRatio`](@ref), the head registered `sdp_corner` with [`set_sdp_lift_corner!`](@ref), `settings.rke` is `true` and `settings.scale > 0`. Under every other objective ``k`` is the constant ``1``, and the two lifts are one matrix. A bound needs degree one, so it reads the lift with the corner ``k``. A term with a negative scale is maximised, and only a bound holds a lifted matrix from above. [`LinearRatio`](@ref) gives `false`.
 
 # Arguments
 
   - $(arg_dict[:model])
-  - `ratio_alg`: The `ratio_alg` of the measure.
+  - `ratio_formulation`: The `ratio_formulation` of the measure.
   - `settings`: The settings of the term that holds the measure, which are the settings of its range when the measure is a tail.
 
 # Returns
@@ -702,7 +703,7 @@ function set_sdp_phylogeny_constraints!(model::JuMP.Model, plgs::Option{<:PlC_Ve
         A = pl.A
         state_set!(model, prefix, :sdp_plg_, i, JuMP.@constraint(model, sc * A ⊙ W == 0))
         if !held
-            p = pl.p
+            p = pl.pen
             plp = state_set!(model, prefix, :sdp_plg_p_, i,
                              JuMP.@expression(model, p * LinearAlgebra.tr(W)))
             add_to_objective_penalty!(model, plp)
@@ -798,7 +799,7 @@ function set_sdp_frc_phylogeny_constraints!(model::JuMP.Model,
         state_set!(model, Symbol(""), :frc_sdp_plg_, i,
                    JuMP.@constraint(model, sc * A ⊙ W == 0))
         if !held
-            p = pl.p
+            p = pl.pen
             plp = state_set!(model, Symbol(""), :frc_sdp_plg_p_, i,
                              JuMP.@expression(model, p * LinearAlgebra.tr(W)))
             add_to_objective_penalty!(model, plp)

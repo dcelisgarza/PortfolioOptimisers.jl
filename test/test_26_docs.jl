@@ -547,7 +547,7 @@ nothing raises `@error "File exists but no references were collected"` in
     Documenter looks an entry with a signature up among the docstrings of its binding, and
     takes one whose signature is equal or wider. With none, the build fails with "no docs
     found". A method put between a docstring and its method moved the docstring of
-    `_optimise` for a `BudgetedHindsightPath` onto the method on `Nothing` (#2917). The
+    `optimise_once` for a `BudgetedHindsightPath` onto the method on `Nothing` (#2917). The
     testset above skips a binding with a bare entry, so it did not see it.
     =#
     @testset "every entry with a signature has a docstring on that signature" begin

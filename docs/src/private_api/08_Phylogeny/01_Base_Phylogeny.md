@@ -10,8 +10,8 @@ AbstractPhylogenyAlgorithm
 AbstractPhylogenyResult
 PlE_Pl
 AbstractSeparationAlgorithm
-HopCountAlgorithm
-PathLengthAlgorithm
+AbstractHopCountAlgorithm
+AbstractPathLengthAlgorithm
 HopCountRule
 HopCountValue
 PathLengthRule

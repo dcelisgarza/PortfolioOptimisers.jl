@@ -17,22 +17,22 @@ const MatNum_Pr = Union{MatNum, AbstractPriorResult, ReturnsResult}
 """
     expected_risk(r::AbstractBaseRiskMeasure, w::VecNum, args...; kwargs...)
     expected_risk(rs::VecBaseRM, w::VecNum_MatNum, args...; sca = nothing, kwargs...)
-    expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, w::VecNum_MatNum, args...; kwargs...)
-    expected_risk(kind::RiskInputKind, r, w::VecNum, args...; kwargs...)
+    expected_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, w::VecNum_MatNum, args...; kwargs...)
+    expected_risk(kind::AbstractRiskInputKind, r, w::VecNum, args...; kwargs...)
     expected_risk(r::RiskRatio, w::VecNum, X::MatNum, fees = nothing; kwargs...)
     expected_risk(r::NonOptimisationRiskRatio, w::VecNum, X::MatNum, fees = nothing; kwargs...)
     expected_risk(r::MeanReturnRiskRatio, w::VecNum, X::MatNum, fees = nothing; kwargs...)
     expected_risk(r::AbstractBaseRiskMeasure, w::VecNum, pr::Pr_RR, fees = nothing; strict = false, kwargs...)
-    expected_risk(sca::Option{<:Scalariser}, rs::VecBaseRM, w::VecNum_MatNum, pr::Pr_RR, fees = nothing; strict = false, kwargs...)
+    expected_risk(sca::Option{<:AbstractScalariser}, rs::VecBaseRM, w::VecNum_MatNum, pr::Pr_RR, fees = nothing; strict = false, kwargs...)
     expected_risk(r::BaseRM_VecBaseRM, w::VecVecNum, args...; sca = nothing, kwargs...)
-    expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, w::VecVecNum, args...; kwargs...)
-    expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, w::VecVecNum, pr::Pr_RR, fees = nothing; strict = false, kwargs...)
+    expected_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, w::VecVecNum, args...; kwargs...)
+    expected_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, w::VecVecNum, pr::Pr_RR, fees = nothing; strict = false, kwargs...)
 
 Compute the risk of a portfolio under one risk measure, or under a vector of them.
 
-Each method that can take a vector of measures has two forms. The keyword form takes the [`Scalariser`](@ref) `sca` as a keyword, with the default `nothing`, which gives the sum of [`SumScalariser`](@ref), and calls the positional form. The positional form takes `sca` as its first argument, as [`oriented_score`](@ref) does, and every internal caller calls it. A single measure ignores `sca` in both forms.
+Each method that can take a vector of measures has two forms. The keyword form takes the [`AbstractScalariser`](@ref) `sca` as a keyword, with the default `nothing`, which gives the sum of [`SumScalariser`](@ref), and calls the positional form. The positional form takes `sca` as its first argument, as [`oriented_score`](@ref) does, and every internal caller calls it. A single measure ignores `sca` in both forms.
 
-A risk measure declares the input that it reads through [`risk_input_kind`](@ref), and the generic entry dispatches on the returned [`RiskInputKind`](@ref):
+A risk measure declares the input that it reads through [`risk_input_kind`](@ref), and the generic entry dispatches on the returned [`AbstractRiskInputKind`](@ref):
 
   - [`NetReturnsInput`](@ref) calls `r(calc_net_returns(w, X, fees))`.
   - [`WeightsReturnsFeesInput`](@ref) calls `r(w, X, fees)`.
@@ -40,7 +40,7 @@ A risk measure declares the input that it reads through [`risk_input_kind`](@ref
 
 These are the constant-weight methods, in which the one vector `w` weighs every observation. The `w::MatNum` methods read a weight path instead, with one row of weights for each observation, which is what a fold held under a Weight Drift. The type of the weight argument picks the method.
 
-The composite measures keep methods of their own. [`RiskRatio`](@ref) returns `expected_risk(r.r1, ...) / expected_risk(r.r2, ...)`. [`NonOptimisationRiskRatio`](@ref) returns the same ratio, and scalarises each field with its own `sca1` or `sca2`. [`MeanReturnRiskRatio`](@ref) returns `(expected_risk(r.rt, ...) - r.rf) / expected_risk(r.rk, ...)`, and scalarises the risk with `r.sca`. A [`VecVecNum`](@ref) of weights returns one risk for each weight vector, and the methods resolve a prior once for all of them.
+The composite measures keep methods of their own. [`RiskRatio`](@ref) returns `expected_risk(r.num, ...) / expected_risk(r.den, ...)`. [`NonOptimisationRiskRatio`](@ref) returns the same ratio, and scalarises each field with its own `num_sca` or `den_sca`. [`MeanReturnRiskRatio`](@ref) returns `(expected_risk(r.ret, ...) - r.rf) / expected_risk(r.r, ...)`, and scalarises the risk with `r.sca`. A [`VecVecNum`](@ref) of weights returns one risk for each weight vector, and the methods resolve a prior once for all of them.
 
 Every public method takes one risk measure or a vector of them, which is the bound [`BaseRM_VecBaseRM`](@ref). A vector gives one number, by the three rules that the docstring of the vector method states.
 
@@ -66,7 +66,7 @@ The prior route, `expected_risk(r, w, pr, fees)`:
 
 # Arguments
 
-  - `sca::Option{<:Scalariser}`: Scalariser that combines a vector of measures, in the positional form. A single measure ignores it.
+  - `sca::Option{<:AbstractScalariser}`: AbstractScalariser that combines a vector of measures, in the positional form. A single measure ignores it.
   - $(arg_dict[:r])
   - `w`: Portfolio weights vector `assets × 1`, or a vector of them.
   - `X::MatNum`: Returns matrix `observations × assets`.
@@ -75,7 +75,7 @@ The prior route, `expected_risk(r, w, pr, fees)`:
 
 # Keyword Arguments
 
-  - `sca::Option{<:Scalariser} = nothing`: Scalariser that combines a vector of measures, in the keyword form. A single measure ignores it.
+  - `sca::Option{<:AbstractScalariser} = nothing`: AbstractScalariser that combines a vector of measures, in the keyword form. A single measure ignores it.
   - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a prior result or of a [`ReturnsResult`](@ref), raises an error. When it is `false`, each gives a warning. The weight of the asset is then dropped, and the gap contributes zero. The methods that take a matrix do not read it.
 
 # Validation
@@ -87,14 +87,14 @@ The prior route, `expected_risk(r, w, pr, fees)`:
 
 # Returns
 
-  - `rk::Number`: The risk of the portfolio. A [`VecVecNum`](@ref) of weights returns a vector with one risk for each weight vector.
+  - `r::Number`: The risk of the portfolio. A [`VecVecNum`](@ref) of weights returns a vector with one risk for each weight vector.
 
 # Related
 
   - [`investable_reduction`](@ref)
   - [`filter_held_gaps`](@ref)
   - [`risk_input_kind`](@ref)
-  - [`RiskInputKind`](@ref)
+  - [`AbstractRiskInputKind`](@ref)
   - [`RkRatioRM`](@ref)
   - [`MeanReturnRiskRatio`](@ref)
   - [`calc_net_returns`](@ref)
@@ -114,7 +114,7 @@ end
 
 Build the error message that refuses `nothing` as the returns data of a measure that reads a return series.
 
-Two methods raise this refusal, one for a weight vector and one for a weight path, and both take the text from here. The message names the measure and the four calls that pass the returns data, two on a weight vector and two on an [`OptimisationResult`](@ref).
+Two methods raise this refusal, one for a weight vector and one for a weight path, and both take the text from here. The message names the measure and the four calls that pass the returns data, two on a weight vector and two on an [`AbstractOptimisationResult`](@ref).
 
 # Arguments
 
@@ -134,10 +134,10 @@ function missing_returns_data_message(r::AbstractBaseRiskMeasure)
     return "`$(nameof(typeof(r)))` is evaluated on a return series, and no returns data was given. Either the call named none, or the result it was taken from carries none of its own. Pass one: `expected_risk(r, w, X)` or `expected_risk(r, res, X)` for a returns matrix, `expected_risk(r, w, pr)` or `expected_risk(r, res, pr)` for a prior result."
 end
 """
-    expected_risk(rs::VecBaseRM, w::VecNum_MatNum, args...; sca::Option{<:Scalariser} = nothing,
+    expected_risk(rs::VecBaseRM, w::VecNum_MatNum, args...; sca::Option{<:AbstractScalariser} = nothing,
                   kwargs...)
-    expected_risk(sca::Option{<:Scalariser}, rs::VecBaseRM, w::VecNum_MatNum, args...; kwargs...)
-    expected_risk(sca::Option{<:Scalariser}, r::AbstractBaseRiskMeasure, w::VecNum_MatNum, args...;
+    expected_risk(sca::Option{<:AbstractScalariser}, rs::VecBaseRM, w::VecNum_MatNum, args...; kwargs...)
+    expected_risk(sca::Option{<:AbstractScalariser}, r::AbstractBaseRiskMeasure, w::VecNum_MatNum, args...;
                   kwargs...)
 
 Combine the risks of several risk measures into one number.
@@ -174,40 +174,40 @@ Where:
 
 # Arguments
 
-  - `sca::Option{<:Scalariser}`: Scalariser that combines the scaled risks, in the positional form.
+  - `sca::Option{<:AbstractScalariser}`: AbstractScalariser that combines the scaled risks, in the positional form.
   - `rs::VecBaseRM`: Vector of risk measures.
   - `w::VecNum_MatNum`: Portfolio weights vector `assets × 1`, or a weight path `observations × assets`.
   - `args...`: The returns data and the fees, forwarded to each element.
 
 # Keyword Arguments
 
-  - `sca::Option{<:Scalariser} = nothing`: Scalariser that combines the scaled risks, in the keyword form.
+  - `sca::Option{<:AbstractScalariser} = nothing`: AbstractScalariser that combines the scaled risks, in the keyword form.
 
 # Returns
 
-  - `rk::Number`: The combined risk.
+  - `r::Number`: The combined risk.
 
 # Related
 
   - [`VecBaseRM`](@ref)
   - [`BaseRM_VecBaseRM`](@ref)
   - [`VecNum_MatNum`](@ref)
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
   - [`scalarise`](@ref)
   - [`expected_risk`](@ref)
 """
 function expected_risk(rs::VecBaseRM, w::VecNum_MatNum, args...;
-                       sca::Option{<:Scalariser} = nothing, kwargs...)
+                       sca::Option{<:AbstractScalariser} = nothing, kwargs...)
     return expected_risk(sca, rs, w, args...; kwargs...)
 end
-function expected_risk(sca::Option{<:Scalariser}, rs::VecBaseRM, w::VecNum_MatNum, args...;
-                       kwargs...)
+function expected_risk(sca::Option{<:AbstractScalariser}, rs::VecBaseRM, w::VecNum_MatNum,
+                       args...; kwargs...)
     return scalarise(sca, rs) do r
         return expected_risk(r, w, args...; kwargs...) * r.settings.scale
     end
 end
-function expected_risk(::Option{<:Scalariser}, r::AbstractBaseRiskMeasure, w::VecNum_MatNum,
-                       args...; kwargs...)
+function expected_risk(::Option{<:AbstractScalariser}, r::AbstractBaseRiskMeasure,
+                       w::VecNum_MatNum, args...; kwargs...)
     return expected_risk(r, w, args...; kwargs...)
 end
 function expected_risk(::NetReturnsInput, r::AbstractBaseRiskMeasure, w::VecNum, X::MatNum,
@@ -236,25 +236,25 @@ function expected_risk(::Union{NetReturnsInput, WeightsReturnsFeesInput},
     return throw(IsNothingError(missing_returns_data_message(r)))
 end
 # The two ratio composites split by type rather than sharing a body on `RkRatioRM`.
-# `NonOptimisationRiskRatio` names `sca1` and `sca2`; `RiskRatio` carries neither, so a shared
+# `NonOptimisationRiskRatio` names `num_sca` and `den_sca`; `RiskRatio` carries neither, so a shared
 # body naming them would not resolve on it. Each composite passes its own scalariser as the
 # positional `sca`, which no positional body reads from the keywords, so a `sca` supplied at the
 # call site cannot beat the field.
 function expected_risk(r::RiskRatio, w::VecNum, X::MatNum, fees::Option{<:Fees} = nothing;
                        kwargs...)
-    return expected_risk(r.r1, w, X, fees; kwargs...) /
-           expected_risk(r.r2, w, X, fees; kwargs...)
+    return expected_risk(r.num, w, X, fees; kwargs...) /
+           expected_risk(r.den, w, X, fees; kwargs...)
 end
 function expected_risk(r::NonOptimisationRiskRatio, w::VecNum, X::MatNum,
                        fees::Option{<:Fees} = nothing; kwargs...)
-    return expected_risk(r.sca1, r.r1, w, X, fees; kwargs...) /
-           expected_risk(r.sca2, r.r2, w, X, fees; kwargs...)
+    return expected_risk(r.num_sca, r.num, w, X, fees; kwargs...) /
+           expected_risk(r.den_sca, r.den, w, X, fees; kwargs...)
 end
 function expected_risk(r::MeanReturnRiskRatio, w::VecNum, X::MatNum,
                        fees::Option{<:Fees} = nothing; kwargs...)
-    # `rt` is a `MeanReturn` and stays singular, so only the risk axis takes a scalariser.
-    return (expected_risk(r.rt, w, X, fees; kwargs...) - r.rf) /
-           expected_risk(r.sca, r.rk, w, X, fees; kwargs...)
+    # `ret` is a `MeanReturn` and stays singular, so only the risk axis takes a scalariser.
+    return (expected_risk(r.ret, w, X, fees; kwargs...) - r.rf) /
+           expected_risk(r.sca, r.r, w, X, fees; kwargs...)
 end
 # The functors of the ratio composites on a precomputed return series live beside their
 # types, in `19_RatioRiskMeasure.jl` and `22_NonOptimisationRiskMeasures.jl`.
@@ -560,7 +560,7 @@ end
 # would resolve the prior inside the scalarise loop. It reduces once too, so the vector warns
 # once and not once per element. On a path, the mask selects the columns of the path and every
 # row keeps its own observation.
-function expected_risk(sca::Option{<:Scalariser}, rs::VecBaseRM, w::VecNum_MatNum,
+function expected_risk(sca::Option{<:AbstractScalariser}, rs::VecBaseRM, w::VecNum_MatNum,
                        pr::Pr_RR, fees::Option{<:Fees} = nothing; strict::Bool = false,
                        kwargs...)
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
@@ -569,7 +569,7 @@ function expected_risk(sca::Option{<:Scalariser}, rs::VecBaseRM, w::VecNum_MatNu
 end
 """
     expected_risk(r::AbstractBaseRiskMeasure, w::MatNum, args...; kwargs...)
-    expected_risk(kind::RiskInputKind, r, w::MatNum, args...; kwargs...)
+    expected_risk(kind::AbstractRiskInputKind, r, w::MatNum, args...; kwargs...)
     expected_risk(r::RiskRatio, w::MatNum, X::MatNum, fees = nothing; kwargs...)
     expected_risk(r::NonOptimisationRiskRatio, w::MatNum, X::MatNum, fees = nothing; kwargs...)
     expected_risk(r::MeanReturnRiskRatio, w::MatNum, X::MatNum, fees = nothing; kwargs...)
@@ -614,7 +614,7 @@ The library can score a measure that refuses a path under a drift. The question 
 
 # Returns
 
-  - `rk::Number`: The risk of the portfolio over the path, or `NaN` when its return series has a gap.
+  - `r::Number`: The risk of the portfolio over the path, or `NaN` when its return series has a gap.
 
 # Related
 
@@ -622,7 +622,7 @@ The library can score a measure that refuses a path under a drift. The question 
   - [`weight_path`](@ref): Makes the path this family reads.
   - [`SelfFinancingDrift`](@ref)
   - [`risk_input_kind`](@ref)
-  - [`RiskInputKind`](@ref)
+  - [`AbstractRiskInputKind`](@ref)
   - [`calc_net_returns`](@ref)
   - [`realised_risk`](@ref)
   - [`expected_risk`](@ref)
@@ -657,21 +657,21 @@ function expected_risk(::NetReturnsInput, r::AbstractBaseRiskMeasure, w::MatNum,
     return throw(IsNothingError(missing_returns_data_message(r)))
 end
 # The three ratio composites split by type for the same reason their `VecNum` twins do:
-# `NonOptimisationRiskRatio` names `sca1` and `sca2`, and `RiskRatio` carries neither.
+# `NonOptimisationRiskRatio` names `num_sca` and `den_sca`, and `RiskRatio` carries neither.
 function expected_risk(r::RiskRatio, w::MatNum, X::MatNum, fees::Option{<:Fees} = nothing;
                        kwargs...)
-    return expected_risk(r.r1, w, X, fees; kwargs...) /
-           expected_risk(r.r2, w, X, fees; kwargs...)
+    return expected_risk(r.num, w, X, fees; kwargs...) /
+           expected_risk(r.den, w, X, fees; kwargs...)
 end
 function expected_risk(r::NonOptimisationRiskRatio, w::MatNum, X::MatNum,
                        fees::Option{<:Fees} = nothing; kwargs...)
-    return expected_risk(r.sca1, r.r1, w, X, fees; kwargs...) /
-           expected_risk(r.sca2, r.r2, w, X, fees; kwargs...)
+    return expected_risk(r.num_sca, r.num, w, X, fees; kwargs...) /
+           expected_risk(r.den_sca, r.den, w, X, fees; kwargs...)
 end
 function expected_risk(r::MeanReturnRiskRatio, w::MatNum, X::MatNum,
                        fees::Option{<:Fees} = nothing; kwargs...)
-    return (expected_risk(r.rt, w, X, fees; kwargs...) - r.rf) /
-           expected_risk(r.sca, r.rk, w, X, fees; kwargs...)
+    return (expected_risk(r.ret, w, X, fees; kwargs...) - r.rf) /
+           expected_risk(r.sca, r.r, w, X, fees; kwargs...)
 end
 # The prior route for a weight path, and it reduces by the rule of the prior route for a
 # vector: the mask selects the columns of the path and every row keeps its own observation.
@@ -682,16 +682,16 @@ function expected_risk(r::AbstractBaseRiskMeasure, w::MatNum, pr::Pr_RR,
     return expected_risk(r, w, X, fees; kwargs...)
 end
 function expected_risk(r::BaseRM_VecBaseRM, w::VecVecNum, args...;
-                       sca::Option{<:Scalariser} = nothing, kwargs...)
+                       sca::Option{<:AbstractScalariser} = nothing, kwargs...)
     return expected_risk(sca, r, w, args...; kwargs...)
 end
-function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, w::VecVecNum,
+function expected_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, w::VecVecNum,
                        args...; kwargs...)
     return [expected_risk(sca, r, wi, args...; kwargs...) for wi in w]
 end
 # A population reduces once, on the mask a member holds an asset under. Reducing inside the
 # comprehension would warn once per member of a population that all hold the same dead asset.
-function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, w::VecVecNum,
+function expected_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, w::VecVecNum,
                        pr::Pr_RR, fees::Option{<:Fees} = nothing; strict::Bool = false,
                        kwargs...)
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
@@ -743,7 +743,7 @@ Where:
 
 # Returns
 
-  - `rk::Number`: The risk of `wd` on the series ``\\boldsymbol{x}``.
+  - `r::Number`: The risk of `wd` on the series ``\\boldsymbol{x}``.
 
 # Related
 
@@ -782,7 +782,7 @@ function difference_risk(r::Union{LoHiOrderMoment, ThirdCentralMoment,
 end
 function difference_risk(r::TrackingRiskMeasure, wd::VecNum, w::VecNum, X::MatNum,
                          fees::Fees; kwargs...)
-    return norm_error(r.alg, charge_fees(X * wd, w, fees),
+    return norm_error(r.norm, charge_fees(X * wd, w, fees),
                       collapse_benchmark(tracking_benchmark(r.tr, X), wd, nothing),
                       size(X, 1))
 end
@@ -800,29 +800,29 @@ end
 # as its `expected_risk` method does. A side that can hold a vector takes the scalariser of the
 # composite as its first argument, as `expected_risk(sca, rs, ...)` does. A vector side
 # scalarises its scaled measures, and a single measure ignores the scalariser.
-function difference_risk(sca::Option{<:Scalariser}, rs::VecBaseRM, wd::VecNum, w::VecNum,
-                         X::MatNum, fees::Fees)
+function difference_risk(sca::Option{<:AbstractScalariser}, rs::VecBaseRM, wd::VecNum,
+                         w::VecNum, X::MatNum, fees::Fees)
     return scalarise(sca, rs) do r
         return difference_risk(r, wd, w, X, fees) * r.settings.scale
     end
 end
-function difference_risk(::Option{<:Scalariser}, r::AbstractBaseRiskMeasure, wd::VecNum,
-                         w::VecNum, X::MatNum, fees::Fees)
+function difference_risk(::Option{<:AbstractScalariser}, r::AbstractBaseRiskMeasure,
+                         wd::VecNum, w::VecNum, X::MatNum, fees::Fees)
     return difference_risk(r, wd, w, X, fees)
 end
 function difference_risk(r::RiskRatio, wd::VecNum, w::VecNum, X::MatNum, fees::Fees;
                          kwargs...)
-    return difference_risk(r.r1, wd, w, X, fees) / difference_risk(r.r2, wd, w, X, fees)
+    return difference_risk(r.num, wd, w, X, fees) / difference_risk(r.den, wd, w, X, fees)
 end
 function difference_risk(r::NonOptimisationRiskRatio, wd::VecNum, w::VecNum, X::MatNum,
                          fees::Fees; kwargs...)
-    return difference_risk(r.sca1, r.r1, wd, w, X, fees) /
-           difference_risk(r.sca2, r.r2, wd, w, X, fees)
+    return difference_risk(r.num_sca, r.num, wd, w, X, fees) /
+           difference_risk(r.den_sca, r.den, wd, w, X, fees)
 end
 function difference_risk(r::MeanReturnRiskRatio, wd::VecNum, w::VecNum, X::MatNum,
                          fees::Fees; kwargs...)
-    return (difference_risk(r.rt, wd, w, X, fees) - r.rf) /
-           difference_risk(r.sca, r.rk, wd, w, X, fees)
+    return (difference_risk(r.ret, wd, w, X, fees) - r.rf) /
+           difference_risk(r.sca, r.r, wd, w, X, fees)
 end
 function difference_risk(r::VarianceSkewKurtosis, wd::VecNum, ::VecNum, X::MatNum, ::Fees;
                          kwargs...)
@@ -837,7 +837,7 @@ For a measure whose [`supports_precomputed_returns`](@ref) is `true`, the functi
 
 The series `X` must be finite. The function does not check it, because the three ratio kernels call it for each half at every evaluation. A caller that holds the series of a fold or of a path calls [`realised_risk`](@ref), which gives `NaN` for a series with a gap.
 
-On a series with gaps, a tail measure returns a finite wrong number and not a `NaN`. `partialsort` puts a `NaN` after every real number, so a CVaR reads its order statistic from the finite values and divides by the length of the whole series. Remove the gaps first with `x[isfinite.(x)]`. To score a panel with gaps, use [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref), which removes the Held Gaps once.
+On a series with gaps, a tail measure returns a finite wrong number and not a `NaN`. `partialsort` puts a `NaN` after every real number, so a CVaR reads its order statistic from the finite values and divides by the length of the whole series. Remove the gaps first with `x[isfinite.(x)]`. To score a panel with gaps, use [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref), which removes the Held Gaps once.
 
 # Arguments
 
@@ -850,7 +850,7 @@ On a series with gaps, a tail measure returns a finite wrong number and not a `N
 
 # Returns
 
-  - `rk::Number`: The risk of the series.
+  - `r::Number`: The risk of the series.
 
 # Related
 
@@ -866,10 +866,10 @@ function expected_risk_from_returns(r::AbstractBaseRiskMeasure, X::VecNum; kwarg
     return r(X)
 end
 """
-    expected_risk_from_returns(rs::VecBaseRM, X::VecNum; sca::Option{<:Scalariser} = nothing,
+    expected_risk_from_returns(rs::VecBaseRM, X::VecNum; sca::Option{<:AbstractScalariser} = nothing,
                                kwargs...)
-    expected_risk_from_returns(sca::Option{<:Scalariser}, rs::VecBaseRM, X::VecNum; kwargs...)
-    expected_risk_from_returns(sca::Option{<:Scalariser}, r::AbstractBaseRiskMeasure, X::VecNum;
+    expected_risk_from_returns(sca::Option{<:AbstractScalariser}, rs::VecBaseRM, X::VecNum; kwargs...)
+    expected_risk_from_returns(sca::Option{<:AbstractScalariser}, r::AbstractBaseRiskMeasure, X::VecNum;
                                kwargs...)
 
 Combine the risks of several risk measures on one net return series that the caller already formed.
@@ -881,26 +881,26 @@ The method follows the three rules of [`expected_risk`](@ref) on a vector. `scal
   - [`expected_risk_from_returns`](@ref)
   - [`supports_precomputed_returns`](@ref)
   - [`VecBaseRM`](@ref)
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
 """
 function expected_risk_from_returns(rs::VecBaseRM, X::VecNum;
-                                    sca::Option{<:Scalariser} = nothing, kwargs...)
+                                    sca::Option{<:AbstractScalariser} = nothing, kwargs...)
     return expected_risk_from_returns(sca, rs, X; kwargs...)
 end
-function expected_risk_from_returns(sca::Option{<:Scalariser}, rs::VecBaseRM, X::VecNum;
-                                    kwargs...)
+function expected_risk_from_returns(sca::Option{<:AbstractScalariser}, rs::VecBaseRM,
+                                    X::VecNum; kwargs...)
     return scalarise(sca, rs) do r
         return expected_risk_from_returns(r, X; kwargs...) * r.settings.scale
     end
 end
-function expected_risk_from_returns(::Option{<:Scalariser}, r::AbstractBaseRiskMeasure,
-                                    X::VecNum; kwargs...)
+function expected_risk_from_returns(::Option{<:AbstractScalariser},
+                                    r::AbstractBaseRiskMeasure, X::VecNum; kwargs...)
     return expected_risk_from_returns(r, X; kwargs...)
 end
 """
     expected_risk_from_returns(r::BaseRM_VecBaseRM, X::VecVecNum;
-                               sca::Option{<:Scalariser} = nothing, kwargs...)
-    expected_risk_from_returns(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, X::VecVecNum; kwargs...)
+                               sca::Option{<:AbstractScalariser} = nothing, kwargs...)
+    expected_risk_from_returns(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, X::VecVecNum; kwargs...)
 
 Evaluate a risk measure on each series of a vector of net return series.
 
@@ -912,10 +912,10 @@ The method calls [`expected_risk_from_returns`](@ref) on each `Xi` in `X`, and r
   - [`supports_precomputed_returns`](@ref)
 """
 function expected_risk_from_returns(r::BaseRM_VecBaseRM, X::VecVecNum;
-                                    sca::Option{<:Scalariser} = nothing, kwargs...)
+                                    sca::Option{<:AbstractScalariser} = nothing, kwargs...)
     return expected_risk_from_returns(sca, r, X; kwargs...)
 end
-function expected_risk_from_returns(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
+function expected_risk_from_returns(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM,
                                     X::VecVecNum; kwargs...)
     return [expected_risk_from_returns(sca, r, Xi; kwargs...) for Xi in X]
 end
@@ -953,8 +953,8 @@ function has_gap(ret::VecNum)::Bool
     return mapreduce(isnan, |, ret; init = false)
 end
 """
-    realised_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, ret::VecNum; kwargs...)
-    realised_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, rets::VecVecNum; kwargs...)
+    realised_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, ret::VecNum; kwargs...)
+    realised_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, rets::VecVecNum; kwargs...)
 
 Evaluate a risk measure on the realised return series of a fold or of a path, which can hold a failed fold.
 
@@ -983,7 +983,7 @@ The method of many series applies the rule to each series. [`promoted_entries`](
 
 # Returns
 
-  - `rk::Number`: The risk of the series, or `NaN`.
+  - `r::Number`: The risk of the series, or `NaN`.
   - `rks::VecNum`: One risk for each series of `rets`, in one number type.
 
 # Related
@@ -994,15 +994,15 @@ The method of many series applies the rule to each series. [`promoted_entries`](
   - [`rolling_window_measure`](@ref)
   - [`expected_risk`](@ref)
 """
-function realised_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, ret::VecNum;
+function realised_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, ret::VecNum;
                        kwargs...)
     if has_gap(ret) && supports_precomputed_returns(r)
         return oftype(first(ret), NaN)
     end
     return expected_risk_from_returns(sca, r, ret; kwargs...)
 end
-function realised_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, rets::VecVecNum;
-                       kwargs...)
+function realised_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM,
+                       rets::VecVecNum; kwargs...)
     return promoted_entries([realised_risk(sca, r, ret; kwargs...) for ret in rets])
 end
 """
@@ -1104,7 +1104,7 @@ Where:
 
 # Returns
 
-  - `rk::Number`: The homogeneity-adjusted risk.
+  - `r::Number`: The homogeneity-adjusted risk.
 
 # Related
 
@@ -1142,7 +1142,7 @@ end
         fees::Option{<:Fees} = nothing;
         delta::Number = 1e-6,
         marginal::Bool = false,
-        sca::Option{<:Scalariser} = nothing,
+        sca::Option{<:AbstractScalariser} = nothing,
         strict::Bool = false,
         kwargs...
     ) -> Vector
@@ -1199,7 +1199,7 @@ Where:
 
   - `delta::Number = 1e-6`: Step of the finite difference.
   - `marginal::Bool = false`: Whether to return the marginal risks, without the factor ``w_i``.
-  - `sca::Option{<:Scalariser} = nothing`: Scalariser that combines a vector of measures. A single measure ignores it.
+  - `sca::Option{<:AbstractScalariser} = nothing`: AbstractScalariser that combines a vector of measures. A single measure ignores it.
   - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a prior result or of a [`ReturnsResult`](@ref), raises an error. A matrix does not read it.
 
 # Validation
@@ -1221,7 +1221,8 @@ Where:
 """
 function risk_contribution(r::BaseRM_VecBaseRM, w::VecNum, X::MatNum_Pr,
                            fees::Option{<:Fees} = nothing; delta::Number = 1e-6,
-                           marginal::Bool = false, sca::Option{<:Scalariser} = nothing,
+                           marginal::Bool = false,
+                           sca::Option{<:AbstractScalariser} = nothing,
                            strict::Bool = false, kwargs...)
     # The function reduces once, before the finite difference, so no perturbed
     # weight ever meets a `NaN` moment. The per asset answer expands back into a zero
@@ -1307,7 +1308,7 @@ end
         X::MatNum_Pr,
         fees::Option{<:Fees} = nothing;
         delta::Number = 1e-6,
-        sca::Option{<:Scalariser} = nothing,
+        sca::Option{<:AbstractScalariser} = nothing,
         strict::Bool = false,
         kwargs...
     ) -> Vector
@@ -1370,7 +1371,7 @@ The prior route reduces the prior, the weights and the fees to the Investable Ma
 # Keyword Arguments
 
   - `delta::Number = 1e-6`: Step of the finite difference.
-  - `sca::Option{<:Scalariser} = nothing`: Scalariser that combines a vector of measures. A single measure ignores it.
+  - `sca::Option{<:AbstractScalariser} = nothing`: AbstractScalariser that combines a vector of measures. A single measure ignores it.
   - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a prior result or of a [`ReturnsResult`](@ref), raises an error. A matrix does not read it.
 
 # Validation
@@ -1407,7 +1408,8 @@ function risk_gradient(r::AbstractBaseRiskMeasure, w::VecNum, X::MatNum,
     return measure_gradient(r, w, X, fees; delta = delta, kwargs...)
 end
 function risk_gradient(rs::VecBaseRM, w::VecNum, X::MatNum, fees::Option{<:Fees} = nothing;
-                       delta::Number = 1e-6, sca::Option{<:Scalariser} = nothing, kwargs...)
+                       delta::Number = 1e-6, sca::Option{<:AbstractScalariser} = nothing,
+                       kwargs...)
     ps = scalariser_element_weights(sca, rs, w, X, fees; kwargs...)
     # The gradient of each measure widens the type of the weights, as the step of
     # `finite_difference_gradient` does, so the sum takes the promoted type.
@@ -1480,7 +1482,7 @@ function measure_gradient(r::MeanReturn, w::VecNum, X::MatNum, ::Nothing; kwargs
     x = X * w
     ow = checked_observation_weights(r.w, x)
     omega = isnothing(ow) ? fill(inv(length(x)), length(x)) : ow ./ sum(ow)
-    if r.flag
+    if r.log_returns
         omega = omega ./ (one(eltype(x)) .+ x)
     end
     return transpose(X) * omega
@@ -1515,7 +1517,7 @@ Where:
 
 # Arguments
 
-  - `sca`: Scalariser.
+  - `sca`: AbstractScalariser.
   - `vals::VecNum`: Scaled risks of the elements.
 
 # Returns
@@ -1525,7 +1527,7 @@ Where:
 # Related
 
   - [`risk_gradient`](@ref)
-  - [`Scalariser`](@ref)
+  - [`AbstractScalariser`](@ref)
 """
 function scalariser_gradient_weights(::Option{<:SumScalariser}, vals::VecNum)
     return ones(eltype(vals), length(vals))
@@ -1545,8 +1547,8 @@ function scalariser_gradient_weights(sca::LogSumExpScalariser, vals::VecNum)
     return p ./ sum(p)
 end
 """
-    scalariser_element_weights(sca::Option{<:Scalariser}, r::AbstractBaseRiskMeasure, args...; kwargs...)
-    scalariser_element_weights(sca::Option{<:Scalariser}, rs::VecBaseRM, w::VecNum, X::MatNum,
+    scalariser_element_weights(sca::Option{<:AbstractScalariser}, r::AbstractBaseRiskMeasure, args...; kwargs...)
+    scalariser_element_weights(sca::Option{<:AbstractScalariser}, rs::VecBaseRM, w::VecNum, X::MatNum,
                                fees::Option{<:Fees}; kwargs...)
 
 Return the chain-rule weight of each element of a vector of risk measures at `w`, or `nothing` for a single measure.
@@ -1555,7 +1557,7 @@ The weights are [`scalariser_gradient_weights`](@ref) of the scaled values ``s_k
 
 # Arguments
 
-  - `sca`: Scalariser that combines the elements.
+  - `sca`: AbstractScalariser that combines the elements.
   - `r`, `rs`: One risk measure, or a vector of them.
   - `w::VecNum`: Portfolio weights vector `assets × 1`.
   - `X::MatNum`: Returns matrix `observations × assets`.
@@ -1570,12 +1572,12 @@ The weights are [`scalariser_gradient_weights`](@ref) of the scaled values ``s_k
   - [`scalariser_gradient_weights`](@ref)
   - [`adjusted_risk`](@ref)
 """
-function scalariser_element_weights(::Option{<:Scalariser}, ::AbstractBaseRiskMeasure,
-                                    args...; kwargs...)
+function scalariser_element_weights(::Option{<:AbstractScalariser},
+                                    ::AbstractBaseRiskMeasure, args...; kwargs...)
     return nothing
 end
-function scalariser_element_weights(sca::Option{<:Scalariser}, rs::VecBaseRM, w::VecNum,
-                                    X::MatNum, fees::Option{<:Fees}; kwargs...)
+function scalariser_element_weights(sca::Option{<:AbstractScalariser}, rs::VecBaseRM,
+                                    w::VecNum, X::MatNum, fees::Option{<:Fees}; kwargs...)
     vals = map(r -> expected_risk(r, w, X, fees; kwargs...) * r.settings.scale, rs)
     return scalariser_gradient_weights(sca, vals)
 end
@@ -1655,7 +1657,7 @@ Where:
   - `re::RegE_Reg = StepwiseRegression()`: Regression estimator or result for the factor loadings.
   - `rd::Option{<:ReturnsResult} = nothing`: Returns result that carries the factor returns `F`, which a regression estimator reads.
   - `delta::Number = 1e-6`: Step of the finite difference.
-  - `sca::Option{<:Scalariser} = nothing`: Scalariser that combines a vector of measures. A single measure ignores it.
+  - `sca::Option{<:AbstractScalariser} = nothing`: AbstractScalariser that combines a vector of measures. A single measure ignores it.
   - `strict::Bool = false`: Whether a held non-investable asset of a prior result, or a Held Gap of a prior result or of a [`ReturnsResult`](@ref), raises an error. A matrix does not read it.
 
 # Validation
@@ -1685,7 +1687,8 @@ function factor_risk_contribution(r::BaseRM_VecBaseRM, w::VecNum, X::MatNum_Pr,
                                   fees::Option{<:Fees} = nothing;
                                   re::RegE_Reg = StepwiseRegression(),
                                   rd::Option{<:ReturnsResult} = nothing,
-                                  delta::Number = 1e-6, sca::Option{<:Scalariser} = nothing,
+                                  delta::Number = 1e-6,
+                                  sca::Option{<:AbstractScalariser} = nothing,
                                   strict::Bool = false, kwargs...)
     # The function reduces once, and the loadings come from the reduced prior or
     # from the reduced data, so the regression is fitted over the live assets alone. The
@@ -1739,7 +1742,7 @@ Where:
 
 # Keyword Arguments
 
-  - `sca::Option{<:Scalariser} = nothing`: Scalariser combining a vector `r`. Inert on a single measure.
+  - `sca::Option{<:AbstractScalariser} = nothing`: AbstractScalariser combining a vector `r`. Inert on a single measure.
 
 # Validation
 
@@ -1758,7 +1761,7 @@ The function checks the window itself. Without the check, a window that is not p
 """
 function rolling_window_measure(r::BaseRM_VecBaseRM, w::VecNum, X::MatNum,
                                 fees::Option{<:Fees}, window::Integer;
-                                sca::Option{<:Scalariser} = nothing, kwargs...)
+                                sca::Option{<:AbstractScalariser} = nothing, kwargs...)
     T = size(X, 1)
     @argcheck(1 <= window <= T,
               DomainError(window,
@@ -1803,7 +1806,7 @@ Where:
 
 # Keyword Arguments
 
-  - `sca::Option{<:Scalariser} = nothing`: Scalariser combining a vector `r`. Inert on a single measure.
+  - `sca::Option{<:AbstractScalariser} = nothing`: AbstractScalariser combining a vector `r`. Inert on a single measure.
 
 # Validation
 
@@ -1823,7 +1826,7 @@ Where:
 """
 function rolling_window_measure(r::BaseRM_VecBaseRM, w::MatNum, X::MatNum,
                                 fees::Option{<:Fees}, window::Integer;
-                                sca::Option{<:Scalariser} = nothing, kwargs...)
+                                sca::Option{<:AbstractScalariser} = nothing, kwargs...)
     T = size(X, 1)
     @argcheck(1 <= window <= T,
               DomainError(window,
@@ -1865,7 +1868,7 @@ Where:
 
 # Keyword Arguments
 
-  - `sca::Option{<:Scalariser} = nothing`: Scalariser combining a vector `r`. Inert on a single measure.
+  - `sca::Option{<:AbstractScalariser} = nothing`: AbstractScalariser combining a vector `r`. Inert on a single measure.
 
 # Validation
 
@@ -1886,7 +1889,7 @@ The function checks the window for the reason that the constant-weight method st
   - [`plot_rolling_measure`](@ref)
 """
 function rolling_window_measure(r::BaseRM_VecBaseRM, ret::VecNum, window::Integer;
-                                sca::Option{<:Scalariser} = nothing, kwargs...)
+                                sca::Option{<:AbstractScalariser} = nothing, kwargs...)
     T = length(ret)
     @argcheck(1 <= window <= T,
               DomainError(window,

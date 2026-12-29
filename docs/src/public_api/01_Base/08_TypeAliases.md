@@ -1,10 +1,10 @@
 ```@meta
-Description = "Type aliases, public API of PortfolioOptimisers.jl: AbstractEstimatorValueAlgorithm, VectorAbstractEstimatorValueAlgorithm."
+Description = "Type aliases, public API of PortfolioOptimisers.jl: AbstractEstimatorValueAlgorithm, AbstractVectorEstimatorValueAlgorithm."
 ```
 
 # Type aliases
 
 ```@docs
 AbstractEstimatorValueAlgorithm
-VectorAbstractEstimatorValueAlgorithm
+AbstractVectorEstimatorValueAlgorithm
 ```

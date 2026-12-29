@@ -241,7 +241,7 @@ The method that Julia selects is the algorithm.
  2. An [`EmpiricalPrior`](@ref): return `true` when it has no Scenario Cap, that is when `pe.max_scenarios` is `nothing`.
  3. A prior whose result carries the scenarios of the prior in its `pe` field: apply this function to `pe.pe`. A factor prior cuts its asset rows to the rows of its factor prior, and the other priors forward the rows of their wrapped prior.
  4. An [`AugmentedBlackLittermanPrior`](@ref): return `true` when this function returns `true` for both `pe.a_pe` and `pe.f_pe`, because the result keeps the rows that both nested priors keep.
- 5. An [`OpinionPoolingPrior`](@ref): return `true` when `pe.pe1` is `nothing`, or when this function returns `true` for `pe.pe1`. The pool works on the rows of `pe.pe1`, and it refuses an opinion or a `pe.pe2` that answers on fewer rows.
+ 5. An [`OpinionPoolingPrior`](@ref): return `true` when `pe.data_pe` is `nothing`, or when this function returns `true` for `pe.data_pe`. The pool works on the rows of `pe.data_pe`, and it refuses an opinion or a `pe.pe` that answers on fewer rows.
  6. An [`Online`](@ref) wrapper of a prior: return `false`. A batch fit does not fit the wrapper, and the online flow replaces it with the prior that it wraps before the fit, so the wrapper makes no promise.
 
 # Arguments
@@ -290,7 +290,7 @@ function keeps_observations(pe::AugmentedBlackLittermanPrior)::Bool
     return keeps_observations(pe.a_pe) && keeps_observations(pe.f_pe)
 end
 function keeps_observations(pe::OpinionPoolingPrior)::Bool
-    return isnothing(pe.pe1) || keeps_observations(pe.pe1)
+    return isnothing(pe.data_pe) || keeps_observations(pe.data_pe)
 end
 function keeps_observations(::Online{<:AbstractPriorEstimator})::Bool
     return false
@@ -318,7 +318,7 @@ The method that Julia selects is the algorithm.
  2. An [`EmpiricalPrior`](@ref): return `T`, or `pe.max_scenarios` when it is set and smaller, because [`scenario_window`](@ref) keeps the last `pe.max_scenarios` rows.
  3. A prior whose result carries the scenarios of the prior in its `pe` field: return this function of `pe.pe`. A factor prior fits `pe.pe` on the factor returns, which have the rows of the asset returns.
  4. An [`AugmentedBlackLittermanPrior`](@ref): return the smaller of this function of `pe.a_pe` and of `pe.f_pe`, because the result keeps the rows that both nested priors keep. Return `nothing` when either one is `nothing`.
- 5. An [`OpinionPoolingPrior`](@ref): return `T` when `pe.pe1` is `nothing`, and this function of `pe.pe1` otherwise.
+ 5. An [`OpinionPoolingPrior`](@ref): return `T` when `pe.data_pe` is `nothing`, and this function of `pe.data_pe` otherwise.
 
 # Arguments
 
@@ -354,7 +354,7 @@ function kept_scenarios(pe::AugmentedBlackLittermanPrior, T::Integer)::Option{In
     return isnothing(a) || isnothing(f) ? nothing : min(a, f)
 end
 function kept_scenarios(pe::OpinionPoolingPrior, T::Integer)::Option{Int}
-    return isnothing(pe.pe1) ? T : kept_scenarios(pe.pe1, T)
+    return isnothing(pe.data_pe) ? T : kept_scenarios(pe.data_pe, T)
 end
 """
     scenario_count(pe::AbstractPriorEstimator, X::MatNum, F::Option{<:MatNum},
@@ -386,7 +386,7 @@ The method that Julia selects is the algorithm.
  2. A [`FactorPrior`](@ref) or a [`FactorBlackLittermanPrior`](@ref): return this function of `pe.pe` on `F` alone, as the fit of `pe` fits `pe.pe`. The asset rows are cut to the rows of the factor prior.
  3. A prior whose result carries the scenarios of the prior in its `pe` field: return this function of `pe.pe` on `X`, `F` and `pnl`.
  4. An [`AugmentedBlackLittermanPrior`](@ref): return the smaller of this function of `pe.a_pe` on `X` and `pnl`, and of `pe.f_pe` on `F` alone, because the result keeps the rows that both nested priors keep.
- 5. An [`OpinionPoolingPrior`](@ref): return `size(X, 1)` when `pe.pe1` is `nothing`, and this function of `pe.pe1` otherwise.
+ 5. An [`OpinionPoolingPrior`](@ref): return `size(X, 1)` when `pe.data_pe` is `nothing`, and this function of `pe.data_pe` otherwise.
  6. A [`CrossSectionalFactorPrior`](@ref): take the rows `rw` after the Descriptor warm-up with [`cross_sectional_exposure_stage`](@ref), and check them against the exposure lag with [`cross_sectional_lag_rows_message`](@ref). When the rows are too few for the lag, return `size(X, 1)`, because the prior gives the `NaN` estimate over every row. The regression answers `n = length(rw) - pe.lag` factor returns. Return [`kept_scenarios`](@ref) of `pe.pe` on `n` observations when it is not `nothing`. Otherwise take the factor returns with [`cross_sectional_factor_scenarios`](@ref), and return this function of `pe.pe` on them alone.
 
 # Arguments
@@ -441,7 +441,11 @@ function scenario_count(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
 end
 function scenario_count(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum},
                         pnl::Option{<:AssetPanel}; kwargs...)::Int
-    return isnothing(pe.pe1) ? size(X, 1) : scenario_count(pe.pe1, X, F, pnl; kwargs...)
+    return if isnothing(pe.data_pe)
+        size(X, 1)
+    else
+        scenario_count(pe.data_pe, X, F, pnl; kwargs...)
+    end
 end
 """
     scenario_weights(w::Nothing, t::Integer)
@@ -607,7 +611,7 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::Exp
     assert_cross_sectional_coverage(msk,
                                     cross_sectional_minra(pe, size(Zl, 2), size(msk, 2)),
                                     cb)
-    W = cs_weights_initial(pe.wa, mcl, msk)
+    W = cross_sectional_weights_initial(pe.wa, mcl, msk)
     # The Unseen Member rule states the return of a member of a constrained family that no
     # asset of an observation loads on (#1606).
     Bl = view(Msw, :, :, r .- pe.lag)
@@ -622,8 +626,8 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::Exp
     # ignores the two keywords.
     emr = emsk[rw[r], :]
     if needs_second_pass(pe.wa)
-        W = cs_weights_refine(pe.wa, W, csr.eps, pe.ve, msk; h1 = csr.h1,
-                              estimation_mask = emr, active_mask = amr)
+        W = cross_sectional_weights_refine(pe.wa, W, csr.eps, pe.ve, msk; h1 = csr.h1,
+                                           emsk = emr, amsk = amr)
         ud = unseen_member_design(pe.unseen, fbl, Bl, Zl, W)
         (; csr, lv) = cross_sectional_live_regression(pe.cre, ud.Z, Xr, W)
         csr = unseen_member_returns(csr, ud.P)
@@ -632,17 +636,20 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::Exp
     # that fits the factor prior reads one mark (#2439).
     csr = rebuild_struct(csr,
                          (;
-                          uf = cross_sectional_unfitted(cs_dropped_design(ud.Z, ud.P,
-                                                                          csr.dc), W)))
+                          uf = cross_sectional_unfitted(cross_sectional_dropped_design(ud.Z,
+                                                                                       ud.P,
+                                                                                       csr.dc),
+                                                        W)))
     # The rule of the prior states how the reported variance reads a Leverage-One Pair (#3165).
-    Ev = leverage_one_variance_residuals(pe.variance_l1mask, pe.ve, csr.h1, csr.eps, 0)
+    Ev = leverage_one_variance_residuals(pe.variance_leverage_one_mask, pe.ve, csr.h1,
+                                         csr.eps, 0)
     vs, vp = cross_sectional_variance_history(pe.ce, pe.ve, Ev, emr, amr)
     ca = cross_sectional_observed_append(cb, csr.f, view(fb.Ms, :, :, r[end]),
                                          view(Msw, :, :, r), nf, fam, fb.fcb)
     fit = (; csr, W, vs, vp, cnt = variance_count(pe.ve, Ev, amr), amr, bwr, Xo = Xw[r, :],
            r, hist = nothing, S = nothing, Sc = nothing, ce = nothing, idx = rw[r],
-           grp = cross_sectional_known_groups(pe.ce, rde.pnl, rw[r]),
-           ts = isnothing(ts) ? nothing : ts[rw[r]], rf = nothing)
+           groups = cross_sectional_known_groups(pe.ce, rde.pnl, rw[r]),
+           ts = isnothing(ts) ? nothing : ts[rw[r]], forecast = nothing)
     tf = forecast_timestamps(pe.rfe, ts)
     rdf = isnothing(tf) ? rde : rebuild_struct(rde, (; ts = tf))
     # An Observed Factor carries the return the caller observed, so it is never empty.
@@ -985,9 +992,9 @@ The split is unscaled by `c`. The Orthogonal Forecast Scale `c` can be a rule th
 # Algorithm
 
  1. Take the member that the prior fits with [`orthogonal_forecast_member`](@ref), giving `rfo`. Under [`ScoreNeutralisation`](@ref) a fitted member neutralises its scores against the estimated factors of `csfm`.
- 2. Take `rf0` as `rf` when the carry fold gives it. Otherwise fit `rfo` on the coverage universe with [`return_forecast`](@ref), with the regression that [`orthogonal_forecast_regression`](@ref) gives, giving `rf`. `rd` holds every observation, so the Descriptors of the forecast warm up over every observation of the panel. [`return_forecast_rows`](@ref) finds the block as a suffix of `rd` by its size.
+ 2. Take `rf0` as `forecast` when the carry fold gives it. Otherwise fit `rfo` on the coverage universe with [`return_forecast`](@ref), with the regression that [`orthogonal_forecast_regression`](@ref) gives, giving `forecast`. `rd` holds every observation, so the Descriptors of the forecast warm up over every observation of the panel. [`return_forecast_rows`](@ref) finds the block as a suffix of `rd` by its size.
  3. Split `rf.mu` against the latest exposures of the estimated factors with [`cross_sectional_forecast_split`](@ref), giving `g` and `ap`. The observed factors are the trailing columns of `L`, and the split leaves them out, so `g` has one entry per column of `csr.f`. The split scales `ap` with [`orthogonal_forecast_rescale`](@ref), which changes it under [`OrthogonalPartCalibration`](@ref) alone.
- 4. When `reads` is `true`, take the Return Forecast history of `rfo` once with [`cross_sectional_forecast_history`](@ref) from `rf`, giving `hist`. Otherwise `hist` is `nothing`.
+ 4. When `reads` is `true`, take the Return Forecast history of `rfo` once with [`cross_sectional_forecast_history`](@ref) from `forecast`, giving `hist`. Otherwise `hist` is `nothing`.
 
 # Arguments
 
@@ -1007,7 +1014,7 @@ The split is unscaled by `c`. The Orthogonal Forecast Scale `c` can be a rule th
 
 # Returns
 
-  - `sp::SplitReturnForecast`: The Return Forecast Result `rf`, the spanned coefficients `g`, the orthogonal part `ap` before the Orthogonal Forecast Scale, one entry per asset, and the Return Forecast history `hist`, `observations × assets`. Each is `nothing` when the fit gives none.
+  - `sp::SplitReturnForecast`: The Return Forecast Result `forecast`, the spanned coefficients `g`, the orthogonal part `ap` before the Orthogonal Forecast Scale, one entry per asset, and the Return Forecast history `hist`, `observations × assets`. Each is `nothing` when the fit gives none.
 
 # Related
 
@@ -1167,7 +1174,7 @@ The fit and the call with no data of the carry fold reach it through [`cross_sec
  4. Expand the blended factor moments onto the raw factor axis with [`cross_sectional_expand`](@ref), with the basis of the block.
  5. Take the investable assets `idx` with [`cross_sectional_investable`](@ref), from the active assets `am` of the latest observation, the latest idiosyncratic variances of `csfm.vs`, and the assets that the ready factors of the blended mean determine. When `idx` is empty, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
  6. Lift the reduced factor distribution onto the assets with [`cross_sectional_lift`](@ref), and add `b` to the expected return it answers. A factor or idiosyncratic block can have no square root. When the lift raises a [`SingularFitError`](@ref), warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
- 7. Assemble a [`LowOrderPrior`](@ref) over `Xs`, with `oX` under `o_X`, the three lifted moments, the factor prior's `w` divided by its sum, its `ens`, `kld` and `ow`, the block under `rr`, and the expanded factor prior under `fpr`. The factor prior keeps the cache `pc` of a pool that answered it, so the refit of the pool reads it from `fpr`. The factor prior holds the factor returns of the block on the raw axis, on the last rows that the scenarios keep.
+ 7. Assemble a [`LowOrderPrior`](@ref) over `Xs`, with `oX` under `o_X`, the three lifted moments, the factor prior's `w` divided by its sum, its `ens`, `kld` and `ow`, the block under `rr`, and the expanded factor prior under `f_pr`. The factor prior keeps the cache `pc` of a pool that answered it, so the refit of the pool reads it from `f_pr`. The factor prior holds the factor returns of the block on the raw axis, on the last rows that the scenarios keep.
 
 # Arguments
 
@@ -1260,7 +1267,7 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
                         pc = f_pr.pc)
     return LowOrderPrior(; X = Xs, o_X = oX, mu = lift.mu + rr.b, sigma = lift.sigma,
                          chol = lift.chol, w = f_pr.w, ens = f_pr.ens, eoc = f_pr.eoc,
-                         kld = f_pr.kld, ow = f_pr.ow, rr = rr, fpr = fac)
+                         kld = f_pr.kld, ow = f_pr.ow, rr = rr, f_pr = fac)
 end
 """
     cross_sectional_stored_cache(csfm::CrossSectionalFactorModel, cache_reg::Bool,
@@ -1295,7 +1302,7 @@ end
 
 Keep the cache of a pool in the factor slot of a [`CrossSectionalFactorPrior`](@ref) on the factor moments of its refit.
 
-The refit of [`scenario_prior`](@ref) fits the model of the pool under the new weights, which is `pe2` of the pool and keeps no cache. So the factor prior `fpr` of the refit would carry no cache, and an entropy pooling prior around a nested one would run the opinions of the pool again. The fit that the views read gives the cache in `pf`, the factor prior of its result, and the refit keeps it.
+The refit of [`scenario_prior`](@ref) fits the model of the pool under the new weights, which is `pe` of the pool and keeps no cache. So the factor prior `f_pr` of the refit would carry no cache, and an entropy pooling prior around a nested one would run the opinions of the pool again. The fit that the views read gives the cache in `pf`, the factor prior of its result, and the refit keeps it.
 
 # Arguments
 
@@ -1371,8 +1378,8 @@ function scenario_prior(pe::CrossSectionalFactorPrior, w, pr::Option{<:AbstractP
                                                                      strict = strict,
                                                                      fill_labels = fl,
                                                                      kw...), pf)
-    (; g, ap) = cross_sectional_forecast_split(pe.ofit, rr.rf, rr, pe.cre)
-    sp = SplitReturnForecast(rr.rf, g, ap, rr.hist)
+    (; g, ap) = cross_sectional_forecast_split(pe.ofit, rr.forecast, rr, pe.cre)
+    sp = SplitReturnForecast(rr.forecast, g, ap, rr.hist)
     am = view(rr.amr, size(rr.amr, 1), :)
     return cross_sectional_moment_prior(pe, f_pr, rr, sp, rr.L, am, pr.X, pr.o_X; kw...)
 end

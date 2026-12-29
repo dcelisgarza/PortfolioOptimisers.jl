@@ -97,7 +97,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     GridSearchCrossValidation(
-        p::MultiGSCVValType_VecMultiGSCVValType;
+        grid::MultiGSCVValType_VecMultiGSCVValType;
         cv::CVE_Onl = KFold(),
         r::BaseRM_VecBaseRM = ConditionalValueatRisk(),
         r_sca::Union{Option{<:Sca_VecToScaM}, AbstractSearchReduction} = nothing,
@@ -107,7 +107,7 @@ $(DocStringExtensions.FIELDS)
         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
         train_score::Bool = false,
         rank_prediction::Bool = false,
-        kwargs::NamedTuple = (;),
+        r_kwargs::NamedTuple = (;),
     ) -> GridSearchCrossValidation
 
 `r_sca` takes a [`PerCandidate`](@ref), and `s_sca` refuses it with a `TypeError`.
@@ -132,7 +132,7 @@ The search takes no refit, as the `refit` of sklearn does. To fit the winner of 
 
 ## The predictions of the kept candidates
 
-`rank_prediction = true` makes the Result keep, in `rank_predictions[j]`, the prediction that the search scored for candidate `ranked[j]`: the object that [`fit_and_predict`](@ref) gave, with no copy and no refit. So `expected_risk(r, p)` of each fold prediction `p` of `res.rank_predictions[j].pred`, with the sign of the search, gives column `rank_idx[j]` of `test_scores`. The ranking is known only after the search scores every candidate, so the search keeps the prediction of each candidate until the end, and then drops the predictions of the candidates that it does not keep.
+`rank_prediction = true` makes the Result keep, in `rank_predictions[j]`, the prediction that the search scored for candidate `ranked[j]`: the object that [`fit_and_predict`](@ref) gave, with no copy and no refit. So `expected_risk(r, grid)` of each fold prediction `grid` of `res.rank_predictions[j].pred`, with the sign of the search, gives column `rank_idx[j]` of `test_scores`. The ranking is known only after the search scores every candidate, so the search keeps the prediction of each candidate until the end, and then drops the predictions of the candidates that it does not keep.
 
 !!! warning
 
@@ -140,12 +140,12 @@ The search takes no refit, as the `refit` of sklearn does. To fit the winner of 
 
 ## Validation
 
-  - `!isempty(p)`.
-  - If `p` is a vector of parameter sets: each element must not be empty.
-  - All keys in `p` must be of type `GSCVKey` (i.e. `String`, `Symbol`, or `Integer`).
+  - `!isempty(grid)`.
+  - If `grid` is a vector of parameter sets: each element must not be empty.
+  - All keys in `grid` must be of type `GSCVKey` (i.e. `String`, `Symbol`, or `Integer`).
   - `n_best > 0` and finite, through [`assert_search_scorer`](@ref).
   - If `scorer` is a vector: it is not empty, and each member is a [`CrossValSearchScorer`](@ref).
-  - `kwargs` must not contain `sca`, through [`assert_search_reduction`](@ref). The reduction is the field `r_sca`.
+  - `r_kwargs` must not contain `sca`, through [`assert_search_reduction`](@ref). The reduction is the field `r_sca`.
 
 When the search runs, it refuses a scorer that gives an index with `n_best > 1`, a member of a vector that gives an index, and a scorer that gives an index under `r_sca = PerCandidate(sca)` with a vector of measures. A function with `n_best > 1` is refused there, not here, because only its return shows its form.
 
@@ -156,9 +156,9 @@ $(val_dict[:count_fraction_grid])
 ```jldoctest
 julia> GridSearchCrossValidation(Dict("alpha" => [0.1, 0.2], "beta" => [1.0, 2.0]))
 GridSearchCrossValidation
-                p ┼ Dict{String, Vector{Float64}}: Dict("alpha" => [0.1, 0.2], "beta" => [1.0, 2.0])
+             grid ┼ Dict{String, Vector{Float64}}: Dict("alpha" => [0.1, 0.2], "beta" => [1.0, 2.0])
                cv ┼ KFold
-                  │                   n ┼ Int64: 5
+                  │             n_folds ┼ Int64: 5
                   │         purged_size ┼ Int64: 0
                   │        embargo_size ┼ Int64: 0
                   │                  wd ┼ nothing
@@ -180,7 +180,7 @@ GridSearchCrossValidation
                ex ┼ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
       train_score ┼ Bool: false
   rank_prediction ┼ Bool: false
-           kwargs ┴ @NamedTuple{}: NamedTuple()
+         r_kwargs ┴ @NamedTuple{}: NamedTuple()
 ```
 
 # Related
@@ -200,7 +200,7 @@ GridSearchCrossValidation
     """
     $(field_dict[:p_cv])
     """
-    p
+    grid
     """
     $(field_dict[:cv])
     """
@@ -240,14 +240,14 @@ GridSearchCrossValidation
     """
     $(field_dict[:r_kwargs])
     """
-    kwargs
-    function GridSearchCrossValidation(p::Union{AbstractVector{<:Pair{<:Any,
-                                                                      <:AbstractVector}},
-                                                AbstractVector{<:AbstractVector{<:Pair{<:Any,
-                                                                                       <:AbstractVector}}},
-                                                AbstractDict{<:Any, <:AbstractVector},
-                                                AbstractVector{<:AbstractDict{<:Any,
-                                                                              <:AbstractVector}}},
+    r_kwargs
+    function GridSearchCrossValidation(grid::Union{AbstractVector{<:Pair{<:Any,
+                                                                         <:AbstractVector}},
+                                                   AbstractVector{<:AbstractVector{<:Pair{<:Any,
+                                                                                          <:AbstractVector}}},
+                                                   AbstractDict{<:Any, <:AbstractVector},
+                                                   AbstractVector{<:AbstractDict{<:Any,
+                                                                                 <:AbstractVector}}},
                                        cv::CVE_Onl, r::BaseRM_VecBaseRM,
                                        r_sca::Union{Option{<:Sca_VecToScaM},
                                                     AbstractSearchReduction},
@@ -255,46 +255,47 @@ GridSearchCrossValidation
                                        s_sca::Union{Option{<:Sca_VecToScaM}, EachValue},
                                        n_best::Integer, ex::FLoops.Transducers.Executor,
                                        train_score::Bool, rank_prediction::Bool,
-                                       kwargs::NamedTuple)
-        @argcheck(!isempty(p), IsEmptyError)
-        p_flag = isa(p, AbstractVector{<:Pair})
-        d_flag = isa(p, AbstractDict)
-        vp_flag = isa(p, AbstractVector{<:AbstractVector{<:Pair}})
-        vd_flag = isa(p, AbstractVector{<:AbstractDict})
+                                       r_kwargs::NamedTuple)
+        @argcheck(!isempty(grid), IsEmptyError)
+        p_flag = isa(grid, AbstractVector{<:Pair})
+        d_flag = isa(grid, AbstractDict)
+        vp_flag = isa(grid, AbstractVector{<:AbstractVector{<:Pair}})
+        vd_flag = isa(grid, AbstractVector{<:AbstractDict})
         if p_flag
-            @argcheck(all(x -> isa(x[1], GSCVKey), p),
-                      ArgumentError("all keys in p must be of type GSCVKey (String, Symbol, or Integer)"))
+            @argcheck(all(x -> isa(x[1], GSCVKey), grid),
+                      ArgumentError("all keys in grid must be of type GSCVKey (String, Symbol, or Integer)"))
         elseif d_flag
-            @argcheck(all(x -> isa(x, GSCVKey), keys(p)),
-                      ArgumentError("all keys in p must be of type GSCVKey (String, Symbol, or Integer)"))
+            @argcheck(all(x -> isa(x, GSCVKey), keys(grid)),
+                      ArgumentError("all keys in grid must be of type GSCVKey (String, Symbol, or Integer)"))
         elseif vp_flag || vd_flag
-            @argcheck(all(!isempty, p),
-                      IsEmptyError("each parameter set in p cannot be empty"))
+            @argcheck(all(!isempty, grid),
+                      IsEmptyError("each parameter set in grid cannot be empty"))
             if vp_flag
-                for _p in p
+                for _p in grid
                     @argcheck(all(x -> isa(x[1], GSCVKey), _p),
-                              ArgumentError("all keys in p must be of type GSCVKey (String, Symbol, or Integer)"))
+                              ArgumentError("all keys in grid must be of type GSCVKey (String, Symbol, or Integer)"))
                 end
             end
             if vd_flag
-                for _p in p
+                for _p in grid
                     @argcheck(all(x -> isa(x, GSCVKey), keys(_p)),
-                              ArgumentError("all keys in p must be of type GSCVKey (String, Symbol, or Integer)"))
+                              ArgumentError("all keys in grid must be of type GSCVKey (String, Symbol, or Integer)"))
                 end
             end
         end
         assert_search_scorer(scorer, n_best)
-        assert_search_reduction(kwargs)
+        assert_search_reduction(r_kwargs)
         scorer = narrow_mixed_vector(scorer, CrossValSearchScorer, :scorer)
-        return new{typeof(p), typeof(cv), typeof(r), typeof(r_sca), typeof(scorer),
+        return new{typeof(grid), typeof(cv), typeof(r), typeof(r_sca), typeof(scorer),
                    typeof(s_sca), typeof(n_best), typeof(ex), typeof(train_score),
-                   typeof(rank_prediction), typeof(kwargs)}(p, cv, r, r_sca, scorer, s_sca,
-                                                            n_best, ex, train_score,
-                                                            rank_prediction, kwargs)
+                   typeof(rank_prediction), typeof(r_kwargs)}(grid, cv, r, r_sca, scorer,
+                                                              s_sca, n_best, ex,
+                                                              train_score, rank_prediction,
+                                                              r_kwargs)
     end
 end
-function GridSearchCrossValidation(p::Union{AbstractVector,
-                                            AbstractDict{<:Any, <:AbstractVector}};
+function GridSearchCrossValidation(grid::Union{AbstractVector,
+                                               AbstractDict{<:Any, <:AbstractVector}};
                                    cv::CVE_Onl = KFold(),
                                    r::BaseRM_VecBaseRM = ConditionalValueatRisk(),
                                    r_sca::Union{Option{<:Sca_VecToScaM},
@@ -304,13 +305,13 @@ function GridSearchCrossValidation(p::Union{AbstractVector,
                                    n_best::Integer = 1,
                                    ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                                    train_score::Bool = false, rank_prediction::Bool = false,
-                                   kwargs::NamedTuple = (;))
-    p = narrow_mixed_vector(p,
-                            Union{Pair{<:Any, <:AbstractVector},
-                                  AbstractVector{<:Pair{<:Any, <:AbstractVector}},
-                                  AbstractDict{<:Any, <:AbstractVector}}, :p)
-    return GridSearchCrossValidation(p, cv, r, r_sca, scorer, s_sca, n_best, ex,
-                                     train_score, rank_prediction, kwargs)
+                                   r_kwargs::NamedTuple = (;))
+    grid = narrow_mixed_vector(grid,
+                               Union{Pair{<:Any, <:AbstractVector},
+                                     AbstractVector{<:Pair{<:Any, <:AbstractVector}},
+                                     AbstractDict{<:Any, <:AbstractVector}}, :grid)
+    return GridSearchCrossValidation(grid, cv, r, r_sca, scorer, s_sca, n_best, ex,
+                                     train_score, rank_prediction, r_kwargs)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -324,7 +325,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     RandomisedSearchCrossValidation(
-        p::Union{AbstractVector{<:Pair{<:GSCVKey, <:RSCVVal}},
+        grid::Union{AbstractVector{<:Pair{<:GSCVKey, <:RSCVVal}},
                  AbstractVector{<:AbstractVector{<:Pair{<:GSCVKey,
                                                         <:RSCVVal}}},
                  AbstractDict{<:GSCVKey, <:RSCVVal},
@@ -342,7 +343,7 @@ $(DocStringExtensions.FIELDS)
         seed::Option{<:Integer} = nothing,
         train_score::Bool = false,
         rank_prediction::Bool = false,
-        kwargs::NamedTuple = (;),
+        r_kwargs::NamedTuple = (;),
     ) -> RandomisedSearchCrossValidation
 
 Positional and keyword arguments correspond to the struct's fields. The positional constructor takes `rank_prediction` after `train_score`, so a positional call without it raises a `MethodError`. The outer constructor takes a vector of parameter sets whose types differ, such as a vector of pairs and a vector of pairs with other value types. Such a literal infers the element type `Vector`, so the constructor narrows it through [`narrow_mixed_vector`](@ref).
@@ -361,14 +362,14 @@ The search draws its trials from `rng`, so the trials, and the order of the `n_b
 
 ## Validation
 
-  - `!isempty(p)`.
-  - If `p` is a vector of parameter sets: each element must not be empty.
-  - All keys in `p` must be of type `GSCVKey` (i.e. `String`, `Symbol`, or `Integer`).
-  - All values in `p` must be of type `RSCVVal` (i.e. an `AbstractVector` or `Distributions.Distribution`).
+  - `!isempty(grid)`.
+  - If `grid` is a vector of parameter sets: each element must not be empty.
+  - All keys in `grid` must be of type `GSCVKey` (i.e. `String`, `Symbol`, or `Integer`).
+  - All values in `grid` must be of type `RSCVVal` (i.e. an `AbstractVector` or `Distributions.Distribution`).
   - `n_iter > 0` and finite.
   - `n_best > 0` and finite, through [`assert_search_scorer`](@ref).
   - If `scorer` is a vector: it is not empty, and each member is a [`CrossValSearchScorer`](@ref).
-  - `kwargs` must not contain `sca`, through [`assert_search_reduction`](@ref). The reduction is the field `r_sca`.
+  - `r_kwargs` must not contain `sca`, through [`assert_search_reduction`](@ref). The reduction is the field `r_sca`.
 
 When the search runs, it refuses a scorer that gives an index with `n_best > 1`, and a member of a vector that gives an index, as in [`GridSearchCrossValidation`](@ref).
 
@@ -380,9 +381,9 @@ $(val_dict[:count_fraction_grid])
 julia> RandomisedSearchCrossValidation(Dict("alpha" => [0.1, 0.2, 0.3],
                                             "beta" => Normal(1.0, 0.5)))
 RandomisedSearchCrossValidation
-                p ┼ Dict{String, Any}: Dict{String, Any}("alpha" => [0.1, 0.2, 0.3], "beta" => Normal(1.0, 0.5))
+             grid ┼ Dict{String, Any}: Dict{String, Any}("alpha" => [0.1, 0.2, 0.3], "beta" => Normal(1.0, 0.5))
                cv ┼ KFold
-                  │                   n ┼ Int64: 5
+                  │             n_folds ┼ Int64: 5
                   │         purged_size ┼ Int64: 0
                   │        embargo_size ┼ Int64: 0
                   │                  wd ┼ nothing
@@ -407,7 +408,7 @@ RandomisedSearchCrossValidation
              seed ┼ nothing
       train_score ┼ Bool: false
   rank_prediction ┼ Bool: false
-           kwargs ┴ @NamedTuple{}: NamedTuple()
+         r_kwargs ┴ @NamedTuple{}: NamedTuple()
 ```
 
 # Related
@@ -425,7 +426,7 @@ RandomisedSearchCrossValidation
     """
     $(field_dict[:p_cv])
     """
-    p
+    grid
     """
     $(field_dict[:cv])
     """
@@ -477,11 +478,11 @@ RandomisedSearchCrossValidation
     """
     $(field_dict[:r_kwargs])
     """
-    kwargs
-    function RandomisedSearchCrossValidation(p::Union{AbstractVector{<:Pair},
-                                                      AbstractVector{<:AbstractVector{<:Pair}},
-                                                      AbstractDict,
-                                                      AbstractVector{<:AbstractDict}},
+    r_kwargs
+    function RandomisedSearchCrossValidation(grid::Union{AbstractVector{<:Pair},
+                                                         AbstractVector{<:AbstractVector{<:Pair}},
+                                                         AbstractDict,
+                                                         AbstractVector{<:AbstractDict}},
                                              cv::CVE_Onl, r::BaseRM_VecBaseRM,
                                              r_sca::Union{Option{<:Sca_VecToScaM},
                                                           AbstractSearchReduction},
@@ -492,54 +493,54 @@ RandomisedSearchCrossValidation
                                              ex::FLoops.Transducers.Executor,
                                              n_iter::Integer, rng::Random.AbstractRNG,
                                              seed::Option{<:Integer}, train_score::Bool,
-                                             rank_prediction::Bool, kwargs::NamedTuple)
-        @argcheck(!isempty(p), IsEmptyError)
-        p_flag = isa(p, AbstractVector{<:Pair})
-        d_flag = isa(p, AbstractDict)
-        vp_flag = isa(p, AbstractVector{<:AbstractVector{<:Pair}})
-        vd_flag = isa(p, AbstractVector{<:AbstractDict})
+                                             rank_prediction::Bool, r_kwargs::NamedTuple)
+        @argcheck(!isempty(grid), IsEmptyError)
+        p_flag = isa(grid, AbstractVector{<:Pair})
+        d_flag = isa(grid, AbstractDict)
+        vp_flag = isa(grid, AbstractVector{<:AbstractVector{<:Pair}})
+        vd_flag = isa(grid, AbstractVector{<:AbstractDict})
         if p_flag
-            @argcheck(all(x -> isa(x[1], GSCVKey), p),
-                      ArgumentError("all keys in p must be of type GSCVKey (String, Symbol, or Integer)"))
-            @argcheck(all(x -> isa(x[2], RSCVVal), p),
-                      ArgumentError("all values in p must be of type RSCVVal (AbstractVector or Distribution)"))
+            @argcheck(all(x -> isa(x[1], GSCVKey), grid),
+                      ArgumentError("all keys in grid must be of type GSCVKey (String, Symbol, or Integer)"))
+            @argcheck(all(x -> isa(x[2], RSCVVal), grid),
+                      ArgumentError("all values in grid must be of type RSCVVal (AbstractVector or Distribution)"))
         elseif d_flag
-            @argcheck(all(x -> isa(x, GSCVKey), keys(p)),
-                      ArgumentError("all keys in p must be of type GSCVKey (String, Symbol, or Integer)"))
-            @argcheck(all(x -> isa(x, RSCVVal), values(p)),
-                      ArgumentError("all values in p must be of type RSCVVal (AbstractVector or Distribution)"))
+            @argcheck(all(x -> isa(x, GSCVKey), keys(grid)),
+                      ArgumentError("all keys in grid must be of type GSCVKey (String, Symbol, or Integer)"))
+            @argcheck(all(x -> isa(x, RSCVVal), values(grid)),
+                      ArgumentError("all values in grid must be of type RSCVVal (AbstractVector or Distribution)"))
         elseif vp_flag || vd_flag
-            @argcheck(all(!isempty, p),
-                      IsEmptyError("each parameter set in p cannot be empty"))
+            @argcheck(all(!isempty, grid),
+                      IsEmptyError("each parameter set in grid cannot be empty"))
             if vp_flag
-                for _p in p
+                for _p in grid
                     @argcheck(all(x -> isa(x[1], GSCVKey), _p),
-                              ArgumentError("all keys in p must be of type GSCVKey (String, Symbol, or Integer)"))
+                              ArgumentError("all keys in grid must be of type GSCVKey (String, Symbol, or Integer)"))
                     @argcheck(all(x -> isa(x[2], RSCVVal), _p),
-                              ArgumentError("all values in p must be of type RSCVVal (AbstractVector or Distribution)"))
+                              ArgumentError("all values in grid must be of type RSCVVal (AbstractVector or Distribution)"))
                 end
             end
             if vd_flag
-                for _p in p
+                for _p in grid
                     @argcheck(all(x -> isa(x, GSCVKey), keys(_p)),
-                              ArgumentError("all keys in p must be of type GSCVKey (String, Symbol, or Integer)"))
+                              ArgumentError("all keys in grid must be of type GSCVKey (String, Symbol, or Integer)"))
                     @argcheck(all(x -> isa(x, RSCVVal), values(_p)),
-                              ArgumentError("all values in p must be of type RSCVVal (AbstractVector or Distribution)"))
+                              ArgumentError("all values in grid must be of type RSCVVal (AbstractVector or Distribution)"))
                 end
             end
         end
         assert_nonempty_gt0_finite_val(n_iter, :n_iter)
         assert_search_scorer(scorer, n_best)
-        assert_search_reduction(kwargs)
+        assert_search_reduction(r_kwargs)
         scorer = narrow_mixed_vector(scorer, CrossValSearchScorer, :scorer)
-        return new{typeof(p), typeof(cv), typeof(r), typeof(r_sca), typeof(scorer),
+        return new{typeof(grid), typeof(cv), typeof(r), typeof(r_sca), typeof(scorer),
                    typeof(s_sca), typeof(n_best), typeof(ex), typeof(n_iter), typeof(rng),
                    typeof(seed), typeof(train_score), typeof(rank_prediction),
-                   typeof(kwargs)}(p, cv, r, r_sca, scorer, s_sca, n_best, ex, n_iter, rng,
-                                   seed, train_score, rank_prediction, kwargs)
+                   typeof(r_kwargs)}(grid, cv, r, r_sca, scorer, s_sca, n_best, ex, n_iter,
+                                     rng, seed, train_score, rank_prediction, r_kwargs)
     end
 end
-function RandomisedSearchCrossValidation(p::Union{AbstractVector, AbstractDict};
+function RandomisedSearchCrossValidation(grid::Union{AbstractVector, AbstractDict};
                                          cv::CVE_Onl = KFold(),
                                          r::BaseRM_VecBaseRM = ConditionalValueatRisk(),
                                          r_sca::Union{Option{<:Sca_VecToScaM},
@@ -554,11 +555,12 @@ function RandomisedSearchCrossValidation(p::Union{AbstractVector, AbstractDict};
                                          seed::Option{<:Integer} = nothing,
                                          train_score::Bool = false,
                                          rank_prediction::Bool = false,
-                                         kwargs::NamedTuple = (;))
-    p = narrow_mixed_vector(p, Union{Pair, AbstractVector{<:Pair}, AbstractDict}, :p)
-    return RandomisedSearchCrossValidation(p, cv, r, r_sca, scorer, s_sca, n_best, ex,
+                                         r_kwargs::NamedTuple = (;))
+    grid = narrow_mixed_vector(grid, Union{Pair, AbstractVector{<:Pair}, AbstractDict},
+                               :grid)
+    return RandomisedSearchCrossValidation(grid, cv, r, r_sca, scorer, s_sca, n_best, ex,
                                            n_iter, rng, seed, train_score, rank_prediction,
-                                           kwargs)
+                                           r_kwargs)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -900,7 +902,7 @@ function assert_search_candidates(opt, lens_grid, val_grid)::Nothing
     return nothing
 end
 """
-    score_rows(cvr::CrossValidationResult)
+    score_rows(cvr::AbstractCrossValidationResult)
     score_rows(cvr::MultipleRandomisedResult)
 
 The rows of a search's score matrix that a candidate's predictions fill, in the order the fold loop returns them.
@@ -922,7 +924,7 @@ The score matrix is indexed by `split`: row `j` is the `j`-th fold the scheme en
   - [`sort_predictions`](@ref)
   - [`MultipleRandomisedResult`](@ref)
 """
-function score_rows(cvr::CrossValidationResult)
+function score_rows(cvr::AbstractCrossValidationResult)
     return eachindex(cvr.test_idx)
 end
 function score_rows(cvr::MultipleRandomisedResult)
@@ -932,7 +934,7 @@ function score_rows(cvr::MultipleRandomisedResult)
     end
 end
 """
-    score_path_ids(cvr::CrossValidationResult)
+    score_path_ids(cvr::AbstractCrossValidationResult)
     score_path_ids(cvr::MultipleRandomisedResult)
 
 The path of each row of a search's score matrix, for the `path_ids` field of [`SearchCrossValidationResult`](@ref).
@@ -953,14 +955,14 @@ Row `j` of the score matrix is fold `j` of `split`, see [`score_rows`](@ref). A 
   - [`SearchCrossValidationResult`](@ref)
   - [`MultipleRandomisedResult`](@ref)
 """
-function score_path_ids(::CrossValidationResult)
+function score_path_ids(::AbstractCrossValidationResult)
     return nothing
 end
 function score_path_ids(cvr::MultipleRandomisedResult)
     return cvr.path_ids
 end
 """
-    fold_train_returns(cv::CrossValidationResult, rd::ReturnsResult, k::Integer)
+    fold_train_returns(cv::AbstractCrossValidationResult, rd::ReturnsResult, k::Integer)
     fold_train_returns(cv::MultipleRandomisedResult, rd::ReturnsResult, k::Integer)
 
 View out of `rd` the returns that fold `k` of `cv` was fitted on.
@@ -986,14 +988,15 @@ The rows are the fold's own `train_idx`. The columns are every asset, except und
   - [`MultipleRandomised`](@ref)
   - [`search_cross_validation`](@ref)
 """
-function fold_train_returns(cv::CrossValidationResult, rd::ReturnsResult, k::Integer)
+function fold_train_returns(cv::AbstractCrossValidationResult, rd::ReturnsResult,
+                            k::Integer)
     return view(rd.X, cv.train_idx[k], :)
 end
 function fold_train_returns(cv::MultipleRandomisedResult, rd::ReturnsResult, k::Integer)
     return view(rd.X, cv.train_idx[k], cv.asset_idx[k])
 end
 """
-    candidate_train_score(r_sca, r, res::OptimisationResult, X::Option{<:MatNum}, kwargs)
+    candidate_train_score(r_sca, r, res::AbstractOptimisationResult, X::Option{<:MatNum}, kwargs)
 
 Score a fold's fitted result over its own training sample, oriented so that a higher score is better.
 
@@ -1026,8 +1029,8 @@ A result that exposes no `pr` property at all keeps the refusal [`extract_pr`](@
   - [`write_candidate_scores!`](@ref)
   - [`extract_pr`](@ref)
 """
-function candidate_train_score(r_sca, r, res::OptimisationResult, X::Option{<:MatNum},
-                               kwargs)
+function candidate_train_score(r_sca, r, res::AbstractOptimisationResult,
+                               X::Option{<:MatNum}, kwargs)
     Xs = !isnothing(X) && hasproperty(res, :pr) && isnothing(res.pr) ? X : nothing
     return oriented_score(r_sca, r, res, Xs; kwargs...)
 end
@@ -1050,7 +1053,7 @@ Every method of [`search_cross_validation`](@ref) writes through this function, 
   - **One row for a whole path.** A [`CombinatorialCrossValidation`](@ref) pools the test groups of a path into one series, so the path's test score is [`oriented_score`](@ref) of the path, at its own row. The folds of one path train on different windows, so the train scores stay one per fold, in the matrix of the path, `train_scores[row]`.
   - **A population.** Each path is written against its own entry of `rows`, by one of the two methods above. Under a [`MultipleRandomised`](@ref) scheme an entry is a vector of rows, and under a [`CombinatorialCrossValidation`](@ref) it is one row.
 
-Every score is oriented, so a higher score is always better whatever measures `r` holds, which is the orientation a [`CrossValidationSearchScorer`](@ref) relies on. `r_sca` reduces a vector of measures to one score. Under a rule of [`AbstractSearchReduction`](@ref) with a vector of measures, each measure keeps its own score, and [`store_search_score!`](@ref) writes score `k` into matrix `k`. A fold or a path that failed scores `NaN`, and [`finite_candidate_order`](@ref) keeps that column from the scorer. An infinite score is a true value, see [`CrossValidationSearchScorer`](@ref). A reduction `r_sca` that adds `Inf` and `-Inf` gives `NaN` in that fold, which reads as a failed fold.
+Every score is oriented, so a higher score is always better whatever measures `r` holds, which is the orientation an [`AbstractCrossValidationSearchScorer`](@ref) relies on. `r_sca` reduces a vector of measures to one score. Under a rule of [`AbstractSearchReduction`](@ref) with a vector of measures, each measure keeps its own score, and [`store_search_score!`](@ref) writes score `k` into matrix `k`. A fold or a path that failed scores `NaN`, and [`finite_candidate_order`](@ref) keeps that column from the scorer. An infinite score is a true value, see [`AbstractCrossValidationSearchScorer`](@ref). A reduction `r_sca` that adds `Inf` and `-Inf` gives `NaN` in that fold, which reads as a failed fold.
 
 # Arguments
 

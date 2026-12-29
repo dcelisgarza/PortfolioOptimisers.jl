@@ -67,7 +67,7 @@ N = length(rd.nx)
 
 [`AssetRiskBudgeting`](@ref) divides risk across assets. You pass the budget through the
 `rkb` keyword as a [`RiskBudget`](@ref), and the vector does not have to sum to one. The
-`alg` keyword picks the formulation. [`LogRiskBudgeting`](@ref) is a log-barrier and the
+`formulation` keyword picks the formulation. [`LogRiskBudgeting`](@ref) is a log-barrier and the
 default, and [`MixedIntegerRiskBudgeting`](@ref) needs a mixed-integer solver.
 
 We build two budgets. The equal budget gives the ERC portfolio. The linearly
@@ -76,10 +76,10 @@ increasing budget asks each asset to carry more of the risk than the asset befor
 
 rb_eq = RiskBudgeting(; r = r, opt = opt,
                       rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = fill(1.0, N)),
-                                               alg = LogRiskBudgeting()))
+                                               formulation = LogRiskBudgeting()))
 rb_inc = RiskBudgeting(; r = r, opt = opt,
                        rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = 1:N),
-                                                alg = LogRiskBudgeting()))
+                                                formulation = LogRiskBudgeting()))
 
 res_eq, res_inc = optimise(rb_eq), optimise(rb_inc)
 
@@ -138,9 +138,9 @@ is one goal among several. Use [`RiskBudgeting`](@ref) when the budget has to ho
 
 rba_eq = AssetRiskBudgeting(; rkb = RiskBudget(; val = fill(1.0, N)))
 rrb_basic = RelaxedRiskBudgeting(; opt = opt, rba = rba_eq,
-                                 alg = BasicRelaxedRiskBudgeting())
+                                 relaxation = BasicRelaxedRiskBudgeting())
 rrb_reg = RelaxedRiskBudgeting(; opt = opt, rba = rba_eq,
-                               alg = RegularisedRelaxedRiskBudgeting())
+                               relaxation = RegularisedRelaxedRiskBudgeting())
 res_b, res_r = optimise(rrb_basic), optimise(rrb_reg)
 
 #=
@@ -167,9 +167,9 @@ pretty_table(DataFrame(; :assets => rd.nx, Symbol("Log ERC risk") => rc_eq,
 #src   the section 3 prose and in the `RelaxedRiskBudgeting` docstring (# Notes). The
 #src   trade-off is intentional: RRB stays convex and composes with extra constraints,
 #src   whereas log-barrier/MIP RB adhere strictly. No formulation fix needed.
-#src - ERGO: `AssetRiskBudgeting` takes the formulation via `alg` (Log/MixedInteger) but
-#src   `FactorRiskBudgeting` has no `alg` field (fields are `re, rkb, sets, flag`). The
-#src   asymmetry is surprising; a user who learns asset RB cannot transfer the `alg` habit.
+#src - ERGO: `AssetRiskBudgeting` takes the formulation via `formulation` (Log/MixedInteger) but
+#src   `FactorRiskBudgeting` has no `formulation` field (fields are `re, rkb, sets, flag`). The
+#src   asymmetry is surprising; a user who learns asset RB cannot transfer the `formulation` habit.
 #src - RESOLVED (this session): factor risk budgeting/contribution with a regression
 #src   *estimator* requires `rd` at `optimise` (it fits the regression from `rd.X`/`rd.F`),
 #src   whereas a precomputed `Regression` *result* needs none. This used to throw a cryptic
@@ -233,7 +233,7 @@ The search is expensive, so we take five assets. We scale the objective with `so
 search can stop in the wrong set of signs when the objective is small, and the docstring says so.
 
 The portfolio can be long and short, up to 10 in each asset. Two views are linear constraints, `XOM`
-long and `AAPL` short. A constraint of this kind closes one side of an asset, and the field `alg`
+long and `AAPL` short. A constraint of this kind closes one side of an asset, and the field `held_side`
 of the formulation states whether the build finds that side before the solve:
 
   - [`WeightBoundsHeldSide`](@ref), the default, reads the weight bounds alone. It costs the build
@@ -277,8 +277,8 @@ opt_ls = JuMPOptimiser(; pe = prs, slv = mip_slv, so = 10_000,
 rules = [WeightBoundsHeldSide(), LinearRelaxationHeldSide(; slv = lp_slv)]
 res_ls = [optimise(RiskBudgeting(; r = StandardDeviation(), opt = opt_ls,
                                  rba = AssetRiskBudgeting(;
-                                                          alg = MixedIntegerRiskBudgeting(;
-                                                                                          alg = rule))),
+                                                          formulation = MixedIntegerRiskBudgeting(;
+                                                                                                  held_side = rule))),
                    rds) for rule in rules]
 
 #=

@@ -258,10 +258,10 @@ end
                   gaps::Option{<:AbstractVector{Bool}}) -> BitVector
     fold_coverage(cmsk::BitVector, buf::SampleBufferState) -> BitVector
     fold_coverage(state::PriorCarryState, X::MatNum; dims::Int = 1,
-                  active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                  amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                   gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...) -> PriorCarryState
     fold_coverage(state::PriorCarryState, x::VecNum;
-                  active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+                  amsk::Option{<:AbstractVector{<:Bool}} = nothing,
                   kwargs...) -> PriorCarryState
 
 Joins the Coverage Universe of new observations to the coverage record of a [`PriorCarryState`](@ref).
@@ -270,15 +270,15 @@ The record `cmsk` is `true` at each asset that every folded row covers, by the r
 
 The forms of [`coverage_flags`](@ref) reach the record as follows:
 
-  - With no Asset Panel, or a panel with no mask, the rule is finiteness alone. The fold receives no `active_mask`.
-  - With a mask or a time-varying Asset Panel, the fold receives the active mask of the rows as `active_mask`. [`fold_prior_step`](@ref) gives it from `rd.pnl`. The buffer method reads the mask that the buffer keeps.
+  - With no Asset Panel, or a panel with no mask, the rule is finiteness alone. The fold receives no `amsk`.
+  - With a mask or a time-varying Asset Panel, the fold receives the active mask of the rows as `amsk`. [`fold_prior_step`](@ref) gives it from `rd.pnl`. The buffer method reads the mask that the buffer keeps.
   - With implied volatilities, the record leaves the surface out. No member that folds reads it. A member that reads it, such as an [`ImpliedVolatility`](@ref), refits over the carried rows and refuses an empty window in its own verb.
 
 A row with a mark in `gaps` is a Shared Series gap. The members never fold it, so the record leaves it out too.
 
 # Algorithm
 
- 1. Orient `X` and `active_mask` to `observations × assets` with [`dims_oriented`](@ref). Take one observation and its mask as a one-row block with [`observation_row`](@ref).
+ 1. Orient `X` and `amsk` to `observations × assets` with [`dims_oriented`](@ref). Take one observation and its mask as a one-row block with [`observation_row`](@ref).
  2. Keep the rows with no mark in `gaps`, and flag the assets that they cover with [`coverage_flags`](@ref).
  3. Join the flags to the record: an empty side gives a copy of the other side, and two records give their elementwise `&`.
  4. The buffer method reads the rows of [`sample_buffer`](@ref), and the active mask and the marks of the buffer. It then runs steps 2 and 3.
@@ -289,7 +289,7 @@ A row with a mark in `gaps` is a Shared Series gap. The members never fold it, s
   - `flags`: The Coverage Universe of the new observations.
   - $(arg_dict[:X])
   - `x`: One observation, with one entry per asset.
-  - `amsk`, `active_mask`: The active mask of the observations, or `nothing`.
+  - `amsk`, `amsk`: The active mask of the observations, or `nothing`.
   - `gaps`: One mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`.
   - `buf`: The buffer whose rows the record reads.
   - `state`: The carry state whose record the fold joins.
@@ -335,18 +335,17 @@ function fold_coverage(cmsk::BitVector, buf::SampleBufferState)::BitVector
                          buffer_gap_marks(buf))
 end
 function fold_coverage(state::PriorCarryState, X::MatNum; dims::Int = 1,
-                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                       amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                        gaps::Option{<:AbstractVector{Bool}} = nothing,
                        kwargs...)::PriorCarryState
-    Xo, Ao = dims_oriented(dims, X, active_mask)
+    Xo, Ao = dims_oriented(dims, X, amsk)
     return PriorCarryState(state.buf, state.named, fold_coverage(state.cmsk, Xo, Ao, gaps),
                            state.spare, state.lease)
 end
 function fold_coverage(state::PriorCarryState, x::VecNum;
-                       active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+                       amsk::Option{<:AbstractVector{<:Bool}} = nothing,
                        kwargs...)::PriorCarryState
-    return fold_coverage(state, observation_row(x);
-                         active_mask = observation_row(active_mask))
+    return fold_coverage(state, observation_row(x); amsk = observation_row(amsk))
 end
 """
     reads_estimation_mask(est) -> false
@@ -586,7 +585,7 @@ The carry state records the Panel Fields when the `me` or the `ce` of the prior 
 The method that Julia selects is the algorithm.
 
  1. `pnl` is `nothing` or static: return an empty `NamedTuple`.
- 2. `pnl` is time-varying: ask [`step_panel_fields`](@ref) whether the carry records the Panel Fields. When it does, return `estimation_mask = pnl.emsk` and `panel_fields = pnl.pf`. A buffer that records the fields records both masks. Otherwise return `estimation_mask = pnl.emsk` when [`reads_estimation_mask`](@ref) or [`records_estimation_mask`](@ref) answers `true`. When both answer `false`, return an empty `NamedTuple`.
+ 2. `pnl` is time-varying: ask [`step_panel_fields`](@ref) whether the carry records the Panel Fields. When it does, return `emsk = pnl.emsk` and `panel_fields = pnl.pf`. A buffer that records the fields records both masks. Otherwise return `emsk = pnl.emsk` when [`reads_estimation_mask`](@ref) or [`records_estimation_mask`](@ref) answers `true`. When both answer `false`, return an empty `NamedTuple`.
 
 # Arguments
 
@@ -617,10 +616,10 @@ function carry_step_kwargs(::EmpiricalPrior, ::AssetPanel{<:Any, Nothing, Nothin
 end
 function carry_step_kwargs(pe::EmpiricalPrior, pnl::AssetPanel)
     if step_panel_fields(pe, pnl, "the carry of `EmpiricalPrior`")
-        return (; estimation_mask = pnl.emsk, panel_fields = pnl.pf)
+        return (; emsk = pnl.emsk, panel_fields = pnl.pf)
     end
     return if reads_estimation_mask(pe) || records_estimation_mask(pe)
-        (; estimation_mask = pnl.emsk)
+        (; emsk = pnl.emsk)
     else
         (;)
     end
@@ -639,7 +638,7 @@ A covariance that folds reads the estimation mask of the step, and no later call
 
 # Returns
 
-  - `rows::NamedTuple`: `rows`, without `estimation_mask` when the carry does not record it.
+  - `rows::NamedTuple`: `rows`, without `emsk` when the carry does not record it.
 
 # Related
 
@@ -648,8 +647,8 @@ A covariance that folds reads the estimation mask of the step, and no later call
   - [`records_estimation_mask`](@ref)
 """
 function carry_record_kwargs(pe::EmpiricalPrior, rows::NamedTuple)
-    return if haskey(rows, :estimation_mask) && !records_estimation_mask(pe)
-        Base.structdiff(rows, NamedTuple{(:estimation_mask,)})
+    return if haskey(rows, :emsk) && !records_estimation_mask(pe)
+        Base.structdiff(rows, NamedTuple{(:emsk,)})
     else
         rows
     end
@@ -665,7 +664,7 @@ Give the estimation mask that a step of a carry holds as the keyword that the me
 
 # Returns
 
-  - `kwargs::NamedTuple`: `estimation_mask` when `rows` holds one, or no keyword.
+  - `kwargs::NamedTuple`: `emsk` when `rows` holds one, or no keyword.
 
 # Related
 
@@ -673,7 +672,7 @@ Give the estimation mask that a step of a carry holds as the keyword that the me
   - [`fold_carry_members`](@ref)
 """
 function member_estimation_kwargs(rows::NamedTuple)
-    return haskey(rows, :estimation_mask) ? (; estimation_mask = rows.estimation_mask) : (;)
+    return haskey(rows, :emsk) ? (; emsk = rows.emsk) : (;)
 end
 """
     fold_carry_members(pe::EmpiricalPrior, cache::PriorCarryState, X::VecNum_MatNum,
@@ -730,9 +729,9 @@ function fold_carry_members(pe::EmpiricalPrior, cache::PriorCarryState, X::VecNu
     assert_cold_carry_entry(pe, pe.cache, "EmpiricalPrior")
     assert_carry_members(pe, pe.cache)
     kw = values(kwargs)
-    kwc = if haskey(kw, :estimation_mask)
-        (; Base.structdiff(kw, NamedTuple{(:estimation_mask,)})...,
-         fold_mask_keywords(pe.ce, get(kw, :active_mask, nothing), kw.estimation_mask)...)
+    kwc = if haskey(kw, :emsk)
+        (; Base.structdiff(kw, NamedTuple{(:emsk,)})...,
+         fold_mask_keywords(pe.ce, get(kw, :amsk, nothing), kw.emsk)...)
     else
         kw
     end
@@ -949,9 +948,9 @@ A [`StepwiseRegression`](@ref) or a [`DimensionReductionRegression`](@ref) under
 
 A [`CrossSectionalFactorPrior`](@ref) under a [`PinnedChoice`](@ref) keeps the dropped member of each Factor Family in the same way. The method writes the member into `families`. Such a prior can sit inside each prior below, and inside the expected returns of an [`EmpiricalPrior`](@ref), through a [`PriorExpectedReturns`](@ref).
 
-An [`OpinionPoolingPrior`](@ref) does not give each prior the same rows. Its batch fit gives `pe1` the returns of the buffer, gives each prior of `pes` the returns of `pe1`, and refits `pe2` on those returns under the pooled weights. The method gives each prior the rows and the weights that the batch fit gives it, so the choice that it pins is the choice of the batch fit over the same rows.
+An [`OpinionPoolingPrior`](@ref) does not give each prior the same rows. Its batch fit gives `data_pe` the returns of the buffer, gives each prior of `pes` the returns of `data_pe`, and refits `pe` on those returns under the pooled weights. The method gives each prior the rows and the weights that the batch fit gives it, so the choice that it pins is the choice of the batch fit over the same rows.
 
-The method runs `pe1` and the opinions only when a prior of `pes` or `pe2` holds a choice that the fit can pin. [`pending_choice`](@ref) answers that from the rows of the buffer. An asset that is constant so far, or that has a gap in the buffer, can keep a choice open for many steps. Such a step runs no fit.
+The method runs `data_pe` and the opinions only when a prior of `pes` or `pe` holds a choice that the fit can pin. [`pending_choice`](@ref) answers that from the rows of the buffer. An asset that is constant so far, or that has a gap in the buffer, can keep a choice open for many steps. Such a step runs no fit.
 
 Every method passes `pnl` and `kwargs` to each prior in the tree, as the batch fit passes its panel and its keywords. So a prior that reads a Panel Field, a mask or the Exogenous Series runs the fit of the batch fit. [`pin_buffer_choice`](@ref) gives the panel and the keywords of the buffer.
 
@@ -971,13 +970,13 @@ The method that Julia selects is the algorithm.
  8. A prior that embeds a prior in `pe.pe`: apply this function to `pe.pe` under the weights of [`embedded_pin_weights`](@ref), and rebuild `pe` with the answer when it differs.
  9. An [`OpinionPoolingPrior`](@ref):
      1. Return `pe` when `X` holds fewer than two rows, or when [`pending_choice`](@ref) of `pe` is `false`.
-     2. Apply this function to `pe.pe1` over `X` under `w`.
-     3. Ask [`pending_choice`](@ref) of each prior of `pe.pes` and of `pe.pe2` over `X` and `pe.pe1`. When each answer is `false`, return `pe`.
-     4. Read the returns `X1` of `pe.pe1` over `X`, `pnl` and `kwargs`, or take `X` when `pe.pe1` is `nothing`. Apply this function to each prior of `pe.pes` over `X1` under `w`.
-     5. When [`pending_choice`](@ref) of `pe.pe2` over `X1` is `true`, apply this function to `pe.pe2` over `X1` under the pooled weights. [`opinion_pooling_weights`](@ref) gives them from the opinions over `X1`, `pnl` and `kwargs`. When [`choice_reads_weights`](@ref) of `pe.pe2` is `false`, pool no opinion and give no weights.
+     2. Apply this function to `pe.data_pe` over `X` under `w`.
+     3. Ask [`pending_choice`](@ref) of each prior of `pe.pes` and of `pe.pe` over `X` and `pe.data_pe`. When each answer is `false`, return `pe`.
+     4. Read the returns `X1` of `pe.data_pe` over `X`, `pnl` and `kwargs`, or take `X` when `pe.data_pe` is `nothing`. Apply this function to each prior of `pe.pes` over `X1` under `w`.
+     5. When [`pending_choice`](@ref) of `pe.pe` over `X1` is `true`, apply this function to `pe.pe` over `X1` under the pooled weights. [`opinion_pooling_weights`](@ref) gives them from the opinions over `X1`, `pnl` and `kwargs`. When [`choice_reads_weights`](@ref) of `pe.pe` is `false`, pool no opinion and give no weights.
      6. Rebuild `pe` with the answers.
 
-When `w` is not `nothing`, the method reads `factory(pe.pe1, w)` and `factory(pe, w)`, as a batch fit of `factory(pe, w)` does.
+When `w` is not `nothing`, the method reads `factory(pe.data_pe, w)` and `factory(pe, w)`, as a batch fit of `factory(pe, w)` does.
 
 # Arguments
 
@@ -992,7 +991,7 @@ When `w` is not `nothing`, the method reads `factory(pe.pe1, w)` and `factory(pe
 
   - The rules of [`pin_regression_choice`](@ref).
   - A regression that cannot fit the rows is not refused. Observation weights with no entry above zero over the rows are one cause, see [`fit_observation_weights`](@ref). The pin raises a [`SingularFitError`](@ref), and the method returns `pe`. The batch fit over the same rows gives the `NaN` estimate, see [`factor_determined_fit`](@ref). The step pins no choice from them. A later step pins the choice at the first fit.
-  - The rules of the batch verb of `pe.pe1` and of each prior of `pe.pes`, and of [`opinion_pooling_weights`](@ref), when the method runs them.
+  - The rules of the batch verb of `pe.data_pe` and of each prior of `pe.pes`, and of [`opinion_pooling_weights`](@ref), when the method runs them.
 
 # Returns
 
@@ -1082,28 +1081,29 @@ function pin_prior_choice(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum
     if size(X, 1) < 2 || !pending_choice(pe)
         return pe
     end
-    pe = rebuild_struct(pe, (; pe1 = pin_prior_choice(pe.pe1, X, F, w, pnl; kwargs...)))
-    # The fit of `pe1` is most of the cost of a step. A series that is constant or has a gap in
-    # `X`, and that `pe1` gives back so, pins nothing from it (#3002).
-    pe1s = (pe.pe1,)
-    if !any(p -> pending_choice(p, X, pe1s), pe.pes) && !pending_choice(pe.pe2, X, pe1s)
+    pe = rebuild_struct(pe,
+                        (; data_pe = pin_prior_choice(pe.data_pe, X, F, w, pnl; kwargs...)))
+    # The fit of `data_pe` is most of the cost of a step. A series that is constant or has a gap in
+    # `X`, and that `data_pe` gives back so, pins nothing from it (#3002).
+    pe1s = (pe.data_pe,)
+    if !any(p -> pending_choice(p, X, pe1s), pe.pes) && !pending_choice(pe.pe, X, pe1s)
         return pe
     end
     pool = isnothing(w) ? pe : factory(pe, w)
-    X1 = isnothing(pool.pe1) ? X : prior(pool.pe1, X, F, pnl; kwargs...).X
+    X1 = isnothing(pool.data_pe) ? X : prior(pool.data_pe, X, F, pnl; kwargs...).X
     pes = [pin_prior_choice(p, X1, F, w, pnl; kwargs...) for p in pe.pes]
     pe = rebuild_struct(pe, (; pes = pes))
-    # `X1` is the matrix that `pe2` reads, so no prior stands between them.
-    if !pending_choice(pe.pe2, X1, ())
+    # `X1` is the matrix that `pe` reads, so no prior stands between them.
+    if !pending_choice(pe.pe, X1, ())
         return pe
     end
-    wp = if choice_reads_weights(pe.pe2)
+    wp = if choice_reads_weights(pe.pe)
         pool = isnothing(w) ? pe : factory(pe, w)
         first(opinion_pooling_weights(pool, X1, F, pnl; kwargs...))
     else
         nothing
     end
-    return rebuild_struct(pe, (; pe2 = pin_prior_choice(pe.pe2, X1, F, wp, pnl; kwargs...)))
+    return rebuild_struct(pe, (; pe = pin_prior_choice(pe.pe, X1, F, wp, pnl; kwargs...)))
 end
 """
     choice_reads_weights(est) -> false
@@ -1222,7 +1222,7 @@ end
 
 Answers whether an estimator, or a member of its tree, holds a choice under a [`PinnedChoice`](@ref) that no fit has pinned yet.
 
-With `X`, it answers whether a fit can pin such a choice. [`pin_prior_choice`](@ref) asks this before it runs `pe1` and the opinions of an [`OpinionPoolingPrior`](@ref) over the rows of the buffer. That run is a batch fit, so the step makes it only when a choice can come out of it. The answer `false` is exact, but for a constant of `-0.0`. The pin over the returns of the last prior of `pe1s` then writes no choice. The answer `true` can be wrong, and the step then makes a fit that pins nothing.
+With `X`, it answers whether a fit can pin such a choice. [`pin_prior_choice`](@ref) asks this before it runs `data_pe` and the opinions of an [`OpinionPoolingPrior`](@ref) over the rows of the buffer. That run is a batch fit, so the step makes it only when a choice can come out of it. The answer `false` is exact, but for a constant of `-0.0`. The pin over the returns of the last prior of `pe1s` then writes no choice. The answer `true` can be wrong, and the step then makes a fit that pins nothing.
 
 # Algorithm
 
@@ -1238,7 +1238,7 @@ The method that Julia selects is the algorithm.
  6. An [`EmpiricalPrior`](@ref) or a [`WindowedExpectedReturns`](@ref): the answer for its `me`. A [`PriorExpectedReturns`](@ref): the answer for its prior.
  7. A prior that fits `pe.re` on the returns: the answer for `pe.re`. For an [`AugmentedBlackLittermanPrior`](@ref), also `true` when the answer for `pe.a_pe` is `true`.
  8. A prior that embeds a prior in `pe.pe`: the answer for `pe.pe`.
- 9. An [`OpinionPoolingPrior`](@ref): `true` when the answer for `pe.pe1`, for a prior of `pe.pes`, or for `pe.pe2` is `true`. With `X`, `pe.pes` and `pe.pe2` take a `pe1s` with `pe.pe1` at its end, because they read its returns.
+ 9. An [`OpinionPoolingPrior`](@ref): `true` when the answer for `pe.data_pe`, for a prior of `pe.pes`, or for `pe.pe` is `true`. With `X`, `pe.pes` and `pe.pe` take a `pe1s` with `pe.data_pe` at its end, because they read its returns.
 
 # Arguments
 
@@ -1283,13 +1283,15 @@ function pending_choice(pe::Union{HighOrderPriorEstimator, HighOrderFactorPriorE
     return pending_choice(pe.pe, X, pe1s)
 end
 function pending_choice(pe::OpinionPoolingPrior, ::Nothing = nothing, ::Tuple = ())
-    return pending_choice(pe.pe1) || any(pending_choice, pe.pes) || pending_choice(pe.pe2)
+    return pending_choice(pe.data_pe) ||
+           any(pending_choice, pe.pes) ||
+           pending_choice(pe.pe)
 end
 function pending_choice(pe::OpinionPoolingPrior, X::MatNum, pe1s::Tuple)
-    inner = (pe1s..., pe.pe1)
-    return pending_choice(pe.pe1, X, pe1s) ||
+    inner = (pe1s..., pe.data_pe)
+    return pending_choice(pe.data_pe, X, pe1s) ||
            any(p -> pending_choice(p, X, inner), pe.pes) ||
-           pending_choice(pe.pe2, X, inner)
+           pending_choice(pe.pe, X, inner)
 end
 """
     keeps_series(pe::Union{Nothing, AbstractEstimator}, x::VecNum)
@@ -1314,7 +1316,7 @@ The method that Julia selects is the algorithm.
  3. A [`FactorPrior`](@ref) or a [`FactorBlackLittermanPrior`](@ref): `true` when `x` has a gap, because the prior fits no asset with a gap. Otherwise the answer of [`is_constant_preserving`](@ref) for `pe.re`, whose fit then gives a constant with loadings of exactly zero. A constant of `-0.0` can come back as zeros of both signs, which the pin does not read as a constant. The series waits all the same, because the signs hold no data.
  4. An [`AugmentedBlackLittermanPrior`](@ref): `true` when `x` is finite, `pe.a_pe` keeps it, and [`is_constant_preserving`](@ref) of `pe.re` is `true`. The regression reads each asset that `pe.a_pe` prices, and `pe.a_pe` can price an asset with a gap.
  5. A prior that embeds a prior in `pe.pe`: the answer for `pe.pe`, whose returns it gives back.
- 6. An [`OpinionPoolingPrior`](@ref): `true` when `pe.pe1` and `pe.pe2` both keep the series.
+ 6. An [`OpinionPoolingPrior`](@ref): `true` when `pe.data_pe` and `pe.pe` both keep the series.
  7. Any other prior: `false`. The step then fits it.
 
 # Arguments
@@ -1353,7 +1355,7 @@ function keeps_series(pe::Union{BlackLittermanPrior, BayesianBlackLittermanPrior
     return keeps_series(pe.pe, x)
 end
 function keeps_series(pe::OpinionPoolingPrior, x::VecNum)::Bool
-    return keeps_series(pe.pe1, x) && keeps_series(pe.pe2, x)
+    return keeps_series(pe.data_pe, x) && keeps_series(pe.pe, x)
 end
 """
     adopt_pinned_choice(est, pinned)
@@ -1388,7 +1390,7 @@ The method that Julia selects on `est` is the algorithm.
  5. An [`EmpiricalPrior`](@ref), a [`WindowedExpectedReturns`](@ref) or a [`PriorExpectedReturns`](@ref): apply this function to its member and to that of `pinned`, and rebuild it with the answer when it differs.
  6. A prior that fits `pe.re` on the returns: apply this function to `pe.re` and `pinned.re`, and rebuild `pe` with the answer when it differs. For an [`AugmentedBlackLittermanPrior`](@ref), do the same with `pe.a_pe`.
  7. A prior that embeds a prior in `pe.pe`: apply this function to `pe.pe` and `pinned.pe`, and rebuild `pe` with the answer when it differs.
- 8. An [`OpinionPoolingPrior`](@ref): apply this function to `pe.pe1`, to each prior of `pe.pes` and to `pe.pe2`, each with its counterpart in `pinned`, and rebuild `pe` with the answers.
+ 8. An [`OpinionPoolingPrior`](@ref): apply this function to `pe.data_pe`, to each prior of `pe.pes` and to `pe.pe`, each with its counterpart in `pinned`, and rebuild `pe` with the answers.
 
 # Arguments
 
@@ -1436,8 +1438,8 @@ end
 function adopt_pinned_choice(pe::OpinionPoolingPrior, pinned::OpinionPoolingPrior)
     pes = [adopt_pinned_choice(p, q) for (p, q) in zip(pe.pes, pinned.pes)]
     return rebuild_struct(pe,
-                          (; pe1 = adopt_pinned_choice(pe.pe1, pinned.pe1), pes = pes,
-                           pe2 = adopt_pinned_choice(pe.pe2, pinned.pe2)))
+                          (; data_pe = adopt_pinned_choice(pe.data_pe, pinned.data_pe),
+                           pes = pes, pe = adopt_pinned_choice(pe.pe, pinned.pe)))
 end
 
 public reads_estimation_mask, records_estimation_mask

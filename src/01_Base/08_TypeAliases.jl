@@ -284,7 +284,7 @@ Abstract supertype for all estimator value algorithm types.
 
 A subtype of `AbstractEstimatorValueAlgorithm` computes the value of a constraint or a bound over the universe, from the asset sets. An estimator slot that accepts a value can hold such an algorithm in the place of the value.
 
-The family has branches by the shape of the value that the algorithm returns, because a slot accepts one shape and refuses the others. [`VectorAbstractEstimatorValueAlgorithm`](@ref) is the branch that returns a `Num_VecNum`, and [`VectorEstValType`](@ref) is the bound of a slot that accepts that branch. [`EstValType`](@ref) takes the branch as its type parameter. A slot that parses equations, such as the `val` of [`LinearConstraintEstimator`](@ref), takes an [`EqnType`](@ref), and no branch of this family is an `EqnType`.
+The family has branches by the shape of the value that the algorithm returns, because a slot accepts one shape and refuses the others. [`AbstractVectorEstimatorValueAlgorithm`](@ref) is the branch that returns a `Num_VecNum`, and [`VectorEstValType`](@ref) is the bound of a slot that accepts that branch. [`EstValType`](@ref) takes the branch as its type parameter. A slot that parses equations, such as the `val` of [`LinearConstraintEstimator`](@ref), takes an [`EqnType`](@ref), and no branch of this family is an `EqnType`.
 
 # Interfaces
 
@@ -312,7 +312,7 @@ To implement a new estimator value algorithm, subtype the branch of `AbstractEst
 A minimal estimator value algorithm:
 
 ```jldoctest
-julia> struct MyIncreasingValue <: PortfolioOptimisers.VectorAbstractEstimatorValueAlgorithm end
+julia> struct MyIncreasingValue <: PortfolioOptimisers.AbstractVectorEstimatorValueAlgorithm end
 
 julia> function PortfolioOptimisers.estimator_to_val(alg::MyIncreasingValue, sets::UniverseSets,
                                                      val::PortfolioOptimisers.Option{<:Number} = nothing,
@@ -342,7 +342,7 @@ julia> estimator_to_val(MyIncreasingValue(), sets)
 
 # Related
 
-  - [`VectorAbstractEstimatorValueAlgorithm`](@ref)
+  - [`AbstractVectorEstimatorValueAlgorithm`](@ref)
   - [`VectorEstValType`](@ref)
   - [`EstValType`](@ref)
   - [`estimator_to_val`](@ref)
@@ -357,7 +357,7 @@ A slot that holds a number, or a vector of numbers, over the universe accepts th
 
 # Interfaces
 
-Subtype `VectorAbstractEstimatorValueAlgorithm`, and implement the `estimator_to_val` method that [`AbstractEstimatorValueAlgorithm`](@ref) documents. The method must return a `Num_VecNum`.
+Subtype `AbstractVectorEstimatorValueAlgorithm`, and implement the `estimator_to_val` method that [`AbstractEstimatorValueAlgorithm`](@ref) documents. The method must return a `Num_VecNum`.
 
 # Related
 
@@ -366,7 +366,7 @@ Subtype `VectorAbstractEstimatorValueAlgorithm`, and implement the `estimator_to
   - [`estimator_to_val`](@ref)
   - [`UniformValues`](@ref)
 """
-abstract type VectorAbstractEstimatorValueAlgorithm <: AbstractEstimatorValueAlgorithm end
+abstract type AbstractVectorEstimatorValueAlgorithm <: AbstractEstimatorValueAlgorithm end
 """
     const EstValType{T <: AbstractEstimatorValueAlgorithm} = Union{Num_VecNum, MatNum,
                                                                    PairStrNum,
@@ -386,16 +386,16 @@ Alias for a union of a number, a vector of numbers, a matrix of numbers, a strin
   - [`MultiEstValType`](@ref)
   - [`VectorEstValType`](@ref)
   - [`AbstractEstimatorValueAlgorithm`](@ref)
-  - [`VectorAbstractEstimatorValueAlgorithm`](@ref)
+  - [`AbstractVectorEstimatorValueAlgorithm`](@ref)
 """
 const EstValType{T <: AbstractEstimatorValueAlgorithm} = Union{Num_VecNum, MatNum,
                                                                PairStrNum, MultiEstValType,
                                                                T}
 """
     const VectorEstValType = Union{Num_VecNum, PairStrNum, MultiEstValType,
-                                   VectorAbstractEstimatorValueAlgorithm}
+                                   AbstractVectorEstimatorValueAlgorithm}
 
-Alias for a union of a number, a vector of numbers, a string-number pair, a multi-estimator value, and a [`VectorAbstractEstimatorValueAlgorithm`](@ref).
+Alias for a union of a number, a vector of numbers, a string-number pair, a multi-estimator value, and an [`AbstractVectorEstimatorValueAlgorithm`](@ref).
 
 A slot that holds a number, or a vector of numbers, over the universe takes this alias as its bound. Each shape that the alias accepts resolves to a `Num_VecNum` through [`estimator_to_val`](@ref). The alias refuses a matrix, which [`EstValType`](@ref) accepts, because the result of such a slot holds a `Num_VecNum` only. The constructor of the estimator thus refuses a matrix, and not the resolver.
 
@@ -405,10 +405,10 @@ A slot that holds a number, or a vector of numbers, over the universe takes this
   - [`PairStrNum`](@ref)
   - [`MultiEstValType`](@ref)
   - [`EstValType`](@ref)
-  - [`VectorAbstractEstimatorValueAlgorithm`](@ref)
+  - [`AbstractVectorEstimatorValueAlgorithm`](@ref)
 """
 const VectorEstValType = Union{Num_VecNum, PairStrNum, MultiEstValType,
-                               VectorAbstractEstimatorValueAlgorithm}
+                               AbstractVectorEstimatorValueAlgorithm}
 """
     const Str_Expr = Union{AbstractString, Expr}
 
@@ -545,7 +545,7 @@ const Option{T} = Union{Nothing, T}
 
 Alias for the form of a value slot that holds no value yet: an Estimator, an Algorithm or a function that computes the value. `GLOSSARY.md` names it the **Unresolved Value**.
 
-A value check, such as [`assert_unit_interval`](@ref), has no number to test in an Unresolved Value. So its no-op method takes `Option{<:UnresolvedValue}`, the Unresolved Value or the empty slot, and a form with no rule and no Unresolved Value is a `MethodError`. A repair at a constructor, such as [`count_or_fraction`](@ref), returns such a value unchanged, because the value needs no repair. A Calibration Rule, a [`CountOf`](@ref) or a [`FractionOf`](@ref), a [`TimeDependent`](@ref) schedule and a [`DynamicAbstractWeights`](@ref) are Unresolved Values.
+A value check, such as [`assert_unit_interval`](@ref), has no number to test in an Unresolved Value. So its no-op method takes `Option{<:UnresolvedValue}`, the Unresolved Value or the empty slot, and a form with no rule and no Unresolved Value is a `MethodError`. A repair at a constructor, such as [`count_or_fraction`](@ref), returns such a value unchanged, because the value needs no repair. A Calibration Rule, a [`CountOf`](@ref) or a [`FractionOf`](@ref), a [`TimeDependent`](@ref) schedule and an [`AbstractDynamicWeights`](@ref) are Unresolved Values.
 
 # Related
 
@@ -646,4 +646,4 @@ Alias for a Panel Field term: the name of one Panel Field, a vector of `name => 
 """
 const PanelTermType = Union{AbstractString,
                             AbstractVector{<:Pair{<:AbstractString, <:Real}}, VecStr}
-public AbstractEstimatorValueAlgorithm, VectorAbstractEstimatorValueAlgorithm
+public AbstractEstimatorValueAlgorithm, AbstractVectorEstimatorValueAlgorithm

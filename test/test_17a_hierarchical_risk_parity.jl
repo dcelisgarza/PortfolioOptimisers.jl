@@ -162,7 +162,8 @@ end
     r32 = optimise(HierarchicalRiskParity(), ReturnsResult(; nx = rdx.nx, X = Float32.(X)))
     @test eltype(r32.w) == Float32
     # Validation.
-    @test_throws IsEmptyError HierarchicalRiskParity(; r = PO.OptimisationRiskMeasure[])
+    @test_throws IsEmptyError HierarchicalRiskParity(;
+                                                     r = PO.AbstractOptimisationRiskMeasure[])
     @test_throws ArgumentError HierarchicalRiskParity(; r = NoRisk())
     @test_throws ArgumentError HierarchicalRiskParity(; r = [Variance(), NoRisk()])
     @test_throws ArgumentError HierarchicalRiskParity(;
@@ -316,7 +317,7 @@ end
         @test PO.is_time_dependent(hrp)
         @test !PO.is_time_dependent(HierarchicalRiskParity())
 
-        ctx = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = [1:20, 1:40],
+        ctx = TimeDependentContext(; i = 2, n_folds = 2, rd = rd, train_idx = [1:20, 1:40],
                                    test_idx = [21:40, 41:60])
         u = PO.update_time_dependent_estimator(hrp, ctx)
         @test u.opt.wb.ub == 0.8

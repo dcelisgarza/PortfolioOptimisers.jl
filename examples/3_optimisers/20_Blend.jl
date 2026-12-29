@@ -141,7 +141,7 @@ values.
 mrl2 = MeanRisk(; obj = MinimumRisk(),
                 opt = JuMPOptimiser(; slv = slv, l2 = L2Regularisation()))
 gs = GridSearchCrossValidation(["opt.l2.val" => [1e-4, 5e-4, 1e-3, 5e-3, 1e-2, 5e-2, 1e-1]];
-                               cv = KFold(; n = 4), r = ConditionalValueatRisk(),
+                               cv = KFold(; n_folds = 4), r = ConditionalValueatRisk(),
                                n_best = 4)
 res_gs = search_cross_validation(mrl2, gs, rd)
 
@@ -213,7 +213,7 @@ of one blend are all predictions or none is.
 =#
 
 gs_pred = GridSearchCrossValidation(["opt.l2.val" => [1e-4, 1e-3, 1e-2, 1e-1]];
-                                    cv = KFold(; n = 4), r = ConditionalValueatRisk(),
+                                    cv = KFold(; n_folds = 4), r = ConditionalValueatRisk(),
                                     n_best = 2, rank_prediction = true)
 res_pred = search_cross_validation(mrl2, gs_pred, rd)
 bl_pred = Blend(res_pred; pred = true)

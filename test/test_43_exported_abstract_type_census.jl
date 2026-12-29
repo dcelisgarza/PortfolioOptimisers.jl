@@ -28,10 +28,10 @@
     so a declaration stays a deliberate edit, and an ambiguous case still goes to the
     maintainer.
 
-    The list held seven names when the census was written. `TimeDependentCallable` and
-    `TimeDependentOptimiserCallable` left it on 2026-08-19, when the time-dependent callable
+    The list held seven names when the census was written. `AbstractTimeDependentCallable` and
+    `AbstractTimeDependentOptimiserCallable` left it on 2026-08-19, when the time-dependent callable
     family was reclassified (ADR 0030, amendment): the family root moved to
-    `AbstractEstimator` and gained a third member, `TimeDependentConstraintCallable`, and
+    `AbstractEstimator` and gained a third member, `AbstractTimeDependentConstraintCallable`, and
     none of the three is exported. Five names remain.
 
     Both lists hold one name per line, in `sort` order, fenced from the formatter, so two
@@ -41,21 +41,21 @@
     allowed_export = Set([
         :AbstractCentralityAlgorithm,
         :AbstractUncertaintyEpsAlgorithm,
-        :HierarchicalRiskMeasure,
-        :RegimeAdjustedTarget,
-        :RiskMeasure
+        :AbstractHierarchicalRiskMeasure,
+        :AbstractRegimeAdjustedTarget,
+        :AbstractRiskMeasure
     ])
     #! format: on
 
     #=
     `public` is the weaker declaration, and `names(PortfolioOptimisers)` returns both, so a
     census that reads that list alone reports names it should not. Two are deliberate from
-    the start: a caller subtypes `CustomJuMPObjective` or `CustomJuMPConstraint` to write a
+    the start: a caller subtypes `AbstractCustomJuMPObjective` or `AbstractCustomJuMPConstraint` to write a
     custom objective or constraint (ADR 0036), and the two vector aliases are `AbstractVector`
     over those families, which `isabstracttype` also answers `true` for. ADR 0154 adds a
     second route: an abstract type whose docstring carries a `# Interfaces` section earns a
     `public` declaration on the type and on every verb the section names, one
-    promotion-ticket directory at a time (issue #553) — `VectorToScalarMeasure` joined this
+    promotion-ticket directory at a time (issue #553) — `AbstractVectorToScalarMeasure` joined this
     way on 2026-09-17 (issue #1127), the nine `src/01_Base/` types joined the same day (issue
     #1126), the twenty-five `src/05_Moments/` types joined the same day (issue #1130), the five
     `src/03_InputData/` types joined the same day too (issue #1128), the six
@@ -73,14 +73,14 @@
     the price-level statistic — joined on 2026-09-18 with their `# Interfaces` sections
     (issue #1161). The nine types whose `# Interfaces` sections the sweeps of #1040, #1042,
     #1044 and #1052 wrote — the six preprocessing types, `AbstractReturnsResult`,
-    `AbstractAssetSelector` and `SubPortfolioUniverse` — joined on 2026-09-25 (issue #1301).
+    `AbstractAssetSelector` and `AbstractSubPortfolioUniverse` — joined on 2026-09-25 (issue #1301).
     `AbstractPricesResult`, `AbstractPhylogenyFeatureAlgorithm`, `AbstractCollateralAlgorithm`
-    and `SchurComplementAlgorithm` joined on 2026-09-26 (PR #1204), after #1012, #848, #1337
+    and `AbstractSchurComplementAlgorithm` joined on 2026-09-26 (PR #1204), after #1012, #848, #1337
     and #881 wrote their `# Interfaces` sections. `AbstractObservedExposureEstimator` joined
     with its `# Interfaces` section on 2026-09-28 (issue #1368). The two Calibration Slot
     families of `CrossSectionalFactorPrior`, `AbstractSpannedShrinkageCalibrationAlgorithm` and
     `AbstractOrthogonalForecastScaleCalibrationAlgorithm`, and the two families of the fields of
-    their rules, `AbstractForecastErrorAlgorithm` and `AbstractForecastScaleWarmUpAlgorithm`,
+    their rules, `AbstractForecastErrorAlgorithm` and `AbstractForecastScaleWarmupAlgorithm`,
     joined with their first rules on 2026-10-05 (issue #1483, the maintainer's ruling).
     Seven families whose concrete members were already exported joined the same day under
     the rule of #1489: `AbstractLastObservationAlgorithm`, `AbstractEmptyPairAlgorithm`,
@@ -94,7 +94,7 @@
     section and its two members on 2026-10-08 (issue #1606). `AbstractCrossSectionalSolveAlgorithm`,
     the family of the solve rule of the two cross-sectional regression estimators, joined with
     its `# Interfaces` section on 2026-10-15 (issue #1721, the maintainer's ruling).
-    `RatioFormulation`, the family of the ratio of a lifted variance, joined with its
+    `AbstractRatioFormulation`, the family of the ratio of a lifted variance, joined with its
     `# Interfaces` section the same day under the rule of #1489, after #1676 exported its two
     members. `AbstractLeverageOneMask`, the family of the Leverage-One Mask of the
     Cross-Sectional Factor Prior, joined with its `# Interfaces` section and its two members the
@@ -108,10 +108,10 @@
     `AbstractHighOrderPriorEstimator`, the fifth family that `AbstractPriorEstimator`'s own
     section tells an author to subtype, joined with its `# Interfaces` section on 2026-10-22
     (issue #531): `HighOrderPriorEstimator` subtypes it directly. On 2026-10-28 the holder
-    `LastObservation` became the abstract family itself, with the `# Interfaces` section of
+    `AbstractLastObservation` became the abstract family itself, with the `# Interfaces` section of
     `AbstractLastObservationAlgorithm`, which left the list. `LastRow` and `LastActiveRow`
     subtype it directly (issue #1861, the maintainer's ruling).
-    `AbstractPipelineEstimator`, `AbstractPipelineResult` and `BaseSmythBrobyCovariance` joined
+    `AbstractPipelineEstimator`, `AbstractPipelineResult` and `AbstractBaseSmythBrobyCovariance` joined
     with their `# Interfaces` sections on 2026-10-28 (issue #1890, from the verdict of #1874).
     `AbstractUnpricedWeightAlgorithm` joined with its `# Interfaces` section on 2026-11-02
     (issue #1950): the rule of `FiniteAllocationInput` for the weight of an Unpriced Asset. It
@@ -126,10 +126,10 @@
     #2002): `EachValue` and `PerCandidate` subtype it, and the slot `r_sca` of a search holds
     one of them. `AbstractPositionReading` and `AbstractConcentrationAlgorithm` joined with
     their `# Interfaces` sections on 2026-11-23 (issue #2018): the readings and the forms of
-    a `ConcentrationLimit` subtype them. `HeldSideFormulation` joined with its `# Interfaces`
+    a `ConcentrationLimit` subtype them. `AbstractHeldSideFormulation` joined with its `# Interfaces`
     section on 2026-12-03 (issue #2512): `WeightBoundsHeldSide` and `LinearRelaxationHeldSide`
-    subtype it, and the field `alg` of a `MixedIntegerRiskBudgeting` holds one of them.
-    `GateLeakAction` joined with its `# Interfaces` section on 2026-12-15 (issue #2834):
+    subtype it, and the field `held_side` of a `MixedIntegerRiskBudgeting` holds one of them.
+    `AbstractGateLeakAction` joined with its `# Interfaces` section on 2026-12-15 (issue #2834):
     `PolishGateLeak`, `RefuseGateLeak` and `ResolveGateLeak` subtype it, and the field `leak`
     of a `JuMPOptimiser` holds one of them.
     `AbstractRelistingAlgorithm` and `AbstractBookRestart` joined with their `# Interfaces`
@@ -164,9 +164,9 @@
     the rulings of judgements 2 and 3 of PR 2630): `ClimbJointFit`, `FixPilotCentre` and
     `BisectJointFit` subtype it, and the field `joint_fit` of a `ConditionNumberIntensity`
     holds one of them or `nothing`.
-    `RobustTailFormulation` joined with its `# Interfaces` section on 2026-12-15 (issue
+    `AbstractRobustTailFormulation` joined with its `# Interfaces` section on 2026-12-15 (issue
     #2799, the maintainer's ruling): `InlineDifferenceRobustTail` and
-    `AuxiliaryDifferenceRobustTail` subtype it, and the field `alg` of the three
+    `AuxiliaryDifferenceRobustTail` subtype it, and the field `formulation` of the three
     distributionally robust tail measures holds one of them.
     `AbstractFixedFitRule` joined with its `# Interfaces` section on 2026-12-15 (issue #2750,
     the maintainer's ruling of 2026-12-14): `TakePilotIntensity` subtypes
@@ -181,10 +181,10 @@
     (issue #3036), and its field `bcor` holds another member or `nothing`.
     `BlockAverageCorrelation` joined the subtypes of `AbstractUnfittedPairRule` with it
     (issue #3065).
-    `AbstractLinkCountRule` joined with them too: `SharedObservationCount` and
-    `OwnObservationCount` subtype it, and the field `count` of an `AdaptiveLinkThreshold`
+    `AbstractLinkCountRule` joined with them too: `SharedRowCount` and
+    `OwnRowCount` subtype it, and the field `count` of an `AdaptiveLinkThreshold`
     holds one.
-    `ScaleCeilingAction` joined with its `# Interfaces` section on 2026-12-16 (issue #2850,
+    `AbstractScaleCeilingAction` joined with its `# Interfaces` section on 2026-12-16 (issue #2850,
     the maintainer's ruling on J2): `RefuseScaleCeiling` and `RaiseScaleCeiling` subtype it,
     and the field `kceil` of a `JuMPOptimiser` holds one of them or `nothing`.
     `AbstractSubspaceShareTest` joined with its `# Interfaces` section on 2026-12-22 (issue
@@ -204,7 +204,7 @@
     #3121, the maintainer's ruling): `MeanLeverageOneVariance` and `ZeroLeverageOneVariance`
     subtype it, and the field `leverage_one_variance` of an `OrthogonalUncertaintySet` holds
     one of them.
-    `CrossValidationEstimator` joined with its `# Interfaces` section on 2026-12-24 (issues #2984
+    `AbstractCrossValidationEstimator` joined with its `# Interfaces` section on 2026-12-24 (issues #2984
     and #3013): the section names the two optional answers that a scheme of a caller gives to the
     calibration of a `TargetReturnForecast`.
     `AbstractResidualFillRule` joined with its `# Interfaces` section on 2026-12-25 (issue
@@ -228,7 +228,7 @@
     =#
     #! format: off
     allowed_public = Set([
-        :ARCHBootstrapSet,
+        :AbstractARCHBootstrapSet,
         :AbstractAllocationSet,
         :AbstractAmbiguityRadiusCalibrationAlgorithm,
         :AbstractAmbiguityTailWeightCalibrationAlgorithm,
@@ -296,7 +296,7 @@
         :AbstractFoldAggregation,
         :AbstractFoldStatistic,
         :AbstractForecastErrorAlgorithm,
-        :AbstractForecastScaleWarmUpAlgorithm,
+        :AbstractForecastScaleWarmupAlgorithm,
         :AbstractForecastTarget,
         :AbstractFractionalCountRule,
         :AbstractGapReturnAlgorithm,
@@ -358,7 +358,7 @@
         :AbstractPeel,
         :AbstractPenalisedRegressionTarget,
         :AbstractPenaltyPlacement,
-        :AbstractPenaltyScale,
+        :AbstractPenaltyScaler,
         :AbstractPenaltyStrength,
         :AbstractPhylogenyFeatureAlgorithm,
         :AbstractPipelineEstimator,
@@ -443,66 +443,66 @@
         :AbstractWeightsSource,
         :AbstractWindowRule,
         :AbstractZeroStartDebias,
-        :BaseGerberCovariance,
-        :BaseGerberIQCovariance,
-        :BaseHierarchicalOptimisationResult,
-        :BaseOptimisationEstimator,
-        :BaseSmythBrobyCovariance,
-        :BinWidthBins,
-        :BootstrapUncertaintySetEstimator,
-        :CokurtosisEstimator,
-        :CoskewnessEstimator,
-        :CrossValidationEstimator,
-        :CrossValidationSearchScorer,
-        :CustomExpectedReturnsValueAlgorithm,
-        :CustomJuMPConstraint,
-        :CustomJuMPObjective,
-        :DateAdjusterEstimator,
-        :DynamicAbstractWeights,
-        :FiniteAllocationOptimisationEstimator,
-        :FrontierBoundEstimator,
-        :GateLeakAction,
-        :GerberCovarianceAlgorithm,
-        :GerberIQCovarianceAlgorithm,
-        :GerberIQDecayEstimator,
-        :GerberIQEpsilonEstimator,
-        :GerberIQGammaEstimator,
-        :GerberIQScalerEstimator,
-        :HeldSideFormulation,
-        :HierarchicalOptimisationResult,
-        :ImpliedVolatilityAlgorithm,
-        :JuMPWeightFinaliserFormulation,
-        :LastObservation,
-        :NonFiniteAllocationOptimisationEstimator,
-        :NonFiniteAllocationOptimisationResult,
-        :NonJuMPOptimisationResult,
-        :NormError,
-        :NumberSubsetsEstimator,
-        :OpinionPoolingAlgorithm,
-        :OptimisationAlgorithm,
-        :OptimisationEstimator,
-        :OptimisationModelResult,
-        :OptimisationResult,
-        :OptimisationReturnCode,
-        :RangeRiskMeasure,
-        :RatioFormulation,
-        :RegimeAdjustedMethod,
-        :RobustTailFormulation,
-        :Scalariser,
-        :ScaleCeilingAction,
-        :SchurComplementAlgorithm,
-        :SubPortfolioUniverse,
-        :SubsetSizeEstimator,
-        :TimeDependentCallable,
-        :TimeDependentConstraintCallable,
-        :TimeDependentOptimiserCallable,
+        :AbstractBaseGerberCovariance,
+        :AbstractBaseGerberIQCovariance,
+        :AbstractBaseHierarchicalOptimisationResult,
+        :AbstractBaseOptimisationEstimator,
+        :AbstractBaseSmythBrobyCovariance,
+        :AbstractBinWidthBins,
+        :AbstractBootstrapUncertaintySetEstimator,
+        :AbstractCokurtosisEstimator,
+        :AbstractCoskewnessEstimator,
+        :AbstractCrossValidationEstimator,
+        :AbstractCrossValidationSearchScorer,
+        :AbstractCustomExpectedReturnsValueAlgorithm,
+        :AbstractCustomJuMPConstraint,
+        :AbstractCustomJuMPObjective,
+        :AbstractDateAdjusterEstimator,
+        :AbstractDynamicWeights,
+        :AbstractFiniteAllocationOptimisationEstimator,
+        :AbstractFrontierBoundEstimator,
+        :AbstractGateLeakAction,
+        :AbstractGerberCovarianceAlgorithm,
+        :AbstractGerberIQCovarianceAlgorithm,
+        :AbstractGerberIQDecayEstimator,
+        :AbstractGerberIQEpsilonEstimator,
+        :AbstractGerberIQGammaEstimator,
+        :AbstractGerberIQScalerEstimator,
+        :AbstractHeldSideFormulation,
+        :AbstractHierarchicalOptimisationResult,
+        :AbstractImpliedVolatilityAlgorithm,
+        :AbstractJuMPWeightFinaliserFormulation,
+        :AbstractLastObservation,
+        :AbstractNonFiniteAllocationOptimisationEstimator,
+        :AbstractNonFiniteAllocationOptimisationResult,
+        :AbstractNonJuMPOptimisationResult,
+        :AbstractNormError,
+        :AbstractNumberSubsetsEstimator,
+        :AbstractOpinionPoolingAlgorithm,
+        :AbstractOptimisationAlgorithm,
+        :AbstractPortfolioOptimiser,
+        :AbstractOptimisationModelResult,
+        :AbstractOptimisationResult,
+        :AbstractOptimisationReturnCode,
+        :AbstractRangeRiskMeasure,
+        :AbstractRatioFormulation,
+        :AbstractRegimeAdjustedMethod,
+        :AbstractRobustTailFormulation,
+        :AbstractScalariser,
+        :AbstractScaleCeilingAction,
+        :AbstractSchurComplementAlgorithm,
+        :AbstractSubPortfolioUniverse,
+        :AbstractSubsetSizeEstimator,
+        :AbstractTimeDependentCallable,
+        :AbstractTimeDependentConstraintCallable,
+        :AbstractTimeDependentOptimiserCallable,
         :VecJuMPConstr,
         :VecJuMPObj,
-        :VectorAbstractEstimatorValueAlgorithm,
-        :VectorToScalarMeasure,
-        :WeightDeviation,
-        :WeightFinaliser,
-        :WindowSizeEstimator
+        :AbstractVectorEstimatorValueAlgorithm,
+        :AbstractVectorToScalarMeasure,
+        :AbstractWeightDeviation,
+        :AbstractWeightFinaliser,
+        :AbstractWindowSizeEstimator
     ])
     #! format: on
 
@@ -544,8 +544,8 @@
     back quietly. `AbstractConstraintSpace` left this list on 2026-09-17: its docstring
     carries a `# Interfaces` section, so ADR 0154 promotes it to `public` (issue #1132), and
     it now sits on `allowed_public` above. The time-dependent callable family
-    (`TimeDependentCallable`, `TimeDependentConstraintCallable`,
-    `TimeDependentOptimiserCallable`) left the same way on 2026-09-17 (issue #1138): the
+    (`AbstractTimeDependentCallable`, `AbstractTimeDependentConstraintCallable`,
+    `AbstractTimeDependentOptimiserCallable`) left the same way on 2026-09-17 (issue #1138): the
     2026-08-19 amendment to ADR 0030 kept the family unexported by design, but did not
     anticipate ADR 0154 -- the root's own `# Interfaces` section already states "subtype one
     of the two children, not this root", so promoting the root to `public` alongside its

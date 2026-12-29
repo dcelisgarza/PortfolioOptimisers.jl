@@ -1,12 +1,12 @@
 ```@meta
-Description = "Scoring, private API of PortfolioOptimisers.jl: AbstractCrossValidationScorer, PredictionScorer, PredictionCrossValScorer, oriented_score, oriented_value, …"
+Description = "Scoring, private API of PortfolioOptimisers.jl: AbstractCrossValidationScorer, AbstractPredictionScorer, PredictionCrossValScorer, oriented_score, …"
 ```
 
 # Scoring: private API
 
 ```@docs
 AbstractCrossValidationScorer
-PredictionScorer
+AbstractPredictionScorer
 PredictionCrossValScorer
 ```
 

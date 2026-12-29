@@ -85,9 +85,9 @@ Each measure belongs to one of three classes, and the class sets where you can u
 
 | Class | `Optimisers` column | Meaning |
 | :-- | :-- | :-- |
-| [`RiskMeasure`](@ref) | `JuMP + clustering` | Has a JuMP formulation, which is convex for most measures and mixed-integer for a few. You can use it in [`MeanRisk`](@ref), [`RiskBudgeting`](@ref), [`NearOptimalCentering`](@ref), [`FactorRiskContribution`](@ref) and the clustering optimisers. |
-| [`HierarchicalRiskMeasure`](@ref) | `clustering only` | Has no JuMP formulation. Only a clustering optimiser can compute it, from the returns. `MeanRisk` throws a `TypeError` when you pass one. |
-| `NonOptimisationRiskMeasure` | `diagnostic only` | Is not a target of an optimisation. It is a quantity to report, such as [`ExpectedReturn`](@ref) or [`Skewness`](@ref), or a ratio that scores a portfolio in cross-validation. |
+| [`AbstractRiskMeasure`](@ref) | `JuMP + clustering` | Has a JuMP formulation, which is convex for most measures and mixed-integer for a few. You can use it in [`MeanRisk`](@ref), [`RiskBudgeting`](@ref), [`NearOptimalCentring`](@ref), [`FactorRiskContribution`](@ref) and the clustering optimisers. |
+| [`AbstractHierarchicalRiskMeasure`](@ref) | `clustering only` | Has no JuMP formulation. Only a clustering optimiser can compute it, from the returns. `MeanRisk` throws a `TypeError` when you pass one. |
+| `AbstractNonOptimisationRiskMeasure` | `diagnostic only` | Is not a target of an optimisation. It is a quantity to report, such as [`ExpectedReturn`](@ref) or [`Skewness`](@ref), or a ratio that scores a portfolio in cross-validation. |
 
 The meta-optimisers, [`NestedClustered`](@ref), [`Stacking`](@ref) and [`SubsetResampling`](@ref),
 have no `r` of their own. Each accepts a measure only when every optimiser it holds accepts it, so
@@ -99,7 +99,7 @@ supports_risk_measure(MeanRisk, EqualRisk)
 supported_risk_measures(HierarchicalRiskParity)
 ```
 
-The three calls return `true`, `false` and `OptimisationRiskMeasure`. `EqualRisk` is a measure
+The three calls return `true`, `false` and `AbstractOptimisationRiskMeasure`. `EqualRisk` is a measure
 that only a clustering optimiser can use.
 
 ## 3. The catalogue
@@ -262,8 +262,8 @@ pretty_table(family_table("Non-optimisation (diagnostics and scoring)"))
 
 Four of the types above are generic. [`LowOrderMoment`](@ref), [`HighOrderMoment`](@ref),
 [`OrderedWeightsArray`](@ref) and [`OrderedWeightsArrayRange`](@ref) each compute a family of
-measures, and the `alg`, `owa` or `owa_lo` and `owa_hi` fields select the member. You can write `MAD()` for
-`LowOrderMoment(; alg = MeanAbsoluteDeviation())`.
+measures, and the `moment`, `owa` or `owa_lo` and `owa_hi` fields select the member. You can write `MAD()` for
+`LowOrderMoment(; moment = MeanAbsoluteDeviation())`.
 Each row below is an exported alias that builds a measure in one call. An alias that builds a
 `HighOrderMoment` gives a measure that only a clustering optimiser accepts.
 
@@ -306,11 +306,11 @@ function expands_to(m)
     if isa(m, OrderedWeightsArrayRange)
         return "owa_lo = $(owa_name(m.owa_lo)), owa_hi = $(owa_name(m.owa_hi))"
     end
-    parts, a = String[], m.alg
+    parts, a = String[], m.moment
     while true
         push!(parts, String(nameof(typeof(a))))
-        if hasproperty(a, :alg1)
-            push!(parts, String(nameof(typeof(a.alg1))))
+        if hasproperty(a, :deviation)
+            push!(parts, String(nameof(typeof(a.deviation))))
         end
         if hasproperty(a, :alg) && isa(a.alg, PortfolioOptimisers.AbstractAlgorithm)
             a = a.alg
@@ -330,7 +330,7 @@ pretty_table(DataFrame("Alias" => [a[1] * "()" for a in alias_ctors],
 !!! warning "`MAD()` is not `MedianAbsoluteDeviation()`"
 
     [`MAD`](@ref) builds a [`LowOrderMoment`](@ref) with [`MeanAbsoluteDeviation`](@ref), the
-    deviation around the mean. It is a [`RiskMeasure`](@ref), so every optimiser with an `r` field
+    deviation around the mean. It is an [`AbstractRiskMeasure`](@ref), so every optimiser with an `r` field
     accepts it. [`MedianAbsoluteDeviation`](@ref) is a different type. By default it measures the
     deviation around the median, and only a clustering optimiser accepts it.
 
@@ -385,7 +385,7 @@ x = pr.X * w
                  expected_risk(BrownianDistanceVariance(), w, pr.X); rtol = 1e-10)
 
 #=
-In an optimiser, `alg2` picks how the model writes ``\bar{D}``, which is an ordered weighted
+In an optimiser, `mean_distance` picks how the model writes ``\bar{D}``, which is an ordered weighted
 average of the returns. [`SortingNetworkOrderedWeightsArray`](@ref) is the default,
 [`ExactOrderedWeightsArray`](@ref) is the assignment form, and
 [`InequalityBrownianDistanceVariance`](@ref) and [`NormOneConeBrownianDistanceVariance`](@ref) write one
@@ -437,7 +437,7 @@ plot_histogram(w, rd)
 
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
 #src - Closes card 9 of the 2026-07-19 ergonomics review: the ~57-measure family was reachable
-#src   only from src/16_RiskMeasures + src/23_Aliases.jl, and the `LowOrderMoment(alg = …) ≡ MAD()`
+#src   only from src/16_RiskMeasures + src/23_Aliases.jl, and the `LowOrderMoment(moment = …) ≡ MAD()`
 #src   decoding had to be done by hand.
 #src - Every table is generated: alias column reverse-maps the exported alias layer, `Optimisers`
 #src   column comes from the ADR 0018 trait, `Expands to` is read off constructed objects. The

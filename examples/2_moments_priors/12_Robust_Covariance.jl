@@ -74,7 +74,7 @@ relerr(S) = norm(S - S_clean) / norm(S_clean);
 
 `cov` returns the covariance of a robust estimator, as for any other. `fit` returns more, a
 [`RobustCovarianceResult`](@ref) with the location `mu`, the covariance `sigma`, and for each row
-its squared distance `d2` from the fit, its weight `w` and the flag `outlier`.
+its squared distance `d2` from the fit, its weight `w` and the flag `outliers`.
 =#
 
 mcd = fit(MinimumCovarianceDeterminant(), Xb)
@@ -86,12 +86,12 @@ pretty_table(DataFrame("Covariance" => ["Sample", "MCD"],
 
 pretty_table(DataFrame("Rows" => ["Bad days", "Other days"],
                        "Count" => [length(bad), length(clean)],
-                       "Flagged" => [count(mcd.outlier[bad]), count(mcd.outlier[clean])],
+                       "Flagged" => [count(mcd.outliers[bad]), count(mcd.outliers[clean])],
                        "Smallest d2" => [minimum(mcd.d2[bad]), minimum(mcd.d2[clean])],
                        "Largest d2" => [maximum(mcd.d2[bad]), maximum(mcd.d2[clean])]);
              formatters = [numfmt], title = "Distances and flags of the MCD fit")
 
-@assert all(mcd.outlier[bad])
+@assert all(mcd.outliers[bad])
 @assert minimum(mcd.d2[bad]) > maximum(mcd.d2[clean])
 @assert relerr(mcd.sigma) < relerr(cov(Xb)) / 4
 
@@ -120,7 +120,7 @@ pretty_table(DataFrame("Fit" => ["DetMCD, reweighted", "FastMCD, reweighted", "R
                                  "Raw subset, ssc = nothing", "Bisquare weights"],
                        "Relative error" =>
                            [relerr(r.sigma) for r in (mcd, fast, raw, raw_nossc, soft)],
-                       "Bad days flagged" => [count(r.outlier[bad])
+                       "Bad days flagged" => [count(r.outliers[bad])
                                               for r in (mcd, fast, raw, raw_nossc, soft)]);
              formatters = [numfmt], title = "The parts of the MCD")
 
@@ -131,7 +131,7 @@ println("Factor of the small-sample correction: ", round.(extrema(ssc_ratio); di
 @assert fit(MinimumCovarianceDeterminant(; alg = FastMCD(; seed = 42)), Xb).sigma ==
         fast.sigma
 @assert minimum(ssc_ratio) > 1 && maximum(ssc_ratio) - minimum(ssc_ratio) < 1e-10
-@assert all(all(r.outlier[bad]) for r in (fast, raw, raw_nossc, soft))
+@assert all(all(r.outliers[bad]) for r in (fast, raw, raw_nossc, soft))
 @assert all(in((0, 1)), mcd.w)
 @assert any(w -> 0 < w < 1, soft.w)
 
@@ -169,7 +169,7 @@ fits = ["S, DetS" => sfit, "S, FastS" => s_fast, "S, RobustStartS" => s_start,
 
 pretty_table(DataFrame("Fit" => first.(fits),
                        "Relative error" => [relerr(r.sigma) for (_, r) in fits],
-                       "Bad days flagged" => [count(r.outlier[bad]) for (_, r) in fits],
+                       "Bad days flagged" => [count(r.outliers[bad]) for (_, r) in fits],
                        "Sum of weights" => [sum(r.w) for (_, r) in fits]);
              formatters = [numfmt], title = "S and MM estimates")
 
@@ -177,7 +177,7 @@ near_zero(r) = count(t -> iszero(r.w[t]) && r.d2[t] < median(r.d2), 1:T)
 println("Rows of weight zero nearer than the median distance, RockeRho: ", near_zero(rocke),
         ", BisquareRho: ", near_zero(sfit))
 
-@assert all(all(r.outlier[bad]) for (_, r) in fits)
+@assert all(all(r.outliers[bad]) for (_, r) in fits)
 @assert all(relerr(r.sigma) < relerr(cov(Xb)) / 4 for (_, r) in fits)
 @assert isapprox(sfit.sigma, s_fast.sigma; rtol = 1e-4)
 @assert isapprox(sfit.sigma, s_start.sigma; rtol = 1e-4)
@@ -228,7 +228,7 @@ println("Tyler's estimator with no shrinkage raises a ", nameof(typeof(unshrunk_
 println("Tyler on the sample with bad days, relative error: ",
         round(relerr(tyler.sigma); digits = 3))
 
-@assert all(tyler.outlier[bad])
+@assert all(tyler.outliers[bad])
 @assert unshrunk_error isa DomainError
 @assert isposdef(tyler_short.sigma) && isposdef(mrcd_short.sigma)
 @assert rank(cov(short)) < N
@@ -287,7 +287,7 @@ function hierarchical(ce, data)
     return optimise(HierarchicalRiskParity(; opt = opt, ser = ser), data).w
 end
 volatility(w) = sqrt(252 * dot(w, S_clean, w))
-distances(ce, X) = distance(Distance(; alg = SimpleDistance()), ce, X)
+distances(ce, X) = distance(Distance(; transform = SimpleDistance()), ce, X)
 D_clean = distances(PortfolioOptimisersCovariance(), rdc.X)
 
 mv = [volatility(minimum_variance(ce, rdb)) for (_, ce) in ces]
@@ -448,7 +448,7 @@ window = rd.X[1:5, 1:3]
 function shrunk_tyler(joint_fit)
     intensity = ConditionNumberIntensity(; joint_fit = joint_fit)
     return TylerCovariance(;
-                           shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                           shr = TylerShrinkage(; form = PenalisedShrinkage(),
                                                 intensity = intensity))
 end
 joint_error = raises(() -> cov(shrunk_tyler(nothing), window))
@@ -520,7 +520,7 @@ on.
     [`MMCovariance`](@ref) and [`SCovariance`](@ref) give soft weights.
     [`TylerCovariance`](@ref) is for heavy tails, and with `shr` for a window shorter than the
     number of assets.
-  - Read `d2`, `w` and `outlier` from `fit` before you trust the estimate, and look at the dates
+  - Read `d2`, `w` and `outliers` from `fit` before you trust the estimate, and look at the dates
     that it rejects.
   - Give an optimiser that holds a robust estimator a fallback.
 =#

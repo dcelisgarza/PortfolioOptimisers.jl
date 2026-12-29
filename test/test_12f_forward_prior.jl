@@ -50,17 +50,17 @@ end
 
 @testset "forward_prior: unnamed fields are forwarded untouched" begin
     pr = weighted_prior()
-    fpr = PO.forward_prior(pr; mu = [0.05, 0.06])
-    @test fpr isa LowOrderPrior
-    @test fpr.mu == [0.05, 0.06]
+    f_pr = PO.forward_prior(pr; mu = [0.05, 0.06])
+    @test f_pr isa LowOrderPrior
+    @test f_pr.mu == [0.05, 0.06]
     # Every other field is the very same object, not a copy or a recomputation.
-    for sym in (:X, :o_X, :sigma, :chol, :w, :ens, :kld, :ow, :rr, :fpr)
-        @test getfield(fpr, sym) === getfield(pr, sym)
+    for sym in (:X, :o_X, :sigma, :chol, :w, :ens, :kld, :ow, :rr, :f_pr)
+        @test getfield(f_pr, sym) === getfield(pr, sym)
     end
     # In particular, the three fields whose silent loss motivated ADR 0046.
-    @test fpr.w === pr.w
-    @test fpr.ens === pr.ens
-    @test fpr.kld === pr.kld
+    @test f_pr.w === pr.w
+    @test f_pr.ens === pr.ens
+    @test f_pr.kld === pr.kld
 end
 
 @testset "forward_prior: a drop is spelled, and only fields can be named" begin
@@ -140,13 +140,13 @@ end
     @test occursin("ow", msg)
 
     # Naming all three resolves it, whether dropped or recomputed.
-    fpr = PO.forward_prior(pr; w = w2, ens = nothing, kld = nothing, ow = nothing)
-    @test fpr.w === w2
-    @test isnothing(fpr.ens)
-    @test isnothing(fpr.kld)
-    @test isnothing(fpr.ow)
-    fpr = PO.forward_prior(pr; w = w2, ens = 2.0, kld = 0.2, ow = [0.5, 0.5])
-    @test fpr.ens == 2.0
+    f_pr = PO.forward_prior(pr; w = w2, ens = nothing, kld = nothing, ow = nothing)
+    @test f_pr.w === w2
+    @test isnothing(f_pr.ens)
+    @test isnothing(f_pr.kld)
+    @test isnothing(f_pr.ow)
+    f_pr = PO.forward_prior(pr; w = w2, ens = 2.0, kld = 0.2, ow = [0.5, 0.5])
+    @test f_pr.ens == 2.0
 
     # Inert when the carrier has no diagnostics to go stale.
     bare = LowOrderPrior(; X = [0.01 0.02; 0.03 0.04], mu = [0.02, 0.03],
@@ -170,14 +170,14 @@ end
     second is the constructor's, and the one must not hide the other.
     =#
     bare = LowOrderPrior(; X = pr.X, mu = pr.mu, sigma = pr.sigma, chol = pr.chol,
-                         rr = pr.rr, fpr = pr.fpr)
+                         rr = pr.rr, f_pr = pr.f_pr)
     @test isnothing(bare.o_X)
 
     # The factor block is all-or-none, so dropping one half of it throws — the
     # point of routing through the carrier's own constructor.
     @test_throws ArgumentError PO.forward_prior(bare; rr = nothing)
-    @test_throws ArgumentError PO.forward_prior(bare; fpr = nothing)
-    @test_throws ArgumentError PO.forward_prior(pr; fpr = nothing)
+    @test_throws ArgumentError PO.forward_prior(bare; f_pr = nothing)
+    @test_throws ArgumentError PO.forward_prior(pr; f_pr = nothing)
 
     #=
     `rr` binds `o_X`. The block records the projection that produced the reconstruction, so
@@ -185,7 +185,7 @@ end
     therefore drops the original with it, and saying so is the caller's job.
     =#
     @test !isnothing(pr.o_X)
-    for patch in ((; rr = nothing), (; rr = nothing, fpr = nothing))
+    for patch in ((; rr = nothing), (; rr = nothing, f_pr = nothing))
         @test_throws PO.ConflictingArgumentError PO.forward_prior(pr; patch...)
         err = try
             PO.forward_prior(pr; patch...)
@@ -197,13 +197,13 @@ end
     end
 
     # Dropping the whole block at once is valid, and the original goes with it.
-    dropped = PO.forward_prior(pr; rr = nothing, fpr = nothing, o_X = nothing)
+    dropped = PO.forward_prior(pr; rr = nothing, f_pr = nothing, o_X = nothing)
     @test isnothing(dropped.rr)
-    @test isnothing(dropped.fpr)
+    @test isnothing(dropped.f_pr)
     @test isnothing(dropped.o_X)
     @test dropped.original_X === dropped.X
     # The binding is inert on a carrier with no original to orphan.
-    @test isnothing(PO.forward_prior(bare; rr = nothing, fpr = nothing).rr)
+    @test isnothing(PO.forward_prior(bare; rr = nothing, f_pr = nothing).rr)
 
     # The flat `f_*` names read the nested block but are not fields of the carrier, so
     # they cannot be patched — the same refusal `mu` gets on a `HighOrderPrior`.
@@ -220,8 +220,9 @@ end
 
     # The asset and factor blocks must describe the same observations — a check
     # nothing enforced while the factor moments were flat fields.
-    short_fpr = LowOrderPrior(; X = pr.fpr.X[1:32, :], mu = pr.fpr.mu, sigma = pr.fpr.sigma)
-    @test_throws DimensionMismatch PO.forward_prior(pr; fpr = short_fpr)
+    short_fpr = LowOrderPrior(; X = pr.f_pr.X[1:32, :], mu = pr.f_pr.mu,
+                              sigma = pr.f_pr.sigma)
+    @test_throws DimensionMismatch PO.forward_prior(pr; f_pr = short_fpr)
 
     # Dimension checks fire on the reconstructed carrier, not on the original.
     bare = plain_prior()
@@ -263,23 +264,23 @@ end
     # The bindings are inert on a carrier that owns neither field.
     @test_throws ArgumentError PO.forward_prior(hop; sigma = hop.sigma)
 
-    # `pr` binds `fpr` on a `HighOrderPrior`, but not through a `forward_prior` binding:
-    # the carrier's own `fpr.pr === pr.fpr` invariant catches a patched `pr` that leaves
+    # `pr` binds `f_pr` on a `HighOrderPrior`, but not through a `forward_prior` binding:
+    # the carrier's own `f_pr.pr === pr.f_pr` invariant catches a patched `pr` that leaves
     # the nested factor block pointing at the old factor distribution.
     fhop = Logging.with_logger(Logging.NullLogger()) do
         rng = StableRNG(987654321)
         return prior(HighOrderFactorPriorEstimator(), randn(rng, 64, 4) / 100,
                      randn(rng, 64, 2) / 100)
     end
-    @test fhop.fpr.pr === fhop.pr.fpr
-    strayed = PO.forward_prior(fhop.fpr;
-                               pr = PO.forward_prior(fhop.pr.fpr; mu = fill(0.01, 2)))
-    @test_throws PO.ConflictingArgumentError PO.forward_prior(fhop; fpr = strayed)
+    @test fhop.f_pr.pr === fhop.pr.f_pr
+    strayed = PO.forward_prior(fhop.f_pr;
+                               pr = PO.forward_prior(fhop.pr.f_pr; mu = fill(0.01, 2)))
+    @test_throws PO.ConflictingArgumentError PO.forward_prior(fhop; f_pr = strayed)
     # Naming both keeps it consistent, and the invariant survives the round trip.
     inner = PO.forward_prior(fhop.pr; mu = fill(0.01, 4))
-    patched = PO.forward_prior(fhop; pr = inner, fpr = fhop.fpr)
+    patched = PO.forward_prior(fhop; pr = inner, f_pr = fhop.f_pr)
     @test patched.mu == fill(0.01, 4)
-    @test patched.fpr.pr === patched.pr.fpr
+    @test patched.f_pr.pr === patched.pr.f_pr
 end
 
 @testset "reconstruct_prior: the field list is derived, not written out" begin
@@ -421,7 +422,7 @@ end
 
     # `choose_scaling_parameter` reads the count of the moment in `pr.eoc` and falls back
     # to `size(pr.X, 1)`. The pooled weights bind it, and it is their Kish count (#1893).
-    ue = NormalUncertaintySet(; pe = pe, alg = EllipsoidalUncertaintySetAlgorithm())
+    ue = NormalUncertaintySet(; pe = pe, shape = EllipsoidalUncertaintySetAlgorithm())
     T_mu = PO.moment_observation_count(pr, 1)
     @test PO.choose_scaling_parameter(ue, pr, 1) == T_mu
     @test T_mu ≈ sum(pr.w)^2 / sum(abs2, pr.w)
@@ -429,7 +430,7 @@ end
 
     # The set scales as `1/T`, so pinning `ens = T` recovers exactly the set the
     # pre-fix carrier produced, and the two differ by the factor that was lost.
-    pinned = NormalUncertaintySet(; pe = pe, alg = EllipsoidalUncertaintySetAlgorithm(),
+    pinned = NormalUncertaintySet(; pe = pe, shape = EllipsoidalUncertaintySetAlgorithm(),
                                   ens = float(T))
     @test isapprox(tr(mu_ucs(ue, rd).sigma) / tr(mu_ucs(pinned, rd).sigma), T / T_mu)
 
@@ -456,8 +457,8 @@ end
     T_mu = PO.moment_observation_count(pr, 1)
     @test T_mu < T
 
-    ue = NormalUncertaintySet(; pe = pe, alg = EllipsoidalUncertaintySetAlgorithm())
-    pinned = NormalUncertaintySet(; pe = pe, alg = EllipsoidalUncertaintySetAlgorithm(),
+    ue = NormalUncertaintySet(; pe = pe, shape = EllipsoidalUncertaintySetAlgorithm())
+    pinned = NormalUncertaintySet(; pe = pe, shape = EllipsoidalUncertaintySetAlgorithm(),
                                   ens = float(T))
     @test PO.choose_scaling_parameter(ue, pr, 1) == T_mu
     @test isapprox(tr(mu_ucs(ue, rd).sigma) / tr(mu_ucs(pinned, rd).sigma), T / T_mu)
@@ -465,7 +466,7 @@ end
     # The pre-fix carrier: `w` present, diagnostics dropped, so every uncertainty
     # set built on a factor prior over a pooled factor prior was silently too small.
     old = LowOrderPrior(; X = pr.X, mu = pr.mu, sigma = pr.sigma, chol = pr.chol, w = pr.w,
-                        rr = pr.rr, fpr = pr.fpr)
+                        rr = pr.rr, f_pr = pr.f_pr)
     @test isnothing(old.ens)
     @test old.eoc == (nothing, nothing)
     @test isnothing(old.kld)
@@ -479,7 +480,7 @@ end
     # `rr` is structural — the regression of `X` on `F`, over data Black-Litterman
     # does not modify — so it is forwarded, and the factor block travels with it.
     @test !isnothing(pr.rr)
-    @test !isnothing(pr.fpr)
+    @test !isnothing(pr.f_pr)
 
     # This threw `IsNothingError` before the fix. It now projects the higher
     # co-moments through `rr.M` while `mu`/`sigma` carry the views.
@@ -487,7 +488,7 @@ end
     @test hop isa HighOrderPrior
     @test all(isfinite, hop.kt)
     @test all(isfinite, hop.sk)
-    @test !isnothing(hop.fpr)
+    @test !isnothing(hop.f_pr)
 
     # The pre-fix carrier, and the message it produced.
     old = LowOrderPrior(; X = pr.X, mu = pr.mu, sigma = pr.sigma)
@@ -531,7 +532,7 @@ end
     @test bbl.w == f_pooled.w
     @test bbl.ens == f_pooled.ens
     @test isnothing(bbl.chol)
-    @test !isnothing(bbl.fpr)
+    @test !isnothing(bbl.f_pr)
 
     # `FactorBlackLittermanPrior` — keeps `w = f_prior.w` and now its diagnostics.
     # Its factor block is *modified*, not passed through, and it builds its own
@@ -542,9 +543,9 @@ end
     @test fbl.ens == f_pooled.ens
     @test fbl.kld == f_pooled.kld
     @test !isnothing(fbl.chol)
-    @test fbl.fpr.w == f_pooled.w
-    @test fbl.fpr.mu != f_pooled.mu          # the views landed on the factor block
-    @test isnothing(fbl.fpr.chol)            # superseded by the posterior covariance
+    @test fbl.f_pr.w == f_pooled.w
+    @test fbl.f_pr.mu != f_pooled.mu          # the views landed on the factor block
+    @test isnothing(fbl.f_pr.chol)            # superseded by the posterior covariance
 
     # `AugmentedBlackLittermanPrior` — symmetric, and the two weightings stay
     # distinguishable: the asset slot is `a_prior`'s, the factor block is `f_prior`.
@@ -555,17 +556,17 @@ end
     @test abl.ens == a_pooled.ens
     @test abl.kld == a_pooled.kld
     @test isnothing(abl.chol)
-    @test abl.fpr.w == f_pooled.w
-    @test abl.fpr.ens == f_pooled.ens
-    @test abl.ens != abl.fpr.ens
+    @test abl.f_pr.w == f_pooled.w
+    @test abl.f_pr.ens == f_pooled.ens
+    @test abl.ens != abl.f_pr.ens
 end
 
 @testset "The factor block reported is the posterior one where a posterior exists" begin
-    # Whether `mu == rr.M * fpr.mu + rr.b` holds is a per-member property of the
+    # Whether `mu == rr.M * f_pr.mu + rr.b` holds is a per-member property of the
     # Black-Litterman family, not a uniform caveat. Each member is pinned here with
     # the reason it lands where it does, so a future change to any of them has to
     # move an assertion rather than quietly widening or narrowing the claim.
-    identity_gap(pr) = maximum(abs, pr.mu .- (pr.rr.M * pr.fpr.mu + pr.rr.b))
+    identity_gap(pr) = maximum(abs, pr.mu .- (pr.rr.M * pr.f_pr.mu + pr.rr.b))
 
     # `FactorBlackLittermanPrior` — `posterior_mu` *is* `M * f_posterior_mu + b`,
     # so the identity is exact by construction rather than by cancellation.
@@ -591,16 +592,16 @@ end
     # The falsification witness: the pre-fix carrier, rebuilt by forwarding the
     # wrapped prior's factor block instead of the posterior one.
     wrapped = prior(bbl_pe.pe, rd)
-    old = PO.forward_prior(bbl; fpr = wrapped.fpr)
+    old = PO.forward_prior(bbl; f_pr = wrapped.f_pr)
     @test identity_gap(old) > 1e-3
-    @test bbl.fpr.mu != wrapped.fpr.mu
+    @test bbl.f_pr.mu != wrapped.f_pr.mu
 
     # The views moved the factor block, and only the moments: the observation axis
     # is untouched, so the factor prior's weighting and its diagnostics survive.
-    @test bbl.fpr.w == wrapped.fpr.w
-    @test bbl.fpr.ens == wrapped.fpr.ens
-    @test isnothing(bbl.fpr.chol)
-    @test issymmetric(bbl.fpr.sigma)
+    @test bbl.f_pr.w == wrapped.f_pr.w
+    @test bbl.f_pr.ens == wrapped.f_pr.ens
+    @test isnothing(bbl.f_pr.chol)
+    @test issymmetric(bbl.f_pr.sigma)
 
     # `f_mp` processes the factor block, `mp` the asset block. Naming a processing
     # estimator that would visibly alter a covariance is what proves the field is
@@ -608,7 +609,7 @@ end
     bbl_dn = prior(BayesianBlackLittermanPrior(; pe = FactorPrior(; pe = ep_factor),
                                                f_mp = MatrixProcessing(; dn = Denoise()),
                                                sets = xfsets, views = contrary_f_views), rd)
-    @test bbl_dn.fpr.sigma != bbl.fpr.sigma
+    @test bbl_dn.f_pr.sigma != bbl.f_pr.sigma
     @test bbl_dn.sigma == bbl.sigma
     # `mp` processes the asset covariance after the posterior mean is formed, as in the
     # other three members. So a processing estimator that changes the covariance moves
@@ -630,8 +631,8 @@ end
                                           f_views = f_views)
     abl = prior(abl_pe, rd)
     f_prior = prior(ep_factor, rd.F)
-    @test abl.fpr.mu != f_prior.mu
-    @test identity_gap(abl) < identity_gap(PO.forward_prior(abl; fpr = f_prior))
+    @test abl.f_pr.mu != f_prior.mu
+    @test identity_gap(abl) < identity_gap(PO.forward_prior(abl; f_pr = f_prior))
 
     # The cause is idiosyncratic variance, not the asset views. Isolate it on a pair of
     # *unweighted* priors, where least squares with an intercept reproduces the mean and
@@ -649,11 +650,11 @@ end
     bl = prior(BlackLittermanPrior(; pe = FactorPrior(; pe = ep_factor), sets = sets,
                                    views = bl_views), rd)
     bl_wrapped = prior(FactorPrior(; pe = ep_factor), rd)
-    @test bl.fpr.mu == bl_wrapped.fpr.mu
+    @test bl.f_pr.mu == bl_wrapped.f_pr.mu
     @test identity_gap(bl) > 1e-6
 end
 
-@testset "`fpr` is the idiomatic read and the flat names are frozen at 13" begin
+@testset "`f_pr` is the idiomatic read and the flat names are frozen at 13" begin
     pr = prior(FactorPrior(; pe = ep_factor), rd)
     hop = prior(HighOrderFactorPriorEstimator(; pe = FactorPrior(; pe = ep_factor)), rd)
 
@@ -662,12 +663,12 @@ end
     low_flat = (:f_mu => :mu, :f_sigma => :sigma, :f_w => :w, :f_ens => :ens,
                 :f_kld => :kld, :f_ow => :ow)
     for (flat, nested) in low_flat
-        @test getproperty(pr, flat) === getproperty(pr.fpr, nested)
+        @test getproperty(pr, flat) === getproperty(pr.f_pr, nested)
     end
     high_flat = (:f_kt => :kt, :f_sk => :sk, :f_V => :V, :f_D2 => :D2, :f_L2 => :L2,
                  :f_S2 => :S2, :f_skmp => :skmp)
     for (flat, nested) in high_flat
-        @test getproperty(hop, flat) === getproperty(hop.fpr, nested)
+        @test getproperty(hop, flat) === getproperty(hop.f_pr, nested)
     end
     @test length(low_flat) + length(high_flat) == 13
 
@@ -679,16 +680,16 @@ end
     @test Set(flat_names(hop)) == Set(first.(low_flat)) ∪ Set(first.(high_flat))
 
     # And it is partial, which is *why* it cannot be the idiomatic read: the factor
-    # returns matrix has no flat spelling, so `fpr` is the only way to reach it.
-    @test !isnothing(pr.fpr.X)
+    # returns matrix has no flat spelling, so `f_pr` is the only way to reach it.
+    @test !isnothing(pr.f_pr.X)
     @test :f_X ∉ propertynames(pr)
 
     # The two reads differ exactly where the block is absent — the flat name is
     # total, the nested read is partial. That is what the guard exists to settle.
     plain = prior(EmpiricalPrior(), rd)
-    @test isnothing(plain.fpr)
+    @test isnothing(plain.f_pr)
     @test isnothing(plain.f_mu)
-    @test_throws Exception plain.fpr.mu
+    @test_throws Exception plain.f_pr.mu
 end
 
 #=
@@ -755,14 +756,14 @@ end
     @test isnothing(PO.factor_residual_config(HighOrderPriorEstimator()))
 
     # A pooling estimator is a wrapper for this purpose. `OpinionPoolingPrior` takes every
-    # moment of its result from the refit `pe2` — the pooled `pes` contribute observation
-    # weights alone — so `pe2` is the single wrapped estimator, and the count of pooled
+    # moment of its result from the refit `pe` — the pooled `pes` contribute observation
+    # weights alone — so `pe` is the single wrapped estimator, and the count of pooled
     # opinions does not change that. `OpinionPoolingPrior` sits inside
     # `HighOrderFactorPriorEstimator.pe`'s bound, so a `nothing` here left a residual block
     # in the covariance the cokurtosis correction is defined on.
-    op1 = OpinionPoolingPrior(; pes = [EntropyPoolingPrior()], pe2 = fp)
+    op1 = OpinionPoolingPrior(; pes = [EntropyPoolingPrior()], pe = fp)
     op2 = OpinionPoolingPrior(; pes = [EntropyPoolingPrior(), EntropyPoolingPrior()],
-                              pe2 = EntropyPoolingPrior(; pe = fp))
+                              pe = EntropyPoolingPrior(; pe = fp))
     op3 = OpinionPoolingPrior(; pes = [EntropyPoolingPrior()])
     @test PO.factor_residual_config(op1) === cfg
     @test PO.factor_residual_config(op2) === cfg

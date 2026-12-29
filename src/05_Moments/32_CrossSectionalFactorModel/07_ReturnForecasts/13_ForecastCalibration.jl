@@ -533,12 +533,12 @@ Every other statistic of an evaluation is a statistic of a cross-section. Each o
   - `fe`: The [`ForecastEvaluationResult`](@ref) to score.
   - `w`: Cross-sectional weight history `observations × assets`, on the axis of `fe.alpha`, or `nothing` for equal weights. The curve and the moments read no weights.
   - `csfm`: The fitted factor-model block of the evaluation. It supplies the weight history that the metric names.
-  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history of the slope, and [`cs_diagnostic_weights`](@ref) resolves it over the whole observation axis. The default reads equal weights.
+  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights. It names the weight history of the slope, and [`cross_sectional_diagnostic_weights`](@ref) resolves it over the whole observation axis. The default reads equal weights.
   - `bins`: Number of quantile bins at which the curve cuts the forecast.
 
 # Validation
 
-  - The rules of [`forecast_ic_weights`](@ref), of [`forecast_calibration_curve`](@ref) and, for the block method, of [`cs_diagnostic_weights`](@ref).
+  - The rules of [`forecast_ic_weights`](@ref), of [`forecast_calibration_curve`](@ref) and, for the block method, of [`cross_sectional_diagnostic_weights`](@ref).
 
 # Returns
 
@@ -583,7 +583,7 @@ function forecast_calibration(fe::ForecastEvaluationResult, w::Option{<:MatNum} 
                               bins::Integer = 10)::ForecastCalibrationResult
     alpha::MatNum = fe.alpha
     y::MatNum = fe.y
-    dates::AbstractVector{<:Integer} = fe.dates
+    dates::AbstractVector{<:Integer} = fe.idx
     a, b, q = forecast_calibration_pairs(alpha, y, forecast_ic_weights(alpha, w), dates)
     curve = forecast_calibration_curve(a, b, bins)
     ma = forecast_pooled_moments(a)
@@ -594,7 +594,8 @@ end
 function forecast_calibration(fe::ForecastEvaluationResult, csfm::CrossSectionalFactorModel;
                               weighting::Option{<:AbstractOrthogonalityMetric} = nothing,
                               bins::Integer = 10)::ForecastCalibrationResult
-    return forecast_calibration(fe, cs_diagnostic_weights(weighting, csfm); bins = bins)
+    return forecast_calibration(fe, cross_sectional_diagnostic_weights(weighting, csfm);
+                                bins = bins)
 end
 
 export ForecastCalibrationResult, ForecastCalibrationCurveResult, forecast_calibration

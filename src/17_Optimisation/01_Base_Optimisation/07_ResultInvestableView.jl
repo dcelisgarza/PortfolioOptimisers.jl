@@ -25,9 +25,9 @@ The prior of a result is on the universe that the fit solved, and `res.w` is on 
   - [`expected_risk`](@ref)
   - [`extract_fees`](@ref)
   - [`result_investable_view`](@ref)
-  - [`OptimisationResult`](@ref)
+  - [`AbstractOptimisationResult`](@ref)
 """
-function extract_pr(res::OptimisationResult, pr::Option{<:Pr_RR} = nothing)
+function extract_pr(res::AbstractOptimisationResult, pr::Option{<:Pr_RR} = nothing)
     return if !isnothing(pr)
         pr
     elseif hasproperty(res, :pr)
@@ -37,10 +37,10 @@ function extract_pr(res::OptimisationResult, pr::Option{<:Pr_RR} = nothing)
     end
 end
 """
-    result_investable_returns(imsk, res::OptimisationResult, pr::Nothing)
-    result_investable_returns(imsk::Nothing, res::OptimisationResult, pr::MatNum_Pr)
-    result_investable_returns(imsk::BitVector, res::OptimisationResult, pr::Pr_RR)
-    result_investable_returns(imsk::BitVector, res::OptimisationResult, X::MatNum)
+    result_investable_returns(imsk, res::AbstractOptimisationResult, pr::Nothing)
+    result_investable_returns(imsk::Nothing, res::AbstractOptimisationResult, pr::MatNum_Pr)
+    result_investable_returns(imsk::BitVector, res::AbstractOptimisationResult, pr::Pr_RR)
+    result_investable_returns(imsk::BitVector, res::AbstractOptimisationResult, X::MatNum)
 
 Returns the returns data that a consumer of a result reads: the prior of the result, or the returns data of the caller viewed at the Investable Mask of the result.
 
@@ -60,7 +60,7 @@ The method that Julia selects is the algorithm.
 # Arguments
 
   - `imsk`: The Investable Mask of `res`, or `nothing`.
-  - `res::OptimisationResult`: The optimisation result.
+  - `res::AbstractOptimisationResult`: The optimisation result.
   - `pr`: Returns data of the caller on the universe of `res.w`, or `nothing`.
 
 # Returns
@@ -75,13 +75,14 @@ The method that Julia selects is the algorithm.
   - [`port_opt_view`](@ref)
   - [`fold_factor_returns`](@ref)
 """
-function result_investable_returns(::Any, res::OptimisationResult, ::Nothing)
+function result_investable_returns(::Any, res::AbstractOptimisationResult, ::Nothing)
     return extract_pr(res, nothing)
 end
-function result_investable_returns(::Nothing, ::OptimisationResult, pr::MatNum_Pr)
+function result_investable_returns(::Nothing, ::AbstractOptimisationResult, pr::MatNum_Pr)
     return pr
 end
-function result_investable_returns(imsk::BitVector, res::OptimisationResult, pr::Pr_RR)
+function result_investable_returns(imsk::BitVector, res::AbstractOptimisationResult,
+                                   pr::Pr_RR)
     # The result's own prior handed back is already on the investable universe. It is
     # known by identity: a width can coincide, an object cannot.
     return if hasproperty(res, :pr) && pr === res.pr
@@ -90,13 +91,13 @@ function result_investable_returns(imsk::BitVector, res::OptimisationResult, pr:
         port_opt_view(pr, findall(imsk))
     end
 end
-function result_investable_returns(imsk::BitVector, ::OptimisationResult, X::MatNum)
+function result_investable_returns(imsk::BitVector, ::AbstractOptimisationResult, X::MatNum)
     return view(X, :, imsk)
 end
 """
-    result_investable_fees(imsk, res::OptimisationResult, fees::Nothing)
-    result_investable_fees(imsk::Nothing, res::OptimisationResult, fees::Fees)
-    result_investable_fees(imsk::BitVector, res::OptimisationResult, fees::Fees)
+    result_investable_fees(imsk, res::AbstractOptimisationResult, fees::Nothing)
+    result_investable_fees(imsk::Nothing, res::AbstractOptimisationResult, fees::Fees)
+    result_investable_fees(imsk::BitVector, res::AbstractOptimisationResult, fees::Fees)
 
 Returns the fee that a consumer of a result charges: the fee of the result, or the fee of the caller viewed at the Investable Mask of the result.
 
@@ -115,7 +116,7 @@ The method that Julia selects is the algorithm.
 # Arguments
 
   - `imsk`: The Investable Mask of `res`, or `nothing`.
-  - `res::OptimisationResult`: The optimisation result.
+  - `res::AbstractOptimisationResult`: The optimisation result.
   - `fees`: A [`Fees`](@ref) of the caller on the universe of `res.w`, or `nothing`.
 
 # Returns
@@ -130,18 +131,18 @@ The method that Julia selects is the algorithm.
   - [`investable_fees_view`](@ref)
   - [`fold_fees`](@ref)
 """
-function result_investable_fees(::Any, res::OptimisationResult, ::Nothing)
+function result_investable_fees(::Any, res::AbstractOptimisationResult, ::Nothing)
     return extract_fees(res, nothing)
 end
-function result_investable_fees(::Nothing, ::OptimisationResult, fees::Fees)
+function result_investable_fees(::Nothing, ::AbstractOptimisationResult, fees::Fees)
     return investable_fees_view(fees, nothing, nothing)
 end
-function result_investable_fees(imsk::BitVector, ::OptimisationResult, fees::Fees)
+function result_investable_fees(imsk::BitVector, ::AbstractOptimisationResult, fees::Fees)
     return investable_fees_view(fees, imsk, length(imsk))
 end
 """
-    result_investable_view(res::OptimisationResult, pr, fees, nx, imsk::Nothing)
-    result_investable_view(res::OptimisationResult, pr = nothing, fees = nothing, nx = nothing,
+    result_investable_view(res::AbstractOptimisationResult, pr, fees, nx, imsk::Nothing)
+    result_investable_view(res::AbstractOptimisationResult, pr = nothing, fees = nothing, nx = nothing,
                            imsk::BitVector = result_investable_mask(res))
 
 Puts the weights, the returns data, the fee and the asset names that a consumer of a result reads on the investable universe of the result.
@@ -162,7 +163,7 @@ A result whose mask is `nothing` left out no asset, so the weights and the names
 
 # Arguments
 
-  - `res::OptimisationResult`: The optimisation result.
+  - `res::AbstractOptimisationResult`: The optimisation result.
   - `pr`: Returns data of the caller on the universe of `res.w`: a prior result, a [`ReturnsResult`](@ref) or a returns matrix. With `nothing`, the function reads the prior of the result.
   - `fees`: A [`Fees`](@ref) of the caller on the universe of `res.w`. With `nothing`, the function reads the fee of the result.
   - `nx`: Asset names on the universe of `res.w`, or `nothing`.
@@ -184,13 +185,14 @@ A result whose mask is `nothing` left out no asset, so the weights and the names
   - [`extract_fees`](@ref)
   - [`fold_fees`](@ref)
 """
-function result_investable_view(res::OptimisationResult, pr::Option{<:MatNum_Pr},
+function result_investable_view(res::AbstractOptimisationResult, pr::Option{<:MatNum_Pr},
                                 fees::Option{<:Fees}, nx::Option{<:AbstractVector},
                                 ::Nothing)
     return nothing, res.w, result_investable_returns(nothing, res, pr),
            result_investable_fees(nothing, res, fees), nx
 end
-function result_investable_view(res::OptimisationResult, pr::Option{<:MatNum_Pr} = nothing,
+function result_investable_view(res::AbstractOptimisationResult,
+                                pr::Option{<:MatNum_Pr} = nothing,
                                 fees::Option{<:Fees} = nothing,
                                 nx::Option{<:AbstractVector} = nothing,
                                 imsk::BitVector = result_investable_mask(res))
@@ -199,12 +201,12 @@ function result_investable_view(res::OptimisationResult, pr::Option{<:MatNum_Pr}
            result_investable_fees(imsk, res, fees), nothing_scalar_array_view(nx, imsk)
 end
 """
-    expected_risk(r::BaseRM_VecBaseRM, res::OptimisationResult, X::MatNum, fees = nothing; sca = nothing, strict = false, kwargs...)
-    expected_risk(r::BaseRM_VecBaseRM, res::OptimisationResult, pr = nothing, fees = nothing; sca = nothing, strict = false, kwargs...)
-    expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, res::OptimisationResult, X::MatNum, fees = nothing; strict = false, kwargs...)
-    expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, res::OptimisationResult, pr = nothing, fees = nothing; strict = false, kwargs...)
+    expected_risk(r::BaseRM_VecBaseRM, res::AbstractOptimisationResult, X::MatNum, fees = nothing; sca = nothing, strict = false, kwargs...)
+    expected_risk(r::BaseRM_VecBaseRM, res::AbstractOptimisationResult, pr = nothing, fees = nothing; sca = nothing, strict = false, kwargs...)
+    expected_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, res::AbstractOptimisationResult, X::MatNum, fees = nothing; strict = false, kwargs...)
+    expected_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, res::AbstractOptimisationResult, pr = nothing, fees = nothing; strict = false, kwargs...)
 
-Computes the expected risk of the weights of an [`OptimisationResult`](@ref).
+Computes the expected risk of the weights of an [`AbstractOptimisationResult`](@ref).
 
 The function reads `w` from `res` and calls the [`expected_risk`](@ref) that takes weights. A `fees` of the caller has priority over `res.fees`.
 
@@ -226,33 +228,33 @@ A gap in the returns of the caller, a [`ReturnsResult`](@ref) or a matrix, becom
 # Related
 
   - [`expected_risk`](@ref)
-  - [`OptimisationResult`](@ref)
+  - [`AbstractOptimisationResult`](@ref)
   - [`BaseRM_VecBaseRM`](@ref)
   - [`resolve_risk_inputs`](@ref)
   - [`result_investable_mask`](@ref)
   - [`result_investable_view`](@ref)
   - [`filter_held_gaps`](@ref)
 """
-function expected_risk(r::BaseRM_VecBaseRM, res::OptimisationResult, X::MatNum,
-                       fees::Option{<:Fees} = nothing; sca::Option{<:Scalariser} = nothing,
-                       kwargs...)
+function expected_risk(r::BaseRM_VecBaseRM, res::AbstractOptimisationResult, X::MatNum,
+                       fees::Option{<:Fees} = nothing;
+                       sca::Option{<:AbstractScalariser} = nothing, kwargs...)
     return expected_risk(sca, r, res, X, fees; kwargs...)
 end
-function expected_risk(r::BaseRM_VecBaseRM, res::OptimisationResult,
+function expected_risk(r::BaseRM_VecBaseRM, res::AbstractOptimisationResult,
                        pr::Option{<:Pr_RR} = nothing, fees::Option{<:Fees} = nothing;
-                       sca::Option{<:Scalariser} = nothing, kwargs...)
+                       sca::Option{<:AbstractScalariser} = nothing, kwargs...)
     return expected_risk(sca, r, res, pr, fees; kwargs...)
 end
-function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
-                       res::OptimisationResult, X::MatNum, fees::Option{<:Fees} = nothing;
-                       strict::Bool = false, kwargs...)
+function expected_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM,
+                       res::AbstractOptimisationResult, X::MatNum,
+                       fees::Option{<:Fees} = nothing; strict::Bool = false, kwargs...)
     # The filter runs before the view, so its message names the columns of the caller.
     X = filter_held_gaps(res.w, X, strict)
     _, w, X, fees = result_investable_view(res, X, fees)
     return expected_risk(sca, r, w, X, fees; kwargs...)
 end
-function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
-                       res::OptimisationResult, pr::Option{<:Pr_RR} = nothing,
+function expected_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM,
+                       res::AbstractOptimisationResult, pr::Option{<:Pr_RR} = nothing,
                        fees::Option{<:Fees} = nothing; strict::Bool = false, kwargs...)
     # The result's own prior and fee are on the investable universe and its weights are
     # expanded back to the caller's, so the three meet at the mask; a caller's `pr` and

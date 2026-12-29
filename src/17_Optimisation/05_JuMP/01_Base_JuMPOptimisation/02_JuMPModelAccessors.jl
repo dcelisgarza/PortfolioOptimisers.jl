@@ -186,7 +186,7 @@ Do not write ``\\lVert \\boldsymbol{y} \\rVert_2^2 \\leq c\\, k``. It states ``\
 """
 function get_k(model::JuMP.Model)
     @argcheck(haskey(model, :k),
-              ArgumentError("model[:k] (homogenisation variable) has not been registered. A head registers it either through set_maximum_ratio_factor_variables! (objective-shaped heads: MeanRisk, FactorRiskContribution, NearOptimalCentering, RelaxedRiskBudgeting) or through _set_risk_budgeting_constraints!, whose log barrier declares k >= kmin >= 0 (RiskBudgeting). Call the one that matches the head before any builder that reads k."))
+              ArgumentError("model[:k] (homogenisation variable) has not been registered. A head registers it either through set_maximum_ratio_factor_variables! (objective-shaped heads: MeanRisk, FactorRiskContribution, NearOptimalCentring, RelaxedRiskBudgeting) or through _set_risk_budgeting_constraints!, whose log barrier declares k >= min_k >= 0 (RiskBudgeting). Call the one that matches the head before any builder that reads k."))
     return model[:k]
 end
 """
@@ -250,7 +250,7 @@ Read `effective_k` in an objective term, as the built-in penalties do. Read [`ge
   - [`is_unit_budget`](@ref)
   - [`get_k`](@ref)
   - [`set_risk_epigraphs!`](@ref)
-  - [`CustomJuMPObjective`](@ref)
+  - [`AbstractCustomJuMPObjective`](@ref)
 """
 function effective_k(model::JuMP.Model)
     return ifelse(is_unit_budget(model), 1, get_k(model))
@@ -277,11 +277,11 @@ Abstract supertype of the rules that find the sides of each asset on which a hea
 
 The row of the logarithm of [`MixedIntegerRiskBudgeting`](@ref) makes each weight nonzero, so the model holds each asset on a side that its rows leave open. The rows of [`set_held_parts_constraints!`](@ref) read the weight bounds of each call. A linear row other than a bound can close a side too, such as a linear constraint ``w_i \\geq 0`` or a short budget of zero. A member of this family selects whether the build also finds such a side, and holds each asset on its other side. Both members give the same optimum. They differ in the rows that the mixed-integer solver reads, and in the cost of the build. [`set_held_side_constraints!`](@ref) dispatches on the member.
 
-All concrete types that select such a rule should subtype `HeldSideFormulation`.
+All concrete types that select such a rule should subtype `AbstractHeldSideFormulation`.
 
 # Interfaces
 
-To add a rule, subtype `HeldSideFormulation` and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.set_held_side_constraints!`.
+To add a rule, subtype `AbstractHeldSideFormulation` and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.set_held_side_constraints!`.
 
 ## `set_held_side_constraints!`
 
@@ -306,7 +306,7 @@ To add a rule, subtype `HeldSideFormulation` and implement the method below. The
   - [`WeightsFromParts`](@ref)
   - [`set_held_side_constraints!`](@ref)
 """
-abstract type HeldSideFormulation <: AbstractAlgorithm end
+abstract type AbstractHeldSideFormulation <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -320,12 +320,12 @@ This is the default. A side that a linear row other than a bound closes keeps it
 
 # Related
 
-  - [`HeldSideFormulation`](@ref)
+  - [`AbstractHeldSideFormulation`](@ref)
   - [`LinearRelaxationHeldSide`](@ref)
   - [`MixedIntegerRiskBudgeting`](@ref)
   - [`set_held_parts_constraints!`](@ref)
 """
-struct WeightBoundsHeldSide <: HeldSideFormulation end
+struct WeightBoundsHeldSide <: AbstractHeldSideFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -370,21 +370,21 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> MixedIntegerRiskBudgeting(; alg = LinearRelaxationHeldSide())
+julia> MixedIntegerRiskBudgeting(; held_side = LinearRelaxationHeldSide())
 MixedIntegerRiskBudgeting
-  alg ┼ LinearRelaxationHeldSide
-      │   slv ┴ nothing
+  held_side ┼ LinearRelaxationHeldSide
+            │   slv ┴ nothing
 ```
 
 # Related
 
-  - [`HeldSideFormulation`](@ref)
+  - [`AbstractHeldSideFormulation`](@ref)
   - [`WeightBoundsHeldSide`](@ref)
   - [`MixedIntegerRiskBudgeting`](@ref)
   - [`set_held_side_constraints!`](@ref)
   - [`linear_open_sides`](@ref)
 """
-@concrete struct LinearRelaxationHeldSide <: HeldSideFormulation
+@concrete struct LinearRelaxationHeldSide <: AbstractHeldSideFormulation
     """
     The solvers of the linear programmes. `nothing` takes the solvers of the optimiser. A solver of the vector solves each programme that the solvers before it did not solve.
     """
@@ -417,7 +417,7 @@ $(DocStringExtensions.FIELDS)
 
     WeightsFromParts(;
         held::Bool = false,
-        alg::HeldSideFormulation = WeightBoundsHeldSide()
+        held_side::AbstractHeldSideFormulation = WeightBoundsHeldSide()
     ) -> WeightsFromParts
 
 Keywords correspond to the struct's fields.
@@ -426,7 +426,7 @@ Keywords correspond to the struct's fields.
 
   - [`AbstractDecompositionContract`](@ref)
   - [`PartsBoundWeights`](@ref)
-  - [`HeldSideFormulation`](@ref)
+  - [`AbstractHeldSideFormulation`](@ref)
   - [`set_held_parts_constraints!`](@ref)
 """
 struct WeightsFromParts <: AbstractDecompositionContract
@@ -435,13 +435,13 @@ struct WeightsFromParts <: AbstractDecompositionContract
     """
     held::Bool
     """
-    The rule that finds the sides on which the head holds each asset, read when `held` is `true`. See [`HeldSideFormulation`](@ref). The field takes the abstract type, so the contract has one concrete type. A builder that reads the contract from the model then dispatches on it with no allocation. A type parameter cost each build of a held model 1 KB more.
+    The rule that finds the sides on which the head holds each asset, read when `held` is `true`. See [`AbstractHeldSideFormulation`](@ref). The field takes the abstract type, so the contract has one concrete type. A builder that reads the contract from the model then dispatches on it with no allocation. A type parameter cost each build of a held model 1 KB more.
     """
-    alg::HeldSideFormulation
+    held_side::AbstractHeldSideFormulation
 end
 function WeightsFromParts(; held::Bool = false,
-                          alg::HeldSideFormulation = WeightBoundsHeldSide())::WeightsFromParts
-    return WeightsFromParts(held, alg)
+                          held_side::AbstractHeldSideFormulation = WeightBoundsHeldSide())::WeightsFromParts
+    return WeightsFromParts(held, held_side)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -528,7 +528,7 @@ end
 
 Refuse a return expression that holds `NaN`, and return it otherwise.
 
-A return term whose value does not exist writes `NaN` into its expression. A [`LogarithmicReturn`](@ref) whose observation weights have no entry above zero over the window is the case: its weighted mean divides zero by zero. A view can cut fixed weights to zeros, and a [`DynamicAbstractWeights`](@ref) can resolve to zeros. The weights are then a value of the window, and the builder of the term registers the expression with its `NaN`.
+A return term whose value does not exist writes `NaN` into its expression. A [`LogarithmicReturn`](@ref) whose observation weights have no entry above zero over the window is the case: its weighted mean divides zero by zero. A view can cut fixed weights to zeros, and an [`AbstractDynamicWeights`](@ref) can resolve to zeros. The weights are then a value of the window, and the builder of the term registers the expression with its `NaN`.
 
 A solve that never reads the return, such as [`MinimumRisk`](@ref) with no return bound, keeps its weights. A solve that reads the return has no value. Each reader calls this function: [`get_ret`](@ref), [`set_return_bounds!`](@ref) and the objective of [`MaximumElementReturn`](@ref). The function raises a [`SingularFitError`](@ref), as a fit on such weights does, see [`fit_observation_weights`](@ref). A solve of [`optimise`](@ref) catches it and runs its fallback chain.
 
@@ -553,7 +553,7 @@ A solve that never reads the return, such as [`MinimumRisk`](@ref) with no retur
 """
 function assert_return_value(ret::JuMP.GenericAffExpr)
     @argcheck(!isnan(JuMP.constant(ret)) && !any(isnan, values(ret.terms)),
-              SingularFitError("the return expression of the model holds `NaN`, so it has no value, and a solve that reads it has none. A `LogarithmicReturn` whose observation weights have no entry above zero over the window gives such an expression: a view that cuts fixed weights to the window, or a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window. A solve that does not read the return, such as `MinimumRisk` with no return bound, keeps its weights."))
+              SingularFitError("the return expression of the model holds `NaN`, so it has no value, and a solve that reads it has none. A `LogarithmicReturn` whose observation weights have no entry above zero over the window gives such an expression: a view that cuts fixed weights to the window, or an `AbstractDynamicWeights` that resolves to zeros on it. Give weights with an entry above zero in each window. A solve that does not read the return, such as `MinimumRisk` with no return bound, keeps its weights."))
     return ret
 end
 """
@@ -608,4 +608,4 @@ function get_net_X(model::JuMP.Model, prefix::Symbol = Symbol(""))
 end
 
 export WeightBoundsHeldSide, LinearRelaxationHeldSide
-public get_w, get_k, effective_k, get_constraint_scale, HeldSideFormulation
+public get_w, get_k, effective_k, get_constraint_scale, AbstractHeldSideFormulation

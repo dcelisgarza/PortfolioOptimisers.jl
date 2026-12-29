@@ -15,7 +15,7 @@ In order to implement a new concrete type that works seamlessly with the library
 
 A new member gets no mask of dropped columns, because the regression keeps `dc` at `nothing` for every member except [`DependentColumnDrop`](@ref). So a new member that drops a column gives it no mark, and the regression diagnostics and the factor attribution read the pseudo-inverse of the full design of each observation for it.
 
-Each verb returns the factor returns and the residual count of the fit that it makes, because only the fit knows the parameters that it spent. A least-squares fit is a projection onto the span of the design, so it spends the rank of the design, and not its number of columns. Read that rank with [`cross_sectional_rank`](@ref), the rank test of every member of the library, so that the count of a new member agrees with theirs and with the t-statistics of [`cs_regression_t_stats`](@ref). A penalised fit spends fewer, and [`residual_count`](@ref) reads its count. The regression writes the count of each observation into `edof` of [`CrossSectionalRegression`](@ref).
+Each verb returns the factor returns and the residual count of the fit that it makes, because only the fit knows the parameters that it spent. A least-squares fit is a projection onto the span of the design, so it spends the rank of the design, and not its number of columns. Read that rank with [`cross_sectional_rank`](@ref), the rank test of every member of the library, so that the count of a new member agrees with theirs and with the t-statistics of [`cross_sectional_regression_t_stats`](@ref). A penalised fit spends fewer, and [`residual_count`](@ref) reads its count. The regression writes the count of each observation into `edof` of [`CrossSectionalRegression`](@ref).
 
 ## `cross_sectional_solve`
 
@@ -66,7 +66,7 @@ Each verb returns the factor returns and the residual count of the fit that it m
 ```jldoctest
 julia> struct MySolve <: PortfolioOptimisers.AbstractCrossSectionalSolveAlgorithm end
 
-julia> CrossSectionalTargetRegression(; alg = MySolve()).alg
+julia> CrossSectionalTargetRegression(; solve = MySolve()).solve
 MySolve()
 ```
 
@@ -186,7 +186,7 @@ Solves the full-rank design directly, and drops the dependent columns of a rank-
 
 The member reads the rank `r` of the weighted design with [`cross_sectional_rank`](@ref). When `r` falls short of the factor count, it keeps the columns that the first `r` pivots of the column-pivoted `QR` of the design name, solves on them, and gives every other factor a return of zero. A design of rank zero gives zero to every factor. The answer is a basic solution, not the answer of least norm. Its fitted values and its residuals are those of [`PseudoInverseFallback`](@ref), and its factor returns are not. The pivot prefers the column of larger weighted norm, so which factor takes zero depends on the scale of the exposures and on the basis of a Factor Family.
 
-The fit marks each dropped factor in the `dc` field of [`CrossSectionalRegression`](@ref). So the t-statistics of [`cs_regression_t_stats`](@ref) and the standard errors of a factor attribution give a dropped factor no estimation error, and read the kept factors on the columns that the fit solved, rather than the pseudo-inverse of the whole design.
+The fit marks each dropped factor in the `dc` field of [`CrossSectionalRegression`](@ref). So the t-statistics of [`cross_sectional_regression_t_stats`](@ref) and the standard errors of a factor attribution give a dropped factor no estimation error, and read the kept factors on the columns that the fit solved, rather than the pseudo-inverse of the whole design.
 
 # Examples
 
@@ -377,7 +377,7 @@ Each observation is one independent problem, so a factor return is a cross-secti
 
 The minimisation is the fit of [`CrossSectionalLinearRegression`](@ref) and of a least-squares target. A [`CrossSectionalTargetRegression`](@ref) whose target is not least squares, such as a penalised target or a [`GeneralisedLinearModel`](@ref) whose link is not the identity, minimises the loss of its target with the same weights. Under an intercept, every fit reads the returns and the exposures centred on their weighted means, and ``b_{t}`` is the weighted mean of the returns less the weighted mean of the exposures times ``\\boldsymbol{f}_{t}``. For a least-squares fit, this is the joint minimiser above.
 
-The fit of an observation spends parameters on its eligible assets, and ``\\nu_{t}`` is the count that it leaves. It follows from ``\\mathbb{E}[\\mathrm{RSS}_{t}] = \\sigma^{2} \\operatorname{tr}((\\mathbf{I} - \\mathbf{S}_{t})^{\\intercal} (\\mathbf{I} - \\mathbf{S}_{t}))`` under a correct mean, so it is the count of the chi-squared law of the residuals. A least-squares fit is a projection onto the span of the weighted design, so ``\\mathbf{S}_{t}^{\\intercal} \\mathbf{S}_{t} = \\mathbf{S}_{t}``, and it spends the rank of the design, not its number of columns. A rank-deficient observation thus spends fewer parameters than ``K``, as the t-statistics of [`cs_regression_t_stats`](@ref) count it. A penalised fit spends fewer still, and [`residual_count`](@ref) reads its count. The intercept spends one more parameter at an observation with an eligible asset, because the design is centred on the weighted mean, and the fit of the centred design leaves the weighted mean alone. A Cross-Sectional Factor Prior reads `edof` for the degrees of freedom of each idiosyncratic variance, through [`cross_sectional_variance_counts`](@ref).
+The fit of an observation spends parameters on its eligible assets, and ``\\nu_{t}`` is the count that it leaves. It follows from ``\\mathbb{E}[\\mathrm{RSS}_{t}] = \\sigma^{2} \\operatorname{tr}((\\mathbf{I} - \\mathbf{S}_{t})^{\\intercal} (\\mathbf{I} - \\mathbf{S}_{t}))`` under a correct mean, so it is the count of the chi-squared law of the residuals. A least-squares fit is a projection onto the span of the weighted design, so ``\\mathbf{S}_{t}^{\\intercal} \\mathbf{S}_{t} = \\mathbf{S}_{t}``, and it spends the rank of the design, not its number of columns. A rank-deficient observation thus spends fewer parameters than ``K``, as the t-statistics of [`cross_sectional_regression_t_stats`](@ref) count it. A penalised fit spends fewer still, and [`residual_count`](@ref) reads its count. The intercept spends one more parameter at an observation with an eligible asset, because the design is centred on the weighted mean, and the fit of the centred design leaves the weighted mean alone. A Cross-Sectional Factor Prior reads `edof` for the degrees of freedom of each idiosyncratic variance, through [`cross_sectional_variance_counts`](@ref).
 
 A pair whose leverage is one has a direction of the design of its own, for example the only member of a level of a one-hot family. The fit reproduces its return whatever the return is, so its residual is zero by construction and tells nothing about its idiosyncratic risk. `h1` marks these pairs, and a least-squares fit writes an exact zero there in place of the round-off of the subtraction.
 
@@ -657,7 +657,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Fits one weighted least squares per observation across the assets, in closed form.
 
-The solve runs on the weighted design ``\\sqrt{w_{t,i}} \\, \\boldsymbol{z}_{t,i}`` rather than on the normal matrix ``\\mathbf{Z}_{t}^{\\intercal} \\mathbf{W}_{t} \\mathbf{Z}_{t}``. The condition number of the normal matrix is the square of the condition number of the weighted design. `alg` decides what happens when the weighted design is rank deficient.
+The solve runs on the weighted design ``\\sqrt{w_{t,i}} \\, \\boldsymbol{z}_{t,i}`` rather than on the normal matrix ``\\mathbf{Z}_{t}^{\\intercal} \\mathbf{W}_{t} \\mathbf{Z}_{t}``. The condition number of the normal matrix is the square of the condition number of the weighted design. `solve` decides what happens when the weighted design is rank deficient.
 
 The square root sets the arithmetic of the solve. A `Rational` weight has a floating-point square root, so the solve of a `Rational` panel runs in floating point. `f` keeps the `Rational` type of the panel, and holds the floating-point answer written as a `Rational`, not the exact least-squares answer. A caller who needs the exact answer solves the weighted normal equations in `Rational` arithmetic.
 
@@ -674,7 +674,7 @@ The leverage check and the solve read one column-pivoted `QR` of the weighted de
  3. When `intercept` is `true`, subtract the weighted means `ybar` and `xbar` from `y` and from `A`, so the fit runs through the weighted centroid of the cross-section.
  4. Scale `A` and `y` by `sqrt.(w)`, giving the weighted design and the weighted target.
  5. When `leverage` is `true`, take the column-pivoted `QR` of the weighted design, and mark the pairs of leverage one through [`cross_sectional_leverage_one`](@ref).
- 6. Solve the weighted design through the branch `alg` selects, on the same factorisation when the member reads one, giving the row `t` of `f`.
+ 6. Solve the weighted design through the branch `solve` selects, on the same factorisation when the member reads one, giving the row `t` of `f`.
  7. When `intercept` is `true`, set the entry `t` of `b` to `ybar - dot(f[t, :], xbar)`.
  8. Subtract the systematic part from `X`, giving `eps`.
 
@@ -685,7 +685,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     CrossSectionalLinearRegression(;
-        alg::AbstractCrossSectionalSolveAlgorithm = PseudoInverseFallback(),
+        solve::AbstractCrossSectionalSolveAlgorithm = PseudoInverseFallback(),
         intercept::Bool = false,
         leverage::Bool = true,
         ex::FLoops.Transducers.Executor = ThreadedEx()
@@ -698,7 +698,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> CrossSectionalLinearRegression()
 CrossSectionalLinearRegression
-        alg ┼ PseudoInverseFallback()
+      solve ┼ PseudoInverseFallback()
   intercept ┼ Bool: false
    leverage ┼ Bool: true
          ex ┴ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
@@ -716,7 +716,7 @@ CrossSectionalLinearRegression
     """
     $(field_dict[:csalg])
     """
-    alg
+    solve
     """
     $(arg_dict[:csrint])
     """
@@ -729,20 +729,20 @@ CrossSectionalLinearRegression
     $(field_dict[:ex]) It runs the fits of the observations, which are independent problems. Each fit writes its own row, so every executor gives the same result, and a refusal is the one of the first observation that fails.
     """
     ex
-    function CrossSectionalLinearRegression(alg::AbstractCrossSectionalSolveAlgorithm,
+    function CrossSectionalLinearRegression(solve::AbstractCrossSectionalSolveAlgorithm,
                                             intercept::Bool, leverage::Bool,
                                             ex::FLoops.Transducers.Executor)
-        return new{typeof(alg), typeof(intercept), typeof(leverage), typeof(ex)}(alg,
-                                                                                 intercept,
-                                                                                 leverage,
-                                                                                 ex)
+        return new{typeof(solve), typeof(intercept), typeof(leverage), typeof(ex)}(solve,
+                                                                                   intercept,
+                                                                                   leverage,
+                                                                                   ex)
     end
 end
 function CrossSectionalLinearRegression(;
-                                        alg::AbstractCrossSectionalSolveAlgorithm = PseudoInverseFallback(),
+                                        solve::AbstractCrossSectionalSolveAlgorithm = PseudoInverseFallback(),
                                         intercept::Bool = false, leverage::Bool = true,
                                         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx())::CrossSectionalLinearRegression
-    return CrossSectionalLinearRegression(alg, intercept, leverage, ex)
+    return CrossSectionalLinearRegression(solve, intercept, leverage, ex)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -751,15 +751,15 @@ Fits one external regression model per observation across the assets.
 
 The cross-sectional weights reach the model as observation weights, through [`factory`](@ref) and the target's own `kwargs`, so both targets of the library, [`LinearModel`](@ref) and [`GeneralisedLinearModel`](@ref), run here unchanged. A caller's own target runs here too, when it states the methods of the `# Interfaces` section of [`AbstractRegressionTarget`](@ref). A target with no weight method is refused, because its fit would ignore the cross-sectional weights. Unlike [`CrossSectionalLinearRegression`](@ref), the fit **refuses** an observation with no eligible asset, because an external model has no cross-section to read.
 
-`alg` decides what the fit does with a rank-deficient weighted design, as it does for [`CrossSectionalLinearRegression`](@ref), and [`cross_sectional_target_solve`](@ref) states each member. The default [`PseudoInverseFallback`](@ref) fits the columns that the rank test keeps and projects the answer onto the row space of the weighted design, so a least-squares target gives the factor returns of [`CrossSectionalLinearRegression`](@ref). A rank test is needed because a factor set can be dependent to rounding alone, such as a beta that shrinks fully to the mean of its industry, and the factorisation of `GLM` refuses such a design with a `PosDefException`. A rank-deficient design also comes from ordinary use. Under [`SolvedUnseenMember`](@ref), the design of an observation with an Unseen Member is rank-deficient by construction.
+`solve` decides what the fit does with a rank-deficient weighted design, as it does for [`CrossSectionalLinearRegression`](@ref), and [`cross_sectional_target_solve`](@ref) states each member. The default [`PseudoInverseFallback`](@ref) fits the columns that the rank test keeps and projects the answer onto the row space of the weighted design, so a least-squares target gives the factor returns of [`CrossSectionalLinearRegression`](@ref). A rank test is needed because a factor set can be dependent to rounding alone, such as a beta that shrinks fully to the mean of its industry, and the factorisation of `GLM` refuses such a design with a `PosDefException`. A rank-deficient design also comes from ordinary use. Under [`SolvedUnseenMember`](@ref), the design of an observation with an Unseen Member is rank-deficient by construction.
 
 # Algorithm
 
  1. Check `Z`, `X` and `W`, and take the eligibility mask, per `# Validation` of [`cross_sectional_regression`](@ref).
  2. For each observation `t`, gather the eligible assets, their weights `w`, their exposures `A` and their returns `y`. Refuse when no asset is eligible.
  3. When `intercept` is `true`, subtract the weighted means `ybar` and `xbar` from `y` and from `A`. The target fits no intercept column of its own, so the intercept is recovered from the centroid rather than fitted.
- 4. When `leverage` is `true`, take the column-pivoted `QR` of the weighted design `sqrt.(w) .* A`, and mark the pairs of leverage one through [`cross_sectional_leverage_one`](@ref). The rank test of `alg` reads the same factorisation.
- 5. Build the per-observation target with `factory(tgt, StatsBase.aweights(w))`, fit it through the branch `alg` selects, and read its coefficients into the row `t` of `f`.
+ 4. When `leverage` is `true`, take the column-pivoted `QR` of the weighted design `sqrt.(w) .* A`, and mark the pairs of leverage one through [`cross_sectional_leverage_one`](@ref). The rank test of `solve` reads the same factorisation.
+ 5. Build the per-observation target with `factory(target, StatsBase.aweights(w))`, fit it through the branch `solve` selects, and read its coefficients into the row `t` of `f`.
  6. When `intercept` is `true`, set the entry `t` of `b` to `ybar - dot(f[t, :], xbar)`.
  7. Subtract the systematic part from `X`, giving `eps`.
 
@@ -772,8 +772,8 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     CrossSectionalTargetRegression(;
-        tgt::AbstractRegressionTarget = LinearModel(),
-        alg::AbstractCrossSectionalSolveAlgorithm = PseudoInverseFallback(),
+        target::AbstractRegressionTarget = LinearModel(),
+        solve::AbstractCrossSectionalSolveAlgorithm = PseudoInverseFallback(),
         intercept::Bool = false,
         leverage::Bool = true,
         ex::FLoops.Transducers.Executor = ThreadedEx()
@@ -783,16 +783,16 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - The rules of [`assert_cross_sectional_target_solve`](@ref): `alg` is not [`MinimumNormSolve`](@ref), and under [`PseudoInverseFallback`](@ref) and [`NormalEquationsSolve`](@ref), [`is_basis_invariant`](@ref) answers `true` for `tgt`.
+  - The rules of [`assert_cross_sectional_target_solve`](@ref): `solve` is not [`MinimumNormSolve`](@ref), and under [`PseudoInverseFallback`](@ref) and [`NormalEquationsSolve`](@ref), [`is_basis_invariant`](@ref) answers `true` for `target`.
 
 # Examples
 
 ```jldoctest
 julia> CrossSectionalTargetRegression()
 CrossSectionalTargetRegression
-        tgt ┼ LinearModel
+     target ┼ LinearModel
             │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        alg ┼ PseudoInverseFallback()
+      solve ┼ PseudoInverseFallback()
   intercept ┼ Bool: false
    leverage ┼ Bool: true
          ex ┴ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
@@ -810,13 +810,13 @@ CrossSectionalTargetRegression
 """
 @concrete struct CrossSectionalTargetRegression <: AbstractCrossSectionalRegressionEstimator
     """
-    $(field_dict[:retgt])
+    $(field_dict[:target])
     """
-    tgt
+    target
     """
     $(field_dict[:csalg])
     """
-    alg
+    solve
     """
     $(arg_dict[:csrint])
     """
@@ -829,20 +829,20 @@ CrossSectionalTargetRegression
     $(field_dict[:ex]) It runs the fits of the observations, which are independent problems. Each fit writes its own row, so every executor gives the same result, and a refusal is the one of the first observation that fails.
     """
     ex
-    function CrossSectionalTargetRegression(tgt::AbstractRegressionTarget,
-                                            alg::AbstractCrossSectionalSolveAlgorithm,
+    function CrossSectionalTargetRegression(target::AbstractRegressionTarget,
+                                            solve::AbstractCrossSectionalSolveAlgorithm,
                                             intercept::Bool, leverage::Bool,
                                             ex::FLoops.Transducers.Executor)
-        assert_cross_sectional_target_solve(alg, tgt)
-        return new{typeof(tgt), typeof(alg), typeof(intercept), typeof(leverage),
-                   typeof(ex)}(tgt, alg, intercept, leverage, ex)
+        assert_cross_sectional_target_solve(solve, target)
+        return new{typeof(target), typeof(solve), typeof(intercept), typeof(leverage),
+                   typeof(ex)}(target, solve, intercept, leverage, ex)
     end
 end
-function CrossSectionalTargetRegression(; tgt::AbstractRegressionTarget = LinearModel(),
-                                        alg::AbstractCrossSectionalSolveAlgorithm = PseudoInverseFallback(),
+function CrossSectionalTargetRegression(; target::AbstractRegressionTarget = LinearModel(),
+                                        solve::AbstractCrossSectionalSolveAlgorithm = PseudoInverseFallback(),
                                         intercept::Bool = false, leverage::Bool = true,
                                         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx())::CrossSectionalTargetRegression
-    return CrossSectionalTargetRegression(tgt, alg, intercept, leverage, ex)
+    return CrossSectionalTargetRegression(target, solve, intercept, leverage, ex)
 end
 """
     assert_cross_sectional_target_solve(alg::MinimumNormSolve, tgt::AbstractRegressionTarget)
@@ -999,7 +999,7 @@ end
 
 Solve the weighted design `A` against the weighted target `y` through the branch `alg` selects, and count the residual degrees of freedom of the fit.
 
-Every answer is a least-squares fit, so its fitted values are the projection of `y` onto the span of the columns that it solves. The projection spends the rank `r` of those columns, read by [`cross_sectional_rank`](@ref), and the count is `size(A, 1) - r`. The t-statistics of [`cs_regression_t_stats`](@ref) read the same rank.
+Every answer is a least-squares fit, so its fitted values are the projection of `y` onto the span of the columns that it solves. The projection spends the rank `r` of those columns, read by [`cross_sectional_rank`](@ref), and the count is `size(A, 1) - r`. The t-statistics of [`cross_sectional_regression_t_stats`](@ref) read the same rank.
 
 The fifth argument is the column-pivoted `QR` of `A` that [`cross_sectional_regression`](@ref) took, or `nothing`. A member of the library that reads a `QR` reads `F`, so the fit factorises the design once. The sixth argument is the workspace of the task, a `NamedTuple` whose optional fields a member reads with `get`: the work vector `b` of a solve through `F`, which [`cross_sectional_full_solve`](@ref) solves in, and the Gram matrix `gram` and the right side `v` of the normal equations, which [`cross_sectional_gram_factor`](@ref) and [`cross_sectional_normal_solve`](@ref) fill. Each gives the bits of the allocating form. Every member takes the six arguments in one method, with `F = nothing` and `ws = (;)` as defaults, and a member that reads neither ignores them.
 
@@ -1519,7 +1519,7 @@ An `(observation, asset)` pair is eligible when its cross-sectional weight is po
 # Related
 
   - [`cross_sectional_regression`](@ref)
-  - [`cs_regression_r2`](@ref)
+  - [`cross_sectional_regression_r2`](@ref)
 """
 function cross_sectional_design_mask(Z::Arr3Num, X::MatNum, W::MatNum)::BitMatrix
     @argcheck(!isempty(Z), IsEmptyError("Z cannot be empty"))
@@ -1580,16 +1580,17 @@ function cross_sectional_coefficients(cre::CrossSectionalLinearRegression, A::Ma
                                       y::VecNum, w::VecNum, t::Integer;
                                       D::MatNum = A .* sqrt.(w), F = nothing,
                                       ws::NamedTuple = (;))::CrossSectionalSolveResult
-    return cross_sectional_solve(cre.alg, D, y .* sqrt.(w), t, F, ws)
+    return cross_sectional_solve(cre.solve, D, y .* sqrt.(w), t, F, ws)
 end
 function cross_sectional_coefficients(cre::CrossSectionalTargetRegression, A::MatNum,
                                       y::VecNum, w::VecNum, t::Integer;
                                       D::MatNum = A .* sqrt.(w), F = nothing,
                                       ws::NamedTuple = (;))::CrossSectionalSolveResult
     @argcheck(!isempty(y),
-              ArgumentError("observation $t has no asset with a positive cross-sectional weight, and $(nameof(typeof(cre.tgt))) has no cross-section to fit. Widen the eligible cross-section, or use CrossSectionalLinearRegression, which answers an empty observation with zero factor returns"))
-    tgt = factory(cre.tgt, StatsBase.aweights(w))
-    return cross_sectional_target_solve(cre.alg, tgt, (; A = A, y = y, D = D, t = t, F = F))
+              ArgumentError("observation $t has no asset with a positive cross-sectional weight, and $(nameof(typeof(cre.target))) has no cross-section to fit. Widen the eligible cross-section, or use CrossSectionalLinearRegression, which answers an empty observation with zero factor returns"))
+    tgt = factory(cre.target, StatsBase.aweights(w))
+    return cross_sectional_target_solve(cre.solve, tgt,
+                                        (; A = A, y = y, D = D, t = t, F = F))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1907,7 +1908,7 @@ function cross_sectional_block_regression(cre::Union{CrossSectionalLinearRegress
     b = cre.intercept ? zeros(Tf, size(X, 1)) : nothing
     n = zeros(Int, size(X, 1))
     h1 = cross_sectional_leverage_rows(cre, X)
-    dc = cross_sectional_drop_mask(cre.alg, size(X, 1), K)
+    dc = cross_sectional_drop_mask(cre.solve, size(X, 1), K)
     # A penalised fit counts a real number of parameters, so the counts take the working type.
     edof = zeros(Tf, size(X, 1))
     # Each task gathers an observation into buffers of its own, and reads the first rows of
@@ -1945,7 +1946,7 @@ function cross_sectional_block_regression(cre::Union{CrossSectionalLinearRegress
         end
         D = view(buf.D, 1:n[t], :)
         D .= A .* sqrt.(w)
-        F = cross_sectional_shared_qr(h1, dc, cre.alg, D, view(buf.Q, 1:n[t], :))
+        F = cross_sectional_shared_qr(h1, dc, cre.solve, D, view(buf.Q, 1:n[t], :))
         cross_sectional_mark_leverage!(h1, A, w, cre.intercept, t, idx; D = D, F = F,
                                        G = view(buf.G, 1:n[t], :))
         fi = cross_sectional_coefficients(cre, A, y, w, t0 + t; D = D, F = F,

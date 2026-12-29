@@ -310,7 +310,7 @@ Score every candidate Pipeline of the grid on every fold of the scheme, and retu
 
 Each candidate runs through [`cross_val_predict`](@ref), the fold loop of every cross-validation entry point. Every fold fits the whole workflow on its training window and predicts its test window, so a preprocessing step learns from the training window alone. A walk-forward threads the weights of the previous fold through the `pws` of the scheme. A [`TimeDependent`](@ref) schedule resolves per fold, and a key that names its step replaces the whole schedule.
 
-Under an Online Scheme, every candidate warms up once on the first training window, and [`partial_fit!`](@ref) folds each later block of rows into it. The search then gives the score matrix of the batch search over the expanding walk-forward with the same folds, to the tolerance of the estimators and of the solver. The two searches select the same candidate. The randomised form samples a grid from `rscv.p` and runs the grid search on it.
+Under an Online Scheme, every candidate warms up once on the first training window, and [`partial_fit!`](@ref) folds each later block of rows into it. The search then gives the score matrix of the batch search over the expanding walk-forward with the same folds, to the tolerance of the estimators and of the solver. The two searches select the same candidate. The randomised form samples a grid from `rscv.grid` and runs the grid search on it.
 
 # Mathematical definition
 
@@ -363,8 +363,8 @@ For `rscv`:
 # Arguments
 
   - `pipe`: The pipeline to tune. The search reads it as configuration alone.
-  - `gscv`: The grid search. It gives the grid `p`, the scheme `cv`, the risk measures `r` and their reduction `r_sca`, the `scorer`, the executor `ex`, the `train_score` flag and the keyword arguments `kwargs` of [`oriented_score`](@ref).
-  - `rscv`: The randomised search. It gives the fields of `gscv`, the distributions or vectors `p` to sample, the sample count `n_iter`, and `rng` and `seed`.
+  - `gscv`: The grid search. It gives the grid `grid`, the scheme `cv`, the risk measures `r` and their reduction `r_sca`, the `scorer`, the executor `ex`, the `train_score` flag and the keyword arguments `r_kwargs` of [`oriented_score`](@ref).
+  - `rscv`: The randomised search. It gives the fields of `gscv`, the distributions or vectors `grid` to sample, the sample count `n_iter`, and `rng` and `seed`.
   - `data`: The price or returns data, a [`Prices_RR`](@ref), at the input level of `pipe`.
 
 # Validation
@@ -397,7 +397,7 @@ function search_cross_validation(pipe::Pipeline, gscv::GridSearchCrossValidation
                                  data::Prices_RR)
     assert_search_entry(pipe, gscv.cv)
     assert_allocation_input(pipe, data)
-    lens_grid, val_grid = pipeline_lens_val_grid(pipe, gscv.p)
+    lens_grid, val_grid = pipeline_lens_val_grid(pipe, gscv.grid)
     assert_search_candidates(pipe, lens_grid, val_grid)
     cv = reader_split(gscv.cv, data, pipe, lens_grid, val_grid)
     rows = score_rows(cv)
@@ -418,7 +418,7 @@ function search_cross_validation(pipe::Pipeline, gscv::GridSearchCrossValidation
             # names. See [`candidate_train_score`](@ref), whose `Nothing` arm scores
             # through the prior result.
             write_candidate_scores!(test_scores, train_scores, i, predictions, rows,
-                                    nothing, gscv.r_sca, gscv.r, gscv.kwargs)
+                                    nothing, gscv.r_sca, gscv.r, gscv.r_kwargs)
             store_search_prediction!(store, i, predictions)
         end
     end
@@ -473,13 +473,13 @@ The scorer never reads the column of a candidate that failed a path, so the sear
  7. For each candidate `i`, in sequence, do steps 8 to 10.
  8. Build `pipei` through [`search_candidate`](@ref).
  9. Run `pipei` over the folds of `cv` through [`cross_val_predict`](@ref), with the executor `gscv.ex`, giving `predictions`, one path per member.
-10. Write column `i` through [`write_candidate_scores!`](@ref), with row `p` for path `p`. The test score of each path is ``\\mathcal{O}`` of the path. When `gscv.train_score` is `true`, the train score of each fold of each path goes into column `i` of the matrix of that path, through [`candidate_train_score`](@ref) with no view of the training returns. Store `predictions` at entry `i` of the store of [`allocate_search_predictions`](@ref) through [`store_search_prediction!`](@ref), which stores nothing when `gscv.rank_prediction` is `false`.
-11. Order the finished candidates, keep the best `gscv.n_best`, build each from `pipe`, and return the [`SearchCrossValidationResult`](@ref) through [`search_result`](@ref), with the predictions of the kept candidates. Row `p` is path `p`, so the path of each row is `1:M`.
+10. Write column `i` through [`write_candidate_scores!`](@ref), with row `grid` for path `grid`. The test score of each path is ``\\mathcal{O}`` of the path. When `gscv.train_score` is `true`, the train score of each fold of each path goes into column `i` of the matrix of that path, through [`candidate_train_score`](@ref) with no view of the training returns. Store `predictions` at entry `i` of the store of [`allocate_search_predictions`](@ref) through [`store_search_prediction!`](@ref), which stores nothing when `gscv.rank_prediction` is `false`.
+11. Order the finished candidates, keep the best `gscv.n_best`, build each from `pipe`, and return the [`SearchCrossValidationResult`](@ref) through [`search_result`](@ref), with the predictions of the kept candidates. Row `grid` is path `grid`, so the path of each row is `1:M`.
 
 # Arguments
 
   - `pipe`: The pipeline to tune. The search reads it as configuration alone.
-  - `gscv`: The grid search over a [`CombinatorialCrossValidation`](@ref). It gives the grid `p`, the scheme `cv`, the risk measures `r` and their reduction `r_sca`, the `scorer`, the executor `ex`, the `train_score` flag and the keyword arguments `kwargs` of [`oriented_score`](@ref).
+  - `gscv`: The grid search over a [`CombinatorialCrossValidation`](@ref). It gives the grid `grid`, the scheme `cv`, the risk measures `r` and their reduction `r_sca`, the `scorer`, the executor `ex`, the `train_score` flag and the keyword arguments `r_kwargs` of [`oriented_score`](@ref).
   - `data`: The price or returns data, a [`Prices_RR`](@ref), at the input level of `pipe`.
 
 # Validation
@@ -510,7 +510,7 @@ function search_cross_validation(pipe::Pipeline,
                                                                  <:CombinatorialCrossValidation},
                                  data::Prices_RR)
     assert_search_entry(pipe, gscv.cv)
-    lens_grid, val_grid = pipeline_lens_val_grid(pipe, gscv.p)
+    lens_grid, val_grid = pipeline_lens_val_grid(pipe, gscv.grid)
     assert_search_candidates(pipe, lens_grid, val_grid)
     cv = split(gscv.cv, data)
     N = length(val_grid)
@@ -527,9 +527,9 @@ function search_cross_validation(pipe::Pipeline,
         # cross_val_predict fits every split and recombines groups into paths (handling any
         # time-dependent schedules); fold-level parallelism lives inside it.
         predictions = cross_val_predict(pipei, data, gscv.cv, cv; ex = gscv.ex)
-        # Row `p` is path `p`. The window is `nothing`, as in the batch method above.
+        # Row `grid` is path `grid`. The window is `nothing`, as in the batch method above.
         write_candidate_scores!(test_scores, train_scores, i, predictions, 1:M, nothing,
-                                gscv.r_sca, gscv.r, gscv.kwargs)
+                                gscv.r_sca, gscv.r, gscv.r_kwargs)
         store_search_prediction!(store, i, predictions)
     end
     return search_result(pipe, gscv, test_scores, train_scores, lens_grid, val_grid, 1:M,
@@ -539,7 +539,7 @@ function search_cross_validation(pipe::Pipeline, rscv::RandomisedSearchCrossVali
                                  data::Prices_RR)
     rng = resolve_rng(rscv.rng, rscv.seed)
     return search_cross_validation(pipe,
-                                   GridSearchCrossValidation(make_p_grid(rscv.p,
+                                   GridSearchCrossValidation(make_p_grid(rscv.grid,
                                                                          rscv.n_iter, rng);
                                                              cv = rscv.cv, r = rscv.r,
                                                              r_sca = rscv.r_sca,
@@ -549,5 +549,6 @@ function search_cross_validation(pipe::Pipeline, rscv::RandomisedSearchCrossVali
                                                              ex = rscv.ex,
                                                              train_score = rscv.train_score,
                                                              rank_prediction = rscv.rank_prediction,
-                                                             kwargs = rscv.kwargs), data)
+                                                             r_kwargs = rscv.r_kwargs),
+                                   data)
 end

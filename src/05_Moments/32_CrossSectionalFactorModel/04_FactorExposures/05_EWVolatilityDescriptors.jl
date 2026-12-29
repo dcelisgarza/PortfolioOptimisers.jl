@@ -75,13 +75,13 @@ $(DocStringExtensions.TYPEDEF)
 
 Exponentially weighted volatility of the returns, at every observation.
 
-This is the archetype of every volatility Descriptor. It takes the square root of the [`variance_series`](@ref) of the variance estimator in its `ce` field. That estimator carries the recursion, the bias correction and the reset of an asset that turns inactive, so this type repeats none of them. The `alg` field selects the downside form, as it does in [`Covariance`](@ref), so the downside form needs no struct of its own.
+This is the archetype of every volatility Descriptor. It takes the square root of the [`variance_series`](@ref) of the variance estimator in its `ce` field. That estimator carries the recursion, the bias correction and the reset of an asset that turns inactive, so this type repeats none of them. The `deviation` field selects the downside form, as it does in [`Covariance`](@ref), so the downside form needs no struct of its own.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-y_{t,i} &= \\begin{cases} \\min(x_{t,\\,i} - \\mathrm{mar},\\, 0) & \\text{if } \\texttt{alg} \\text{ is a } \\mathrm{SemiMoment} \\\\ x_{t,\\,i} & \\text{otherwise} \\end{cases}\\,, \\\\
+y_{t,i} &= \\begin{cases} \\min(x_{t,\\,i} - \\mathrm{mar},\\, 0) & \\text{if } \\texttt{alg} \\text{ is a } \\mathrm{DownsideDeviation} \\\\ x_{t,\\,i} & \\text{otherwise} \\end{cases}\\,, \\\\
 d_{t,i} &= \\sqrt{\\hat{\\sigma}_{t,i}^2}\\,.
 \\end{align}
 ```
@@ -102,11 +102,11 @@ $(DocStringExtensions.FIELDS)
 
     ExpWeightedVolatility(; half_life::Real = 40.0,
                  ce::StatsBase.CovarianceEstimator = ew_variance_estimator(half_life),
-                 alg::AbstractMomentAlgorithm = FullMoment(),
+                 deviation::AbstractDeviationForm = FullDeviation(),
                  mar::Real = 0.0,
                  cache::Option{<:AbstractPartialFitState} = nothing) -> ExpWeightedVolatility
 
-`ce`, `alg`, `mar` and `cache` correspond to the struct's fields. `half_life` is not a field. It fixes the default of `ce` through [`ew_variance_estimator`](@ref), and the constructor keeps a `ce` that the caller passes as it is. The default half-life of `40` weights about as far back as a window of two months of daily observations.
+`ce`, `deviation`, `mar` and `cache` correspond to the struct's fields. `half_life` is not a field. It fixes the default of `ce` through [`ew_variance_estimator`](@ref), and the constructor keeps a `ce` that the caller passes as it is. The default half-life of `40` weights about as far back as a window of two months of daily observations.
 
 ## Validation
 
@@ -119,7 +119,7 @@ $(DocStringExtensions.FIELDS)
 ```jldoctest
 julia> de = ExpWeightedVolatility(; half_life = 5);
 
-julia> (de.ce.decay ≈ exp2(-inv(5.0)), isa(de.alg, FullMoment), de.mar)
+julia> (de.ce.decay ≈ exp2(-inv(5.0)), isa(de.deviation, FullDeviation), de.mar)
 (true, true, 0.0)
 ```
 
@@ -140,9 +140,9 @@ julia> (de.ce.decay ≈ exp2(-inv(5.0)), isa(de.alg, FullMoment), de.mar)
     """
     $(field_dict[:deviation_alg])
     """
-    alg
+    deviation
     """
-    Minimum acceptable return that the downside form measures the returns against. The Descriptor reads it only where `alg` is a [`SemiMoment`](@ref), which clips every excess above it to zero.
+    Minimum acceptable return that the downside form measures the returns against. The Descriptor reads it only where `deviation` is a [`DownsideDeviation`](@ref), which clips every excess above it to zero.
     """
     mar
     """
@@ -150,23 +150,25 @@ julia> (de.ce.decay ≈ exp2(-inv(5.0)), isa(de.alg, FullMoment), de.mar)
     """
     cache
     function ExpWeightedVolatility(ce::StatsBase.CovarianceEstimator,
-                                   alg::AbstractMomentAlgorithm, mar::Real,
+                                   deviation::AbstractDeviationForm, mar::Real,
                                    cache::Option{<:AbstractPartialFitState})
         assert_variance_scale(ce)
         assert_finite(mar, :mar)
-        return new{typeof(ce), typeof(alg), typeof(mar), typeof(cache)}(ce, alg, mar, cache)
+        return new{typeof(ce), typeof(deviation), typeof(mar), typeof(cache)}(ce, deviation,
+                                                                              mar, cache)
     end
 end
 function ExpWeightedVolatility(; half_life::Real = 40.0,
                                ce::StatsBase.CovarianceEstimator = ew_variance_estimator(half_life),
-                               alg::AbstractMomentAlgorithm = FullMoment(), mar::Real = 0.0,
+                               deviation::AbstractDeviationForm = FullDeviation(),
+                               mar::Real = 0.0,
                                cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedVolatility
-    return ExpWeightedVolatility(ce, alg, mar, cache)
+    return ExpWeightedVolatility(ce, deviation, mar, cache)
 end
 """
-    ew_volatility_input(alg::FullMoment, X::AbstractMatrix{<:Number},
+    ew_volatility_input(alg::FullDeviation, X::AbstractMatrix{<:Number},
                         mar::Number) -> AbstractMatrix
-    ew_volatility_input(alg::SemiMoment, X::AbstractMatrix{<:Real},
+    ew_volatility_input(alg::DownsideDeviation, X::AbstractMatrix{<:Real},
                         mar::Real) -> AbstractMatrix{<:Real}
 
 Transform the returns an [`ExpWeightedVolatility`](@ref) measures the variance of.
@@ -181,12 +183,12 @@ The moment Algorithm chooses the transformation, so the variance estimator sees 
 
 # Returns
 
-  - `Y::AbstractMatrix{<:Real}`: The returns for a [`FullMoment`](@ref), and `min.(X .- mar, 0)` for a [`SemiMoment`](@ref).
+  - `Y::AbstractMatrix{<:Real}`: The returns for a [`FullDeviation`](@ref), and `min.(X .- mar, 0)` for a [`DownsideDeviation`](@ref).
 
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.ew_volatility_input(SemiMoment(), [0.1 -0.2], 0.0)
+julia> PortfolioOptimisers.ew_volatility_input(DownsideDeviation(), [0.1 -0.2], 0.0)
 1×2 Matrix{Float64}:
  0.0  -0.2
 ```
@@ -197,11 +199,11 @@ julia> PortfolioOptimisers.ew_volatility_input(SemiMoment(), [0.1 -0.2], 0.0)
   - [`ExpWeightedDownsideVolatility`](@ref)
   - [`descriptor`](@ref)
 """
-function ew_volatility_input(::FullMoment, X::AbstractMatrix{<:Number},
+function ew_volatility_input(::FullDeviation, X::AbstractMatrix{<:Number},
                              ::Number)::AbstractMatrix
     return X
 end
-function ew_volatility_input(::SemiMoment, X::AbstractMatrix{<:Real},
+function ew_volatility_input(::DownsideDeviation, X::AbstractMatrix{<:Real},
                              mar::Real)::AbstractMatrix{<:Real}
     return min.(X .- mar, zero(mar))
 end
@@ -212,7 +214,7 @@ Compute an exponentially weighted volatility Descriptor from a [`ReturnsResult`]
 
 # Algorithm
 
- 1. Transform the returns through [`ew_volatility_input`](@ref), which reads the `alg` field, giving `Y`.
+ 1. Transform the returns through [`ew_volatility_input`](@ref), which reads the `deviation` field, giving `Y`.
  2. Take the point-in-time variance series `V` of `Y` through [`variance_series`](@ref). It reads the active mask of the Asset Panel, so an asset that turns inactive restarts its recursion.
  3. Take the square root `D`, and write `NaN` into the inactive cells through [`descriptor_active_fill!`](@ref).
 
@@ -279,14 +281,14 @@ The value is the volatility of [`ExpWeightedVolatility`](@ref) measured on `min(
 
 # Returns
 
-  - `de::ExpWeightedVolatility`: The estimator, with the [`SemiMoment`](@ref) Algorithm and the target fixed.
+  - `de::ExpWeightedVolatility`: The estimator, with the [`DownsideDeviation`](@ref) Algorithm and the target fixed.
 
 # Examples
 
 ```jldoctest
 julia> de = ExpWeightedDownsideVolatility(; half_life = 5);
 
-julia> (de.ce.min_obs, isa(de.alg, SemiMoment), de.mar)
+julia> (de.ce.min_obs, isa(de.deviation, DownsideDeviation), de.mar)
 (5, true, 0.0)
 ```
 
@@ -295,11 +297,11 @@ julia> (de.ce.min_obs, isa(de.alg, SemiMoment), de.mar)
   - [`ExpWeightedVolatility`](@ref)
   - [`descriptor`](@ref)
   - [`ew_volatility_input`](@ref)
-  - [`SemiMoment`](@ref)
+  - [`DownsideDeviation`](@ref)
 """
 function ExpWeightedDownsideVolatility(; half_life::Real = 40.0, mar::Real = 0.0,
                                        ce::StatsBase.CovarianceEstimator = ew_variance_estimator(half_life))::ExpWeightedVolatility
-    return ExpWeightedVolatility(; ce = ce, alg = SemiMoment(), mar = mar)
+    return ExpWeightedVolatility(; ce = ce, deviation = DownsideDeviation(), mar = mar)
 end
 
 """
@@ -316,7 +318,7 @@ This is the archetype of every residual volatility Descriptor. It removes the pa
 ```math
 \\begin{align}
 \\varepsilon_{t,i} &= x_{t,\\,i} - \\beta_{t,i} r_{m,t}\\,, \\\\
-y_{t,i} &= \\begin{cases} \\min(\\varepsilon_{t,i} - \\mathrm{mar},\\, 0) & \\text{if } \\texttt{alg} \\text{ is a } \\mathrm{SemiMoment} \\\\ \\varepsilon_{t,i} & \\text{otherwise} \\end{cases}\\,, \\\\
+y_{t,i} &= \\begin{cases} \\min(\\varepsilon_{t,i} - \\mathrm{mar},\\, 0) & \\text{if } \\texttt{alg} \\text{ is a } \\mathrm{DownsideDeviation} \\\\ \\varepsilon_{t,i} & \\text{otherwise} \\end{cases}\\,, \\\\
 d_{t,i} &= \\sqrt{\\hat{\\sigma}_{t,i}^2}\\,.
 \\end{align}
 ```
@@ -349,7 +351,7 @@ $(DocStringExtensions.FIELDS)
                          ce::StatsBase.CovarianceEstimator = ew_variance_estimator(half_life,
                                                                                  max(half_life,
                                                                                      beta_half_life)),
-                         alg::AbstractMomentAlgorithm = FullMoment(), mar::Real = 0.0,
+                         deviation::AbstractDeviationForm = FullDeviation(), mar::Real = 0.0,
                          cache::Option{<:AbstractPartialFitState} = nothing) -> ExpWeightedResidualVolatility
 
 Keywords correspond to the struct's fields, except `half_life` and `beta_half_life`, which are not fields. `half_life` fixes the decay of `ce`, `beta_half_life` fixes `beta_decay`, and the **longer** of the two fixes the warm-up of `ce`, because a residual is no better estimated than the beta that formed it. The constructor keeps a `ce` or a `beta_decay` that the caller passes as it is. The default half-lives of `40` and `60` weight about as far back as two months and one quarter of daily observations. With the defaults and no missing return, the first value is at observation `69`: the beta needs ten observations, and `ce` then needs sixty residuals.
@@ -405,9 +407,9 @@ julia> (de.ce.decay ≈ exp2(-inv(5.0)), de.ce.min_obs, de.beta_decay ≈ exp2(-
     """
     $(field_dict[:deviation_alg])
     """
-    alg
+    deviation
     """
-    Minimum acceptable return that the downside form measures the residuals against. The Descriptor reads it only where `alg` is a [`SemiMoment`](@ref), which clips every excess above it to zero.
+    Minimum acceptable return that the downside form measures the residuals against. The Descriptor reads it only where `deviation` is a [`DownsideDeviation`](@ref), which clips every excess above it to zero.
     """
     mar
     """
@@ -417,7 +419,7 @@ julia> (de.ce.decay ≈ exp2(-inv(5.0)), de.ce.min_obs, de.beta_decay ≈ exp2(-
     function ExpWeightedResidualVolatility(mcap::AbstractString,
                                            ce::StatsBase.CovarianceEstimator,
                                            beta_decay::Real, beta_min_obs::Integer,
-                                           alg::AbstractMomentAlgorithm, mar::Real,
+                                           deviation::AbstractDeviationForm, mar::Real,
                                            cache::Option{<:AbstractPartialFitState})
         assert_panel_terms(mcap, :mcap)
         assert_ew_decay(beta_decay)
@@ -426,8 +428,9 @@ julia> (de.ce.decay ≈ exp2(-inv(5.0)), de.ce.min_obs, de.beta_decay ≈ exp2(-
         assert_mask_aware_variance(ce, beta_min_obs)
         assert_finite(mar, :mar)
         return new{typeof(mcap), typeof(ce), typeof(beta_decay), typeof(beta_min_obs),
-                   typeof(alg), typeof(mar), typeof(cache)}(mcap, ce, beta_decay,
-                                                            beta_min_obs, alg, mar, cache)
+                   typeof(deviation), typeof(mar), typeof(cache)}(mcap, ce, beta_decay,
+                                                                  beta_min_obs, deviation,
+                                                                  mar, cache)
     end
 end
 function ExpWeightedResidualVolatility(; mcap::AbstractString = "market_cap",
@@ -438,10 +441,10 @@ function ExpWeightedResidualVolatility(; mcap::AbstractString = "market_cap",
                                        ce::StatsBase.CovarianceEstimator = ew_variance_estimator(half_life,
                                                                                                  max(half_life,
                                                                                                      beta_half_life)),
-                                       alg::AbstractMomentAlgorithm = FullMoment(),
+                                       deviation::AbstractDeviationForm = FullDeviation(),
                                        mar::Real = 0.0,
                                        cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedResidualVolatility
-    return ExpWeightedResidualVolatility(mcap, ce, beta_decay, beta_min_obs, alg, mar,
+    return ExpWeightedResidualVolatility(mcap, ce, beta_decay, beta_min_obs, deviation, mar,
                                          cache)
 end
 """
@@ -686,7 +689,7 @@ Compute an exponentially weighted residual volatility Descriptor from a [`Return
  1. Build the market return `rm` through [`market_return_series`](@ref).
  2. Run the beta regression through [`ew_regression_series!`](@ref), giving the betas `B`. The regression resets an asset that turns inactive, and it writes a beta from the `beta_min_obs`-th valid observation of the asset.
  3. Remove the market from every return through [`ew_residual_returns`](@ref), giving the residuals `E`. A residual is `NaN` where the beta is `NaN`.
- 4. Transform the residuals through [`ew_volatility_input`](@ref), which reads the `alg` field, giving `Y`.
+ 4. Transform the residuals through [`ew_volatility_input`](@ref), which reads the `deviation` field, giving `Y`.
  5. Take the point-in-time variance series `V` of `Y` through [`variance_series`](@ref), and take its square root `D`.
  6. Write `NaN` where the beta is `NaN` through [`ew_residual_unresolved!`](@ref), and into the inactive cells through [`descriptor_active_fill!`](@ref).
 
@@ -767,14 +770,14 @@ The value is the volatility of [`ExpWeightedResidualVolatility`](@ref) measured 
 
 # Returns
 
-  - `de::ExpWeightedResidualVolatility`: The estimator, with the [`SemiMoment`](@ref) Algorithm and the target fixed.
+  - `de::ExpWeightedResidualVolatility`: The estimator, with the [`DownsideDeviation`](@ref) Algorithm and the target fixed.
 
 # Examples
 
 ```jldoctest
 julia> de = ExpWeightedResidualDownsideVolatility(; half_life = 5, beta_half_life = 8);
 
-julia> (de.ce.min_obs, isa(de.alg, SemiMoment), de.mar)
+julia> (de.ce.min_obs, isa(de.deviation, DownsideDeviation), de.mar)
 (8, true, 0.0)
 ```
 
@@ -784,7 +787,7 @@ julia> (de.ce.min_obs, isa(de.alg, SemiMoment), de.mar)
   - [`descriptor`](@ref)
   - [`ExpWeightedDownsideVolatility`](@ref)
   - [`ew_volatility_input`](@ref)
-  - [`SemiMoment`](@ref)
+  - [`DownsideDeviation`](@ref)
 """
 function ExpWeightedResidualDownsideVolatility(; mcap::AbstractString = "market_cap",
                                                half_life::Real = 40.0,
@@ -796,8 +799,8 @@ function ExpWeightedResidualDownsideVolatility(; mcap::AbstractString = "market_
                                                                                                              beta_half_life)),
                                                beta_min_obs::Integer = 10)::ExpWeightedResidualVolatility
     return ExpWeightedResidualVolatility(; mcap = mcap, ce = ce, beta_decay = beta_decay,
-                                         beta_min_obs = beta_min_obs, alg = SemiMoment(),
-                                         mar = mar)
+                                         beta_min_obs = beta_min_obs,
+                                         deviation = DownsideDeviation(), mar = mar)
 end
 
 """
@@ -1023,7 +1026,7 @@ function ew_volatility_fold(de::ExpWeightedVolatility, rd::ReturnsResult,
     @argcheck(isnothing(beta),
               ArgumentError("the state of this ExpWeightedVolatility holds a beta state, so it is the state of an ExpWeightedResidualVolatility. An ExpWeightedVolatility folds from its own state, or from no state."))
     pnl = descriptor_asset_panel(rd)
-    Y = ew_volatility_input(de.alg, rd.X, de.mar)
+    Y = ew_volatility_input(de.deviation, rd.X, de.mar)
     V, vst = ew_volatility_variance(de.ce, Y, pnl, ve)
     assert_ew_volatility_finite(V)
     D = sqrt.(V)
@@ -1042,7 +1045,7 @@ function ew_volatility_fold(de::ExpWeightedResidualVolatility, rd::ReturnsResult
     bs = ew_beta_state(beta, X, rm, nothing, de.beta_decay, nothing, 1)
     B, bst = ew_regression_series!(bs, nothing, X, rm, nothing, amsk, de.beta_min_obs, 1)
     E = ew_residual_returns(X, rm, B, amsk)
-    Y = ew_volatility_input(de.alg, E, de.mar)
+    Y = ew_volatility_input(de.deviation, E, de.mar)
     V, vst = ew_volatility_variance(de.ce, Y, pnl, ve)
     assert_ew_volatility_finite(V)
     D = sqrt.(V)

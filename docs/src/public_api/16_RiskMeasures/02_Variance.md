@@ -1,5 +1,5 @@
 ```@meta
-Description = "Variance, public API of PortfolioOptimisers.jl: QuadraticRiskExpression, SquaredSOCRiskExpression, RSOCRiskExpression, SOCRiskExpression, RatioFormulation, …"
+Description = "Variance, public API of PortfolioOptimisers.jl: QuadraticRiskExpression, SquaredSOCRiskExpression, RSOCRiskExpression, SOCRiskExpression, …"
 ```
 
 # Variance
@@ -9,7 +9,7 @@ QuadraticRiskExpression
 SquaredSOCRiskExpression
 RSOCRiskExpression
 SOCRiskExpression
-RatioFormulation
+AbstractRatioFormulation
 SquareRootRatio
 LinearRatio
 Variance

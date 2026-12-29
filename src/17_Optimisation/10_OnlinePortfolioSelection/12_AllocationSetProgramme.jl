@@ -232,18 +232,18 @@ function prefix_tracking_benchmark(tr::Any, ::Integer)
     return tr
 end
 function prefix_tracking_benchmark(tr::TrackingError{<:ReturnsTracking}, T::Integer)
-    b = tr.tr.w
+    b = tr.tr.B
     if length(b) <= T
         return tr
     end
-    return TrackingError(; tr = ReturnsTracking(; w = b[1:T]), err = tr.err, alg = tr.alg)
+    return TrackingError(; tr = ReturnsTracking(; B = b[1:T]), err = tr.err, norm = tr.norm)
 end
 function prefix_tracking_benchmark(trs::AbstractVector, T::Integer)
     return [prefix_tracking_benchmark(tr, T) for tr in trs]
 end
 """
     set_allocation_return_floor!(model::JuMP.Model, ret::Nothing, pr; prefix::Symbol = Symbol(""), kwargs...)
-    set_allocation_return_floor!(model::JuMP.Model, ret::JuMPReturnsEstimator, pr::AbstractPriorResult; prefix::Symbol = Symbol(""), kwargs...)
+    set_allocation_return_floor!(model::JuMP.Model, ret::AbstractJuMPReturnsEstimator, pr::AbstractPriorResult; prefix::Symbol = Symbol(""), kwargs...)
     set_allocation_return_floor!(model::JuMP.Model, rets::VecJRE, pr::AbstractPriorResult; prefix::Symbol = Symbol(""), kwargs...)
 
 Adds a programme set's return floor.
@@ -271,7 +271,7 @@ function set_allocation_return_floor!(::JuMP.Model, ::Nothing, ::Any;
                                       prefix::Symbol = Symbol(""), kwargs...)::Nothing
     return nothing
 end
-function set_allocation_return_floor!(model::JuMP.Model, ret::JuMPReturnsEstimator,
+function set_allocation_return_floor!(model::JuMP.Model, ret::AbstractJuMPReturnsEstimator,
                                       pr::AbstractPriorResult; prefix::Symbol = Symbol(""),
                                       kwargs...)::Nothing
     set_allocation_return_floor!(model, [ret], pr; prefix = prefix, kwargs...)
@@ -1558,7 +1558,8 @@ function blend_projection(proj::EuclideanProjection, set::AbstractAllocationSet,
                           step::Option{<:ProjectionStep})
     return project(proj, set, q, w, imsk, step)
 end
-function assert_rule_admits_set(alg::FollowTheLeader{<:Any, <:JuMPOptimisationEstimator},
+function assert_rule_admits_set(alg::FollowTheLeader{<:Any,
+                                                     <:AbstractJuMPOptimisationEstimator},
                                 set::ProgrammeAllocationSet)::Nothing
     # The constructor of the rule admits only JuMP members in the chain, see
     # `assert_leader_chain`, so the walk ends at `nothing`.
@@ -1570,15 +1571,15 @@ function assert_rule_admits_set(alg::FollowTheLeader{<:Any, <:JuMPOptimisationEs
     return nothing
 end
 """
-    assert_leader_keeps_programme_set(opt::JuMPOptimisationEstimator, set::ProgrammeAllocationSet)
-    assert_leader_keeps_programme_set(opt::NearOptimalCentering, set::ProgrammeAllocationSet)
+    assert_leader_keeps_programme_set(opt::AbstractJuMPOptimisationEstimator, set::ProgrammeAllocationSet)
+    assert_leader_keeps_programme_set(opt::NearOptimalCentring, set::ProgrammeAllocationSet)
     assert_leader_keeps_programme_set(opt::FactorRiskContribution, set::ProgrammeAllocationSet)
 
 Assert that one member of the fallback chain of the held JuMP estimator of a [`FollowTheLeader`](@ref) rule keeps every constraint of the head's [`ProgrammeAllocationSet`](@ref) in the model of its answer.
 
 The re-solve passes the set as a later block of the entry, and the rule plays the optimum with no projection at `gamma = 0`. So the answer of each member must lie in the set. Every JuMP head adds every row of a later block to its model, and two members drop rows of it:
 
-  - The centring model of [`UnconstrainedNearOptimalCentering`](@ref) holds the weight bounds and the short and gross budgets of the block alone. So a linear constraint, a ceiling or a turnover of the set would not bind the leader, and the allocation of the head would leave the set.
+  - The centring model of [`UnconstrainedNearOptimalCentring`](@ref) holds the weight bounds and the short and gross budgets of the block alone. So a linear constraint, a ceiling or a turnover of the set would not bind the leader, and the allocation of the head would leave the set.
   - The rows of a semidefinite phylogeny of the set bind the lift of the asset weights. A [`FactorRiskContribution`](@ref) writes no term on that lift, so the rows bind nothing, as its constructor states for `opt.ple`.
 
 The configuration alone decides each one, so [`assert_rule_admits_set`](@ref) calls this function on each member of the chain, and the head refuses the pair at construction, as it refuses the solver-free leader under a programme set. A [`BoundedAllocationSet`](@ref) holds bounds alone, so it admits every member.
@@ -1590,7 +1591,7 @@ The configuration alone decides each one, so [`assert_rule_admits_set`](@ref) ca
 
 # Validation
 
-  - `opt` is not a [`NearOptimalCentering`](@ref) under [`UnconstrainedNearOptimalCentering`](@ref). An `ArgumentError` is thrown otherwise. Use [`ConstrainedNearOptimalCentering`](@ref), which adds every row of the set.
+  - `opt` is not a [`NearOptimalCentring`](@ref) under [`UnconstrainedNearOptimalCentring`](@ref). An `ArgumentError` is thrown otherwise. Use [`ConstrainedNearOptimalCentring`](@ref), which adds every row of the set.
   - `opt` is not a [`FactorRiskContribution`](@ref) when the `ple` of `set` holds a semidefinite phylogeny. An `ArgumentError` is thrown otherwise.
 
 # Returns
@@ -1602,14 +1603,14 @@ The configuration alone decides each one, so [`assert_rule_admits_set`](@ref) ca
   - [`assert_rule_admits_set`](@ref)
   - [`assert_leader_chain`](@ref)
 """
-function assert_leader_keeps_programme_set(::JuMPOptimisationEstimator,
+function assert_leader_keeps_programme_set(::AbstractJuMPOptimisationEstimator,
                                            ::ProgrammeAllocationSet)::Nothing
     return nothing
 end
-function assert_leader_keeps_programme_set(opt::NearOptimalCentering,
+function assert_leader_keeps_programme_set(opt::NearOptimalCentring,
                                            ::ProgrammeAllocationSet)::Nothing
-    @argcheck(!isa(opt.alg, UnconstrainedNearOptimalCentering),
-              ArgumentError("a `FollowTheLeader` holds a `NearOptimalCentering` leader under `UnconstrainedNearOptimalCentering` beside a `ProgrammeAllocationSet`. The centring model of that algorithm holds the weight bounds and the short and gross budgets of the set alone, and the rule plays the leader with no projection at `gamma = 0`, so a linear constraint, a ceiling or a turnover of the set would not bind the allocation of the head. Use `alg = ConstrainedNearOptimalCentering()`, which adds every row of the set, or a `BoundedAllocationSet` for bounds alone."))
+    @argcheck(!isa(opt.constraints, UnconstrainedNearOptimalCentring),
+              ArgumentError("a `FollowTheLeader` holds a `NearOptimalCentring` leader under `UnconstrainedNearOptimalCentring` beside a `ProgrammeAllocationSet`. The centring model of that algorithm holds the weight bounds and the short and gross budgets of the set alone, and the rule plays the leader with no projection at `gamma = 0`, so a linear constraint, a ceiling or a turnover of the set would not bind the allocation of the head. Use `constraints = ConstrainedNearOptimalCentring()`, which adds every row of the set, or a `BoundedAllocationSet` for bounds alone."))
     return nothing
 end
 # The rows of a semidefinite phylogeny of the set bind the lift of the asset weights. A factor

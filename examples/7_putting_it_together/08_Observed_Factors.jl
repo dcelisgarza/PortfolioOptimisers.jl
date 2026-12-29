@@ -204,8 +204,8 @@ a correlation above 0.99, and the observed factor returns are the columns of `rd
 
 ## 3. What the observed factors change
 
-The covariance of the prior is `M * fpr.sigma * M'` plus the idiosyncratic variance of each asset,
-where `M` holds the exposures of the last row and `fpr.sigma` is the factor covariance. Split the
+The covariance of the prior is `M * f_pr.sigma * M'` plus the idiosyncratic variance of each asset,
+where `M` holds the exposures of the last row and `f_pr.sigma` is the factor covariance. Split the
 factor covariance into its estimated block, its observed block and the cross terms between them, and
 the variance of each asset splits into four parts. The first table checks that the four parts add
 up to `diag(sigma)`. The second averages the share of each part over the assets of each currency.
@@ -214,7 +214,7 @@ up to `diag(sigma)`. The second averages the share of each part over the assets 
 est = findall(==("estimated"), kind)
 obs = findall(==("observed"), kind)
 M = rr.M
-S = prior_full.fpr.sigma
+S = prior_full.f_pr.sigma
 part(a, b) = vec(sum((M[:, a] * S[a, b]) .* M[:, b]; dims = 2))
 var_est = part(est, est)
 var_obs = part(obs, obs)
@@ -238,12 +238,12 @@ pretty_table(DataFrame("Currency" => currency_names, "Estimated factors" => shar
 A dollar asset has no currency exposure, so its observed share is the oil part alone. A yen asset
 carries the most volatile exchange rate, and its observed share is the largest.
 
-`mu` splits the same way, with no cross term: it is `M * fpr.mu`. The table prints the mean of each
+`mu` splits the same way, with no cross term: it is `M * f_pr.mu`. The table prints the mean of each
 part over the assets of each currency, annualised.
 =#
 
-mu_est = M[:, est] * prior_full.fpr.mu[est]
-mu_obs = M[:, obs] * prior_full.fpr.mu[obs]
+mu_est = M[:, est] * prior_full.f_pr.mu[est]
+mu_obs = M[:, obs] * prior_full.f_pr.mu[obs]
 group_mean(v) = [252 * mean(v[truth.code .== c]) for c in 1:3]
 pretty_table(DataFrame("Currency" => currency_names,
                        "From estimated factors" => group_mean(mu_est),
@@ -346,12 +346,12 @@ prior again on its own assets, so it estimates its own market and size returns. 
 returns are the same columns of `rd.E` in every sub-problem.
 
 A cluster holds fewer assets than the universe, and the prior refuses an observation with fewer
-than `minra` assets, 30 by default. We lower it, and ask for three clusters, so that the smallest
+than `min_assets` assets, 30 by default. We lower it, and ask for three clusters, so that the smallest
 cluster still has enough assets to estimate two factors.
 =#
 
-#! A cluster smaller than `minra` stops the whole optimisation with an `ArgumentError`.
-pe_small = CrossSectionalFactorPrior(; factors = factors, minra = 10)
+#! A cluster smaller than `min_assets` stops the whole optimisation with an `ArgumentError`.
+pe_small = CrossSectionalFactorPrior(; factors = factors, min_assets = 10)
 solver = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                 check_sol = (; allow_local = true, allow_almost = true),
                 settings = Dict("verbose" => false))
@@ -362,7 +362,7 @@ inner = MeanRisk(; obj = MinimumRisk(),
 clustered = optimise(NestedClustered(; pe = pe_small,
                                      cle = ClustersEstimator(;
                                                              onc = OptimalNumberClusters(;
-                                                                                         alg = 3)),
+                                                                                         k = 3)),
                                      opti = inner, opto = EqualWeighted()), rd)
 clusters = [findall(==(k), assignments(clustered.clr)) for k in 1:(clustered.clr.k)]
 
@@ -381,7 +381,7 @@ pretty_table(DataFrame("Cluster" => eachindex(clusters),
                            [maximum(abs, r.pr.rr.fx - rd.E[fit_rows, :])
                             for r in clustered.resi],
                        "Largest abs(market return - full fit)" =>
-                           [maximum(abs, r.pr.fpr.X[:, 1] - prior_full.fpr.X[:, 1])
+                           [maximum(abs, r.pr.f_pr.X[:, 1] - prior_full.f_pr.X[:, 1])
                             for r in clustered.resi]); formatters = [numfmt],
              title = "Each cluster fits its own market return")
 
@@ -393,14 +393,14 @@ the weights. Each subset fits its own factors too.
 resampled = optimise(SubsetResampling(; subset_size = 0.9, n_subsets = 8,
                                       rng = StableRNG(7), pe = pe_small, opt = inner), rd)
 
-pretty_table(DataFrame("Subset" => eachindex(resampled.ress),
-                       "Assets" => [length(r.w) for r in resampled.ress],
+pretty_table(DataFrame("Subset" => eachindex(resampled.res),
+                       "Assets" => [length(r.w) for r in resampled.res],
                        "Largest abs(rr.fx - rd.E)" =>
                            [maximum(abs, r.pr.rr.fx - rd.E[fit_rows, :])
-                            for r in resampled.ress],
+                            for r in resampled.res],
                        "Largest abs(market return - full fit)" =>
-                           [maximum(abs, r.pr.fpr.X[:, 1] - prior_full.fpr.X[:, 1])
-                            for r in resampled.ress]); formatters = [numfmt],
+                           [maximum(abs, r.pr.f_pr.X[:, 1] - prior_full.f_pr.X[:, 1])
+                            for r in resampled.res]); formatters = [numfmt],
              title = "Each subset fits its own market return")
 
 #=

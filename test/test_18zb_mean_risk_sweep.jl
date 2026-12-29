@@ -28,7 +28,7 @@ function mrs_free(; kwargs...)
 end
 mrs_floor(lb) = ArithmeticReturn(; settings = JuMPReturnsSettings(; lb = lb))
 # A cost on the first asset, `c * w[1]`, and a term that records the objective it gets.
-struct MrsFirstCost <: PO.CustomJuMPObjective
+struct MrsFirstCost <: PO.AbstractCustomJuMPObjective
     c::Float64
 end
 function PO.add_custom_objective_term!(model::JuMP.Model, ::Any, t::MrsFirstCost, ::Any,
@@ -37,8 +37,8 @@ function PO.add_custom_objective_term!(model::JuMP.Model, ::Any, t::MrsFirstCost
     PO.add_to_objective_penalty!(model, JuMP.@expression(model, t.c * w[1]))
     return nothing
 end
-struct MrsObjectiveSpy <: PO.CustomJuMPObjective
-    log::Vector{PO.ObjectiveFunction}
+struct MrsObjectiveSpy <: PO.AbstractCustomJuMPObjective
+    log::Vector{PO.AbstractObjectiveFunction}
 end
 function PO.add_custom_objective_term!(::JuMP.Model, obj, t::MrsObjectiveSpy, ::Any, ::Any)
     push!(t.log, obj)
@@ -127,7 +127,7 @@ end
     @test JuMP.coefficient(m[:op], PO.get_w(m)[1]) == 1.0
     @test JuMP.coefficient(m[:op], m[:t_l1]) == 0.5
     # The hook runs once, with the declared objective, and not with the objective of a corner.
-    log = PO.ObjectiveFunction[]
+    log = PO.AbstractObjectiveFunction[]
     optimise(MeanRisk(; r = rf, obj = MaximumReturn(),
                       opt = mrs_opt(; cobj = MrsObjectiveSpy(log))))
     @test length(log) == 1 && only(log) isa MaximumReturn
@@ -270,7 +270,7 @@ end
 function mrs_vsk_kt(ub; alg2 = SOCRiskExpression())
     return VarianceSkewKurtosis(;
                                 kt = Kurtosis(; settings = RiskMeasureSettings(; ub = ub),
-                                              alg = alg2))
+                                              formulation = alg2))
 end
 
 @testset "MeanRisk sweep: a sweep on a term of VarianceSkewKurtosis spans that term" begin
@@ -327,7 +327,7 @@ end
     @test isapprox(res.w[end], wmax; atol = 1e-6)
 end
 
-@testset "NearOptimalCentering sweep: a sweep on a term of VarianceSkewKurtosis spans that term" begin
+@testset "NearOptimalCentring sweep: a sweep on a term of VarianceSkewKurtosis spans that term" begin
     pr = prior(HighOrderPriorEstimator(), MRS_X)
     opt = JuMPOptimiser(; pe = pr, slv = MRS_SLV)
     wmin = optimise(MeanRisk(; opt = opt, r = VarianceSkewKurtosis())).w
@@ -335,8 +335,8 @@ end
                              obj = MaximumReturn())).w
     k_lo, k_hi = mrs_vsk_terms(pr, wmin)[2], mrs_vsk_terms(pr, wmax)[2]
     function noc(ub)
-        return NearOptimalCentering(; r = mrs_vsk_kt(ub), obj = MaximumReturn(), opt = opt,
-                                    alg = ConstrainedNearOptimalCentering())
+        return NearOptimalCentring(; r = mrs_vsk_kt(ub), obj = MaximumReturn(), opt = opt,
+                                   constraints = ConstrainedNearOptimalCentring())
     end
     nf = noc(Frontier(; N = 3))
     res = optimise(nf)
@@ -374,9 +374,9 @@ end
     owner = factory(entry.second[4], pr, MRS_SLV)
     span = PO._rebuild_risk_frontier(pr, nothing, owner, [entry], wmin, wmax, 1)
     @test collect(span.second[2]) ≈ range(m3(wmax), m3(wmin); length = 5) rtol = 1e-12
-    # NearOptimalCentering takes the same span.
-    noc = NearOptimalCentering(; r = r, obj = MaximumReturn(), opt = opt,
-                               alg = ConstrainedNearOptimalCentering())
+    # NearOptimalCentring takes the same span.
+    noc = NearOptimalCentring(; r = r, obj = MaximumReturn(), opt = opt,
+                              constraints = ConstrainedNearOptimalCentring())
     span = PO.rebuild_risk_frontier(noc, pr, nothing, [entry], wmin, wmax, [1])
     @test collect(only(span).second[2]) ≈ range(m3(wmax), m3(wmin); length = 5) rtol = 1e-12
 end
@@ -392,9 +392,9 @@ end
     # formulation. The functor reads the matrix of the model, so a stated matrix moves the
     # span with it (#1846).
     for (alg2, g) in ((SOCRiskExpression(), sqrt), (RSOCRiskExpression(), identity))
-        kt = factory(Kurtosis(; alg = alg2), pr)
+        kt = factory(Kurtosis(; formulation = alg2), pr)
         @test expected_risk(kt, w, MRS_X) ≈ g(m4)
-        kt = factory(Kurtosis(; alg = alg2, kt = 2 .* pr.kt), pr)
+        kt = factory(Kurtosis(; formulation = alg2, kt = 2 .* pr.kt), pr)
         @test expected_risk(kt, w, MRS_X) ≈ g(2 * m4)
     end
     # The functor of Skewness is the moment that the floor bounds.
@@ -425,8 +425,8 @@ end
     wmax = optimise(MeanRisk(; opt = opt, r = VarianceSkewKurtosis(),
                              obj = MaximumReturn())).w
     (v_lo, k_lo), (v_hi, k_hi) = mrs_vsk_terms(pr, wmin), mrs_vsk_terms(pr, wmax)
-    noc(r) = NearOptimalCentering(; r = r, obj = MaximumReturn(), opt = opt,
-                                  alg = ConstrainedNearOptimalCentering())
+    noc(r) = NearOptimalCentring(; r = r, obj = MaximumReturn(), opt = opt,
+                                 constraints = ConstrainedNearOptimalCentring())
     mr(r) = MeanRisk(; r = r, obj = MaximumReturn(), opt = opt)
     # A sweep writes its bound into a parameter, which the solver receives as a variable
     # fixed by an equality row. In the units of its point, a bound near 1e-7 broke the
@@ -449,10 +449,10 @@ end
     # scalar floor.
     rl = (dot(pr.mu, wmin) + dot(pr.mu, wmax)) / 2
     function noc_ret(lb)
-        return NearOptimalCentering(; r = StandardDeviation(), obj = MinimumRisk(),
-                                    opt = JuMPOptimiser(; pe = pr, slv = MRS_SLV,
-                                                        ret = mrs_floor(lb)),
-                                    alg = ConstrainedNearOptimalCentering())
+        return NearOptimalCentring(; r = StandardDeviation(), obj = MinimumRisk(),
+                                   opt = JuMPOptimiser(; pe = pr, slv = MRS_SLV,
+                                                       ret = mrs_floor(lb)),
+                                   constraints = ConstrainedNearOptimalCentring())
     end
     a = optimise(noc_ret(rl))
     b = optimise(noc_ret([rl]))
@@ -476,12 +476,12 @@ end
     hi = expected_risk(rk, optimise(MeanRisk(; opt = opt, obj = MaximumReturn())).w, pr)
     for f in (0.25, 0.5, 0.75)
         ub = lo + f * (hi - lo)
-        res = optimise(NearOptimalCentering(;
-                                            r = Kurtosis(;
-                                                         settings = RiskMeasureSettings(;
-                                                                                        ub = ub)),
-                                            obj = MaximumReturn(), opt = opt,
-                                            alg = ConstrainedNearOptimalCentering()))
+        res = optimise(NearOptimalCentring(;
+                                           r = Kurtosis(;
+                                                        settings = RiskMeasureSettings(;
+                                                                                       ub = ub)),
+                                           obj = MaximumReturn(), opt = opt,
+                                           constraints = ConstrainedNearOptimalCentring()))
         @test isa(res.retcode, PO.OptimisationSuccess)
         @test expected_risk(rk, res.w, pr) <= ub * (1 + 1e-5)
     end
@@ -508,12 +508,11 @@ end
     hi = expected_risk(rk, optimise(MeanRisk(; opt = opt, obj = MaximumReturn())).w, pr)
     for f in (0.25, 0.5, 0.75)
         ub = lo + f * (hi - lo)
-        res = optimise(NearOptimalCentering(;
-                                            r = ev(;
-                                                   settings = RiskMeasureSettings(;
-                                                                                  ub = ub)),
-                                            obj = MaximumReturn(), opt = opt,
-                                            alg = ConstrainedNearOptimalCentering()))
+        res = optimise(NearOptimalCentring(;
+                                           r = ev(;
+                                                  settings = RiskMeasureSettings(; ub = ub)),
+                                           obj = MaximumReturn(), opt = opt,
+                                           constraints = ConstrainedNearOptimalCentring()))
         @test isa(res.retcode, PO.OptimisationSuccess)
         # A solve that stops at ALMOST_OPTIMAL holds the ceiling to 1.5 %. On one CI host kind
         # the 75 % level overshoots the ceiling by 1.116 %, over the old bound of 1 % (runs
@@ -567,7 +566,7 @@ end
 end
 
 # A range of a user's own, whose tails keep the bounds that the caller gives.
-struct MrsRange{T1, T2, T3} <: PO.RangeRiskMeasure
+struct MrsRange{T1, T2, T3} <: PO.AbstractRangeRiskMeasure
     settings::T1
     loss::T2
     gain::T3
@@ -577,7 +576,7 @@ PO.range_tails(r::MrsRange) = PO.RangeTails(r.loss, r.gain)
 PO.range_risk_key(::MrsRange) = :mrs_range_risk_
 (r::MrsRange)(x::PO.VecNum) = r.loss(x) + r.gain(-x)
 # A range of a user's own with a tail that reads the weights.
-struct MrsWeightRange{T1, T2, T3} <: PO.RangeRiskMeasure
+struct MrsWeightRange{T1, T2, T3} <: PO.AbstractRangeRiskMeasure
     settings::T1
     loss::T2
     gain::T3
@@ -593,7 +592,7 @@ function PO.factory(r::MrsWeightRange, args...; kwargs...)
                           factory(r.gain, args...; kwargs...))
 end
 # A range of a user's own that fuses its tails, so it declares no `range_tails`.
-struct MrsFusedRange{T1} <: PO.RangeRiskMeasure
+struct MrsFusedRange{T1} <: PO.AbstractRangeRiskMeasure
     settings::T1
 end
 PO.risk_input_kind(::MrsFusedRange) = PO.WeightsReturnsFeesInput()
@@ -601,7 +600,7 @@ PO.supports_precomputed_returns(::MrsFusedRange) = false
 # A range of a user's own that fuses its tails into one standard deviation, and reads the
 # weights, the returns and the fees. It declares the trait and its value on the negated
 # portfolio, so it can be a gain tail with a `Frontier`.
-struct MrsFusedWeightRange{T1, T2} <: PO.RangeRiskMeasure
+struct MrsFusedWeightRange{T1, T2} <: PO.AbstractRangeRiskMeasure
     settings::T1
     sd::T2
 end
@@ -633,7 +632,7 @@ end
     cvar(s) = ConditionalValueatRisk(; settings = s)
     # A law with a mean far from zero, so that the two tails read different z-scores.
     vdist(s) = ValueatRisk(; settings = s,
-                           alg = DistributionValueatRisk(; dist = Normal(0.1, 2.0)))
+                           formulation = DistributionValueatRisk(; dist = Normal(0.1, 2.0)))
     gvar(l, g) = GenericValueatRiskRange(; loss = l, gain = g)
     user(l, g) = MrsRange(RiskMeasureSettings(), l, g)
     loss_value(r) = w -> expected_risk(r, w, MRS_PR)
@@ -662,13 +661,13 @@ end
         @test isa(entry.second[4], PO.GainTail) == (side === :gain)
         # The maximum return meets each ceiling, so the tail of each point is its level.
         @test isapprox([value(w) for w in res.w], levels; rtol = 1e-4)
-        # The corner solves of `NearOptimalCentering` clear the bounds of the tails with
+        # The corner solves of `NearOptimalCentring` clear the bounds of the tails with
         # `no_bounds_risk_measure`, which the range of a user does not define.
         if mk === user
             continue
         end
-        noc = NearOptimalCentering(; r = rng, opt = mrs_opt(), obj = MaximumReturn(),
-                                   alg = ConstrainedNearOptimalCentering())
+        noc = NearOptimalCentring(; r = rng, opt = mrs_opt(), obj = MaximumReturn(),
+                                  constraints = ConstrainedNearOptimalCentring())
         res = optimise(noc)
         # The centring model rebuilds the entry by the same owner, so it has the same levels.
         registry = res.model[:risk_frontier]
@@ -702,14 +701,14 @@ end
     cvar(a) = ConditionalValueatRisk(; settings = off, alpha = a)
     cvarr(a, b) = ConditionalValueatRiskRange(; settings = off, alpha = a, beta = b)
     vdist(m) = DistributionValueatRisk(; dist = Normal(m, 2.0))
-    var(m, a) = ValueatRisk(; settings = off, alpha = a, alg = vdist(m))
+    var(m, a) = ValueatRisk(; settings = off, alpha = a, formulation = vdist(m))
     gvar(l, g) = GenericValueatRiskRange(; settings = off, loss = l, gain = g)
     user(l, g) = MrsRange(off, l, g)
     # Two different vectors, so that the two sides have different values. `owa_hi` is reversed.
     w1, w2 = owa_cvar(40, 0.1), reverse(owa_cvar(40, 0.4))
-    owa(alg) = OrderedWeightsArray(; settings = off, owa = w1, alg = alg)
+    owa(alg) = OrderedWeightsArray(; settings = off, owa = w1, formulation = alg)
     owar(alg) = OrderedWeightsArrayRange(; settings = off, owa_lo = w1, owa_hi = w2,
-                                         alg = alg)
+                                         formulation = alg)
     algs = (ExactOrderedWeightsArray(), SortingNetworkOrderedWeightsArray(),
             ApproximateOrderedWeightsArray())
     # Measures with a side.
@@ -720,12 +719,12 @@ end
     # Measures with one value for the two sides. Each law of a `DistributionValueatRisk` is
     # symmetric about its centre, so the spread of its quantiles is one of them.
     even = Any[ValueatRiskRange(; settings = off, alpha = 0.05, beta = 0.3,
-                                alg = vdist(0.5)), Range(; settings = off),
+                                formulation = vdist(0.5)), Range(; settings = off),
                Variance(; settings = off), StandardDeviation(; settings = off),
                Kurtosis(; settings = off), BrownianDistanceVariance(; settings = off),
-               LowOrderMoment(; settings = off, alg = MeanAbsoluteDeviation()),
-               LowOrderMoment(; settings = off, alg = SecondMoment()),
-               LowOrderMoment(; settings = off, alg = EvenMoment())]
+               LowOrderMoment(; settings = off, moment = MeanAbsoluteDeviation()),
+               LowOrderMoment(; settings = off, moment = SecondMoment()),
+               LowOrderMoment(; settings = off, moment = EvenMoment())]
     value(r, w) = expected_risk(factory(r, pr, MRS_SLV), w, pr)
     for g in vcat(sided, even)
         @testset "$(nameof(typeof(g)))" begin
@@ -766,7 +765,7 @@ end
     # The two fused tails of a `GenericValueatRiskRange` record the owner by the same rule, and a
     # sweep on the inner gain tail of a gain tail spans that tail on the portfolio.
     inner(l, g) = GenericValueatRiskRange(; settings = off, loss = l, gain = g)
-    vb(s, m, a) = ValueatRisk(; settings = s, alpha = a, alg = vdist(m))
+    vb(s, m, a) = ValueatRisk(; settings = s, alpha = a, formulation = vdist(m))
     r = MrsRange(RiskMeasureSettings(), cvar(0.1),
                  inner(vb(off, 0.1, 0.05), vb(bnd, 0.3, 0.2)))
     free = MrsRange(RiskMeasureSettings(), cvar(0.1),
@@ -818,7 +817,7 @@ end
                                                                                       5),
                                                                                  pr.X)
     # A full moment about the mean is the same on both sides, with a fee too.
-    mad = factory(LowOrderMoment(; settings = off, alg = MeanAbsoluteDeviation()), pr)
+    mad = factory(LowOrderMoment(; settings = off, moment = MeanAbsoluteDeviation()), pr)
     w = fill(0.2, 5)
     fees = Fees(; l = 0.001)
     @test PO.GainTail(mad)(w, pr.X, fees) == mad(w, pr.X, fees)
@@ -831,7 +830,7 @@ end
     @test_throws "cannot be built on that side" PO.RangeTails(cvar(0.1), cdar)
     # An estimator of the set fits inside the build of a tail, which gives its side as a keyword.
     set = NormalUncertaintySet(; pe = nothing, rng = StableRNG(1), seed = 1,
-                               alg = EllipsoidalUncertaintySetAlgorithm())
+                               shape = EllipsoidalUncertaintySetAlgorithm())
     ucs = sigma_ucs(set, pr)
     risks = map((set, ucs)) do u
         g = UncertaintySetVariance(; settings = off, ucs = u)
@@ -901,7 +900,7 @@ MrsRange(; settings, loss, gain) = MrsRange(settings, loss, gain)
     @test haskey(res.model, :bdvariance_risk_gain_1)
 end
 # A measure of a user's own whose builder states no bound, so it answers no request for one.
-struct MrsUnboundedRisk{T1} <: PO.RiskMeasure
+struct MrsUnboundedRisk{T1} <: PO.AbstractRiskMeasure
     settings::T1
 end
 MrsUnboundedRisk(; settings) = MrsUnboundedRisk(settings)
@@ -926,14 +925,15 @@ end
     none = NoRisk(; settings = off())
     function range_of(t, side; kw...)
         loss, gain = side == :loss ? (t, none) : (none, t)
-        return MrsRange{RiskMeasureSettings, PO.RiskMeasure, PO.RiskMeasure}(on(; kw...),
-                                                                             loss, gain)
+        return MrsRange{RiskMeasureSettings, PO.AbstractRiskMeasure,
+                        PO.AbstractRiskMeasure}(on(; kw...), loss, gain)
     end
     ucs = sigma_ucs(NormalUncertaintySet(; pe = nothing, rng = StableRNG(1), seed = 1,
-                                         alg = EllipsoidalUncertaintySetAlgorithm()), pr)
+                                         shape = EllipsoidalUncertaintySetAlgorithm()), pr)
     kurt(s) = Kurtosis(; settings = s)
-    even(s) = LowOrderMoment(; settings = s, alg = EvenMoment())
-    semi(s) = LowOrderMoment(; settings = s, alg = SecondMoment(; alg1 = SemiMoment()))
+    even(s) = LowOrderMoment(; settings = s, moment = EvenMoment())
+    semi(s) = LowOrderMoment(; settings = s,
+                             moment = SecondMoment(; deviation = DownsideDeviation()))
     worst(s) = UncertaintySetVariance(; settings = s, ucs = ucs)
     var(s) = Variance(; settings = s)
     vsk(s) = VarianceSkewKurtosis(; settings = s, vr = Variance(), sk = Skewness(),
@@ -979,7 +979,7 @@ end
     end
     # Under `MaximumRatio` a lifted variance that the objective reads states its term on the
     # lift of the objective, and the bound of the range reads the first lift.
-    ple = SemiDefinitePhylogeny(; A = zeros(5, 5), p = 1.0)
+    ple = SemiDefinitePhylogeny(; A = zeros(5, 5), pen = 1.0)
     alone = mr(var(on()), MaximumRatio(); ple = ple)
     ub = 0.5 * (value(var, alone.w) + value(var, mr(var(on()), MinimumRisk()).w))
     for b in (nothing, ub)
@@ -1018,7 +1018,7 @@ end
     # A tracked measure reads the term of the range that holds its tracking measure.
     track(s) = RiskTrackingRiskMeasure(; settings = s, r = Kurtosis(),
                                        tr = WeightsTracking(; w = fill(0.2, 5)),
-                                       alg = IndependentVariableTracking())
+                                       tracking = IndependentVariableTracking())
     model_of(s) = rb([StandardDeviation(), MrsRange(s, track(off(; ub = 1.0)), none)]).model
     m = model_of(on())
     @test haskey(m, :tr_iv_loss_2_kurtosis_risk_1)
@@ -1132,7 +1132,7 @@ const MRS_RD = ReturnsResult(; nx = string.("A", 1:5), X = MRS_X)
 # Each estimator fits without a draw, or with a seed, so its set is the set of the head.
 const MRS_UES = (DeltaUncertaintySet(), DeltaUncertaintySet(; pe = nothing),
                  NormalUncertaintySet(; seed = 2318,
-                                      alg = EllipsoidalUncertaintySetAlgorithm()))
+                                      shape = EllipsoidalUncertaintySetAlgorithm()))
 mrs_usv(u; kwargs...) = UncertaintySetVariance(; ucs = u, kwargs...)
 
 @testset "A Frontier on an UncertaintySetVariance spans the worst case of its estimator (#2318)" begin
@@ -1155,9 +1155,9 @@ mrs_usv(u; kwargs...) = UncertaintySetVariance(; ucs = u, kwargs...)
         # The top of the span is the worst case of the last point of the sweep.
         @test isapprox(spans[1][end], PO.ucs_variance(set, MRS_PR.sigma, res.w[end]);
                        rtol = 1e-3)
-        res, ref = [optimise(NearOptimalCentering(; r = mrs_usv(u; settings = st),
-                                                  opt = mrs_opt(),
-                                                  alg = ConstrainedNearOptimalCentering()),
+        res, ref = [optimise(NearOptimalCentring(; r = mrs_usv(u; settings = st),
+                                                 opt = mrs_opt(),
+                                                 constraints = ConstrainedNearOptimalCentring()),
                              MRS_RD) for u in (ue, set)]
         @test isa.(res.noc_retcode, OptimisationSuccess) ==
               isa.(ref.noc_retcode, OptimisationSuccess)
@@ -1261,19 +1261,19 @@ end
         @test isapprox(expected_risk(res.r, res.w, res.pr), wc(res.w); rtol = 1e-12)
         @test expected_risk(res.r, res.w, res.pr) > dot(res.w, MRS_PR.sigma, res.w)
         # The anchors of a centring.
-        for alg in (UnconstrainedNearOptimalCentering(), ConstrainedNearOptimalCentering())
-            noc = NearOptimalCentering(; alg = alg, r = mrs_usv(ue), opt = mrs_opt())
-            s = PO.near_optimal_centering_setup(noc, MRS_RD)
-            @test isapprox(s.rk_opt - s.rk_delta, wc(s.w_opt); rtol = 1e-10)
+        for alg in (UnconstrainedNearOptimalCentring(), ConstrainedNearOptimalCentring())
+            noc = NearOptimalCentring(; constraints = alg, r = mrs_usv(ue), opt = mrs_opt())
+            s = PO.near_optimal_centring_setup(noc, MRS_RD)
+            @test isapprox(s.rk_opt - s.rk_delta, wc(s.opt_w); rtol = 1e-10)
         end
         # The benchmark risk of a dependent tracker, in the objective and as a constraint.
         for alg in (DependentVariableTracking(), IndependentVariableTracking())
-            rtr(u) = RiskTrackingRiskMeasure(; tr = wt, r = mrs_usv(u), alg = alg)
+            rtr(u) = RiskTrackingRiskMeasure(; tr = wt, r = mrs_usv(u), tracking = alg)
             res, ref = [optimise(MeanRisk(; r = rtr(u), opt = mrs_opt()), MRS_RD)
                         for u in (ue, set)]
             @test isapprox(expected_risk(res.r, res.w, res.pr),
                            expected_risk(ref.r, ref.w, ref.pr); atol = 1e-8)
-            te = RiskTrackingError(; tr = wt, r = mrs_usv(ue), alg = alg, err = 2e-6)
+            te = RiskTrackingError(; tr = wt, r = mrs_usv(ue), tracking = alg, err = 2e-6)
             res = optimise(MeanRisk(; obj = MaximumReturn(), opt = mrs_opt(; tr = te)),
                            MRS_RD)
             @test isa(res.retcode, OptimisationSuccess)
@@ -1291,7 +1291,7 @@ end
     end
 end
 
-@testset "NearOptimalCentering views its risk measures at the Investable Mask (#2320)" begin
+@testset "NearOptimalCentring views its risk measures at the Investable Mask (#2320)" begin
     Xn = copy(MRS_X)
     Xn[1:100, 3] .= NaN
     rdn = ReturnsResult(; nx = string.("A", 1:5), X = Xn)
@@ -1300,9 +1300,9 @@ end
     opt = JuMPOptimiser(; pe = EmpiricalPrior(), slv = MRS_SLV)
     sds(i) = StandardDeviation(; sigma = MRS_PR.sigma[i, i])
     for (r, rk) in ((sds(1:5), sds(keep)), map(x -> (x, x), mrs_usv.(MRS_UES))...)
-        for alg in (UnconstrainedNearOptimalCentering(), ConstrainedNearOptimalCentering())
-            res = optimise(NearOptimalCentering(; r = r, opt = opt, alg = alg), rdn)
-            ref = optimise(NearOptimalCentering(; r = rk, opt = opt, alg = alg), rdk)
+        for alg in (UnconstrainedNearOptimalCentring(), ConstrainedNearOptimalCentring())
+            res = optimise(NearOptimalCentring(; r = r, opt = opt, constraints = alg), rdn)
+            ref = optimise(NearOptimalCentring(; r = rk, opt = opt, constraints = alg), rdk)
             @test isa(res.retcode, OptimisationSuccess) ==
                   isa(ref.retcode, OptimisationSuccess)
             @test iszero(res.w[3])
@@ -1315,7 +1315,7 @@ end
     wt = WeightsTracking(; w = fill(0.2, 5))
     for alg in (DependentVariableTracking(), IndependentVariableTracking())
         ws = map((PortfolioOptimisersCovariance(), MRS_PR.sigma)) do sigma
-            te = RiskTrackingError(; tr = wt, r = Variance(; sigma = sigma), alg = alg,
+            te = RiskTrackingError(; tr = wt, r = Variance(; sigma = sigma), tracking = alg,
                                    err = 2e-6)
             res = optimise(MeanRisk(; obj = MaximumReturn(), opt = mrs_opt(; tr = te)),
                            MRS_RD)

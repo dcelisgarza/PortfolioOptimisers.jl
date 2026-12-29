@@ -27,7 +27,8 @@ end
 
     opt = JuMPOptimiser(; pe = pr, slv = mip_slv)
     rb = RiskBudgeting(; r = r, opt = opt,
-                       rba = AssetRiskBudgeting(; alg = MixedIntegerRiskBudgeting()))
+                       rba = AssetRiskBudgeting(;
+                                                formulation = MixedIntegerRiskBudgeting()))
     res = optimise(rb, rd)
     rkc = risk_contribution(r, res.w, pr.X)
     v1 = minimum(rkc)
@@ -47,7 +48,7 @@ end
                     0.06560682427264843, 0.05108403002238485], rtol = 1e-4)
 
     rb = RiskBudgeting(; r = r, opt = opt,
-                       rba = AssetRiskBudgeting(; alg = MixedIntegerRiskBudgeting(),
+                       rba = AssetRiskBudgeting(; formulation = MixedIntegerRiskBudgeting(),
                                                 rkb = RiskBudget(; val = 1:20)))
     res = optimise(rb, rd)
     rkc = risk_contribution(r, res.w, pr.X)
@@ -76,7 +77,8 @@ end
     opt = JuMPOptimiser(; pe = pr2, slv = mip_slv, sbgt = nothing, bgt = nothing,
                         wb = nothing)
     rb = RiskBudgeting(; r = r, opt = opt,
-                       rba = AssetRiskBudgeting(; alg = MixedIntegerRiskBudgeting()))
+                       rba = AssetRiskBudgeting(;
+                                                formulation = MixedIntegerRiskBudgeting()))
     res = optimise(rb, rd2)
     rkc = risk_contribution(r, res.w, pr2.X)
     v1 = minimum(rkc)
@@ -98,11 +100,13 @@ end
 
     rb = RiskBudgeting(; r = r, opt = opt,
                        rba = AssetRiskBudgeting(;
-                                                alg = LogRiskBudgeting(z = [-1, -1, -1, -1,
-                                                                            1, -1, 1, 1, 1,
-                                                                            1])))
+                                                formulation = LogRiskBudgeting(z = [-1, -1,
+                                                                                    -1, -1,
+                                                                                    1, -1,
+                                                                                    1, 1, 1,
+                                                                                    1])))
     res1 = optimise(rb, rd2)
-    idx = isone.(rb.rba.alg.z)
+    idx = isone.(rb.rba.formulation.z)
     @test all(res1.w[idx] .>= 0)
     @test all(res1.w[.!idx] .< 0)
     # The orthant solves meet the budget to 9.1e-4 under the Clarabel settings of
@@ -115,11 +119,13 @@ end
 
     rb = RiskBudgeting(; r = r, opt = opt,
                        rba = AssetRiskBudgeting(;
-                                                alg = LogRiskBudgeting(z = [-1, 1, -1, 1,
-                                                                            -1, 1, -1, 1,
-                                                                            -1, 1])))
+                                                formulation = LogRiskBudgeting(z = [-1, 1,
+                                                                                    -1, 1,
+                                                                                    -1, 1,
+                                                                                    -1, 1,
+                                                                                    -1, 1])))
     res1 = optimise(rb, rd2)
-    idx = isone.(rb.rba.alg.z)
+    idx = isone.(rb.rba.formulation.z)
     @test all(res1.w[idx] .>= 0)
     @test all(res1.w[.!idx] .< 0)
     rkc1 = risk_contribution(r, res1.w, pr2.X)
@@ -128,7 +134,7 @@ end
     @test isapprox(v2 / v1, 1; rtol = 2e-3)
 
     rb = RiskBudgeting(; r = r, opt = opt,
-                       rba = AssetRiskBudgeting(; alg = MixedIntegerRiskBudgeting(),
+                       rba = AssetRiskBudgeting(; formulation = MixedIntegerRiskBudgeting(),
                                                 rkb = RiskBudget(; val = 1:10)))
     res = optimise(rb, rd2)
     rkc = risk_contribution(r, res.w, pr2.X)
@@ -144,9 +150,11 @@ end
 
     rb = RiskBudgeting(; r = r, opt = opt,
                        rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = 1:10),
-                                                alg = LogRiskBudgeting(z = [-1, -1, -1, -1,
-                                                                            1, -1, 1, 1, 1,
-                                                                            1])))
+                                                formulation = LogRiskBudgeting(z = [-1, -1,
+                                                                                    -1, -1,
+                                                                                    1, -1,
+                                                                                    1, 1, 1,
+                                                                                    1])))
     res1 = optimise(rb, rd2)
     @test isapprox(res.w/sum(res.w), res1.w/sum(res1.w), rtol = 5e-4)
 
@@ -162,7 +170,8 @@ end
                                    (w[i] >= -1e-6 || -w[i] >= st[i] * (1 - 1e-6)),
                               eachindex(w))
     rb = RiskBudgeting(; r = r, opt = opt,
-                       rba = AssetRiskBudgeting(; alg = MixedIntegerRiskBudgeting()))
+                       rba = AssetRiskBudgeting(;
+                                                formulation = MixedIntegerRiskBudgeting()))
     res = optimise(rb, rd2)
     rkc = risk_contribution(r, res.w, pr2.X)
     v1 = minimum(rkc)
@@ -177,7 +186,7 @@ end
     @test isapprox(res.w / res.w[1], w0 / w0[1], rtol = 5e-4)
 
     rb = RiskBudgeting(; r = r, opt = opt,
-                       rba = AssetRiskBudgeting(; alg = MixedIntegerRiskBudgeting(),
+                       rba = AssetRiskBudgeting(; formulation = MixedIntegerRiskBudgeting(),
                                                 rkb = RiskBudget(; val = 1:10)))
     res = optimise(rb, rd2)
     rkc = risk_contribution(r, res.w, pr2.X)

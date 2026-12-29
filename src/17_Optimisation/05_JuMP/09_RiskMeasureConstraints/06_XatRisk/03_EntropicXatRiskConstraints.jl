@@ -85,7 +85,7 @@ reaches neither value at a finite point.
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::RiskMeasure`: The entropic risk measure, read for `alpha`, `w` and `settings`.
+  - `r::AbstractRiskMeasure`: The entropic risk measure, read for `alpha`, `w` and `settings`.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
   - `series`: The per-observation return series from [`risk_series`](@ref).
@@ -105,7 +105,7 @@ reaches neither value at a finite point.
   - [`risk_series`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
-function set_entropic_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,
+function set_entropic_risk_constraints!(model::JuMP.Model, i::Any, r::AbstractRiskMeasure,
                                         opt::RiskConstraintOwner, pr::AbstractPriorResult,
                                         series, T::Int, keys::NamedTuple;
                                         prefix::Symbol = Symbol(""))

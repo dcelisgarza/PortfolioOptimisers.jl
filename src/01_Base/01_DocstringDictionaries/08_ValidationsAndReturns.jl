@@ -12,7 +12,7 @@ unique_key_dict!(val_dict, :val_dict, :oow => "If `w` is not `nothing`, `!isempt
                  :cvg_ce => "If `cvg` is a [`CoveragePolicy`](@ref), `ce` reads the sample as a `StatsBase.SimpleCovariance`, through [`assert_coverage_fittable`](@ref). With no `w`, the available-case fit folds a Welford accumulator, so `ce` holds no weights of its own. With `w`, the weights of `w` replace the weights of `ce`. An `ArgumentError` is thrown otherwise.",#
                  :ce_cov => "`ce` is not an [`AbstractVarianceEstimator`](@ref). A variance estimator has no `cov` or `cor`, so [`assert_covariance_estimator`](@ref) raises an `ArgumentError` that names `ce`.",#
                  :sigma_cov => "If `sigma` is an estimator, it is not an [`AbstractVarianceEstimator`](@ref). A variance estimator has no `cov`, so [`assert_covariance_estimator`](@ref) raises an `ArgumentError` that names `sigma`.",#
-                 :oow_rm => "If `w` is a `StatsBase.AbstractWeights`, it is not empty, and each entry is finite and `>= 0`, through [`assert_nonempty_nonneg_finite_val`](@ref). A [`DynamicAbstractWeights`](@ref) holds no weights until it reads the data, so [`checked_observation_weights`](@ref) checks it at evaluation. That function also checks, for every form, that the weights have one entry for each observation. Weights that sum to zero over the window raise a [`SingularFitError`](@ref) there. A view can cut fixed weights to zeros, so the constructor accepts them.",#
+                 :oow_rm => "If `w` is a `StatsBase.AbstractWeights`, it is not empty, and each entry is finite and `>= 0`, through [`assert_nonempty_nonneg_finite_val`](@ref). An [`AbstractDynamicWeights`](@ref) holds no weights until it reads the data, so [`checked_observation_weights`](@ref) checks it at evaluation. That function also checks, for every form, that the weights have one entry for each observation. Weights that sum to zero over the window raise a [`SingularFitError`](@ref) there. A view can cut fixed weights to zeros, so the constructor accepts them.",#
                  :gerbt => "`0 <= t`.",#
                  :t => "`0 < t < 1`.",#
                  :c1 => "`0 <= c1`.",#
@@ -46,7 +46,7 @@ unique_key_dict!(val_dict, :val_dict, :oow => "If `w` is not `nothing`, `!isempt
                  :S_D => "`size(S) == size(D)`.",#
                  :S_P => "If `P` is not `nothing`, `!isempty(P)` and `size(S) == size(P)`.",#
                  :max_k => "If `max_k` is an `Integer`, `max_k >= 1`. If `max_k` is a `Function`, the selection checks that `max_k(N)` is an `Integer` and that `max_k(N) >= 1`.",#
-                 :kalg => "If `alg` is an `Integer`, `alg >= 1`.",#
+                 :kalg => "If `k` is an `Integer`, `k >= 1`.",#
                  :dbhtpower => "`power > 0`.",#
                  :dbhtcoef => "`isfinite(coef) && coef > 0`.",#
                  :Xe => "`!isempty(X)`.",#
@@ -54,7 +54,7 @@ unique_key_dict!(val_dict, :val_dict, :oow => "If `w` is not `nothing`, `!isempt
                  :sdpower => "`power > 0`.",#
                  :phX_Xv => "If `X` is a `MatNum`, `LinearAlgebra.issymmetric(X)` and `all(iszero, LinearAlgebra.diag(X))`. The constructor throws an `ArgumentError` otherwise.",#
                  :ntn => "A plain `n` passes [`count_or_fraction`](@ref). If `n` is a [`CountOf`](@ref), `n.val <= RESOURCE_LIMITS[].max_hop_count`. Three readers sum `A^i` over `i in 0:n.val`, so the compute cost is linear in `n.val`. See [`RESOURCE_LIMITS`](@ref). [`resolve_separation`](@ref) resolves a fraction or a rule, and the constructor does not check the value that it gives.",#
-                 :sepdmax => "If `dmax` is a `Number`, `dmax > 0`. [`resolve_separation`](@ref) resolves a fraction or a rule, and the constructor does not check the value that it gives.",#
+                 :sepdmax => "If `max_d` is a `Number`, `max_d > 0`. [`resolve_separation`](@ref) resolves a fraction or a rule, and the constructor does not check the value that it gives.",#
                  :ctargs_nomat => "No entry of `args` is an `AbstractMatrix`. The weights reach a centrality algorithm through the graph that [`centrality_graph`](@ref) builds for its [`centrality_polarity`](@ref), and never through `args`.",#
                  :treeargs_nochan => "No entry of `args` is an `AbstractMatrix` or an `AbstractVector`, and `kwargs` holds no `minimize` key. Each of those reaches a channel that re-weights or re-orients the graph that the [`NetworkEstimator`](@ref) built.",#
                  :A => "`!isempty(A)`.",#
@@ -73,9 +73,9 @@ unique_key_dict!(val_dict, :val_dict, :oow => "If `w` is not `nothing`, `!isempt
                  :hac_lags => "If `hac_lags` is not `nothing`, `hac_lags > 0`.",#
                  :regime_decay => "`0 < regime_decay < 1`.",#
                  :regime_min_obs => "`regime_min_obs > 0`.",#
-                 :regime_lohi_mult => "If `regime_lohi_mult` is not `nothing`, `0 < regime_lohi_mult[1] < regime_lohi_mult[2]`.",#
+                 :regime_mult_bounds => "If `regime_mult_bounds` is not `nothing`, `0 < regime_mult_bounds[1] < regime_mult_bounds[2]`.",#
                  :ra_x => "`x > 0`, and `x` is finite.",#
-                 :ra_y => "`y > 0`, and `y` is finite.",#
+                 :ra_y => "`gamma_scale > 0`, and `gamma_scale` is finite.",#
                  :relax => "The encoding is not exact: the entries below bound the quantity instead of reproducing it, and the bound is tight only under the condition stated here.",#
                  :count_fraction_grid => "!!! warning \"A search grid can turn a plain count into a fraction\"\n\n    A field that takes a [`CountOf`](@ref) or a [`FractionOf`](@ref) also takes a plain number, and [`count_or_fraction`](@ref) reads an `Integer` as a count and any other real number as a fraction. Julia promotes the elements of a vector literal to one type before the library reads them. So `[\"opt.ret.ucs.alg.method.active\" => [3, 5, 8], \"r.alpha\" => [0.05, 0.1]]` is a `Vector{Pair{String, Vector{Float64}}}`, and the counts arrive as `3.0`, `5.0` and `8.0`. The field then reads them as fractions, and the check of [`FractionOf`](@ref) refuses them. State the grid in the wrappers, such as `[CountOf(3), CountOf(5), FractionOf(0.2)]`. A wrapper keeps its type in every container.")
 unique_key_dict!(ret_dict, :ret_dict,

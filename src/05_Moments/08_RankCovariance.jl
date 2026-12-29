@@ -12,7 +12,7 @@ A subtype computes its correlation matrix from the ranks of the returns. [`Kenda
   - [`AbstractCovarianceEstimator`](@ref)
   - [`show_fields`](@ref)
 """
-abstract type RankCovarianceEstimator <: AbstractCovarianceEstimator end
+abstract type AbstractRankCovarianceEstimator <: AbstractCovarianceEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -63,7 +63,7 @@ KendallCovariance
 
 # Related
 
-  - [`RankCovarianceEstimator`](@ref)
+  - [`AbstractRankCovarianceEstimator`](@ref)
   - [`SpearmanCovariance`](@ref)
   - [`AbstractVarianceEstimator`](@ref)
   - [`library_covariance_estimator`](@ref)
@@ -77,7 +77,7 @@ KendallCovariance
   - $(ref_dict[:kendall1945]) Sections 10 to 11, Equations 10 and 12.
   - $(ref_dict[:cajas2025]) Section 6.1.3, Equation 6.3.
 """
-@propagatable @concrete struct KendallCovariance <: RankCovarianceEstimator
+@propagatable @concrete struct KendallCovariance <: AbstractRankCovarianceEstimator
     """
     $(field_dict[:ve_slot])
     """
@@ -219,7 +219,7 @@ SpearmanCovariance
 
 # Related
 
-  - [`RankCovarianceEstimator`](@ref)
+  - [`AbstractRankCovarianceEstimator`](@ref)
   - [`KendallCovariance`](@ref)
   - [`AbstractVarianceEstimator`](@ref)
   - [`library_covariance_estimator`](@ref)
@@ -231,7 +231,7 @@ SpearmanCovariance
 
   - $(ref_dict[:spearman1904]) Part I, Sections 3 and 4(d), pages 79 to 87.
 """
-@propagatable @concrete struct SpearmanCovariance <: RankCovarianceEstimator
+@propagatable @concrete struct SpearmanCovariance <: AbstractRankCovarianceEstimator
     """
     $(field_dict[:ve_slot])
     """
@@ -252,13 +252,13 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Renders every field of a [`RankCovarianceEstimator`](@ref), such as a [`KendallCovariance`](@ref) or a [`SpearmanCovariance`](@ref), except `cache`.
+Renders every field of an [`AbstractRankCovarianceEstimator`](@ref), such as a [`KendallCovariance`](@ref) or a [`SpearmanCovariance`](@ref), except `cache`.
 
 A `cache` holds the state of an incremental fit. That state is not part of the configuration, and it prints under the estimator at each site that renders the estimator. Set `set_show_nothing_fields!(:KendallCovariance, true)` or `set_show_nothing_fields!(:SpearmanCovariance, true)` to render it for that type.
 
 # Arguments
 
-  - `::RankCovarianceEstimator`: The rank covariance estimator. The method reads only its type.
+  - `::AbstractRankCovarianceEstimator`: The rank covariance estimator. The method reads only its type.
 
 # Returns
 
@@ -271,7 +271,7 @@ A `cache` holds the state of an incremental fit. That state is not part of the c
   - [`show_fields`](@ref)
   - [`set_show_nothing_fields!`](@ref)
 """
-show_fields(::RankCovarianceEstimator) = (:ve,)
+show_fields(::AbstractRankCovarianceEstimator) = (:ve,)
 """
     Statistics.cor(ce::SpearmanCovariance, X::MatNum; dims::Int = 1, kwargs...)
 
@@ -680,7 +680,8 @@ function spearman_rho(X::MatNum, w::VecNum)
     return StatsBase.cov2cor!(C, sqrt.(LinearAlgebra.diag(C)))
 end
 # The statistic reads the observation weights of `ve`, so its count reads them too.
-function effective_observation_count(ce::RankCovarianceEstimator, X::MatNum; kwargs...)
+function effective_observation_count(ce::AbstractRankCovarianceEstimator, X::MatNum;
+                                     kwargs...)
     return observation_weight_count(variance_observation_weights(ce.ve, X; kwargs...),
                                     size(X, 1))
 end

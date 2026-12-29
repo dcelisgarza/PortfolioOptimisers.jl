@@ -22,7 +22,7 @@ const RBS_SLV = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                        settings = Dict("verbose" => false, "tol_gap_abs" => 1e-11,
                                        "tol_gap_rel" => 1e-11, "tol_feas" => 1e-11))
 # HiGHS accepts a binary within its integrality tolerance, 1e-6 by default, and a big-M row
-# of the model, with `ss` up to 1000, turns that slack into an unscaled weight `k w` of up
+# of the model, with `big_m` up to 1000, turns that slack into an unscaled weight `k w` of up
 # to 1e-3 on a side that the bit closes. At the optimal integer solution, the outer approximation then stops
 # below the optimum by a relative gap near 4.4e-5, which no cut of a cone closes, and
 # Pajarito repeats the integer solution until its iteration limit (#2579). The second solve
@@ -48,7 +48,7 @@ struct RBSOtherBudget <: PO.AbstractResolvedRiskBudgeting end
 rbs_share(w) = w .* (RBS_PR.sigma * w) ./ dot(w, RBS_PR.sigma * w)
 function rbs_solve(alg; b = RBS_B, r = Variance(), slv = RBS_SLV, kwargs...)
     opt = JuMPOptimiser(; pe = RBS_PR, slv = slv, kwargs...)
-    rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = b), alg = alg)
+    rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = b), formulation = alg)
     return optimise(RiskBudgeting(; opt = opt, r = r, rba = rba), RBS_RD)
 end
 
@@ -305,19 +305,19 @@ end
         opt = JuMPOptimiser(; slv = slvk, so = 1e4, bgt = bgt,
                             wb = WeightBounds(; lb = 0.0, ub = cap * g),
                             lt = Threshold(; val = lt * g), kw...)
-        rba = AssetRiskBudgeting(; alg = MixedIntegerRiskBudgeting())
+        rba = AssetRiskBudgeting(; formulation = MixedIntegerRiskBudgeting())
         return optimise(RiskBudgeting(; r = StandardDeviation(), opt = opt, rba = rba), rdk)
     end
     res = solve_k()
     @test isa(res.retcode, OptimisationSuccess)
-    @test res.model[:ss] ≈ 400 * y
+    @test res.model[:big_m] ≈ 400 * y
     k = value(res.model[:k])
     @test 1000 * cap < k < 400
     @test isapprox(sum(res.w), 1; atol = 1e-6)
     @test all(x -> lt - 1e-6 <= x <= cap + 1e-6, res.w)
     # A stated big-M far above `k` gives the same book, and the stated number stays.
-    res1 = solve_k(; ss = 1e4)
-    @test res1.model[:ss] == 1e4
+    res1 = solve_k(; big_m = 1e4)
+    @test res1.model[:big_m] == 1e4
     @test isapprox(res.w, res1.w; rtol = 1e-3)
     # The long and short bits read the same constant. The bounds of this book admit no short
     # weight, so a short threshold alone takes the held bundle (#2372), and an explicit `xbgt`
@@ -329,7 +329,7 @@ end
     # A small budget scales `k` up.
     res1 = solve_k(; bgt = 0.1, g = 0.1)
     @test isa(res1.retcode, OptimisationSuccess)
-    @test isapprox(res1.model[:ss], 4000 * y)
+    @test isapprox(res1.model[:big_m], 4000 * y)
     @test value(res1.model[:k]) > 400 - 1
     @test isapprox(10 * res1.w, res.w; rtol = 1e-3)
     # The formula: no ceiling on the sum of the weights reads a budget of one. A negative
@@ -362,8 +362,8 @@ end
               lt = Threshold(; val = 1e-4))
         res1 = solve_k(; kw...)
         @test isa(res1.retcode, OptimisationSuccess)
-        @test res1.model[:ss] ≈ 10 * N * y / 0.04
-        @test 10 * N < value(res1.model[:k]) < res1.model[:ss]
+        @test res1.model[:big_m] ≈ 10 * N * y / 0.04
+        @test 10 * N < value(res1.model[:k]) < res1.model[:big_m]
         @test all(x -> 1e-4 - 1e-7 <= x <= 1e-3 + 1e-7, res1.w)
     end
 end
@@ -385,15 +385,15 @@ end
     @test PO.mip_indicators(res.model) isa PO.LongShortIndicators
     sd = vec(std(RBS_X; dims = 1))
     x = sqrt.(RBS_B) ./ sd
-    @test res.model[:ss] ≈ 100 * max(5, sum(x) / prod(x .^ (RBS_B / sum(RBS_B))))
-    @test 500 <= res.model[:ss] < 1000
-    @test value(res.model[:k]) < res.model[:ss]
+    @test res.model[:big_m] ≈ 100 * max(5, sum(x) / prod(x .^ (RBS_B / sum(RBS_B))))
+    @test 500 <= res.model[:big_m] < 1000
+    @test value(res.model[:k]) < res.model[:big_m]
     @test isapprox(rbs_share(res.w), RBS_B; atol = 5e-5)
     # The bounds do not bind, so the book takes the orthant of the book with no bound, where
     # an infinite bound keeps the fallback constant.
     free = rbs_solve(MixedIntegerRiskBudgeting(); kw...,
                      wb = WeightBounds(; lb = -Inf, ub = Inf))
-    @test free.model[:ss] == 1000
+    @test free.model[:big_m] == 1000
     z, zf = Int.(sign.(res.w)), Int.(sign.(free.w))
     @test z * z[1] == zf * zf[1]
 end
@@ -410,13 +410,13 @@ end
                                  opt = JuMPOptimiser(; slv = RBS_MIP, so = 1e4,
                                                      lt = Threshold(; val = 1e-5)),
                                  rba = AssetRiskBudgeting(;
-                                                          alg = MixedIntegerRiskBudgeting())),
+                                                          formulation = MixedIntegerRiskBudgeting())),
                    rdv)
     @test isa(res.retcode, OptimisationSuccess)
     k = sum(inv, sd) * exp(mean(log, sd))
     @test k > 100
     @test isapprox(value(res.model[:k]), k; rtol = 1e-3)
-    @test res.model[:ss] ≈ 10 * k
+    @test res.model[:big_m] ≈ 10 * k
     @test isapprox(res.w, inv.(sd) / sum(inv, sd); rtol = 1e-3)
     # The factors of the ceiling are the fields of a `RiskBudgetingScaleEstimate`, and the
     # default keeps the ceiling of the factors before they were fields.
@@ -424,10 +424,10 @@ end
                                    opt = JuMPOptimiser(; slv = RBS_MIP, so = 1e4,
                                                        lt = Threshold(; val = 1e-5)),
                                    rba = AssetRiskBudgeting(;
-                                                            alg = MixedIntegerRiskBudgeting()),
+                                                            formulation = MixedIntegerRiskBudgeting()),
                                    kest = RiskBudgetingScaleEstimate(; margin = 20)), rdv)
     @test isa(res20.retcode, OptimisationSuccess)
-    @test res20.model[:ss] ≈ 20 * k
+    @test res20.model[:big_m] ≈ 20 * k
     @test isapprox(res20.w, res.w; rtol = 1e-3)
     @test RiskBudgetingScaleEstimate() === RiskBudgetingScaleEstimate(10, 1000)
     @test_throws DomainError RiskBudgetingScaleEstimate(; margin = 0)
@@ -482,7 +482,7 @@ end
         @test isa(res1.retcode, OptimisationSuccess)
         @test isa(res100.retcode, OptimisationSuccess)
         @test isapprox(100 * value(res1.model[:k]), value(res100.model[:k]); rtol = 1e-2)
-        @test 10 * 5 < value(res100.model[:k]) < res100.model[:ss]
+        @test 10 * 5 < value(res100.model[:k]) < res100.model[:big_m]
         @test isapprox(res1.w, res100.w; rtol = 1e-2)
     end
 end
@@ -528,7 +528,7 @@ end
     opt = JuMPOptimiser(; pe = RBS_PR, slv = RBS_MIP, so = 10_000, wb = inf, sbgt = sb)
     rb = RiskBudgeting(; opt = opt, r = Variance(),
                        rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = RBS_B),
-                                                alg = MixedIntegerRiskBudgeting()))
+                                                formulation = MixedIntegerRiskBudgeting()))
     function blk(; kw...)
         set = ProgrammeAllocationSet(; slv = RBS_MIP, wb = inf, sbgt = sb, kw...)
         set = PO.resolve_allocation_set(set, 5, false, Float64)
@@ -559,7 +559,7 @@ end
     free = mi(WeightBounds(; lb = -Inf, ub = Inf))
     ls = PO.mip_indicators(res.model)
     @test ls isa PO.LongShortIndicators
-    @test value(res.model[:ss]) > 10
+    @test value(res.model[:big_m]) > 10
     for (row, gate) in ((:xbgt_lw_ub, :il), (:xbgt_sw_ub, :is))
         f = constraint_object(res.model[row]).func
         g = res.model[gate]
@@ -704,7 +704,7 @@ end
         opt = JuMPOptimiser(; pe = RBS_PR, slv = slv, so = 10_000, wb = wb, sbgt = sb)
         rb = RiskBudgeting(; opt = opt, r = Variance(),
                            rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = RBS_B),
-                                                    alg = MixedIntegerRiskBudgeting()))
+                                                    formulation = MixedIntegerRiskBudgeting()))
         set = ProgrammeAllocationSet(; slv = slv, sbgt = sb, kw...)
         set = PO.resolve_allocation_set(set, 5, false, Float64)
         return optimise(rb, RBS_RD; blocks = ((set, RBS_RD),))
@@ -776,7 +776,7 @@ end
                         card = 5)
     rb = RiskBudgeting(; opt = opt, r = Variance(),
                        rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = RBS_B),
-                                                alg = MixedIntegerRiskBudgeting()))
+                                                formulation = MixedIntegerRiskBudgeting()))
     set = PO.resolve_allocation_set(ProgrammeAllocationSet(; slv = RBS_MIP, sbgt = sb,
                                                            wb = lo, card = 5), 5, false,
                                     Float64)
@@ -813,7 +813,7 @@ end
     mi(; kw...) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, kw...)
     # The presolve of a side that a linear row closes is the rule LinearRelaxationHeldSide
     # (#2511). The default rule reads the weight bounds alone.
-    lr = MixedIntegerRiskBudgeting(; alg = LinearRelaxationHeldSide())
+    lr = MixedIntegerRiskBudgeting(; held_side = LinearRelaxationHeldSide())
     mr(; kw...) = rbs_solve(lr; slv = RBS_MIP, so = 10_000, kw...)
     held(res) = all(>(0), value.(res.model[:lw] .+ res.model[:sw]))
     # The value of each entry of a row at the integer point whose bits in `on` are one.
@@ -898,7 +898,7 @@ end
         res = mr(; kw...)
         m = res.model
         @test PO.decomposition_contract(m) ==
-              PO.WeightsFromParts(; held = true, alg = LinearRelaxationHeldSide())
+              PO.WeightsFromParts(; held = true, held_side = LinearRelaxationHeldSide())
         ind = PO.mip_indicators(m)
         sc = PO.get_constraint_scale(m)
         j = findall(.!(ol .& os))
@@ -937,15 +937,17 @@ end
         @test PO.linear_open_sides(m, hs, [2, 4]) ==
               (trues(5), [true, false, true, false, true])
         res = rbs_solve(MixedIntegerRiskBudgeting(;
-                                                  alg = LinearRelaxationHeldSide(;
-                                                                                 slv = hs));
+                                                  held_side = LinearRelaxationHeldSide(;
+                                                                                       slv = hs));
                         slv = RBS_MIP, so = 10_000, kw...)
         @test length(constraint_object(res.model[:held_side]).func) == 5
         @test isa(res.retcode, OptimisationSuccess)
         @test held(res)
         @test isapprox(res.w, mr(; kw...).w; rtol = 1e-3)
         alg = MixedIntegerRiskBudgeting(;
-                                        alg = LinearRelaxationHeldSide(; slv = [bad, slow]))
+                                        held_side = LinearRelaxationHeldSide(;
+                                                                             slv = [bad,
+                                                                                    slow]))
         res = rbs_solve(alg; slv = RBS_MIP, so = 10_000, kw...)
         @test !haskey(res.model, :held_side)
     end
@@ -964,7 +966,7 @@ end
     opt = JuMPOptimiser(; pe = RBS_PR, slv = RBS_MIP, so = 10_000, wb = w10, sbgt = sb)
     rb = RiskBudgeting(; opt = opt, r = Variance(),
                        rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = RBS_B),
-                                                alg = lr))
+                                                formulation = lr))
     set = PO.resolve_allocation_set(ProgrammeAllocationSet(; slv = RBS_MIP, sbgt = sb,
                                                            wb = w10, lcse = lc1), 5, false,
                                     Float64)
@@ -1013,10 +1015,10 @@ end
     # returns less `mu`.
     mu = 0.002
     prs = prior(EmpiricalPrior(), RBS_X .- mu)
-    solve(pr, t, alg) = optimise(RiskBudgeting(; r = LowOrderMoment(; mu = t, alg = alg),
+    solve(pr, t, alg) = optimise(RiskBudgeting(; r = LowOrderMoment(; mu = t, moment = alg),
                                                opt = JuMPOptimiser(; pe = pr,
                                                                    slv = RBS_SLV)))
-    for alg in (EvenMoment(), EvenMoment(; alg = SemiMoment()))
+    for alg in (EvenMoment(), EvenMoment(; deviation = DownsideDeviation()))
         w = solve(RBS_PR, mu, alg).w
         @test isapprox(w, solve(prs, 0.0, alg).w; rtol = 1e-3)
         @test !isapprox(w, solve(RBS_PR, 0.0, alg).w; rtol = 1e-2)
@@ -1028,7 +1030,7 @@ end
     S = prh.sigma
     plg = PO.SemiDefinitePhylogeny(;
                                    A = [0.0 1 0 0 0; 1 0 0 0 0; 0 0 0 0 0; 0 0 0 0 0;
-                                        0 0 0 0 0], p = 1e-6)
+                                        0 0 0 0 0], pen = 1e-6)
     box = BoxUncertaintySet(; lb = S - 0.1 * abs.(S), ub = S + 0.1 * abs.(S))
     ell = EllipsoidalUncertaintySet(; sigma = Matrix(1e-12 * I(25)), k = 1.0,
                                     class = PO.SigmaUncertaintySetClass())
@@ -1036,19 +1038,19 @@ end
              ("box", s -> UncertaintySetVariance(; ucs = box, settings = s), nothing, 1e4),
              ("ellipsoid", s -> UncertaintySetVariance(; ucs = ell, settings = s), nothing,
               1e4),
-             ("kurtosis", s -> Kurtosis(; alg = SOCRiskExpression(), settings = s), nothing,
-              1e4),
+             ("kurtosis", s -> Kurtosis(; formulation = SOCRiskExpression(), settings = s),
+              nothing, 1e4),
              ("approximate kurtosis",
-              s -> Kurtosis(; N = 5, alg = SOCRiskExpression(), settings = s), nothing,
-              1e4),
-             ("even moment", s -> LowOrderMoment(; alg = EvenMoment(), settings = s),
+              s -> Kurtosis(; N = 5, formulation = SOCRiskExpression(), settings = s),
+              nothing, 1e4),
+             ("even moment", s -> LowOrderMoment(; moment = EvenMoment(), settings = s),
               nothing, 1),
              ("even lower moment",
-              s -> LowOrderMoment(; alg = EvenMoment(; alg = SemiMoment()), settings = s),
-              nothing, 1),
+              s -> LowOrderMoment(; moment = EvenMoment(; deviation = DownsideDeviation()),
+                                  settings = s), nothing, 1),
              ("weighted even moment",
               s -> LowOrderMoment(; w = pweights(range(0.5, 1.5; length = 300)),
-                                  alg = EvenMoment(), settings = s), nothing, 1),
+                                  moment = EvenMoment(), settings = s), nothing, 1),
              ("variance, skewness and kurtosis", s -> VarianceSkewKurtosis(; settings = s),
               nothing, 1e4)]
     function solve(r, plg, so)
@@ -1089,12 +1091,12 @@ end
     rb(r) = optimise(RiskBudgeting(; opt = opt, r = r), RBS_RD)
     mr(r) = optimise(MeanRisk(; opt = opt, r = r), RBS_RD)
     ratio(r) = optimise(MeanRisk(; opt = opt, r = r, obj = MaximumRatio()), RBS_RD)
-    even = s -> LowOrderMoment(; alg = EvenMoment(), settings = s)
+    even = s -> LowOrderMoment(; moment = EvenMoment(), settings = s)
     kurt = s -> Kurtosis(; settings = s)
     # The bound of a measure of degree one, and of a second-order cone variance, is one row.
     for f in (s -> StandardDeviation(; settings = s), s -> Variance(; settings = s),
               s -> ConditionalValueatRisk(; settings = s),
-              s -> LowOrderMoment(; alg = SecondMoment(), settings = s))
+              s -> LowOrderMoment(; moment = SecondMoment(), settings = s))
         @test added(f, rb) == (0, 1)
     end
     # Under another head the bound of every measure is one row.
@@ -1136,22 +1138,22 @@ end
     S = prh.sigma
     plg = PO.SemiDefinitePhylogeny(;
                                    A = [0.0 1 0 0 0; 1 0 0 0 0; 0 0 0 0 0; 0 0 0 0 0;
-                                        0 0 0 0 0], p = 1e-6)
+                                        0 0 0 0 0], pen = 1e-6)
     box = UncertaintySetVariance(;
                                  ucs = BoxUncertaintySet(; lb = S - 0.1 * abs.(S),
                                                          ub = S + 0.1 * abs.(S)))
-    rsoc = LowOrderMoment(; alg = SecondMoment(; alg2 = RSOCRiskExpression()))
-    soc = LowOrderMoment(; alg = SecondMoment(; alg2 = SOCRiskExpression()))
-    even = LowOrderMoment(; alg = EvenMoment())
-    kurt = Kurtosis(; alg = SquaredSOCRiskExpression())
+    rsoc = LowOrderMoment(; moment = SecondMoment(; formulation = RSOCRiskExpression()))
+    soc = LowOrderMoment(; moment = SecondMoment(; formulation = SOCRiskExpression()))
+    even = LowOrderMoment(; moment = EvenMoment())
+    kurt = Kurtosis(; formulation = SquaredSOCRiskExpression())
     sql2 = TrackingRiskMeasure(; tr = WeightsTracking(; w = [0.0, 0, 0, 0, 0.5]),
-                               alg = SquaredL2Norm())
+                               norm = SquaredL2Norm())
     ind, dep = IndependentVariableTracking(), DependentVariableTracking()
     track(r, wb, alg; kw...) = RiskTrackingRiskMeasure(;
                                                        settings = RiskMeasureSettings(;
                                                                                       kw...),
                                                        tr = WeightsTracking(; w = wb),
-                                                       r = r, alg = alg)
+                                                       r = r, tracking = alg)
     nested(alg) = track(Variance(), [0.1, 0, 0, 0, 0], alg)
     # The second solver takes the models on which the first one stops.
     slv = [RBS_SLV,
@@ -1165,10 +1167,10 @@ end
     budget(r, tr, pl) = RiskBudgeting(; opt = opts(tr, pl), r = r)
     cases = [(utility, Variance(), nothing, (ind, dep)), (utility, rsoc, nothing, (dep,)),
              (ratio, Variance(), nothing, (ind, dep)), (ratio, Variance(), plg, (ind,)),
-             (ratio, Variance(; alg = QuadraticRiskExpression()), nothing, (dep,)),
+             (ratio, Variance(; formulation = QuadraticRiskExpression()), nothing, (dep,)),
              (ratio, rsoc, nothing, (ind, dep)), (ratio, soc, nothing, (ind, dep)),
              (ratio, kurt, nothing, (ind, dep)),
-             (ratio, NegativeSkewness(; alg = SquaredSOCRiskExpression()), nothing,
+             (ratio, NegativeSkewness(; formulation = SquaredSOCRiskExpression()), nothing,
               (ind, dep)), (ratio, sql2, nothing, (ind, dep)),
              (ratio, nested(ind), nothing, (ind, dep)),
              (ratio, nested(dep), nothing, (ind,)),
@@ -1203,7 +1205,7 @@ end
             # tracked risk of the weights at the bound.
             for c in (1.5, 0.5)
                 tre = RiskTrackingError(; tr = WeightsTracking(; w = wb), r = ri,
-                                        err = c * e0, alg = alg)
+                                        err = c * e0, tracking = alg)
                 trm = track(ri, wb, alg; ub = c * e0, rke = false)
                 for res in
                     (solve(head, base, tre, pl), solve(head, [base, trm], nothing, pl))
@@ -1216,7 +1218,7 @@ end
     # A bound that does not bind leaves the term of a measure that the objective reads.
     for (head, ri, alg) in
         ((ratio, Variance(), ind), (ratio, Variance(), dep), (budget, Variance(), ind),
-         (budget, box, ind), (budget, Kurtosis(; alg = SOCRiskExpression()), ind),
+         (budget, box, ind), (budget, Kurtosis(; formulation = SOCRiskExpression()), ind),
          (budget, VarianceSkewKurtosis(), ind), (budget, Variance(), dep))
         wb = benchmark(ri, alg)
         f = factory(track(ri, wb, alg), prh, RBS_SLV)
@@ -1237,7 +1239,7 @@ end
     ind, dep = IndependentVariableTracking(), DependentVariableTracking()
     track(r, alg; kw...) = RiskTrackingRiskMeasure(;
                                                    settings = RiskMeasureSettings(; kw...),
-                                                   tr = wb, r = r, alg = alg)
+                                                   tr = wb, r = r, tracking = alg)
     # A bound of the independent mode is one row, and it keeps the key of the tracking risk.
     nrow(r, ub) = begin
         m = optimise(MeanRisk(; opt = opt,
@@ -1252,14 +1254,14 @@ end
     end
     # Under a unit budget the objective keeps its term, and the bound takes a second model.
     rb(r) = optimise(RiskBudgeting(; opt = opt, r = r), RBS_RD).model
-    kurt = Kurtosis(; alg = SOCRiskExpression())
+    kurt = Kurtosis(; formulation = SOCRiskExpression())
     m = rb([StandardDeviation(), track(kurt, ind; ub = 1.0)])
     @test haskey(m, :tr_iv_2_kurtosis_risk_1) && haskey(m, :tr_iv_2_bound_kurtosis_risk_1)
     m = rb([StandardDeviation(), track(kurt, ind; ub = 1.0, rke = false)])
     @test !haskey(m, :tr_iv_2_kurtosis_risk_1) && haskey(m, :tr_iv_2_bound_kurtosis_risk_1)
     # An even moment takes its units from the benchmark risk in the dependent mode, and a
     # bound of zero gives it no units.
-    even = LowOrderMoment(; alg = EvenMoment())
+    even = LowOrderMoment(; moment = EvenMoment())
     m = rb([StandardDeviation(), track(even, dep; ub = 1.0, rke = false)])
     @test haskey(m, :tr_dv_2_bound_even_moment_risk_1)
     @test haskey(m, :tr_dv_2_bound_ceven_moment_s_1)
@@ -1301,7 +1303,7 @@ end
                                             settings = RiskMeasureSettings(; ub = ub,
                                                                            rke = false),
                                             tr = WeightsTracking(; w = wb), r = Variance(),
-                                            alg = alg)
+                                            tracking = alg)
         f = factory(track(nothing), RBS_PR, RBS_SLV)
         q(w) = expected_risk(f, w, RBS_X)
         solve(ub) = optimise(MeanRisk(; r = [base, track(ub)], obj = MaximumReturn(),
@@ -1344,7 +1346,7 @@ end
         e0 = te(solve(obj, nothing).w)
         for c in (1.5, 0.5), alg in (SquaredSOCRiskExpression(), QuadraticRiskExpression())
             res = solve(obj,
-                        RiskTrackingError(; tr = wb, r = Variance(; alg = alg),
+                        RiskTrackingError(; tr = wb, r = Variance(; formulation = alg),
                                           err = c * e0))
             @test isa(res.retcode, OptimisationSuccess)
             @test isapprox(te(res.w), min(c, 1) * e0; rtol = 1e-2)
@@ -1400,22 +1402,23 @@ end
 
 @testset "RiskBudgeting sweep: the floor of k" begin
     # The derived floor is 1e-4 over the upper bound of the budget, and zero when no finite
-    # budget ties `k` to the sum of the weights. A stated `kmin` replaces it.
-    rb_of(; kmin = nothing, kw...) = RiskBudgeting(;
-                                                   opt = JuMPOptimiser(; slv = RBS_SLV,
-                                                                       kw...), kmin = kmin)
+    # budget ties `k` to the sum of the weights. A stated `min_k` replaces it.
+    rb_of(; min_k = nothing, kw...) = RiskBudgeting(;
+                                                    opt = JuMPOptimiser(; slv = RBS_SLV,
+                                                                        kw...),
+                                                    min_k = min_k)
     floor_of(; kw...) = PO.risk_budgeting_scale_floor(rb_of(; kw...))
     @test floor_of() == 1e-4
     @test floor_of(; bgt = 0.5) == 2e-4
     @test floor_of(; bgt = BudgetRange(; lb = 0.4, ub = 0.8)) ≈ 1.25e-4
     @test iszero(floor_of(; bgt = nothing))
     @test iszero(floor_of(; bgt = BudgetRange(; lb = 0.4, ub = nothing)))
-    @test floor_of(; kmin = 1e-2) == 1e-2
-    @test floor_of(; kmin = 1e-2, bgt = nothing) == 1e-2
+    @test floor_of(; min_k = 1e-2) == 1e-2
+    @test floor_of(; min_k = 1e-2, bgt = nothing) == 1e-2
     # A stated zero turns the floor off and keeps only `k >= 0`.
-    @test iszero(floor_of(; kmin = 0.0))
-    @test_throws DomainError rb_of(; kmin = -1)
-    @test PO.port_opt_view(rb_of(; kmin = 1e-3), 1:3, RBS_X).kmin == 1e-3
+    @test iszero(floor_of(; min_k = 0.0))
+    @test_throws DomainError rb_of(; min_k = -1)
+    @test PO.port_opt_view(rb_of(; min_k = 1e-3), 1:3, RBS_X).min_k == 1e-3
     # The solution in the orthant of `z` has a negative sum, and no weight bound or short
     # budget bounds the scale. No portfolio of that orthant meets a positive budget, so the
     # scale collapses onto the floor, and the weights miss the budget. Measured at the
@@ -1424,11 +1427,11 @@ end
     kw = (; wb = WeightBounds(; lb = -Inf, ub = Inf),
           sbgt = BudgetRange(; lb = 0.0, ub = nothing))
     z = [-1, 1, 1, -1, -1]
-    for (bgt, kmin) in ((1.0, nothing), (0.5, nothing), (1.0, 1e-2))
+    for (bgt, min_k) in ((1.0, nothing), (0.5, nothing), (1.0, 1e-2))
         opt = JuMPOptimiser(; pe = RBS_PR, slv = RBS_SLV, bgt = bgt, kw...)
         rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = RBS_B),
-                                 alg = LogRiskBudgeting(; z = z))
-        rb = RiskBudgeting(; opt = opt, r = Variance(), rba = rba, kmin = kmin)
+                                 formulation = LogRiskBudgeting(; z = z))
+        rb = RiskBudgeting(; opt = opt, r = Variance(), rba = rba, min_k = min_k)
         res = optimise(rb, RBS_RD)
         kf = PO.risk_budgeting_scale_floor(rb)
         @test lower_bound(res.model[:k]) == kf
@@ -1448,29 +1451,30 @@ end
 end
 
 @testset "RiskBudgeting sweep: views, validation and the result" begin
-    a = AssetRiskBudgeting(; alg = MixedIntegerRiskBudgeting())
-    @test PO.port_opt_view(a, 1:3).alg === MixedIntegerRiskBudgeting()
+    a = AssetRiskBudgeting(; formulation = MixedIntegerRiskBudgeting())
+    @test PO.port_opt_view(a, 1:3).formulation === MixedIntegerRiskBudgeting()
     # The default rule of the held sides reads the weight bounds alone (#2511).
-    @test a.alg.alg === WeightBoundsHeldSide()
-    lr = MixedIntegerRiskBudgeting(; alg = LinearRelaxationHeldSide())
+    @test a.formulation.held_side === WeightBoundsHeldSide()
+    lr = MixedIntegerRiskBudgeting(; held_side = LinearRelaxationHeldSide())
     @test lr === MixedIntegerRiskBudgeting(LinearRelaxationHeldSide())
-    @test isnothing(lr.alg.slv)
+    @test isnothing(lr.held_side.slv)
     @test_throws IsEmptyError LinearRelaxationHeldSide(; slv = Solver[])
-    a = AssetRiskBudgeting(; alg = lr)
-    @test PO.port_opt_view(a, 1:3).alg === lr
-    a = AssetRiskBudgeting(; alg = LogRiskBudgeting())
-    @test PO.port_opt_view(a, 1:3).alg === a.alg
-    a = AssetRiskBudgeting(; alg = LogRiskBudgeting(; z = [1, -1, 1, 1, -1]))
-    @test PO.port_opt_view(a, [2, 5]).alg.z == [-1, -1]
+    a = AssetRiskBudgeting(; formulation = lr)
+    @test PO.port_opt_view(a, 1:3).formulation === lr
+    a = AssetRiskBudgeting(; formulation = LogRiskBudgeting())
+    @test PO.port_opt_view(a, 1:3).formulation === a.formulation
+    a = AssetRiskBudgeting(; formulation = LogRiskBudgeting(; z = [1, -1, 1, 1, -1]))
+    @test PO.port_opt_view(a, [2, 5]).formulation.z == [-1, -1]
     rb = RiskBudgeting(; opt = JuMPOptimiser(; slv = RBS_SLV),
-                       rba = AssetRiskBudgeting(; alg = MixedIntegerRiskBudgeting()))
-    @test isa(PO.port_opt_view(rb, 1:3, RBS_X).rba.alg, MixedIntegerRiskBudgeting)
+                       rba = AssetRiskBudgeting(;
+                                                formulation = MixedIntegerRiskBudgeting()))
+    @test isa(PO.port_opt_view(rb, 1:3, RBS_X).rba.formulation, MixedIntegerRiskBudgeting)
     # A budget with no sets names no asset, so a non-investable list leaves it unchanged.
     rb2 = PO.non_investable_universe(rb, ["a2"])
     @test isnothing(rb2.rba.sets)
-    @test isa(rb2.rba.alg, MixedIntegerRiskBudgeting)
+    @test isa(rb2.rba.formulation, MixedIntegerRiskBudgeting)
     @test_throws IsEmptyError RiskBudgeting(; opt = JuMPOptimiser(; slv = RBS_SLV),
-                                            r = PO.RiskMeasure[])
+                                            r = PO.AbstractRiskMeasure[])
     @test_throws IsEmptyError LogRiskBudgeting(; z = Int[])
     @test_throws ArgumentError LogRiskBudgeting(; z = [1, 2])
     res = rbs_solve(LogRiskBudgeting())

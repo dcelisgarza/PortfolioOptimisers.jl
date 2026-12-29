@@ -9,7 +9,7 @@ A shrunk robust scatter is a blend of the scatter of the data and of a target. T
 
 A subtype implements one method for [`TylerShrinkage`](@ref):
 
-  - `PortfolioOptimisers.tyler_intensity(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum}, counts::PortfolioOptimisers.TylerCounts) -> Number`: Returns the intensity that the form `alg` reads, for the centred data `W`, `observations × assets`, in the coordinates that turn the target into the identity matrix. `centre` is the centre of the fit, the zero vector in these coordinates, or `nothing` when the fit solves the location. A rule that does not read the centre ignores it. A rule that reads it returns an intensity at which the shape of the fit at that centre exists. `counts` holds `iters`, the largest number of iterations of a fit, and `n_steps`, the number of bisection steps of a search. A rule that does neither ignores it.
+  - `PortfolioOptimisers.tyler_intensity(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum}, counts::PortfolioOptimisers.TylerCounts) -> Number`: Returns the intensity that the form `alg` reads, for the centred data `W`, `observations × assets`, in the coordinates that turn the target into the identity matrix. `centre` is the centre of the fit, the zero vector in these coordinates, or `nothing` when the fit solves the location. A rule that does not read the centre ignores it. A rule that reads it returns an intensity at which the shape of the fit at that centre exists. `counts` holds `max_iters`, the largest number of iterations of a fit, and `n_steps`, the number of bisection steps of a search. A rule that does neither ignores it.
 
 With no fixed centre, the fit does not call the method of [`ConditionNumberIntensity`](@ref). That method returns the intensity at the pilot centre, where the shape of the fit with the joint location can fail to exist. The rule of the field `joint_fit` gives the intensity of the fit, see [`AbstractJointFitRule`](@ref).
 
@@ -60,7 +60,7 @@ The field `joint_fit` of [`ConditionNumberIntensity`](@ref) holds the rule for e
 
 To implement a new rule, subtype `AbstractJointFitRule`, and implement one method:
 
-  - `PortfolioOptimisers.joint_rule_fit(rule, cn::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, counts::PortfolioOptimisers.TylerCounts) -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}`: Returns the intensity of `cn` with no fixed centre, and the fit at that intensity. The fit is a location and a shape, or `nothing`. With `nothing`, the fit solves the joint location and the shape at the intensity. `W` is the centred data in the coordinates of the target. `counts` holds `iters`, the largest number of iterations of a fit, and `n_steps`, the number of bisection steps of a search. `PortfolioOptimisers.tyler_intensity(cn, alg, W, w, nothing, counts)` returns the intensity at the pilot centre.
+  - `PortfolioOptimisers.joint_rule_fit(rule, cn::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, counts::PortfolioOptimisers.TylerCounts) -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}`: Returns the intensity of `cn` with no fixed centre, and the fit at that intensity. The fit is a location and a shape, or `nothing`. With `nothing`, the fit solves the joint location and the shape at the intensity. `W` is the centred data in the coordinates of the target. `counts` holds `max_iters`, the largest number of iterations of a fit, and `n_steps`, the number of bisection steps of a search. `PortfolioOptimisers.tyler_intensity(cn, alg, W, w, nothing, counts)` returns the intensity at the pilot centre.
 
 # Related
 
@@ -97,7 +97,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Fits the shape at the pilot centre when the Tyler fit with the joint location fails at the intensity.
 
-The rule keeps the intensity that [`ConditionNumberIntensity`](@ref) finds at the pilot centre, the coordinatewise weighted median. When the fit with the joint location converges there, the estimate is that fit. Otherwise, the estimate is the fit at the fixed pilot centre, which is then the location of the result. The fit then logs one `@info`. The shape of that fit exists at the intensity, and its condition number meets `max_cond`. Its iterations can still stop at `iters`, and the fit then warns, as a fit about that centre does.
+The rule keeps the intensity that [`ConditionNumberIntensity`](@ref) finds at the pilot centre, the coordinatewise weighted median. When the fit with the joint location converges there, the estimate is that fit. Otherwise, the estimate is the fit at the fixed pilot centre, which is then the location of the result. The fit then logs one `@info`. The shape of that fit exists at the intensity, and its condition number meets `max_cond`. Its iterations can still stop at `max_iters`, and the fit then warns, as a fit about that centre does.
 
 # Examples
 
@@ -147,7 +147,7 @@ A rule acts only at or below the bound, and then gives an intensity that is not 
 
 To implement a new rule, subtype `AbstractFixedFitRule`, and implement one method:
 
-  - `PortfolioOptimisers.fixed_rule_fit(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, rho::Number, lo::Number, counts::PortfolioOptimisers.TylerCounts) -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}`: Returns an intensity above `lo`, and the fit at the centre zero at that intensity. The fit is a location and a shape, or `nothing`. With `nothing`, the fit solves the shape at the intensity. `W` is the centred data in the coordinates of the target. `rho` is the intensity of [`OracleIntensity`](@ref). `lo` is the bound of the lines through the centre, from `PortfolioOptimisers.line_intensity_bound`, with `rho <= lo`. `counts` holds `iters`, the largest number of iterations of a fit, and `n_steps`, the number of bisection steps of a search.
+  - `PortfolioOptimisers.fixed_rule_fit(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, rho::Number, lo::Number, counts::PortfolioOptimisers.TylerCounts) -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}`: Returns an intensity above `lo`, and the fit at the centre zero at that intensity. The fit is a location and a shape, or `nothing`. With `nothing`, the fit solves the shape at the intensity. `W` is the centred data in the coordinates of the target. `rho` is the intensity of [`OracleIntensity`](@ref). `lo` is the bound of the lines through the centre, from `PortfolioOptimisers.line_intensity_bound`, with `rho <= lo`. `counts` holds `max_iters`, the largest number of iterations of a fit, and `n_steps`, the number of bisection steps of a search.
 
 # Related
 
@@ -624,7 +624,7 @@ Shrinks the scatter of each subset of a [`MinimumCovarianceDeterminant`](@ref) t
 
 [`MinimumCovarianceDeterminant`](@ref) holds it in the field `shr`. The fit is then the minimum regularised covariance determinant of [boudt2020](@cite): the subset whose shrunk scatter has the smallest determinant. The target does not change in the search.
 
-The target `tgt` is a covariance matrix in the units of the data. A rule of [`CovarianceShrinkageTarget`](@ref) reads a robust pilot: the robust variances of the assets on the diagonal, and the sine transform of the Kendall correlations off it. The default [`DiagonalTarget`](@ref) is the diagonal of the robust variances, the identity target of [boudt2020](@cite) on its standardised data. [`ConstantCorrelationTarget`](@ref) is its equicorrelation target.
+The target `target` is a covariance matrix in the units of the data. A rule of [`CovarianceShrinkageTarget`](@ref) reads a robust pilot: the robust variances of the assets on the diagonal, and the sine transform of the Kendall correlations off it. The default [`DiagonalTarget`](@ref) is the diagonal of the robust variances, the identity target of [boudt2020](@cite) on its standardised data. [`ConstantCorrelationTarget`](@ref) is its equicorrelation target.
 
 From the same starts and the same target, the fit agrees with the function `CovMrcd` of the R package `rrcov`, version 1.7-7. Two parts differ. That package takes another rank correlation for its equicorrelation target, see [`mcd_pilot`](@ref). With fewer observations than assets, its starts read an arbitrary basis of the null space of each correlation estimate, and the starts of this library do not, see [`regular_directions`](@ref).
 
@@ -635,7 +635,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MinimumCovarianceDeterminantShrinkage(;
-        tgt::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
+        target::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
         intensity::TD{<:Union{Number, AbstractSubsetShrinkageIntensity}} = ConditionNumberIntensity()
     ) -> MinimumCovarianceDeterminantShrinkage
 
@@ -643,21 +643,21 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold 
 
 ## Validation
 
-  - A matrix `tgt` is square, finite, symmetric and positive definite, as [`assert_shrinkage_target`](@ref) states.
+  - A matrix `target` is square, finite, symmetric and positive definite, as [`assert_shrinkage_target`](@ref) states.
   - A number `intensity` is in `[0, 1]`.
 
 Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref).
 
 ## View parameters
 
-[`port_opt_view`](@ref) slices a matrix `tgt` on both axes, and keeps a target rule as it is. It slices each matrix of a schedule in `tgt` the same way.
+[`port_opt_view`](@ref) slices a matrix `target` on both axes, and keeps a target rule as it is. It slices each matrix of a schedule in `target` the same way.
 
 # Examples
 
 ```jldoctest
 julia> MinimumCovarianceDeterminantShrinkage(; intensity = 0.2)
 MinimumCovarianceDeterminantShrinkage
-        tgt ┼ DiagonalTarget()
+     target ┼ DiagonalTarget()
   intensity ┴ Float64: 0.2
 ```
 
@@ -677,41 +677,41 @@ MinimumCovarianceDeterminantShrinkage
     """
     $(field_dict[:mutgt]) A rule of [`CovarianceShrinkageTarget`](@ref), or a fixed positive definite matrix in the units of the data.
     """
-    tgt
+    target
     """
     $(field_dict[:rob_intensity])
     """
     intensity
-    function MinimumCovarianceDeterminantShrinkage(tgt::TD{<:CovarianceShrinkageTarget},
+    function MinimumCovarianceDeterminantShrinkage(target::TD{<:CovarianceShrinkageTarget},
                                                    intensity::TD{<:Union{Number,
                                                                          AbstractSubsetShrinkageIntensity}})
-        assert_shrinkage_target(tgt)
+        assert_shrinkage_target(target)
         assert_closed_unit_interval(intensity, :intensity)
         assert_time_dependent_substitution(MinimumCovarianceDeterminantShrinkage,
-                                           (; tgt, intensity),
+                                           (; target, intensity),
                                            time_dependent_field_defaults(MinimumCovarianceDeterminantShrinkage))
-        return new{typeof(tgt), typeof(intensity)}(tgt, intensity)
+        return new{typeof(target), typeof(intensity)}(target, intensity)
     end
 end
 function MinimumCovarianceDeterminantShrinkage(;
-                                               tgt::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
+                                               target::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
                                                intensity::TD{<:Union{Number,
                                                                      AbstractSubsetShrinkageIntensity}} = ConditionNumberIntensity())::MinimumCovarianceDeterminantShrinkage
-    return MinimumCovarianceDeterminantShrinkage(tgt, intensity)
+    return MinimumCovarianceDeterminantShrinkage(target, intensity)
 end
 function time_dependent_field_defaults(::Type{<:MinimumCovarianceDeterminantShrinkage})::NamedTuple
-    return (; tgt = DiagonalTarget(), intensity = ConditionNumberIntensity())
+    return (; target = DiagonalTarget(), intensity = ConditionNumberIntensity())
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Shrinks the shape of a [`TylerCovariance`](@ref) to a target, so the fit exists with fewer observations than assets.
 
-[`TylerCovariance`](@ref) holds it in the field `shr`. The form `alg` states the fixed point, and `intensity` the weight of the target in it. The number, or the rule, reads the scale of that form, see [`AbstractTylerShrinkageAlgorithm`](@ref).
+[`TylerCovariance`](@ref) holds it in the field `shr`. The form `form` states the fixed point, and `intensity` the weight of the target in it. The number, or the rule, reads the scale of that form, see [`AbstractTylerShrinkageAlgorithm`](@ref).
 
 A rule of the intensity that searches bisects an interval `n_steps` times. The search of every rule for a joint fit that converges does the same. A larger count finds an intensity nearer to the smallest one that passes, and each step costs one more fit of the shape. An intensity that is a number does no search.
 
-The target `tgt` is a covariance matrix in the units of the data, and its scale has no effect. A rule of [`CovarianceShrinkageTarget`](@ref) reads a robust pilot: the squares of the median absolute deviations of the assets on the diagonal, and the correlations of the spatial sign covariance off it. The default [`DiagonalTarget`](@ref) does not depend on the units of the assets. [`ScaledIdentityTarget`](@ref) gives the target of [chen2011](@cite) and of [ollila2014](@cite), which has one variance for each asset.
+The target `target` is a covariance matrix in the units of the data, and its scale has no effect. A rule of [`CovarianceShrinkageTarget`](@ref) reads a robust pilot: the squares of the median absolute deviations of the assets on the diagonal, and the correlations of the spatial sign covariance off it. The default [`DiagonalTarget`](@ref) does not depend on the units of the assets. [`ScaledIdentityTarget`](@ref) gives the target of [chen2011](@cite) and of [ollila2014](@cite), which has one variance for each asset.
 
 # Fields
 
@@ -720,8 +720,8 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     TylerShrinkage(;
-        alg::TD{<:AbstractTylerShrinkageAlgorithm} = TraceNormalisedShrinkage(),
-        tgt::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
+        form::TD{<:AbstractTylerShrinkageAlgorithm} = TraceNormalisedShrinkage(),
+        target::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
         intensity::TD{<:Union{Number, AbstractRobustShrinkageIntensity}} = OracleIntensity(),
         n_steps::TD{<:Integer} = 10
     ) -> TylerShrinkage
@@ -730,7 +730,7 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold 
 
 ## Validation
 
-  - A matrix `tgt` is square, finite, symmetric and positive definite, as [`assert_shrinkage_target`](@ref) states.
+  - A matrix `target` is square, finite, symmetric and positive definite, as [`assert_shrinkage_target`](@ref) states.
   - A number `intensity` is in `[0, 1]`.
   - `n_steps` is positive.
 
@@ -738,15 +738,15 @@ Each entry of a schedule meets the rules, see [`assert_time_dependent_substituti
 
 ## View parameters
 
-[`port_opt_view`](@ref) slices a matrix `tgt` on both axes, and keeps a target rule as it is. It slices each matrix of a schedule in `tgt` the same way.
+[`port_opt_view`](@ref) slices a matrix `target` on both axes, and keeps a target rule as it is. It slices each matrix of a schedule in `target` the same way.
 
 # Examples
 
 ```jldoctest
 julia> TylerShrinkage()
 TylerShrinkage
-        alg ┼ TraceNormalisedShrinkage()
-        tgt ┼ DiagonalTarget()
+       form ┼ TraceNormalisedShrinkage()
+     target ┼ DiagonalTarget()
   intensity ┼ OracleIntensity
             │   fixed_fit ┴ nothing
     n_steps ┴ Int64: 10
@@ -773,11 +773,11 @@ TylerShrinkage
     """
     $(field_dict[:tyler_shr_alg])
     """
-    alg
+    form
     """
     $(field_dict[:mutgt]) A rule of [`CovarianceShrinkageTarget`](@ref), or a fixed positive definite matrix in the units of the data.
     """
-    tgt
+    target
     """
     $(field_dict[:rob_intensity])
     """
@@ -786,29 +786,31 @@ TylerShrinkage
     $(field_dict[:tyler_n_steps])
     """
     n_steps
-    function TylerShrinkage(alg::TD{<:AbstractTylerShrinkageAlgorithm},
-                            tgt::TD{<:CovarianceShrinkageTarget},
+    function TylerShrinkage(form::TD{<:AbstractTylerShrinkageAlgorithm},
+                            target::TD{<:CovarianceShrinkageTarget},
                             intensity::TD{<:Union{Number, AbstractRobustShrinkageIntensity}},
                             n_steps::TD{<:Integer})
-        assert_shrinkage_target(tgt)
+        assert_shrinkage_target(target)
         assert_closed_unit_interval(intensity, :intensity)
         assert_nonempty_gt0_finite_val(n_steps, :n_steps)
-        assert_time_dependent_substitution(TylerShrinkage, (; alg, tgt, intensity, n_steps),
+        assert_time_dependent_substitution(TylerShrinkage,
+                                           (; form, target, intensity, n_steps),
                                            time_dependent_field_defaults(TylerShrinkage))
-        return new{typeof(alg), typeof(tgt), typeof(intensity), typeof(n_steps)}(alg, tgt,
-                                                                                 intensity,
-                                                                                 n_steps)
+        return new{typeof(form), typeof(target), typeof(intensity), typeof(n_steps)}(form,
+                                                                                     target,
+                                                                                     intensity,
+                                                                                     n_steps)
     end
 end
 function TylerShrinkage(;
-                        alg::TD{<:AbstractTylerShrinkageAlgorithm} = TraceNormalisedShrinkage(),
-                        tgt::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
+                        form::TD{<:AbstractTylerShrinkageAlgorithm} = TraceNormalisedShrinkage(),
+                        target::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
                         intensity::TD{<:Union{Number, AbstractRobustShrinkageIntensity}} = OracleIntensity(),
                         n_steps::TD{<:Integer} = 10)::TylerShrinkage
-    return TylerShrinkage(alg, tgt, intensity, n_steps)
+    return TylerShrinkage(form, target, intensity, n_steps)
 end
 function time_dependent_field_defaults(::Type{<:TylerShrinkage})::NamedTuple
-    return (; alg = TraceNormalisedShrinkage(), tgt = DiagonalTarget(),
+    return (; form = TraceNormalisedShrinkage(), target = DiagonalTarget(),
             intensity = OracleIntensity(), n_steps = 10)
 end
 """
@@ -817,11 +819,11 @@ end
 
 Restricts the fixed target of a robust shrinkage to the assets `i`.
 
-A fixed target is an asset-by-asset matrix, so the method slices it on both axes. [`shrinkage_target`](@ref) builds the target of a rule from the pilot of the data, so a shrinkage with a rule needs no slice, and this method does not take it. A [`TimeDependent`](@ref) schedule in `tgt` can hold matrices, so the method slices each of them with [`nothing_scalar_array_view`](@ref), which keeps a rule as it is.
+A fixed target is an asset-by-asset matrix, so the method slices it on both axes. [`shrinkage_target`](@ref) builds the target of a rule from the pilot of the data, so a shrinkage with a rule needs no slice, and this method does not take it. A [`TimeDependent`](@ref) schedule in `target` can hold matrices, so the method slices each of them with [`nothing_scalar_array_view`](@ref), which keeps a rule as it is.
 
 # Arguments
 
-  - `shr`: The shrinkage, with a matrix or a schedule in `tgt`.
+  - `shr`: The shrinkage, with a matrix or a schedule in `target`.
   - `i`: Indices of the selected assets.
   - `args...`: Not read.
 
@@ -839,7 +841,7 @@ function port_opt_view(shr::Union{MinimumCovarianceDeterminantShrinkage{<:Union{
                                                                                 TimeDependent}},
                                   TylerShrinkage{<:Any, <:Union{MatNum, TimeDependent}}}, i,
                        args...)
-    return rebuild_struct(shr, (; tgt = nothing_scalar_array_view(shr.tgt, i)))
+    return rebuild_struct(shr, (; target = nothing_scalar_array_view(shr.target, i)))
 end
 """
     robust_target(tgt::CovarianceShrinkageTarget, pilot::MatNum) -> MatNum

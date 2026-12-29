@@ -36,8 +36,8 @@ end
                                     false, Float64)
 
     # The library's path: W[t + 1, :] is the allocation after rows 1:t.
-    function libpath(alg; kw...)
-        opt = OPS(; alg = alg, kw...)
+    function libpath(rule; kw...)
+        opt = OPS(; rule = rule, kw...)
         W = zeros(T + 1, N)
         W[1, :] .= 1 / N
         for t in 1:T
@@ -295,12 +295,12 @@ end
         # over the whole run, so the plain form would pull nothing and every step would be
         # Cover's mixture; under the ceiling every weight keeps at least O(1/t) of its
         # start. The hand recursion reads the running excess C₁ at the played allocation.
-        function softbayes_sc(X, eta_max; cap)
+        function softbayes_sc(X, max_eta; cap)
             nr, na = size(X)
             W = zeros(nr + 1, na)
             W[1, :] .= 1 / na
             C1 = 0.0
-            rate(c) = c > 0 ? min(sqrt(2 * log(na) / c), eta_max) : eta_max
+            rate(c) = c > 0 ? min(sqrt(2 * log(na) / c), max_eta) : max_eta
             for t in 1:nr
                 w = W[t, :]
                 x = X[t, :]
@@ -332,7 +332,7 @@ end
         W5 = zeros(T + 1, N)
         W5[1, :] .= 1 / N
         for t in 1:T
-            W5[t + 1, :] .= optimise(OPS(; alg = salg), rows(rd5, 1:t)).w
+            W5[t + 1, :] .= optimise(OPS(; rule = salg), rows(rd5, 1:t)).w
         end
         @test isapprox(W5, softbayes_sc(X5, 1.0; cap = true); atol = 1e-13)
         st5 = po.rule_state_seed(salg, w0)
@@ -354,8 +354,8 @@ end
         @test_throws ArgumentError po.merge_states(st, c)
         # As a weighting over experts.
         mix = ExpertMixture(; experts = [BuyAndHold(), ExponentiatedGradient()],
-                            alg = ExpectationMaximisation(; eta = 0.5))
-        r = optimise(OPS(; alg = mix), rd)
+                            weighting = ExpectationMaximisation(; eta = 0.5))
+        r = optimise(OPS(; rule = mix), rd)
         @test isapprox(sum(r.w), 1; atol = 1e-12)
     end
 
@@ -367,7 +367,7 @@ end
         @test isapprox(libpath(AggregatingAlgorithm()), libpath(BuyAndHold()); atol = 1e-14)
         up = UniversalPortfolio(; N = N, n_experts = 30, seed = 5)
         upa = UniversalPortfolio(; N = N, n_experts = 30, seed = 5,
-                                 alg = AggregatingAlgorithm())
+                                 weighting = AggregatingAlgorithm())
         @test isapprox(libpath(up), libpath(upa); atol = 1e-14)
         # Below one it discounts the evidence: the weights sit between uniform and
         # buy-and-hold's.
@@ -405,15 +405,15 @@ end
         @test st.G == zeros(N) && st.p0 == w0
         # At k = 1 the mixture holds its best expert's next allocation.
         experts = [BuyAndHold(), ExponentiatedGradient(; eta = 0.5), NewtonStep()]
-        mix = ExpertMixture(; experts = experts, alg = TopK(; k = 1))
-        o = po.partial_fit!(OPS(; alg = mix), rows(rd, 1:20))
+        mix = ExpertMixture(; experts = experts, weighting = TopK(; k = 1))
+        o = po.partial_fit!(OPS(; rule = mix), rows(rd, 1:20))
         Se = [prod(dot(h, x)
                    for (h, x) in zip(eachrow(libpath(e)[1:20, :]), eachrow(X[1:20, :])))
               for e in experts]
         best = argmax(Se)
         @test optimise(o).w == libpath(experts[best])[21, :]
         @test_throws DomainError TopK(; k = 0)
-        @test_throws DomainError optimise(OPS(; alg = TopK(; k = N + 1)), rd)
+        @test_throws DomainError optimise(OPS(; rule = TopK(; k = N + 1)), rd)
         @test_throws TypeError TopK(; proj = EntropicProjection())
         # The carrier: a view slices the wealth and renormalises the prior.
         st2, _ = po.online_update!(alg, po.rule_state_seed(alg, w0), w0, X[1, :], nothing,
@@ -432,7 +432,7 @@ end
     @testset "Weak aggregating algorithm and the exponentiated-gradient constructor" begin
         etas = [0.05, 0.1, 0.2]
         mix = AggregatingExponentialGradient(; etas = etas)
-        @test isa(mix, ExpertMixture) && isa(mix.alg, WeakAggregatingAlgorithm)
+        @test isa(mix, ExpertMixture) && isa(mix.weighting, WeakAggregatingAlgorithm)
         @test [e.eta for e in mix.experts] == etas
         @test length(AggregatingExponentialGradient().experts) == 20
         # The papers' recursion by hand: experts' paths, cumulative log wealth, the weight
@@ -453,16 +453,16 @@ end
         # The decay distinguishes it from the wealth weighting and from the top expert:
         # after t rows the log-odds between two experts are their wealth gap over
         # sqrt(t + 1), not the gap itself.
-        o = po.partial_fit!(OPS(; alg = mix), rows(rd, 1:T))
+        o = po.partial_fit!(OPS(; rule = mix), rows(rd, 1:T))
         p = o.cache.st.p
         @test isapprox(log(p[1] / p[3]), (G[1] - G[3]) / sqrt(T + 1); atol = 1e-12)
-        ob = po.partial_fit!(OPS(; alg = ExpertMixture(; experts = mix.experts)),
+        ob = po.partial_fit!(OPS(; rule = ExpertMixture(; experts = mix.experts)),
                              rows(rd, 1:T))
         @test isapprox(log(ob.cache.st.p[1] / ob.cache.st.p[3]), G[1] - G[3]; atol = 1e-12)
         # The prior is the mixture's p0.
-        mixp = ExpertMixture(; experts = mix.experts, alg = WeakAggregatingAlgorithm(),
-                             p0 = [0.5, 0.25, 0.25])
-        op = po.partial_fit!(OPS(; alg = mixp), rows(rd, 1:T))
+        mixp = ExpertMixture(; experts = mix.experts,
+                             weighting = WeakAggregatingAlgorithm(), p0 = [0.5, 0.25, 0.25])
+        op = po.partial_fit!(OPS(; rule = mixp), rows(rd, 1:T))
         pp = op.cache.st.p
         @test isapprox(log(pp[1] / pp[3]), log(2) + (G[1] - G[3]) / sqrt(T + 1);
                        atol = 1e-12)
@@ -561,7 +561,7 @@ end
         # The paper's headline, the uniform buy-and-hold mixture over the windows, is the
         # default weighting and the default prior of `ExpertMixture`.
         anti = ExpertMixture(; experts = [AntiCorrelation(; window = wn) for wn in 2:4])
-        @test isa(anti.alg, BuyAndHold) && isnothing(anti.p0)
+        @test isa(anti.weighting, BuyAndHold) && isnothing(anti.p0)
     end
 
     @testset "The batch-online identity is exact at every block size" begin
@@ -570,12 +570,12 @@ end
                     AntiCorrelation(; window = 3), ExpectationMaximisation(),
                     AggregatingAlgorithm(; eta = 0.5), TopK(; k = 2), WeakAggregatingAlgorithm(),
                     AggregatingExponentialGradient(; etas = [0.05, 0.1]),
-                    ExpertMixture(; experts = [BuyAndHold(), NewtonStep()], alg = TopK(; k = 1)),
+                    ExpertMixture(; experts = [BuyAndHold(), NewtonStep()], weighting = TopK(; k = 1)),
                     ExpertMixture(; experts = [BuyAndHold(), NewtonStep()],
-                                  alg = AggregatingAlgorithm(; eta = 0.5)),
+                                  weighting = AggregatingAlgorithm(; eta = 0.5)),
                     ExpertMixture(; experts = [BuyAndHold(), NewtonStep()],
-                                  alg = ExpectationMaximisation()))
-            opt = OPS(; alg = alg)
+                                  weighting = ExpectationMaximisation()))
+            opt = OPS(; rule = alg)
             o = po.partial_fit!(opt, rows(rd, 1:10))
             o = po.partial_fit!(o, rows(rd, 11:17))
             o = po.partial_fit!(o, rows(rd, 18:18))

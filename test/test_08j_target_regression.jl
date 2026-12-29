@@ -30,7 +30,7 @@ direct fit of the target on the rows of the asset.
 
     @testset "An unpenalised target gives the fit on every factor" begin
         re = TargetRegression()
-        @test re.tgt == LinearModel() && re.choice == BatchChoice()
+        @test re.target == LinearModel() && re.choice == BatchChoice()
         rr = regression(re, X, F)
         @test same(rr, regression(all_factors(), X, F))
         @test eltype(rr.edof) == Int && rr.edof == fill(T - K - 1, N)
@@ -44,19 +44,21 @@ direct fit of the target on the rows of the asset.
         @test !isapprox(rw.M, rr.M; rtol = 1e-6)
         # A generalised linear model is a target too.
         glm = GeneralisedLinearModel(; args = (PO.GLM.Normal(),))
-        @test isapprox(regression(TargetRegression(; tgt = glm), X, F).M, rr.M; rtol = 1e-8)
+        @test isapprox(regression(TargetRegression(; target = glm), X, F).M, rr.M;
+                       rtol = 1e-8)
         # The returns data gives the same answer as its two matrices.
         @test regression(re, rd).M == rr.M
         # Single precision stays.
         r32 = regression(re, Float32.(X), Float32.(F))
         @test eltype(r32.M) == Float32 && isapprox(r32.M, rr.M; rtol = 1e-3)
         for kw in ((; weights = rand(T)), (; weights = [1, 2]))
-            @test_throws ArgumentError TargetRegression(; tgt = LinearModel(; kwargs = kw))
+            @test_throws ArgumentError TargetRegression(;
+                                                        target = LinearModel(; kwargs = kw))
         end
         @test_throws IsEmptyError TargetRegression(;
-                                                   tgt = LinearModel(;
-                                                                     kwargs = (;
-                                                                               weights = aweights(Float64[]))))
+                                                   target = LinearModel(;
+                                                                        kwargs = (;
+                                                                                  weights = aweights(Float64[]))))
         @test_throws IsNonFiniteError regression(re, X,
                                                  [F[1:(end - 1), :]; fill(NaN, 1, K)])
     end
@@ -66,7 +68,7 @@ direct fit of the target on the rows of the asset.
                     Lasso(; strength = FixedStrength(; gamma = 5e-3))), wt in (nothing, w)
 
             t = isnothing(wt) ? tgt : factory(tgt, wt)
-            rr = regression(TargetRegression(; tgt = t), X, F)
+            rr = regression(TargetRegression(; target = t), X, F)
             for i in 1:N
                 m = S.fit(factory(t, ic1), [ones(T) F], X[:, i])
                 @test [rr.b[i]; rr.M[i, :]] == S.coef(m) && rr.edof[i] == m.rdof
@@ -75,13 +77,13 @@ direct fit of the target on the rows of the asset.
         end
         # The penalty is what drops a factor, and a dropped factor is an exact zero.
         rs = regression(TargetRegression(;
-                                         tgt = Lasso(;
-                                                     strength = FixedStrength(;
-                                                                              gamma = 5e-3))),
+                                         target = Lasso(;
+                                                        strength = FixedStrength(;
+                                                                                 gamma = 5e-3))),
                         X, F)
         @test any(iszero, rs.M) && any(!iszero, rs.M)
         big = Lasso(; strength = FixedStrength(; gamma = 1e6), w = w)
-        rb = regression(TargetRegression(; tgt = big), X, F)
+        rb = regression(TargetRegression(; target = big), X, F)
         @test iszero(rb.M) && rb.b ≈ vec(mean(X, w; dims = 1))
     end
 
@@ -96,7 +98,7 @@ direct fit of the target on the rows of the asset.
         keep = 1:(T - 60)
         for ve in (nothing, SimpleVariance()), wt in (nothing, w)
             tgt = isnothing(wt) ? Lasso(; ve = ve) : factory(Lasso(; ve = ve), wt)
-            re = TargetRegression(; tgt = tgt)
+            re = TargetRegression(; target = tgt)
             r0 = @test_logs regression(re, X, F)
             rz = @test_logs regression(re, X, Fz)
             # A matrix product over one more column can round the others in another way.
@@ -105,7 +107,7 @@ direct fit of the target on the rows of the asset.
                   isapprox(rz.b, r0.b; rtol = 1e-12)
             rs = @test_logs regression(re, Xs, Fs)
             tk = isnothing(wt) ? tgt : factory(tgt, aweights(w[keep]))
-            rk = regression(TargetRegression(; tgt = tk), X[keep, 2:2], F[keep, :])
+            rk = regression(TargetRegression(; target = tk), X[keep, 2:2], F[keep, :])
             @test all(isfinite, rs.M) && rs.M[2, end] == 0
             @test rs.M[2, 1:K] ≈ rk.M[1, :] && rs.b[2] ≈ rk.b[1]
             # The prior reads the loadings, and it raised on the `NaN` of the column.
@@ -118,7 +120,7 @@ direct fit of the target on the rows of the asset.
 
     @testset "A constant factor gets a loading of zero" begin
         # It is a multiple of the column of ones, which the penalty leaves out.
-        re = TargetRegression(; tgt = Lasso())
+        re = TargetRegression(; target = Lasso())
         r0 = regression(re, X, F)
         for c in (0.003, 0.1, 0.7)
             rc = @test_logs regression(re, X, [F fill(c, T)])
@@ -137,7 +139,7 @@ direct fit of the target on the rows of the asset.
             gam = isnothing(ve) ? 2e-3 : 0.1
             tgt = ElasticNet(; theta = th, ve = ve, w = wt,
                              strength = FixedStrength(; gamma = gam))
-            rr = regression(TargetRegression(; tgt = tgt), X, Fv)
+            rr = regression(TargetRegression(; target = tgt), X, Fv)
             fw = if isnothing(wt)
                 fweights(ones(Int, T))
             else
@@ -172,9 +174,9 @@ direct fit of the target on the rows of the asset.
               nothing),
              (factory(Lasso(; ve = SimpleVariance()), w),
               factory(Lasso(; ve = SimpleVariance()), aweights(w[keep])), nothing, nothing))
-            re = TargetRegression(; tgt = tgt)
+            re = TargetRegression(; target = tgt)
             rr = regression(re, Xg, F)
-            rk = regression(TargetRegression(; tgt = tgtk), Xg[keep, 2:2], F[keep, :])
+            rk = regression(TargetRegression(; target = tgtk), Xg[keep, 2:2], F[keep, :])
             rf = regression(re, X, F)
             @test rr.M[2, :] ≈ rk.M[1, :] && rr.b[2] ≈ rk.b[1] && rr.edof[2] ≈ rk.edof[1]
             others = [1, 3, 4, 5]
@@ -183,11 +185,11 @@ direct fit of the target on the rows of the asset.
             # The active mask states the same gap on finite returns.
             amsk = trues(T, N)
             amsk[1:70, 2] .= false
-            ra = regression(re, X, F; active_mask = amsk)
+            ra = regression(re, X, F; amsk = amsk)
             @test ra.M == rr.M && ra.b == rr.b
         end
         @test_throws DimensionMismatch regression(TargetRegression(), X, F;
-                                                  active_mask = trues(T, 2))
+                                                  amsk = trues(T, 2))
         @test PO.reads_active_mask(TargetRegression())
         # A short asset saturates the least-squares fit, and gets the intercept alone with a
         # warning. A lasso states its own count, so the same asset keeps a factor.
@@ -202,7 +204,7 @@ direct fit of the target on the rows of the asset.
                        Xs[(T - K + 1):T, 3])
         sl = Lasso(; strength = FixedStrength(; gamma = 0.9 * gmax))
         rl = with_logger(NullLogger()) do
-            return regression(TargetRegression(; tgt = sl), Xs, F)
+            return regression(TargetRegression(; target = sl), Xs, F)
         end
         @test count(!iszero, rl.M[3, :]) == 1 && rl.edof[3] ≈ K - 2
         # An asset with one return has no fit.
@@ -212,7 +214,7 @@ direct fit of the target on the rows of the asset.
 
     @testset "The readers of a regression" begin
         re = TargetRegression()
-        rl = TargetRegression(; tgt = Lasso(; ve = SimpleVariance()))
+        rl = TargetRegression(; target = Lasso(; ve = SimpleVariance()))
         # A factor prior, a view of its result, and the view of the estimator.
         for (a, b) in ((re, all_factors()), (factory(re, w), factory(all_factors(), w)))
             pa, pb = prior(FactorPrior(; re = a), rd), prior(FactorPrior(; re = b), rd)
@@ -227,7 +229,7 @@ direct fit of the target on the rows of the asset.
         for tgt in (LinearModel(), Lasso(; ve = SimpleVariance())),
             choice in (BatchChoice(), PinnedChoice())
 
-            pe = FactorPrior(; re = TargetRegression(; tgt = tgt, choice = choice))
+            pe = FactorPrior(; re = TargetRegression(; target = tgt, choice = choice))
             e = PO.update_online_estimator(Online(pe))
             for r in (1:60, 61:100, 101:T)
                 e = partial_fit!(e, X[r, :], F[r, :])

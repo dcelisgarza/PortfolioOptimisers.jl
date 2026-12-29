@@ -8,8 +8,8 @@ include(joinpath(@__DIR__, "test22_setup.jl"))
     resi = optimise(MeanRisk(; opt = jopto), rd)
     opts = [NestedClustered(; cle = clr, opti = MeanRisk(; opt = jopti),
                             opto = MeanRisk(; opt = jopto)),
-            NestedClustered(; cle = clr, opti = NearOptimalCentering(; opt = jopti),
-                            opto = NearOptimalCentering(; opt = jopto)),
+            NestedClustered(; cle = clr, opti = NearOptimalCentring(; opt = jopti),
+                            opto = NearOptimalCentring(; opt = jopto)),
             NestedClustered(; cle = clr,
                             opti = RiskBudgeting(;
                                                  rba = AssetRiskBudgeting(; sets = sets,
@@ -63,13 +63,13 @@ include(joinpath(@__DIR__, "test22_setup.jl"))
             NestedClustered(;
                             cle = ClustersEstimator(; ce = PortfolioOptimisersCovariance(),
                                                     de = Distance(;
-                                                                  alg = CanonicalDistance()),
+                                                                  transform = CanonicalDistance()),
                                                     alg = KMeansAlgorithm(;
                                                                           rng = StableRNG(42),
                                                                           kwargs = (;
                                                                                     init = :kmcen)),
                                                     onc = OptimalNumberClusters(;
-                                                                                alg = SecondOrderDifference())),
+                                                                                k = SecondOrderDifference())),
                             opti = RiskBudgeting(;
                                                  rba = AssetRiskBudgeting(;
                                                                           rkb = RiskBudget(;
@@ -102,12 +102,12 @@ include(joinpath(@__DIR__, "test22_setup.jl"))
                                                                                           opt = jopto),
                                                                           opto = MeanRisk(;
                                                                                           opt = jopto)))),
-            NestedClustered(; cv = KFold(; n = 10), opti = MeanRisk(; opt = jopto),
+            NestedClustered(; cv = KFold(; n_folds = 10), opti = MeanRisk(; opt = jopto),
                             opto = MeanRisk(; opt = jopto)),
             NestedClustered(; cv = IndexWalkForward(23, 11), opti = MeanRisk(; opt = jopto),
                             opto = MeanRisk(; opt = jopto)),
-            NestedClustered(; cv = KFold(; n = 10),
-                            opti = Stacking(; cv = KFold(; n = 10),
+            NestedClustered(; cv = KFold(; n_folds = 10),
+                            opti = Stacking(; cv = KFold(; n_folds = 10),
                                             opti = [MeanRisk(; opt = jopto),
                                                     HierarchicalRiskParity(; opt = hopto),
                                                     MeanRisk(; obj = MaximumRatio(),
@@ -138,7 +138,7 @@ include(joinpath(@__DIR__, "test22_setup.jl"))
                                                     MeanRisk(; obj = MaximumRatio(),
                                                              opt = jopto)],
                                             opto = MeanRisk(; opt = jopto))),
-            NestedClustered(; pe = pr, cle = clr, cv = KFold(; n = 10),
+            NestedClustered(; pe = pr, cle = clr, cv = KFold(; n_folds = 10),
                             opti = NestedClustered(; opti = MeanRisk(; opt = jopti),
                                                    opto = MeanRisk(; opt = jopto)),
                             opto = NestedClustered(; opti = MeanRisk(; opt = jopto),
@@ -147,7 +147,7 @@ include(joinpath(@__DIR__, "test22_setup.jl"))
                      opti = [resi, HierarchicalRiskParity(; opt = hopto),
                              MeanRisk(; obj = MaximumRatio(), opt = jopto)],
                      opto = MeanRisk(; opt = jopto)),
-            Stacking(; cv = KFold(; n = 10),
+            Stacking(; cv = KFold(; n_folds = 10),
                      opti = [resi, HierarchicalRiskParity(; opt = hopto),
                              MeanRisk(; obj = MaximumRatio(), opt = jopto)],
                      opto = MeanRisk(; opt = jopto)),
@@ -167,8 +167,7 @@ include(joinpath(@__DIR__, "test22_setup.jl"))
                              MeanRisk(; obj = MaximumRatio(), opt = jopto)],
                      opto = MeanRisk(; opt = jopto)),
             NestedClustered(;
-                            cle = ClustersEstimator(;
-                                                    onc = OptimalNumberClusters(; alg = 3)),
+                            cle = ClustersEstimator(; onc = OptimalNumberClusters(; k = 3)),
                             opti = SubsetResampling(; subset_size = 0.8,
                                                     rng = StableRNG(100), seed = 42,
                                                     pe = pr, opt = MeanRisk(; opt = jopti)),
@@ -206,10 +205,10 @@ include(joinpath(@__DIR__, "test22_setup.jl"))
                                                     opti = RiskBudgeting(;
                                                                          rba = AssetRiskBudgeting(;
                                                                                                   sets = sets,
-                                                                                                  alg = LogRiskBudgeting(;
-                                                                                                                         z = ones(Int,
-                                                                                                                                  size(rd.X,
-                                                                                                                                       2))),
+                                                                                                  formulation = LogRiskBudgeting(;
+                                                                                                                                 z = ones(Int,
+                                                                                                                                          size(rd.X,
+                                                                                                                                               2))),
                                                                                                   rkb = RiskBudgetEstimator(;
                                                                                                                             val = UniformValues())),
                                                                          opt = jopti),

@@ -33,11 +33,11 @@ $(DocStringExtensions.TYPEDFIELDS)
     """
     The [`KnownGroups`](@ref) of the fit, or `nothing`.
     """
-    grp
+    groups
     """
     Keywords of the call that hold one value for each asset, with their observations on the rows.
     """
-    kw
+    kwargs
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -117,7 +117,7 @@ Both assets are valid at a shared observation. A pair in one Known Group shares 
 """
 function shared_rows!(rows::BitVector, smp::SharedRowSample, i::Integer, j::Integer)
     rows .= view(smp.V, :, i) .& view(smp.V, :, j)
-    rows[1:(known_group_start(smp.grp, smp.amsk, i, j) - 1)] .= false
+    rows[1:(known_group_start(smp.groups, smp.amsk, i, j) - 1)] .= false
     return count(rows)
 end
 """
@@ -144,7 +144,7 @@ The entry of the covariance estimator then reads the rows that a refit reads, so
 """
 function shares_every_row(smp::SharedRowSample, i::Integer, j::Integer)
     return smp.pattern[i] == smp.pattern[j] &&
-           !any(view(smp.V, 1:(known_group_start(smp.grp, smp.amsk, i, j) - 1), i))
+           !any(view(smp.V, 1:(known_group_start(smp.groups, smp.amsk, i, j) - 1), i))
 end
 """
     refit_estimator(ce::StatsBase.CovarianceEstimator, rows::VecInt, min_obs) -> Tuple
@@ -214,9 +214,9 @@ function refit_estimator(ce::Union{PortfolioOptimisersCovariance, CorrelationCov
     return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner)), rows
 end
 """
-    link_count(rule::SharedObservationCount, ce::StatsBase.CovarianceEstimator,
+    link_count(rule::SharedRowCount, ce::StatsBase.CovarianceEstimator,
                smp::SharedRowSample, i::Integer, j::Integer) -> Real
-    link_count(rule::OwnObservationCount, ce::StatsBase.CovarianceEstimator,
+    link_count(rule::OwnRowCount, ce::StatsBase.CovarianceEstimator,
                smp::SharedRowSample, i::Integer, j::Integer) -> Real
     link_count(t::AdaptiveLinkThreshold, ce::StatsBase.CovarianceEstimator,
                smp::SharedRowSample, i::Integer, j::Integer) -> Real
@@ -229,10 +229,10 @@ Return the count of the observations of a pair of assets that the cutoff of a Co
 
 The method that Julia selects is the algorithm.
 
- 1. [`SharedObservationCount`](@ref): the effective count of the rows that the two assets share.
- 2. [`OwnObservationCount`](@ref): the smaller of the effective counts of the valid rows of each asset.
+ 1. [`SharedRowCount`](@ref): the effective count of the rows that the two assets share.
+ 2. [`OwnRowCount`](@ref): the smaller of the effective counts of the valid rows of each asset.
  3. [`AdaptiveLinkThreshold`](@ref): the count under its field `count`.
- 4. Another [`AbstractLinkThreshold`](@ref): the count of [`SharedObservationCount`](@ref).
+ 4. Another [`AbstractLinkThreshold`](@ref): the count of [`SharedRowCount`](@ref).
 
 # Arguments
 
@@ -253,13 +253,13 @@ The method that Julia selects is the algorithm.
   - [`link_cutoffs`](@ref)
   - [`sample_row_count`](@ref)
 """
-function link_count(::SharedObservationCount, ce::StatsBase.CovarianceEstimator,
+function link_count(::SharedRowCount, ce::StatsBase.CovarianceEstimator,
                     smp::SharedRowSample, i::Integer, j::Integer)
     rows = findall(view(smp.V, :, i) .& view(smp.V, :, j))
     return sample_row_count(ce, smp, rows, [i, j])
 end
-function link_count(::OwnObservationCount, ce::StatsBase.CovarianceEstimator,
-                    smp::SharedRowSample, i::Integer, j::Integer)
+function link_count(::OwnRowCount, ce::StatsBase.CovarianceEstimator, smp::SharedRowSample,
+                    i::Integer, j::Integer)
     return min(sample_row_count(ce, smp, findall(view(smp.V, :, i)), [i]),
                sample_row_count(ce, smp, findall(view(smp.V, :, j)), [j]))
 end
@@ -269,7 +269,7 @@ function link_count(t::AdaptiveLinkThreshold, ce::StatsBase.CovarianceEstimator,
 end
 function link_count(::AbstractLinkThreshold, ce::StatsBase.CovarianceEstimator,
                     smp::SharedRowSample, i::Integer, j::Integer)
-    return link_count(SharedObservationCount(), ce, smp, i, j)
+    return link_count(SharedRowCount(), ce, smp, i, j)
 end
 """
     sample_row_count(ce::StatsBase.CovarianceEstimator, smp::SharedRowSample, rows::VecInt,
@@ -434,7 +434,7 @@ Keep the entry of the covariance estimator for an unfitted pair, the default rul
 The rule keeps the correlation that the covariance estimator states, and the estimator decides which observations the variances of that correlation read:
 
   - An [`ExpWeightedCovariance`](@ref) and a [`RegimeAdjustedExpWeightedCovariance`](@ref) with [`SharedRowVariance`](@ref), their default, read the shared observations of the pair. The entry is then close to a refit. Under [`EstimatedCentring`](@ref), the default, it is not equal to one. The entry takes each deviation from a location that reads the whole history of its asset, and a refit from one over the shared observations. Under [`PreCentred`](@ref) no location is estimated, and the two are equal up to rounding, before the repair of the whole matrix. With one shared observation the entry is one in size, and its sign is the sign of one product.
-  - A [`Covariance`](@ref) with a [`CoveragePolicy`](@ref) under [`SharedRowVariance`](@ref), its default, reads the shared observations too. For a [`FullMoment`](@ref) it also takes the two means over them, so the entry is equal to a refit up to rounding. For a [`SemiMoment`](@ref) it takes each deviation from the mean of the whole history of its asset, so the entry is only close to one. With two shared observations the entry of a `FullMoment` is one in size, and with one there is none.
+  - A [`Covariance`](@ref) with a [`CoveragePolicy`](@ref) under [`SharedRowVariance`](@ref), its default, reads the shared observations too. For a [`FullDeviation`](@ref) it also takes the two means over them, so the entry is equal to a refit up to rounding. For a [`DownsideDeviation`](@ref) it takes each deviation from the mean of the whole history of its asset, so the entry is only close to one. With two shared observations the entry of a `FullDeviation` is one in size, and with one there is none.
   - The same estimators with [`OwnRowVariance`](@ref) read the variances of the two whole histories. A change of volatility outside the shared observations then moves the entry.
 
 A pair for which the estimator gives no finite entry takes zero.
@@ -459,7 +459,7 @@ The number `rho` acts for a pair of one Known Group. The field `inferred` holds 
 
 [`CommonCorrelation(; measure = 0.9)`](@ref CommonCorrelation) states one number for every pair of a block, the fitted pairs too.
 
-A stated number is no evidence that two assets correlate, so it makes no link. An inferred pair with no fit is in a block only through the links of other assets. [`CompleteLinkage`](@ref), the default of [`CorrelationLinks`](@ref), asks for a link of each such pair, so `inferred` acts under another linkage alone. The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the pairs of Known Groups, and no stated number.
+A stated number is no evidence that two assets correlate, so it makes no link. An inferred pair with no fit is in a block only through the links of other assets. [`CompleteLinkage`](@ref), the default of [`CorrelationLinks`](@ref), asks for a link of each such pair, so `inferred` acts under another linkage alone. The check of `min_group_cor` in [`BlockDiagonalCovariance`](@ref) reads the pairs of Known Groups, and no stated number.
 
 The repair of the block still runs. A stated number beside the fitted correlations of a block of three assets or more can give a block that is not positive definite. The repair then moves the stated number too. With `pdm = nothing` the number stays.
 
@@ -705,7 +705,7 @@ $(DocStringExtensions.TYPEDFIELDS)
 
     JointRows(;
         min_obs::Real_CountFraction = CountOf(10),
-        maxrows::Option{<:Integer} = nothing,
+        max_obs::Option{<:Integer} = nothing,
         unfitted::AbstractUnfittedPairRule = KeepInnerEntry()
     ) -> JointRows
 
@@ -714,10 +714,10 @@ A plain number in `min_obs` passes [`count_or_fraction`](@ref), and the field th
 ## Validation
 
   - The constructors of [`CountOf`](@ref) and [`FractionOf`](@ref) check `min_obs`.
-  - If `maxrows` is not `nothing`, `maxrows > 0`.
-  - If `maxrows` is not `nothing` and `min_obs` is a [`CountOf`](@ref), `maxrows >= min_obs.val`. A `DomainError` is thrown otherwise, because no block then has a joint fit.
+  - If `max_obs` is not `nothing`, `max_obs > 0`.
+  - If `max_obs` is not `nothing` and `min_obs` is a [`CountOf`](@ref), `max_obs >= min_obs.val`. A `DomainError` is thrown otherwise, because no block then has a joint fit.
 
-A [`FractionOf`](@ref) in `min_obs` is a part of the rows of the sample, so its count is known at the fit alone. When it is more than `maxrows`, the constructor cannot refuse the two values, and no block of that sample has a joint fit. For a sample of `T` rows and the default rounding, take `min_obs` of at most `maxrows / T`.
+A [`FractionOf`](@ref) in `min_obs` is a part of the rows of the sample, so its count is known at the fit alone. When it is more than `max_obs`, the constructor cannot refuse the two values, and no block of that sample has a joint fit. For a sample of `T` rows and the default rounding, take `min_obs` of at most `max_obs / T`.
 
 # Examples
 
@@ -726,7 +726,7 @@ julia> JointRows(; min_obs = 0.25)
 JointRows
    min_obs ┼ FractionOf
            │   val ┴ Float64: 0.25
-   maxrows ┼ nothing
+   max_obs ┼ nothing
   unfitted ┴ KeepInnerEntry()
 ```
 
@@ -744,30 +744,30 @@ JointRows
     """
     The most observations that a joint fit reads, the last ones, or `nothing` for no limit. It is at least the count of `min_obs`.
     """
-    maxrows
+    max_obs
     """
     $(field_dict[:block_unfitted])
     """
     unfitted
-    function JointRows(min_obs::Real_CountFraction, maxrows::Option{<:Integer},
+    function JointRows(min_obs::Real_CountFraction, max_obs::Option{<:Integer},
                        unfitted::AbstractUnfittedPairRule)
-        if !isnothing(maxrows)
-            assert_nonempty_gt0_finite_val(maxrows, :maxrows)
+        if !isnothing(max_obs)
+            assert_nonempty_gt0_finite_val(max_obs, :max_obs)
         end
         min_obs = count_or_fraction(min_obs)
-        if !isnothing(maxrows) && isa(min_obs, CountOf)
-            @argcheck(maxrows >= min_obs.val,
-                      DomainError(maxrows,
-                                  "a joint fit reads at most `maxrows` observations and needs `min_obs` of them, so `maxrows` must be at least $(min_obs.val). Raise `maxrows`, or lower `min_obs`."))
+        if !isnothing(max_obs) && isa(min_obs, CountOf)
+            @argcheck(max_obs >= min_obs.val,
+                      DomainError(max_obs,
+                                  "a joint fit reads at most `max_obs` observations and needs `min_obs` of them, so `max_obs` must be at least $(min_obs.val). Raise `max_obs`, or lower `min_obs`."))
         end
-        return new{typeof(min_obs), typeof(maxrows), typeof(unfitted)}(min_obs, maxrows,
+        return new{typeof(min_obs), typeof(max_obs), typeof(unfitted)}(min_obs, max_obs,
                                                                        unfitted)
     end
 end
 function JointRows(; min_obs::Real_CountFraction = CountOf(10),
-                   maxrows::Option{<:Integer} = nothing,
+                   max_obs::Option{<:Integer} = nothing,
                    unfitted::AbstractUnfittedPairRule = KeepInnerEntry())::JointRows
-    return JointRows(min_obs, maxrows, unfitted)
+    return JointRows(min_obs, max_obs, unfitted)
 end
 function stated_correlation(bcor::Union{PairwiseRows{<:Any, <:StatedCorrelation},
                                         JointRows{<:Any, <:Any, <:StatedCorrelation}})
@@ -882,7 +882,7 @@ The method that Julia selects is the algorithm.
      2. When they are all the valid rows of each asset of the block, and the block of `R` is finite, return it.
      3. Otherwise fit `ce` on the assets of the block over them with [`refit_correlation`](@ref). When each entry of the fit is finite, return it.
      4. The block has no joint fit. Return the block of `R`, with the unfitted pairs of [`unfitted_pairs!`](@ref).
- 4. [`CommonCorrelation`](@ref): with a number in `measure`, return the matrix with that number at each pair. Otherwise return the correlation of the rule in `bcor.bcor`, with `NaN` at an unfitted pair. [`complete_block!`](@ref) then reduces it to one number, after the check of `weak`.
+ 4. [`CommonCorrelation`](@ref): with a number in `measure`, return the matrix with that number at each pair. Otherwise return the correlation of the rule in `bcor.bcor`, with `NaN` at an unfitted pair. [`complete_block!`](@ref) then reduces it to one number, after the check of `min_group_cor`.
 
 # Arguments
 
@@ -918,7 +918,7 @@ function block_correlation(bcor::PairwiseRows, ::StatsBase.CovarianceEstimator, 
 end
 function block_correlation(bcor::JointRows, ce::StatsBase.CovarianceEstimator, R::MatNum,
                            ::MatNum, smp::SharedRowSample, mem::VecInt)
-    rows = joint_rows(smp, mem, bcor.maxrows)
+    rows = joint_rows(smp, mem, bcor.max_obs)
     B = R[mem, mem]
     n = length(rows)
     m = cross_sectional_least_count(bcor.min_obs, size(smp.X, 1))
@@ -927,7 +927,7 @@ function block_correlation(bcor::JointRows, ce::StatsBase.CovarianceEstimator, R
             return B
         end
         C = refit_correlation(obs_weights_view(ce, rows), smp.X[rows, mem];
-                              refit_keywords(smp.kw, rows, mem)...)
+                              refit_keywords(smp.kwargs, rows, mem)...)
         if all(isfinite, C)
             return convert(typeof(B), clamp.(C, -1, 1))
         end
@@ -969,7 +969,7 @@ A rule of [`BkA_StcBkA`](@ref) reads the block, so [`unfitted_correlation`](@ref
 """
 function unfitted_pairs!(rule::AbstractUnfittedPairRule, B::MatNum, smp::SharedRowSample,
                          mem::VecInt, m::Integer)
-    code = known_group_codes(smp.grp, size(smp.X, 2))
+    code = known_group_codes(smp.groups, size(smp.X, 2))
     rows = falses(size(smp.X, 1))
     for (q, j) in pairs(mem), p in 1:(q - 1)
         i = mem[p]
@@ -1043,13 +1043,13 @@ Return the observations that all the assets of a block share.
 
  1. Take the rows at which each asset of the block is valid.
  2. Clear each row before the largest start that [`known_group_start`](@ref) gives over the pairs of the block.
- 3. Keep the last `maxrows` rows, or each row when `maxrows` is `nothing`.
+ 3. Keep the last `max_obs` rows, or each row when `max_obs` is `nothing`.
 
 # Arguments
 
   - `smp`: The sample.
   - `mem`: The assets of the block.
-  - `maxrows`: The most rows, or `nothing`.
+  - `max_obs`: The most rows, or `nothing`.
 
 # Returns
 
@@ -1060,11 +1060,11 @@ Return the observations that all the assets of a block share.
   - [`JointRows`](@ref)
   - [`SharedRowSample`](@ref)
 """
-function joint_rows(smp::SharedRowSample, mem::VecInt, maxrows::Option{<:Integer})
-    s = maximum(known_group_start(smp.grp, smp.amsk, i, j) for j in mem
+function joint_rows(smp::SharedRowSample, mem::VecInt, max_obs::Option{<:Integer})
+    s = maximum(known_group_start(smp.groups, smp.amsk, i, j) for j in mem
                 for i in mem if i < j; init = 1)
     rows = filter(t -> t >= s && all(i -> smp.V[t, i], mem), axes(smp.V, 1))
-    return isnothing(maxrows) ? rows : last(rows, maxrows)
+    return isnothing(max_obs) ? rows : last(rows, max_obs)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1102,7 +1102,7 @@ function refit_pairs(takes, bcor::Union{PairwiseRows, JointRows},
     L = copy(R)
     T = size(smp.X, 1)
     m = cross_sectional_least_count(bcor.min_obs, T)
-    code = known_group_codes(smp.grp, size(smp.X, 2))
+    code = known_group_codes(smp.groups, size(smp.X, 2))
     enough = [count(view(smp.V, :, i)) >= m for i in axes(smp.V, 2)]
     rows = falses(T)
     for j in axes(L, 2), i in 1:(j - 1)
@@ -1162,7 +1162,7 @@ function shared_row_correlation(ce::StatsBase.CovarianceEstimator, smp::SharedRo
                                 rows::BitVector, i::Integer, j::Integer)
     idx = findall(rows)
     C = refit_correlation(obs_weights_view(ce, idx), smp.X[idx, [i, j]];
-                          refit_keywords(smp.kw, idx, [i, j])...)
+                          refit_keywords(smp.kwargs, idx, [i, j])...)
     return C[1, 2]
 end
 function shared_row_correlation(ce::ExpWeightedCovariance{<:Any, <:Any,

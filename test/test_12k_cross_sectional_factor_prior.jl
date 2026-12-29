@@ -8,7 +8,7 @@ each one is a construction rather than an estimate:
  1. `Ms[t - lag] f_t + eps_t == X_t` on every eligible pair. The realised factor returns expand
     with the LAGGED family ratios exactly so that this holds.
  2. `L F L' + D == sigma` on the investable block, and `chol' chol == sigma` beside it.
- 3. `mu == M fpr.mu + b` on the investable assets. `b` is zero until a Return Forecast
+ 3. `mu == M f_pr.mu + b` on the investable assets. `b` is zero until a Return Forecast
     Estimator fills it, and the identity holds either way.
  4. A constrained Factor Family drives the benchmark-weighted sum of its factor returns to zero,
     again under the LAGGED ratios.
@@ -92,7 +92,7 @@ function PortfolioOptimisers.reads_timestamps(f::HoldingForecast)
 end
 
 # The four factors every fast testset fits: a market intercept, the one-hot industry block and two
-# style composites. Seven factors over sixty assets keeps `minra` at thirty and the fit quick.
+# style composites. Seven factors over sixty assets keeps `min_assets` at thirty and the fit quick.
 function csfp_factors()
     return ["market" => ConstantExposure(),
             "industry" => OneHotExposure(; field = "industry", family = "industry"),
@@ -111,7 +111,7 @@ end
 # exposure history is contemporaneous with the returns, so the identity is checkable from `lag + 1`.
 function csfp_reconciliation(pr, rd, lag)
     rr = pr.rr
-    Ms, f, eps = rr.Ms, pr.fpr.X, rr.csr.eps
+    Ms, f, eps = rr.Ms, pr.f_pr.X, rr.csr.eps
     T, N = size(eps)
     X = view(rd.X, (size(rd.X, 1) - T + 1):size(rd.X, 1), :)
     d = 0.0
@@ -190,10 +190,10 @@ function csfp_scatter_input(pe, pr, rd)
     rr = pr.rr
     amr = view(rd.pnl.amsk, fit_rows(rd, pr), :)
     emr = view(rd.pnl.emsk, fit_rows(rd, pr), :)
-    Ev = PO.leverage_one_variance_residuals(pe.variance_l1mask, pe.ve, rr.csr.h1,
+    Ev = PO.leverage_one_variance_residuals(pe.variance_leverage_one_mask, pe.ve, rr.csr.h1,
                                             rr.csr.eps, 0)
     _, V = PO.cross_sectional_variance_history(pe.ce, pe.ve, Ev, emr, amr)
-    E = PO.leverage_one_residuals(pe.l1mask, rr.csr.h1, rr.csr.eps)
+    E = PO.leverage_one_residuals(pe.leverage_one_mask, rr.csr.h1, rr.csr.eps)
     return PO.cross_sectional_standardised_residuals(E, V, amr, nothing), amr
 end
 
@@ -235,7 +235,7 @@ end
         @test pe.mcap == "market_cap"
         @test pe.bw == "benchmark_weights"
         @test isone(pe.lag)
-        @test isnothing(pe.minra)
+        @test isnothing(pe.min_assets)
         @test isnothing(pe.rfe)
         # The default Spanned Shrinkage is a rule: the precision blend of the latest spanned
         # part had a smaller error than `lambda = 1` on every measured case. A stated
@@ -302,43 +302,43 @@ end
                          seed = 782_101).rd
         rows(r, i) = PO.port_opt_view(r, i, :)
         st = partial_fit!(CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
-                                                    minra = 5), rows(rdp, 1:150))
+                                                    min_assets = 5), rows(rdp, 1:150))
         @test isa(st.cache, PO.CrossSectionalCarryState)
         @test isa(partial_fit!(st, rows(rdp, 151:160)).cache, PO.CrossSectionalCarryState)
         o = partial_fit!(PO.update_online_estimator(Online(CrossSectionalFactorPrior(;
                                                                                      lambda = 1,
                                                                                      factors = csfp_factors(),
-                                                                                     minra = 5))),
+                                                                                     min_assets = 5))),
                          rows(rdp, 1:150))
         @test isa(o.cache, PO.SampleBufferState)
     end
-    @testset "minra takes a count or a fraction of the assets of the window (#2661)" begin
+    @testset "min_assets takes a count or a fraction of the assets of the window (#2661)" begin
         f = csfp_factors()
         est(; kw...) = CrossSectionalFactorPrior(; lambda = 1, factors = f, kw...)
-        @test est(; minra = 5).minra === CountOf(5)
-        @test est(; minra = 0.5).minra === FractionOf(0.5)
-        @test_throws DomainError est(; minra = 1.0)
+        @test est(; min_assets = 5).min_assets === CountOf(5)
+        @test est(; min_assets = 0.5).min_assets === FractionOf(0.5)
+        @test_throws DomainError est(; min_assets = 1.0)
         @test PO.cross_sectional_minra(est(), 4, 60) == 30
         @test PO.cross_sectional_minra(est(), 20, 60) == 40
-        @test PO.cross_sectional_minra(est(; minra = 5), 20, 60) == 5
-        @test PO.cross_sectional_minra(est(; minra = 0.25), 4, 10) == 3
+        @test PO.cross_sectional_minra(est(; min_assets = 5), 20, 60) == 5
+        @test PO.cross_sectional_minra(est(; min_assets = 0.25), 4, 10) == 3
         # The batch fit and the carry fold resolve a fraction over the assets of the window.
         rdp = csfp_panel(; n_assets = 20, n_observations = 160, n_industries = 3,
                          seed = 782_101).rd
         N = size(rdp.X, 2)
         rows = PO.port_opt_view(rdp, 1:150, :)
-        msg = "minra = $N eligible assets"
-        @test_throws msg prior(est(; minra = FractionOf(1)), rows)
-        @test_throws msg partial_fit!(est(; minra = FractionOf(1)), rows)
-        @test isequal(prior(est(; minra = FractionOf(0.25)), rows).sigma,
-                      prior(est(; minra = 5), rows).sigma)
-        @test isequal(prior(partial_fit!(est(; minra = FractionOf(0.25)), rows)).sigma,
-                      prior(partial_fit!(est(; minra = 5), rows)).sigma)
+        msg = "min_assets = $N eligible assets"
+        @test_throws msg prior(est(; min_assets = FractionOf(1)), rows)
+        @test_throws msg partial_fit!(est(; min_assets = FractionOf(1)), rows)
+        @test isequal(prior(est(; min_assets = FractionOf(0.25)), rows).sigma,
+                      prior(est(; min_assets = 5), rows).sigma)
+        @test isequal(prior(partial_fit!(est(; min_assets = FractionOf(0.25)), rows)).sigma,
+                      prior(partial_fit!(est(; min_assets = 5), rows)).sigma)
         # The mode of the fraction rounds 2.5 assets of ten, to at least one asset (#3018).
         for (r, k) in
             ((nothing, 3), (RoundUp, 3), (RoundNearestTiesUp, 3), (RoundNearest, 2),
              (RoundDown, 2))
-            ef(x) = est(; minra = FractionOf(x; rounding = r))
+            ef(x) = est(; min_assets = FractionOf(x; rounding = r))
             @test PO.cross_sectional_minra(ef(0.25), 4, 10) == k
             @test PO.cross_sectional_minra(ef(0.01), 4, 10) == 1
         end
@@ -351,8 +351,8 @@ end
                 sprint(showerror, err)
             end
         for (r, k) in ((RoundUp, N), (RoundDown, N - 1))
-            pf = est(; minra = FractionOf((N - 0.6) / N; rounding = r))
-            pk = est(; minra = k)
+            pf = est(; min_assets = FractionOf((N - 0.6) / N; rounding = r))
+            pk = est(; min_assets = k)
             @test PO.cross_sectional_minra(pf, 4, N) == k
             @test isequal(answer(() -> prior(pf, rows)), answer(() -> prior(pk, rows)))
             @test isequal(answer(() -> prior(partial_fit!(pf, rows))),
@@ -367,7 +367,8 @@ end
         rows(r, i) = PO.port_opt_view(r, i, :)
         est(; kw...) = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
                                                  families = ["industry" => nothing],
-                                                 choice = PinnedChoice(), minra = 5, kw...)
+                                                 choice = PinnedChoice(), min_assets = 5,
+                                                 kw...)
         refit(e, r) = partial_fit!(PO.update_online_estimator(Online(e)), r)
         # Too few rows follow the warm-up for a first fit, so there is nothing to pin yet.
         @test only(refit(est(), rows(rdp, 1:2)).families) == ("industry" => nothing)
@@ -412,7 +413,7 @@ end
         @test_throws DomainError CrossSectionalFactorPrior(; lambda = 1, factors = f,
                                                            lag = 0)
         @test_throws DomainError CrossSectionalFactorPrior(; lambda = 1, factors = f,
-                                                           minra = 0)
+                                                           min_assets = 0)
         @test_throws DomainError CrossSectionalFactorPrior(; factors = f, lambda = 1.5)
         @test_throws DomainError CrossSectionalFactorPrior(; lambda = 1, factors = f,
                                                            c = -0.1)
@@ -448,8 +449,9 @@ end
                         seed = 782_001).rd
         fd = ["market" => ConstantExposure(), "size" => size_d]
         fw = ["market" => ConstantExposure(), "size" => size_w]
-        pd = prior(CrossSectionalFactorPrior(; lambda = 1, factors = fd, minra = 5), rd)
-        pw = prior(CrossSectionalFactorPrior(; lambda = 1, factors = fw, minra = 5,
+        pd = prior(CrossSectionalFactorPrior(; lambda = 1, factors = fd, min_assets = 5),
+                   rd)
+        pw = prior(CrossSectionalFactorPrior(; lambda = 1, factors = fw, min_assets = 5,
                                              bw = "w"), rd)
         # An asset the fit states no variance for is `NaN` in both, so `==` cannot compare them.
         @test isequal(pw.mu, pd.mu)
@@ -484,7 +486,8 @@ end
         @test_throws ArgumentError PO.cross_sectional_benchmark_returns(rdb,
                                                                         "benchmark_weights",
                                                                         2 .* W)
-        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5)
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                       min_assets = 5)
         @test_throws ArgumentError prior(pe, rdb)
         # Another name for the prior's field clears the clash.
         rdw = PO.cross_sectional_benchmark_returns(rdb, "w", 2 .* W)
@@ -598,7 +601,7 @@ end
         @test size(pr.X, 1) == size(rr.csr.f, 1)
         @test size(pr.chol, 2) == length(pr.mu)
         @test isa(rr, CrossSectionalFactorModel)
-        @test isa(pr.fpr, LowOrderPrior)
+        @test isa(pr.f_pr, LowOrderPrior)
         #=
         `#803` made the Asset Panel the one carrier of feature data, so no prior result
         carries one. The scenario rows are the tail of the observation axis -- the window
@@ -625,17 +628,17 @@ end
     end
     @testset "The covariance and its square root agree with the factor model" begin
         L = rr.M[i, :]
-        S = L * pr.fpr.sigma * transpose(L) + LinearAlgebra.diagm(rr.esigma[i])
+        S = L * pr.f_pr.sigma * transpose(L) + LinearAlgebra.diagm(rr.esigma[i])
         @test isapprox(S, pr.sigma[i, i]; atol = 1e-12)
         C = pr.chol[:, i]
         @test isapprox(transpose(C) * C, pr.sigma[i, i]; atol = 1e-12)
         @test size(pr.chol, 1) == size(rr.M, 2) + length(i)
     end
     @testset "mu is the loadings through the factor mean, plus the orthogonal part" begin
-        # `rtol`, not `==`: the fit and this line both form `M * fpr.mu`, and the reduction
+        # `rtol`, not `==`: the fit and this line both form `M * f_pr.mu`, and the reduction
         # order of that product is the BLAS thread count of the machine, so the two answers
         # differ in the last bit on a CI runner.
-        @test isapprox(view(pr.mu, i), view(rr.M * pr.fpr.mu + rr.b, i); rtol = 1e-14)
+        @test isapprox(view(pr.mu, i), view(rr.M * pr.f_pr.mu + rr.b, i); rtol = 1e-14)
         # The Return Forecast enters `b` after this ticket, so it is zero here.
         @test iszero(rr.b)
     end
@@ -651,7 +654,7 @@ end
               ["market", "industry", "industry", "industry", "industry", "style", "style"]
         @test isone(rr.lag)
         # The prior states no Return Forecast Estimator here, so the block carries none.
-        @test isnothing(rr.rf)
+        @test isnothing(rr.forecast)
         @test isnothing(getfield(rr, :L))
         @test isnothing(rr.fcb)
         @test !PO.has_family_rebasis(rr)
@@ -669,7 +672,7 @@ end
         amsk = view(rd.pnl.amsk, fit_rows(rd, pr), :)
         S = PO.cross_sectional_standardised_residuals(rr.csr.eps, rr.vs, amsk,
                                                       MeanResidualFill())
-        @test isequal(pr.X, pr.fpr.X * transpose(rr.M) .+ S .* transpose(sqrt.(rr.esigma)))
+        @test isequal(pr.X, pr.f_pr.X * transpose(rr.M) .+ S .* transpose(sqrt.(rr.esigma)))
         # An asset that was not listed at an observation has no residual there. Its scenario
         # takes the mean standardised residual of the other assets of the observation (#3116).
         # The oracle leaves `NaN` there.
@@ -677,7 +680,7 @@ end
         @test count(!, am) > 0
         @test all(isfinite, view(pr.X, :, i))
         Z = PO.cross_sectional_standardised_residuals(rr.csr.eps, rr.vs, amsk, nothing)
-        F = pr.fpr.X * transpose(rr.M)
+        F = pr.f_pr.X * transpose(rr.M)
         @test all(CartesianIndices(am)) do k
             am[k] && return true
             t, j = k[1], i[k[2]]
@@ -700,7 +703,7 @@ end
                                                                nothing))
         @test isequal(p0.X[.!gap], pr.X[.!gap])
         @test isequal(p0.mu, pr.mu) && isequal(p0.sigma, pr.sigma)
-        F = pr.fpr.X * transpose(rr.M)
+        F = pr.f_pr.X * transpose(rr.M)
         g = view(gap, :, i)
         @test count(g) > 0
         @test isapprox(p0.X[:, i][g], F[:, i][g]; rtol = 1e-14)
@@ -731,7 +734,7 @@ Neither wrapper here reweights observations. The testset below covers the three 
     PO = PortfolioOptimisers
     rd = csfp_panel(; n_assets = 20, n_observations = 60, n_industries = 3, seed = 782_001,
                     late_listing_proba = 0.0, delisting_proba = 0.0, missing_ratio = 0.0).rd
-    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5)
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), min_assets = 5)
     pr = prior(pe, rd)
     @testset "The returns-matrix method fits from the panel alone" begin
         @test all(isfinite, pr.mu)
@@ -754,7 +757,7 @@ Neither wrapper here reweights observations. The testset below covers the three 
         @test bl.mu != pr.mu
         @test isa(bl.rr, CrossSectionalFactorModel)
         @test bl.rr.M == pr.rr.M
-        @test bl.fpr.mu == pr.fpr.mu
+        @test bl.f_pr.mu == pr.f_pr.mu
     end
     @testset "A high order prior wraps the same fit" begin
         ho = prior(HighOrderPriorEstimator(; pe = pe), rd)
@@ -772,22 +775,22 @@ Neither wrapper here reweights observations. The testset below covers the three 
                                                                       descriptors = [Reversal(;
                                                                                               window = 5)]),
                                             half_life = 10.0, cv = cv)
-        over(rfe; k...) = CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, minra = 5,
+        over(rfe; k...) = CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, min_assets = 5,
                                                     factors = csfp_factors(), rfe = rfe,
                                                     k...)
         inner = over(forecast(weekly))
         b = prior(inner, rdt)
-        @test isfinite(b.rr.rf.calib)
+        @test isfinite(b.rr.forecast.calib)
         sets = UniverseSets(; dict = Dict("nx" => rd.nx))
         views = LinearConstraintEstimator(; val = "$(rd.nx[1]) == 0.002")
         bl(p) = BlackLittermanPrior(; pe = p, sets = sets, views = views)
         ep(p) = EntropyPoolingPrior(; pe = p, sets = sets, mu_views = views)
-        pool(p) = OpinionPoolingPrior(; pe1 = p,
+        pool(p) = OpinionPoolingPrior(; data_pe = p,
                                       pes = [EntropyPoolingPrior(; sets = sets,
                                                                  mu_views = views)])
-        @test prior(bl(inner), rdt).rr.rf.calib == b.rr.rf.calib
-        @test prior(HighOrderPriorEstimator(; pe = inner), rdt).pr.rr.rf.calib ==
-              b.rr.rf.calib
+        @test prior(bl(inner), rdt).rr.forecast.calib == b.rr.forecast.calib
+        @test prior(HighOrderPriorEstimator(; pe = inner), rdt).pr.rr.forecast.calib ==
+              b.rr.forecast.calib
         @test prior(HoldingPrior(inner), rdt).mu == b.mu
         # The holder does not opt in to the neutralisation of its scores, so neither side has it.
         whole = (; ofit = UnadjustedForecast())
@@ -834,7 +837,7 @@ Neither wrapper here reweights observations. The testset below covers the three 
         @test PO.reads_timestamps(Online(inner))
         o = prior(partial_fit!(PO.update_online_estimator(Online(inner)), rdt))
         @test o.mu ≈ b.mu rtol = 1e-10
-        @test o.rr.rf.calib ≈ b.rr.rf.calib rtol = 1e-10
+        @test o.rr.forecast.calib ≈ b.rr.forecast.calib rtol = 1e-10
     end
 end
 
@@ -852,7 +855,7 @@ scenario mean.
 @testset "A prior that reweights observations composes the fit" begin
     rd = csfp_panel(; n_assets = 20, n_observations = 60, n_industries = 3, seed = 782_001,
                     late_listing_proba = 0.0, delisting_proba = 0.0, missing_ratio = 0.0).rd
-    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5)
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), min_assets = 5)
     pr = prior(pe, rd)
     sets = UniverseSets(; dict = Dict("nx" => rd.nx))
     views = LinearConstraintEstimator(; val = "$(rd.nx[1]) == 0.002")
@@ -870,8 +873,8 @@ scenario mean.
             @test all(isfinite, pw.mu)
         end
     end
-    @testset "An opinion pool makes the scenarios in pe1 and pools over them" begin
-        op = OpinionPoolingPrior(; pe1 = pe,
+    @testset "An opinion pool makes the scenarios in data_pe and pools over them" begin
+        op = OpinionPoolingPrior(; data_pe = pe,
                                  pes = [EntropyPoolingPrior(; sets = sets,
                                                             mu_views = views)])
         pw = prior(op, rd)
@@ -902,16 +905,17 @@ scenario mean.
         @test isnothing(PO.kept_scenarios(pe, size(rd.X, 1)))
         @test sc(pe) == T
         @test sc(HighOrderPriorEstimator(; pe = pe)) == T
-        pc = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+        pc = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                       min_assets = 5,
                                        pe = EmpiricalPrior(; max_scenarios = 20))
         @test sc(pc) == size(prior(pc, rd).X, 1) == 20
-        pl = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
-                                       lag = 3)
+        pl = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                       min_assets = 5, lag = 3)
         @test sc(pl) == size(prior(pl, rd).X, 1) == T - 2
         # A window too short for the lag gives the `NaN` estimate over every row of the
         # window, so the count reads the same check and counts every row (#2601).
-        pb = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
-                                       lag = T)
+        pb = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                       min_assets = 5, lag = T)
         prb = @test_logs((:warn, r"so a fit needs"), match_mode = :any, prior(pb, rd))
         @test PO.prices_no_asset(prb)
         @test sc(pb) == size(prb.X, 1) == size(rd.X, 1)
@@ -924,7 +928,8 @@ scenario mean.
         nf = PortfolioOptimisers.cross_sectional_factor_axis(csfp_factors(), rd).nf
         fsets = UniverseSets(; dict = Dict("nx" => nf))
         bad = LinearConstraintEstimator(; val = "zzz == 0.001")
-        pe_ep = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+        pe_ep = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                          min_assets = 5,
                                           pe = EntropyPoolingPrior(; sets = fsets,
                                                                    mu_views = bad))
         logs, pw = Test.collect_test_logs(; min_level = Logging.Warn) do
@@ -934,18 +939,19 @@ scenario mean.
         # A view the prior drops leaves the moments of its own nested prior, a plain
         # `EmpiricalPrior`, and not those of the default factor prior, which decays.
         pr0 = prior(CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
-                                              minra = 5, pe = EmpiricalPrior()), rd)
-        @test isapprox(pw.fpr.mu, pr0.fpr.mu; atol = 1e-12)
+                                              min_assets = 5, pe = EmpiricalPrior()), rd)
+        @test isapprox(pw.f_pr.mu, pr0.f_pr.mu; atol = 1e-12)
         @test_throws ArgumentError prior(pe_ep, rd; strict = true)
         @test_throws ArgumentError prior(pe_ep, rd.X, nothing, rd.pnl; strict = true)
         # A view the axis carries is enforced on the factor prior under either setting.
         good = LinearConstraintEstimator(; val = "$(nf[1]) == 0.001")
-        pe_ok = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+        pe_ok = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                          min_assets = 5,
                                           pe = EntropyPoolingPrior(; sets = fsets,
                                                                    mu_views = good))
         for s in (false, true)
             ps = prior(pe_ok, rd; strict = s)
-            @test isapprox(ps.fpr.mu[1], 0.001; rtol = 1e-5)
+            @test isapprox(ps.f_pr.mu[1], 0.001; rtol = 1e-5)
         end
     end
     @testset "The refit under the posterior holds the model and reweights the factor prior" begin
@@ -955,14 +961,15 @@ scenario mean.
         # (#1685). It now holds the regression and the residual block, as the refit of a
         # `FactorPrior` does (ADR 0205), and gives the weights to the factor prior alone,
         # with a zero weight on each factor return that the cap removed (ADR 0209).
-        pec = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+        pec = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                        min_assets = 5,
                                         pe = EmpiricalPrior(; max_scenarios = 30))
         prc = prior(pec, rd)
         @test size(prc.X, 1) == 30
         wu = StatsBase.pweights(fill(inv(30), 30))
         for wr in (EntropyPoolingPrior(; pe = pec, sets = sets, mu_views = views),
                    EntropyPoolingPrior(; pe = pec, sets = sets, mu_views = views,
-                                       alg = H0_EntropyPooling()),
+                                       stages = H0_EntropyPooling()),
                    EntropyPoolingPrior(; pe = pec, sets = sets, mu_views = views, w = wu),
                    MeucciEntropyPoolingPrior(; pe = pec, sets = sets, mu_views = views))
             pw = prior(wr, rd)
@@ -973,26 +980,29 @@ scenario mean.
             @test pw.rr.esigma == prc.rr.esigma
             # The factor mean of the posterior is the mean of the factor scenarios under the
             # posterior weights.
-            @test isapprox(pw.fpr.mu, transpose(prc.fpr.X) * pw.w; atol = 1e-15)
+            @test isapprox(pw.f_pr.mu, transpose(prc.f_pr.X) * pw.w; atol = 1e-15)
         end
         pw = prior(EntropyPoolingPrior(; pe = pe, sets = sets, mu_views = views), rd)
         @test pw.X == pr.X
         @test pw.rr.csr.f == pr.rr.csr.f
         # A pool on the factors refits on the factor returns that the prior gives it. A pool
-        # with `pe1` reads other rows, so the entropy pooling prior refuses it when it is
+        # with `data_pe` reads other rows, so the entropy pooling prior refuses it when it is
         # built.
         nf = PortfolioOptimisers.cross_sectional_factor_axis(csfp_factors(), rd).nf
         fsets = UniverseSets(; dict = Dict("nx" => nf))
         fview = LinearConstraintEstimator(; val = "$(nf[1]) == 0.001")
         ops = [EntropyPoolingPrior(; sets = fsets, mu_views = fview)]
-        pop = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+        pop = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                        min_assets = 5,
                                         pe = OpinionPoolingPrior(; pes = ops))
         pp = prior(pop, rd)
         pw = prior(EntropyPoolingPrior(; pe = pop, sets = sets, mu_views = views), rd)
         @test pw.X == pp.X
         @test isapprox(LinearAlgebra.dot(pw.w, pw.X[:, 1]), 0.002; rtol = 1e-5)
-        pop1 = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
-                                         pe = OpinionPoolingPrior(; pe1 = EmpiricalPrior(),
+        pop1 = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                         min_assets = 5,
+                                         pe = OpinionPoolingPrior(;
+                                                                  data_pe = EmpiricalPrior(),
                                                                   pes = ops))
         @test_throws ArgumentError EntropyPoolingPrior(; pe = pop1, sets = sets,
                                                        mu_views = views)
@@ -1012,7 +1022,7 @@ scenario mean.
         v = collect(range(1, 3; length = T))
         wn = StatsBase.aweights(v ./ sum(v))
         csc(pe0, ce) = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
-                                                 minra = 5, pe = pe0,
+                                                 min_assets = 5, pe = pe0,
                                                  ce = ThresholdedCovariance(; ce = ce,
                                                                             t = 0.1))
         abl(a, f) = AugmentedBlackLittermanPrior(; a_pe = a, f_pe = f, sets = asets,
@@ -1050,7 +1060,7 @@ scenario mean.
         # the first t rows, under the weights those rows carry.
         PO = PortfolioOptimisers
         csv(ve) = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
-                                            minra = 5, ve = ve)
+                                            min_assets = 5, ve = ve)
         function vs_reference(ve, eps, w)
             return permutedims(reduce(hcat,
                                       [vec(var(if isnothing(w)
@@ -1082,7 +1092,7 @@ scenario mean.
         # (#2551), so the series has `NaN` in row 1, as the series of the inner estimator has.
         # Before #2551 a step in `mp` raised there.
         csv(ve) = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
-                                            minra = 5, ve = ve)
+                                            min_assets = 5, ve = ve)
         pw = prior(csv(WindowedCovariance()), rd)
         @test all(isnan, pw.rr.vs[1, :])
         @test all(isfinite, pw.rr.vs[2:end, :])
@@ -1107,7 +1117,7 @@ scenario mean.
         PO = PortfolioOptimisers
         sc = StatsBase.SimpleCovariance(; corrected = true)
         csv(ve; kw...) = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
-                                                   minra = 5, ve = ve, kw...)
+                                                   min_assets = 5, ve = ve, kw...)
         # The second pass reads the variance series of the first pass too.
         for kw in ((;), (; wa = BlendedInverseVarianceWeights(; lambda = 0.5)))
             pf = prior(csv(sc; kw...), rd)
@@ -1138,7 +1148,7 @@ scenario mean.
         # raised a `MethodError` outside the variance estimators of the exponential family.
         PO = PortfolioOptimisers
         csv(ve; kw...) = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
-                                                   minra = 5, ve = ve, kw...)
+                                                   min_assets = 5, ve = ve, kw...)
         function stream(pe, r)
             for i in (1:40, 41:50, 51:60)
                 pe = partial_fit!(pe, PO.port_opt_view(r, i, :))
@@ -1213,7 +1223,7 @@ end
     end
     @testset "The benchmark-weighted family return is zero at every observation" begin
         @test length(ind) == 4
-        @test csfp_zero_sum(rr, pr.fpr.X, ind, 1) < 1e-12
+        @test csfp_zero_sum(rr, pr.f_pr.X, ind, 1) < 1e-12
     end
     @testset "The re-basis leaves the return reconciliation exact" begin
         d, n = csfp_reconciliation(pr, rd, 1)
@@ -1222,15 +1232,15 @@ end
     end
     @testset "The moments are built through the reduced basis, never the expanded one" begin
         L = getfield(rr, :L)[i, :]
-        F = PO.reduce_factor_covariance(rr.fcb, pr.fpr.sigma)
+        F = PO.reduce_factor_covariance(rr.fcb, pr.f_pr.sigma)
         S = L * F * transpose(L) + LinearAlgebra.diagm(rr.esigma[i])
         @test isapprox(S, pr.sigma[i, i]; atol = 1e-12)
         # The expanded factor covariance is singular by construction, so it cannot be the
         # one the square root came from.
-        @test LinearAlgebra.rank(pr.fpr.sigma) == PO.reduced_factor_count(rr.fcb)
+        @test LinearAlgebra.rank(pr.f_pr.sigma) == PO.reduced_factor_count(rr.fcb)
         # The two sides take different routes through the re-basis, so they agree to
         # floating point rather than bit for bit as they do on the raw axis.
-        @test isapprox(view(pr.mu, i), view(rr.M * pr.fpr.mu + rr.b, i); rtol = 1e-12)
+        @test isapprox(view(pr.mu, i), view(rr.M * pr.f_pr.mu + rr.b, i); rtol = 1e-12)
     end
 end
 
@@ -1275,7 +1285,7 @@ end
         @test isapprox([es[k, k] for k in i], pr.rr.vs[end, i])
         @test LinearAlgebra.isposdef(es[i, i])
         L = pr.rr.M[i, :]
-        S = L * pr.fpr.sigma * transpose(L) + es[i, i]
+        S = L * pr.f_pr.sigma * transpose(L) + es[i, i]
         @test isapprox(S, pr.sigma[i, i]; atol = 1e-12)
         C = pr.chol[:, i]
         @test isapprox(transpose(C) * C, pr.sigma[i, i]; atol = 1e-12)
@@ -1343,8 +1353,7 @@ end
         ce = ExpWeightedCovariance(; centring = PreCentred())
         @test isnan(PO.gap_fill_value(ce))
         Dg = idio(ce)
-        @test isapprox(Dg,
-                       overlay_tail(Statistics.cov(ce, S; dims = 1, active_mask = amsk)))
+        @test isapprox(Dg, overlay_tail(Statistics.cov(ce, S; dims = 1, amsk = amsk)))
         # The fill would have moved it: the mask freezes a delisted asset's block, and the
         # fill keeps decaying it, so the two routes part on the pairs the gap touches.
         Df = overlay_tail(Statistics.cov(ce, Z; dims = 1))
@@ -1368,7 +1377,7 @@ end
             r = (T - window + 1):T
             @test isapprox(idio(WindowedCovariance(; ce = ce, window = window)),
                            overlay_tail(Statistics.cov(ce, S[r, :]; dims = 1,
-                                                       active_mask = amsk[r, :])))
+                                                       amsk = amsk[r, :])))
         end
     end
     @testset "The overlay block is exactly symmetric, so the clip keeps a square root (#1604)" begin
@@ -1456,7 +1465,7 @@ end
                                                                                                                               t = 0.7)),
                                                                            bcor = bcor,
                                                                            pdm = nothing,
-                                                                           weak = nothing))
+                                                                           min_group_cor = nothing))
         # The first and the third share too few observations for a correlation of their own. The
         # block with a zero there has no square root, and `pdm = nothing` does not repair it.
         # The mean of the block does, and no rule of the pairs changes the returns or the blocks.
@@ -1467,7 +1476,7 @@ end
         pe = fit(late)
         pr = prior(pe, rdb)
         S, amr = csfp_scatter_input(pe, pr, rdb)
-        blocks = covariance_blocks(pe.ce, S; active_mask = amr)
+        blocks = covariance_blocks(pe.ce, S; amsk = amr)
         @test findall(==(blocks[i[1]]), blocks) == i
         # The reference is the correlation of each pair over the rows that it shares.
         shared(p, q) = findall(isfinite.(S[:, i[p]]) .& isfinite.(S[:, i[q]]))
@@ -1518,7 +1527,7 @@ end
         @test PortfolioOptimisers.prices_no_asset(pr)
         @test_throws ArgumentError prior(CrossSectionalFactorPrior(; lambda = 1,
                                                                    factors = csfp_factors(),
-                                                                   minra = 10_000), rd)
+                                                                   min_assets = 10_000), rd)
     end
 end
 
@@ -1574,14 +1583,14 @@ end
         E = Matrix(CSV.read(joinpath(@__DIR__,
                                      "assets/CrossSectionalFactorPrior$(nm)FactorReturns.csv.gz"),
                             DataFrame))
-        @test size(pr.fpr.X) == size(E)
+        @test size(pr.f_pr.X) == size(E)
         @test all(isfinite, E)
         # The two libraries solve the same weighted least squares by different routes: this
         # one factorises the weighted design, and the oracle solves the
         # normal equations. The absolute agreement is therefore machine precision, and a
         # near-zero factor return makes the relative figure larger than that. Measured maxabs
         # 1.2e-16 against a largest entry of 0.029.
-        @test maximum(abs, pr.fpr.X - E) < 1e-14
+        @test maximum(abs, pr.f_pr.X - E) < 1e-14
         # The stored factor returns pin the residuals too, because the reconciliation is
         # exact: `Ms[t - 1] f_t + eps_t == X_t`.
         d, n = csfp_reconciliation(pr, rd, 1)
@@ -1613,10 +1622,10 @@ end
                                                                                  mu = M *
                                                                                       g0)),
                        rd)
-            @test isapprox(pr.fpr.mu, g0; atol = 1e-15)
+            @test isapprox(pr.f_pr.mu, g0; atol = 1e-15)
             @test maximum(abs, view(pr.rr.b, i)) < 1e-15
             @test isapprox(view(pr.mu, i), view(M * g0, i); atol = 1e-15)
-            @test isa(pr.rr.rf, CustomValueReturnForecastResult)
+            @test isa(pr.rr.forecast, CustomValueReturnForecastResult)
         end
     end
     @testset "An orthogonal forecast leaves the factor mean alone and scales into b" begin
@@ -1634,7 +1643,7 @@ end
         pr = prior(CrossSectionalFactorPrior(; factors = factors, lambda = 1.0, c = 0.5,
                                              rfe = CustomValueReturnForecast(; mu = ap)),
                    rd)
-        @test isapprox(pr.fpr.mu, pr0.fpr.mu; atol = 1e-15)
+        @test isapprox(pr.f_pr.mu, pr0.f_pr.mu; atol = 1e-15)
         @test isapprox(view(pr.rr.b, i), 0.5 * view(ap, i); atol = 1e-15)
     end
     @testset "A forecast of zeros, of NaNs, and no estimator at all" begin
@@ -1643,7 +1652,7 @@ end
             pr = prior(CrossSectionalFactorPrior(; factors = factors, lambda = 0.0, c = 1.0,
                                                  rfe = CustomValueReturnForecast(; mu = mu)),
                        rd)
-            @test iszero(pr.fpr.mu)
+            @test iszero(pr.f_pr.mu)
             @test iszero(pr.rr.b)
             @test iszero(view(pr.mu, i))
         end
@@ -1667,9 +1676,9 @@ end
         # With no estimator the spanned part is zero, so `lambda` shrinks the factor mean.
         for lambda in (0.0, 0.25, 1.0)
             pr = prior(CrossSectionalFactorPrior(; factors = factors, lambda = lambda), rd)
-            @test isapprox(pr.fpr.mu, lambda * pr0.fpr.mu; atol = 1e-18)
+            @test isapprox(pr.f_pr.mu, lambda * pr0.f_pr.mu; atol = 1e-18)
             @test iszero(pr.rr.b)
-            @test isnothing(pr.rr.rf)
+            @test isnothing(pr.rr.forecast)
         end
     end
 end
@@ -1703,11 +1712,11 @@ end
         @test maximum(abs, pr.mu - E) < 1e-14
         # The forecast the split consumed travels on the block, and its `mu` is the last
         # observation of its own history.
-        @test pr.rr.rf.mu == pr.rr.rf.hist[end, :]
+        @test pr.rr.forecast.mu == pr.rr.forecast.hist[end, :]
         @test !iszero(pr.rr.b)
         # `mu` is the loadings through the factor mean plus the orthogonal part, as it is
         # without a forecast.
-        @test isapprox(pr.mu, pr.rr.M * pr.fpr.mu + pr.rr.b; atol = 1e-15)
+        @test isapprox(pr.mu, pr.rr.M * pr.f_pr.mu + pr.rr.b; atol = 1e-15)
     end
 end
 
@@ -1793,9 +1802,9 @@ end
         # The rule reads the factor moments of the nested factor prior, on the reduced factor
         # axis, its observation weights, no solver, and the fit of the prior in `ctx.cs`.
         @test isa(sl.pr, LowOrderPrior)
-        # `fpr.mu` is the factor mean after the blend, so the factor mean the rule reads is the
+        # `f_pr.mu` is the factor mean after the blend, so the factor mean the rule reads is the
         # one a fit at `lambda = 1` states. No family is constrained, so the two axes agree.
-        @test sl.pr.mu == prior(csfp(; lambda = 1.0, c = 1.5), rd).fpr.mu
+        @test sl.pr.mu == prior(csfp(; lambda = 1.0, c = 1.5), rd).f_pr.mu
         @test sl.w === sl.pr.w
         @test isnothing(sl.slv)
         @test sl.ctx.cs.g == sc.ctx.cs.g
@@ -1859,12 +1868,12 @@ end
         rh = CsfpProbeHistoryScale()
         pr = prior(csfp(; c = rh), rd)
         @test length(rh.seen) == 1
-        @test only(rh.seen) == pr.rr.rf.hist
+        @test only(rh.seen) == pr.rr.forecast.hist
         # A slot that reads the history hands it to the other slot as well, because the prior
         # makes it once.
         rl = CsfpProbeShrinkage(1.0)
         prior(csfp(; lambda = rl, c = CsfpProbeHistoryScale()), rd)
-        @test only(rl.seen).ctx.cs.hist == pr.rr.rf.hist
+        @test only(rl.seen).ctx.cs.hist == pr.rr.forecast.hist
     end
 end
 
@@ -1917,7 +1926,7 @@ end
         a = Float64[]
         b = Float64[]
         for t in 2:T, i in axes(rr.csr.eps, 2)
-            u = LinearAlgebra.dot(view(rr.Ms, i, :, t - 1), view(pr.fpr.X, t, :))
+            u = LinearAlgebra.dot(view(rr.Ms, i, :, t - 1), view(pr.f_pr.X, t, :))
             v = LinearAlgebra.dot(view(truth.B, i, :), view(tf, t, :))
             if isfinite(u) && isfinite(v)
                 push!(a, u)
@@ -1930,7 +1939,8 @@ end
     @testset "Every factor return tracks the series that generated it" begin
         T = size(rr.csr.f, 1)
         tf = view(truth.f, (size(truth.f, 1) - T + 1):size(truth.f, 1), :)
-        c = [Statistics.cor(view(pr.fpr.X, :, k), view(tf, :, k)) for k in eachindex(rr.nf)]
+        c = [Statistics.cor(view(pr.f_pr.X, :, k), view(tf, :, k))
+             for k in eachindex(rr.nf)]
         # A constrained member's realised return is a contrast against its own family, so it
         # cannot equal the generator's independent series even in the noiseless case.
         @test all(x -> x > 0.2, c)
@@ -1975,7 +1985,7 @@ end
         # refuses a `ts` of the wrong length.
         @test_throws DimensionMismatch prior(pe, rd2.X, nothing, rd2.pnl;
                                              ts = [Date(2020, 1, 1)])
-        @test isnothing(pr2.rr) && isnothing(pr2.fpr) && isnothing(pr2.w)
+        @test isnothing(pr2.rr) && isnothing(pr2.f_pr) && isnothing(pr2.w)
         # A direct call of the kernel keeps its named error.
         st2 = PO.cross_sectional_exposure_stage(pe, rd2.X, nothing, rd2.pnl)
         e = try
@@ -2080,7 +2090,7 @@ end
         # factor block, as the `NaN` estimate of a time-series factor prior holds none.
         @test size(pr.X, 2) == size(rd.X, 2)
         @test isnothing(pr.rr)
-        @test isnothing(pr.fpr)
+        @test isnothing(pr.f_pr)
         # The same fit stands once the factor prior's warm-up fits inside the history, so
         # the refusal reads the warm-up and not merely the estimator.
         pe2 = CrossSectionalFactorPrior(; lambda = 1, factors = factors, lag = 1,
@@ -2241,7 +2251,7 @@ end
     # reads each of the 19 rows (#3006).
     rd = csfp_panel(; n_assets = 30, n_observations = 20, late_listing_proba = 0,
                     delisting_proba = 0, missing_ratio = 0).rd
-    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), min_assets = 5,
                                    ce = ThresholdedCovariance(;
                                                               ce = MinimumCovarianceDeterminant(),
                                                               t = 0.5))
@@ -2293,7 +2303,8 @@ end
     rd = csfp_panel(; n_assets = 40, n_observations = 90, late_listing_proba = 0,
                     delisting_proba = 0, missing_ratio = 0).rd
     for ce in ces
-        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                       min_assets = 5,
                                        ce = ThresholdedCovariance(; ce = ce, t = 0.5))
         pr = prior(pe, rd)
         @test !PO.prices_no_asset(pr)
@@ -2309,7 +2320,8 @@ end
     rd60 = csfp_panel(; n_assets = 40, n_observations = 60, late_listing_proba = 0,
                       delisting_proba = 0, missing_ratio = 0).rd
     for ce in ces
-        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                       min_assets = 5,
                                        ce = ThresholdedCovariance(; ce = ce, t = 0.5))
         pr = prior(pe, rd60)
         @test count(!isfinite, pr.rr.vs[:, 1]) > 19
@@ -2324,7 +2336,8 @@ end
     # one observation more (#2994).
     msg = r"returns the `NaN` estimate: a robust scatter of p assets (with the joint location )?needs the .+ to be larger than p( \+ 1)?, got .+ and p = 40"
     for ce in ces
-        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                       min_assets = 5,
                                        ce = ThresholdedCovariance(; ce = ce, t = 0.5))
         pr = @test_logs((:warn, msg), match_mode = :any, prior(pe, rd40))
         @test PO.prices_no_asset(pr)
@@ -2350,7 +2363,7 @@ end
     @test size(X) == (0, 3)
     ew = ExpWeightedCovariance()
     ce, X, kw = PO.cross_sectional_correlation_rows(ew, FractionOf(0.5), S, amsk)
-    @test ce === ew && X === S && kw.active_mask === amsk
+    @test ce === ew && X === S && kw.amsk === amsk
     # A fixed observation weight leaves with its row, as the gap of a Shared Series takes it,
     # so the estimator reads one weight for each row that it reads.
     ce, X, _ = PO.cross_sectional_correlation_rows(PO.factory(Covariance(),
@@ -2362,9 +2375,9 @@ end
     # row that it keeps, the state carries no `ce`, and the call with no data estimates the
     # correlation over every fitted row, as the batch fit does. A plain `ce` folds, so the
     # fold and the batch fit agree to round-off.
-    pc = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+    pc = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), min_assets = 5,
                                    ce = ThresholdedCovariance(; ce = Covariance(), t = 0.5))
-    cr = PO.cross_sectional_carry_correlation(pc.ce, pc.mincore, nothing, nothing,
+    cr = PO.cross_sectional_carry_correlation(pc.ce, pc.min_core, nothing, nothing,
                                               zeros(2, 3), fill(NaN, 2, 3), trues(2, 3))
     @test isnothing(cr.ce) && isnothing(cr.Sc)
     # Over 20 rows no asset has a published variance. The correlation reads those rows, so the
@@ -2417,7 +2430,8 @@ end
                     delisting_proba = 0, missing_ratio = 0).rd
     for ce in
         (SpearmanCovariance(), PO.factory(Covariance(), StatsBase.aweights(1.0:29.0)))
-        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                       min_assets = 5,
                                        ce = ThresholdedCovariance(; ce = ce, t = 0.5),
                                        pe = EmpiricalPrior())
         pr, pro = with_logger(NullLogger()) do
@@ -2437,7 +2451,8 @@ end
     # reads the assets that the active mask keeps at every row, and each other asset takes
     # the diagonal of the published variances.
     function late_listing_fit(ce, rd)
-        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                       min_assets = 5,
                                        ce = ThresholdedCovariance(; ce = ce, t = 0.5))
         pr, pro = with_logger(NullLogger()) do
             return prior(pe, rd), prior(partial_fit!(pe, rd))
@@ -2483,7 +2498,7 @@ end
     X = copy(rd.X)
     X[rand(rng, size(X)...) .< 0.01] .= NaN
     rdh = ReturnsResult(; nx = rd.nx, X = X, ts = rd.ts, pnl = rd.pnl)
-    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), min_assets = 5,
                                    ce = ThresholdedCovariance(;
                                                               ce = MinimumCovarianceDeterminant(),
                                                               t = 0.5))
@@ -2558,7 +2573,7 @@ end
                            MinimumCovarianceDeterminant(; shr = MinimumCovarianceDeterminantShrinkage()),
                            TylerCovariance(; shr = TylerShrinkage()))), (csfp_factors(), rd2, ce4))
         for ce in ces
-            pe = CrossSectionalFactorPrior(; lambda = 1, factors = f, minra = 5,
+            pe = CrossSectionalFactorPrior(; lambda = 1, factors = f, min_assets = 5,
                                            ce = ThresholdedCovariance(; ce = ce, t = 0.5))
             pr, pro = with_logger(NullLogger()) do
                 return prior(pe, rd), prior(partial_fit!(pe, rd))
@@ -2586,10 +2601,10 @@ end
     # batch fit and in the fold. `FractionOf(1)` asks for every kept row, as a count above the
     # kept rows does, and the fold reads the rows of the batch fit.
     function pb(b; factors = mom)
-        return CrossSectionalFactorPrior(; lambda = 1, factors = factors, minra = 5,
+        return CrossSectionalFactorPrior(; lambda = 1, factors = factors, min_assets = 5,
                                          ce = ThresholdedCovariance(;
                                                                     ce = MinimumCovarianceDeterminant(),
-                                                                    t = 0.5), mincore = b)
+                                                                    t = 0.5), min_core = b)
     end
     p0 = pb(nothing; factors = csfp_factors())
     for pn in (() -> prior(p0, rd2), () -> prior(partial_fit!(p0, rd2)))
@@ -2630,7 +2645,7 @@ end
     @test isnothing(PO.cross_sectional_scatter_assets(MinimumCovarianceDeterminant(),
                                                       FractionOf(0.5), fill(NaN, 3, 2),
                                                       trues(3, 2)))
-    # The Core Bound `mincore` states the part of the six kept rows. Asset 1 is finite at 5
+    # The Core Bound `min_core` states the part of the six kept rows. Asset 1 is finite at 5
     # of them, asset 2 at 3 and asset 3 at 4. A fraction asks for more than its part, and
     # `FractionOf(1)` for every kept row; a count clamps to the kept rows; `nothing` is no
     # bound, and keeps each asset that is active at every row.
@@ -2679,14 +2694,14 @@ end
     end
     # The field: a plain number is the shorthand, and the default is `FractionOf(0.5)`.
     f = csfp_factors()
-    @test CrossSectionalFactorPrior(; factors = f).mincore === FractionOf(0.5)
-    @test CrossSectionalFactorPrior(; factors = f, mincore = 0.75).mincore ===
+    @test CrossSectionalFactorPrior(; factors = f).min_core === FractionOf(0.5)
+    @test CrossSectionalFactorPrior(; factors = f, min_core = 0.75).min_core ===
           FractionOf(0.75)
-    @test CrossSectionalFactorPrior(; factors = f, mincore = 20).mincore === CountOf(20)
+    @test CrossSectionalFactorPrior(; factors = f, min_core = 20).min_core === CountOf(20)
     fu = FractionOf(0.5; rounding = RoundUp)
-    @test CrossSectionalFactorPrior(; factors = f, mincore = fu).mincore === fu
-    @test isnothing(CrossSectionalFactorPrior(; factors = f, mincore = nothing).mincore)
-    @test_throws DomainError CrossSectionalFactorPrior(; factors = f, mincore = 1.0)
+    @test CrossSectionalFactorPrior(; factors = f, min_core = fu).min_core === fu
+    @test isnothing(CrossSectionalFactorPrior(; factors = f, min_core = nothing).min_core)
+    @test_throws DomainError CrossSectionalFactorPrior(; factors = f, min_core = 1.0)
 end
 
 # A covariance estimator of a caller that needs data in general position and fits as
@@ -2709,14 +2724,14 @@ end
 
 @testset "A Scatter Completion gives each pair that a robust idiosyncratic scatter leaves out a fit on the rows that the pair shares (#2661)" begin
     PO = PortfolioOptimisers
-    @test_throws DomainError PairwiseCompletion(; minobs = 0)
-    @test_throws DomainError PairwiseCompletion(; minobs = 1.0)
-    # `minobs` takes a count or a fraction of the kept rows, and a plain number is the
+    @test_throws DomainError PairwiseCompletion(; min_obs = 0)
+    @test_throws DomainError PairwiseCompletion(; min_obs = 1.0)
+    # `min_obs` takes a count or a fraction of the kept rows, and a plain number is the
     # shorthand of `count_or_fraction` (#2661).
-    @test PairwiseCompletion(3).minobs === CountOf(3)
-    @test PairwiseCompletion().minobs === CountOf(30)
-    @test PairwiseCompletion(; minobs = 0.25).minobs === FractionOf(0.25)
-    @test PairwiseCompletion(; minobs = FractionOf(1)).minobs === FractionOf(1)
+    @test PairwiseCompletion(3).min_obs === CountOf(3)
+    @test PairwiseCompletion().min_obs === CountOf(30)
+    @test PairwiseCompletion(; min_obs = 0.25).min_obs === FractionOf(0.25)
+    @test PairwiseCompletion(; min_obs = FractionOf(1)).min_obs === FractionOf(1)
     # With no asset in the core, a fraction is a part of no row. It still asks for one shared
     # row, so a pair with no shared row is not fitted on no row, which would warn (#3018).
     @test PO.cross_sectional_least_count(FractionOf(0.5), 0) == 1
@@ -2725,7 +2740,8 @@ end
                                                                                ce = MinimumCovarianceDeterminant(),
                                                                                t = 0.5,
                                                                                pdm = PositiveDefinite()),
-                                                         PairwiseCompletion(; minobs = 0.5),
+                                                         PairwiseCompletion(;
+                                                                            min_obs = 0.5),
                                                          FractionOf(1), Se, [1.0, 2.0],
                                                          trues(4, 2))
     De = @test_logs min_level = Base.CoreLogging.Warn idio()
@@ -2740,9 +2756,11 @@ end
     for ce in
         (MinimumCovarianceDeterminant(), SCovariance(), MMCovariance(), TylerCovariance(),
          Covariance())
-        pa = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+        pa = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                       min_assets = 5,
                                        ce = ThresholdedCovariance(; ce = ce, t = 0.5))
-        pp = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+        pp = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                       min_assets = 5,
                                        ce = ThresholdedCovariance(; ce = ce, t = 0.5),
                                        scomp = PairwiseCompletion())
         @test pa.scomp === DiagonalCompletion()
@@ -2777,13 +2795,13 @@ end
         @test LinearAlgebra.isposdef(LinearAlgebra.Symmetric(Dp[i, i]))
     end
     # Asset 3 shares rows 1 to 6 with assets 1 and 2, and asset 4 shares three rows with each
-    # asset. With `minobs = 4` the pairs of asset 3 take the correlation of a fit on their
+    # asset. With `min_obs = 4` the pairs of asset 3 take the correlation of a fit on their
     # rows, the pairs of asset 4 keep `NaN`, and the core block is the correlation of `C`.
     S = [0.1 0.3 -0.2 NaN; 0.2 -0.1 0.4 NaN; -0.4 0.2 -0.3 NaN; 0.5 0.6 0.2 NaN;
          0.3 -0.5 0.1 NaN; -0.2 0.1 -0.6 0.7; 0.6 0.4 NaN -0.1; -0.1 -0.3 NaN 0.2]
     cmsk = BitVector([true, true, false, false])
     C = PO.expand_moment([2.0 0.5; 0.5 1.0], cmsk)
-    pc = PairwiseCompletion(; minobs = 4)
+    pc = PairwiseCompletion(; min_obs = 4)
     @test PO.cross_sectional_complete_scatter(DiagonalCompletion(), Covariance(), C, S,
                                               cmsk) === C
     R = PO.cross_sectional_complete_scatter(pc, Covariance(), C, S, cmsk)
@@ -2794,23 +2812,23 @@ end
         @test isnan(R[j, 4]) && isnan(R[4, j])
     end
     @test isnan(R[3, 4])
-    # With `minobs = 3` the three rows of asset 4 are enough, and the one row that it shares
+    # With `min_obs = 3` the three rows of asset 4 are enough, and the one row that it shares
     # with asset 3 is not.
-    R3 = PO.cross_sectional_complete_scatter(PairwiseCompletion(; minobs = 3), Covariance(),
-                                             C, S, cmsk)
+    R3 = PO.cross_sectional_complete_scatter(PairwiseCompletion(; min_obs = 3),
+                                             Covariance(), C, S, cmsk)
     @test R3[1, 4] ≈ cor(S[6:8, 1], S[6:8, 4]) && isnan(R3[3, 4])
     # A fraction is a part of the rows that the joint fit keeps, the rows with a finite cell
     # at an asset of the core, and it rounds up. Row 9 holds no finite cell of the core, so
-    # the fit keeps 8 rows: `0.375` of them asks for 3 rows, as `minobs = 3`, where 9 rows
-    # would ask for 4. Half of them asks for 4, as `minobs = 4`.
+    # the fit keeps 8 rows: `0.375` of them asks for 3 rows, as `min_obs = 3`, where 9 rows
+    # would ask for 4. Half of them asks for 4, as `min_obs = 4`.
     S9 = vcat(S, [NaN NaN NaN 0.3])
     for (f, k) in ((0.375, 3), (FractionOf(0.5), 4))
-        @test isequal(PO.cross_sectional_complete_scatter(PairwiseCompletion(; minobs = f),
+        @test isequal(PO.cross_sectional_complete_scatter(PairwiseCompletion(; min_obs = f),
                                                           Covariance(), C, S9, cmsk),
-                      PO.cross_sectional_complete_scatter(PairwiseCompletion(; minobs = k),
+                      PO.cross_sectional_complete_scatter(PairwiseCompletion(; min_obs = k),
                                                           Covariance(), C, S9, cmsk))
     end
-    @test !isnan(PO.cross_sectional_complete_scatter(PairwiseCompletion(; minobs = 0.375),
+    @test !isnan(PO.cross_sectional_complete_scatter(PairwiseCompletion(; min_obs = 0.375),
                                                      Covariance(), C, S9, cmsk)[1, 4])
     @test PO.cross_sectional_least_count(FractionOf(0.25), 10) == 3
     @test PO.cross_sectional_least_count(CountOf(30), 10) == 30
@@ -2821,9 +2839,9 @@ end
     @test least(0.25, RoundDown) == 2 && least(0.25, RoundNearestTiesUp) == 3
     @test least(0.01, RoundDown) == 1
     for (r, k) in ((RoundUp, 4), (RoundNearest, 4), (RoundDown, 3))
-        pf = PairwiseCompletion(; minobs = FractionOf(0.45; rounding = r))
+        pf = PairwiseCompletion(; min_obs = FractionOf(0.45; rounding = r))
         @test isequal(PO.cross_sectional_complete_scatter(pf, Covariance(), C, S9, cmsk),
-                      PO.cross_sectional_complete_scatter(PairwiseCompletion(; minobs = k),
+                      PO.cross_sectional_complete_scatter(PairwiseCompletion(; min_obs = k),
                                                           Covariance(), C, S9, cmsk))
     end
     # A pair whose fit warns or refuses its rows keeps `NaN`, and one warning names each such
@@ -2854,7 +2872,7 @@ end
                                                                           ce = CsfpLoggingScatter(Base.CoreLogging.Info,
                                                                                                   ArgumentError("no")),
                                                                           t = 0.5),
-                                               minra = 5), rdp)
+                                               min_assets = 5), rdp)
     end
     # The logger of the fit takes its exception rule from the logger of the caller.
     for c in (true, false)
@@ -2900,7 +2918,7 @@ end
     # step, and the state held the covariance of those assets alone.
     rd = csfp_panel(; n_assets = 40, n_observations = 200, late_listing_proba = 0.3,
                     delisting_proba = 0, missing_ratio = 0).rd
-    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), min_assets = 5,
                                    ce = ThresholdedCovariance(;
                                                               ce = CsfpGeneralPositionFold(Covariance()),
                                                               t = 0.5))
@@ -2943,7 +2961,7 @@ end
     PO = PortfolioOptimisers
     rd = csfp_panel(; n_assets = 20, n_observations = 60, n_industries = 3, seed = 782_001,
                     late_listing_proba = 0.0, delisting_proba = 0.0, missing_ratio = 0.0).rd
-    pn = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+    pn = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), min_assets = 5,
                                    pe = CsfpNaNFactorPrior(EmpiricalPrior(;
                                                                           max_scenarios = 30),
                                                            Int[]))
@@ -2990,11 +3008,11 @@ end
         @test all(isfinite, C)
         @test isapprox(transpose(C) * C, pr1.sigma[m1, m1]; rtol = 1e-12)
         # The factor prior keeps its own `NaN`, and every other factor moment.
-        @test isnan(pr1.fpr.mu[3])
-        @test all(isnan, pr1.fpr.sigma[3, :])
+        @test isnan(pr1.f_pr.mu[3])
+        @test all(isnan, pr1.f_pr.sigma[3, :])
         k = [1, 2, 4, 5, 6, 7]
-        @test isapprox(pr1.fpr.sigma[k, k], pr0.fpr.sigma[k, k]; rtol = 1e-12)
-        @test pr1.fpr.mu[k] == pr0.fpr.mu[k]
+        @test isapprox(pr1.f_pr.sigma[k, k], pr0.f_pr.sigma[k, k]; rtol = 1e-12)
+        @test pr1.f_pr.mu[k] == pr0.f_pr.mu[k]
     end
     @testset "A gap of the factor reaches the scenarios of the assets that load on it alone (#3116)" begin
         pe0 = CrossSectionalFactorPrior(; factors = factors, lag = 1, lambda = 1)
@@ -3036,9 +3054,9 @@ end
         fcb = pr1.rr.fcb
         bad = sort([PO.retained_factor_indices(fcb)[3]; PO.dropped_factor_indices(fcb)])
         good = setdiff(1:length(pr1.rr.nf), bad)
-        @test all(isnan, pr1.fpr.sigma[bad, :])
-        @test isapprox(pr1.fpr.sigma[good, good], pr0.fpr.sigma[good, good]; rtol = 1e-12)
-        @test all(isfinite, pr1.fpr.mu[good])
+        @test all(isnan, pr1.f_pr.sigma[bad, :])
+        @test isapprox(pr1.f_pr.sigma[good, good], pr0.f_pr.sigma[good, good]; rtol = 1e-12)
+        @test all(isfinite, pr1.f_pr.mu[good])
         m1 = PO.investable_mask(pr1)
         @test m1 == (PO.investable_mask(pr0) .& .!(.!iszero.(pr0.rr.L[:, 3])))
         @test count(m1) > 10
@@ -3080,7 +3098,7 @@ end
     @test isa(pb, LowOrderPrior)
     # The estimator is read, and it is read on the FACTOR block: a detoned `f_mp` moves the
     # factor distribution the fit forwards.
-    @test !isapprox(pa.fpr.sigma, pb.fpr.sigma; nans = true)
+    @test !isapprox(pa.f_pr.sigma, pb.f_pr.sigma; nans = true)
     # The asset block moves with it, because the lift is handed the PROCESSED factor
     # covariance rather than the raw one. That is what puts the repair before the Cholesky.
     @test !isapprox(pa.sigma, pb.sigma; nans = true)
@@ -3185,8 +3203,8 @@ end
             D = rr.esigma
             @test o.Q == rr.rw
             @test isapprox(o.F, rr.csr.f; rtol = 1e-10, atol = 1e-15)
-            @test isapprox(o.mut, pr.fpr.mu; rtol = 1e-10)
-            @test isapprox(o.Sf, pr.fpr.sigma; rtol = 1e-10)
+            @test isapprox(o.mut, pr.f_pr.mu; rtol = 1e-10)
+            @test isapprox(o.Sf, pr.f_pr.sigma; rtol = 1e-10)
             I = findall(i -> o.amsk[end, i] &&
                              isfinite(D[i]) &&
                              all(isfinite, view(o.ZT, i, :)), eachindex(D))
@@ -3237,10 +3255,11 @@ end
         rdc = csfp_panel(; n_assets = 20, n_observations = 60, n_industries = 3,
                          seed = 1_900).rd
         mk(cre) = prior(CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
-                                                  minra = 5, cre = cre), rdc)
-        pl = mk(CrossSectionalTargetRegression(; alg = DependentColumnDrop()))
+                                                  min_assets = 5, cre = cre), rdc)
+        pl = mk(CrossSectionalTargetRegression(; solve = DependentColumnDrop()))
         en = ElasticNet(; strength = FixedStrength(; gamma = 0.05))
-        pn = mk(CrossSectionalTargetRegression(; tgt = en, alg = DependentColumnDrop()))
+        pn = mk(CrossSectionalTargetRegression(; target = en,
+                                               solve = DependentColumnDrop()))
         cl, cn = pl.rr.csr, pn.rr.csr
         K = size(cl.f, 2)
         # The market column is the sum of the industry columns, so a least-squares period
@@ -3259,22 +3278,22 @@ end
     @testset "A fit with no leverage check keeps the prior of a design with no pair to mark (#1971)" begin
         rdc = csfp_panel(; n_assets = 20, n_observations = 60, n_industries = 3,
                          seed = 1_971).rd
-        mk(cre; l1mask = MaskedLeverageOne()) = prior(CrossSectionalFactorPrior(;
-                                                                                factors = csfp_factors(),
-                                                                                minra = 5,
-                                                                                cre = cre,
-                                                                                l1mask = l1mask),
-                                                      rdc)
+        mk(cre; leverage_one_mask = MaskedLeverageOne()) = prior(CrossSectionalFactorPrior(;
+                                                                                           factors = csfp_factors(),
+                                                                                           min_assets = 5,
+                                                                                           cre = cre,
+                                                                                           leverage_one_mask = leverage_one_mask),
+                                                                 rdc)
         on = mk(CrossSectionalLinearRegression())
         @test !any(on.rr.csr.h1)
         # With no mark, both Leverage-One Masks read the same residuals, so the skip changes
         # no moment. The market column is the sum of the industry columns, so
         # `NormalEquationsSolve` gives every observation to the default and keeps it too.
         for cre in (CrossSectionalLinearRegression(; leverage = false),
-                    CrossSectionalLinearRegression(; alg = NormalEquationsSolve(), leverage = false)),
-            l1mask in (MaskedLeverageOne(), UnmaskedLeverageOne())
+                    CrossSectionalLinearRegression(; solve = NormalEquationsSolve(), leverage = false)),
+            leverage_one_mask in (MaskedLeverageOne(), UnmaskedLeverageOne())
 
-            off = mk(cre; l1mask = l1mask)
+            off = mk(cre; leverage_one_mask = leverage_one_mask)
             @test isnothing(off.rr.csr.h1)
             @test isequal(off.mu, on.mu)
             @test isequal(off.sigma, on.sigma)
@@ -3551,7 +3570,7 @@ small random arrays, so each check reads one helper alone.
         # `srep = nothing` skips the `:pdm` step alone: it equals `SystematicRepair` under
         # an `mp` whose order leaves `:pdm` out, and it still runs every other step.
         dt = MatrixProcessing(; dt = Detone(; n = 1))
-        nopdm = MatrixProcessing(; dt = Detone(; n = 1), order = (:dn, :dt, :alg))
+        nopdm = MatrixProcessing(; dt = Detone(; n = 1), order = (:dn, :dt, :custom))
         a = PO.cross_sectional_lift(nothing, dt, L, muf, Sf, ev, idx, Xs)
         b = PO.cross_sectional_lift(SystematicRepair(), nopdm, L, muf, Sf, ev, idx, Xs)
         @test a.sigma == b.sigma
@@ -3590,7 +3609,8 @@ small random arrays, so each check reads one helper alone.
         rdf = ReturnsResult(; nx = rd.nx,
                             X = map(x -> isfinite(x) ? round(100 * x) : 0.0, rd.X),
                             pnl = rd.pnl)
-        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5)
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                       min_assets = 5)
         pflt = prior(pe, rdf)
         # A non-investable asset carries NaN in every scenario, as it does on the diagonal of
         # sigma: its latest exposures or its latest idiosyncratic variance are NaN.
@@ -3644,7 +3664,7 @@ end
         Zd = copy(Z)
         Zd[:, 3, 7] = Zd[:, 2, 7]
         Zd[:, 3, 12] = Zd[:, 2, 12]
-        mk(ex) = CrossSectionalLinearRegression(; alg = RankDeficiencyRefusal(), ex = ex)
+        mk(ex) = CrossSectionalLinearRegression(; solve = RankDeficiencyRefusal(), ex = ex)
         et = csfp_error(() -> cross_sectional_regression(mk(tex), Zd, X, W))
         es = csfp_error(() -> cross_sectional_regression(mk(sex), Zd, X, W))
         @test isa(et, ArgumentError)
@@ -3669,7 +3689,7 @@ end
         factors = [csfp_factors();
                    "size2" => DerivedExposure(; source = "size", f = x -> abs2.(x))]
         return CrossSectionalFactorPrior(; lambda = 1, factors = factors, cre = cre,
-                                         minra = 5,
+                                         min_assets = 5,
                                          rfe = FixedWeightedReturnForecast(; scores = ds,
                                                                            scale = 0.02),
                                          ex = ex)
@@ -3706,7 +3726,7 @@ end
         @test isequal(a.X, b.X)
         @test isequal(a.rr.Ms, b.rr.Ms)
         @test isequal(a.rr.csr.f, b.rr.csr.f)
-        @test isequal(a.rr.rf.hist, b.rr.rf.hist)
+        @test isequal(a.rr.forecast.hist, b.rr.forecast.hist)
         @test !iszero(a.rr.b)
     end
 end
@@ -3743,15 +3763,16 @@ refit reads it from the result of that fit, so it runs no regression (#1751, ADR
                                                                 outlier = nothing,
                                                                 scoring = nothing),
                                       scale = 0.02)
-    pes = (CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5),
-           CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+    pes = (CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                     min_assets = 5),
+           CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), min_assets = 5,
                                      families = ["industry" => nothing]),
-           CrossSectionalFactorPrior(; factors = csfp_factors(), minra = 5, rfe = rfe,
+           CrossSectionalFactorPrior(; factors = csfp_factors(), min_assets = 5, rfe = rfe,
                                      lambda = PrecisionBlend(;
                                                              err = ForecastHistoryError()),
                                      c = ForecastCalibrationSlope(;
-                                                                  wu = ThresholdWarmUp(;
-                                                                                       min_obs = 2))))
+                                                                  warmup = ThresholdWarmup(;
+                                                                                           min_obs = 2))))
     kw = (; ne = rd.ne, E = rd.E)
     for pe in pes
         pr = prior(pe, rd)
@@ -3781,8 +3802,8 @@ refit reads it from the result of that fit, so it runs no regression (#1751, ADR
         for k in (:X, :o_X, :mu, :sigma, :w)
             @test isequal(getproperty(cached, k), getproperty(full, k))
         end
-        @test isequal(cached.fpr.mu, full.fpr.mu)
-        @test isequal(cached.fpr.sigma, full.fpr.sigma)
+        @test isequal(cached.f_pr.mu, full.f_pr.mu)
+        @test isequal(cached.f_pr.sigma, full.f_pr.sigma)
         @test isequal(cached.rr.b, full.rr.b)
         @test isequal(cached.rr.lambda, full.rr.lambda)
         @test isequal(cached.rr.c, full.rr.c)
@@ -3834,23 +3855,23 @@ refit reads it from the result of that fit, so it runs no regression (#1751, ADR
     ppf()
     @test @allocated(ppf()) < @allocated(stage())
     # A pool in the factor slot stores its cache on the factor prior of the result, and the
-    # refit reads it from `fpr`, so the opinions run once, for the fit alone.
+    # refit reads it from `f_pr`, so the opinions run once, for the fit alone.
     nfit = Ref(0)
     pool = OpinionPoolingPrior(;
                                pes = [EntropyPoolingPrior(;
                                                           pe = CsfpFitCountPrior(EmpiricalPrior(),
                                                                                  nfit))])
-    pp = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+    pp = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), min_assets = 5,
                                    pe = pool)
-    @test isnothing(prior(pp, rd).fpr.pc)
-    @test !isnothing(prior(pp, rd; cache_reg = true).fpr.pc)
+    @test isnothing(prior(pp, rd).f_pr.pc)
+    @test !isnothing(prior(pp, rd; cache_reg = true).f_pr.pc)
     nfit[] = 0
     pw = prior(EntropyPoolingPrior(; pe = pp, sets = sets, mu_views = views), rd)
     @test nfit[] == 1
     @test isapprox(LinearAlgebra.dot(pw.w, pw.X[:, 1]), 0.002; rtol = 1e-5)
     # The refit keeps the cache on its factor prior, so the refit of an entropy pooling prior
     # around a nested one pools no opinion either.
-    @test !isnothing(pw.fpr.pc)
+    @test !isnothing(pw.f_pr.pc)
     nfit[] = 0
     inner = EntropyPoolingPrior(; pe = pp, sets = sets, mu_views = views)
     outer = LinearConstraintEstimator(; val = "$(rd.nx[1]) == 0.0021")
@@ -3914,7 +3935,7 @@ end
     none = fm(nothing)
     @test isnothing(PO.cross_sectional_kept_cache(none, nothing).pc)
     pf = PO.forward_prior(prior(EmpiricalPrior(), [0.01 0.02; -0.01 0.0; 0.02 -0.01]);
-                          pc = (; X = nothing, w = fill(1 / 3, 3), pe2 = nothing))
+                          pc = (; X = nothing, w = fill(1 / 3, 3), pe = nothing))
     got = PO.cross_sectional_kept_cache(none, pf)
     @test got isa PO.FactorPriorMoments
     @test got.pc === pf.pc
@@ -3928,7 +3949,8 @@ end
     for ce in (Covariance(; me = RobustExpectedReturns()),
                Covariance(; me = MedianExpectedReturns()))
         @test !PO.supports_partial_fit(ce)
-        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                       min_assets = 5,
                                        ce = ThresholdedCovariance(; ce = ce, t = 0.5))
         batch = prior(pe, rd)
         folded = prior(partial_fit!(pe, rd))
@@ -3941,7 +3963,7 @@ end
     PO = PortfolioOptimisers
     rd = csfp_panel(; n_assets = 40, n_observations = 200, late_listing_proba = 0,
                     delisting_proba = 0, missing_ratio = 0, seed = 1).rd
-    kw = (; lambda = 1, factors = csfp_factors(), minra = 5)
+    kw = (; lambda = 1, factors = csfp_factors(), min_assets = 5)
     thr(ce) = ThresholdedCovariance(; ce = ce, t = 0.5)
     pr0 = with_logger(NullLogger()) do
         return prior(CrossSectionalFactorPrior(; kw..., ce = thr(Covariance())), rd)
@@ -4012,7 +4034,7 @@ end
     fc = ["market" => ConstantExposure(), "s1" => style,
           "industry" => OneHotExposure(; field = "industry", family = "industry")]
     function est(wa, ve; kw...)
-        return CrossSectionalFactorPrior(; minra = 5, wa = wa, ve = ve, factors = fc,
+        return CrossSectionalFactorPrior(; min_assets = 5, wa = wa, ve = ve, factors = fc,
                                          families = ["industry" => nothing], kw...)
     end
     function blend(lambda, fill = CapitalisationInverseVarianceFill())
@@ -4074,7 +4096,7 @@ end
         @test W[back:(back + 1), 1] ≈ (whole ? 1 : 1 - lambda) .* g[[1, 1]]
         E2, f = fit(W)
         for rule in (UnmaskedLeverageOne(), MaskedLeverageOne())
-            rr = prior(est(blend(lambda, fill), sv; variance_l1mask = rule), rd).rr
+            rr = prior(est(blend(lambda, fill), sv; variance_leverage_one_mask = rule), rd).rr
             @test isapprox(share(rr.rw), W; rtol = 1e-8)
             @test isapprox(rr.csr.f[:, 2], f; rtol = 1e-8)
             # At `lambda = 1` the zero rule leaves asset 1 out of the fit while it has no
@@ -4108,7 +4130,8 @@ end
         @test Z[(back + 40):m, :] ≈ W[(back + 40):m, :] rtol = 1e-12
         @test all(<(2 * g[2]), W[back:(back + 40), 2])
         # The variance that the prior reports reads the zeros by default, and is too small.
-        gp = prior(est(blend(lambda), dflt; variance_l1mask = MaskedLeverageOne()), rd).rr
+        gp = prior(est(blend(lambda), dflt;
+                       variance_leverage_one_mask = MaskedLeverageOne()), rd).rr
         @test gp.rw == rr.rw && gp.csr.f == rr.csr.f
         @test gp.vs[back + 1, 2] > 4 * rr.vs[back + 1, 2]
         @test iszero(rr.vs[back - 1, 1]) && isnan(gp.vs[back - 1, 1])
@@ -4120,7 +4143,7 @@ end
     # investable. It is after its variance has enough of them.
     early = PO.port_opt_view(rd, 1:back, :)
     for (rule, held) in ((UnmaskedLeverageOne(), true), (MaskedLeverageOne(), false))
-        pe = est(MarketCapWeights(), sv; variance_l1mask = rule)
+        pe = est(MarketCapWeights(), sv; variance_leverage_one_mask = rule)
         @test isfinite(prior(pe, early).sigma[1, 1]) == held
         @test isfinite(prior(pe, rd).sigma[1, 1])
         @test all(isfinite, diag(prior(pe, early).sigma)[2:n])
@@ -4132,7 +4155,7 @@ end
     @test_throws msg prior(est(blend(0.5), plain), rd)
     @test_throws msg partial_fit!(est(blend(0.5), plain), rd)
     @test_throws msg prior(est(MarketCapWeights(), plain;
-                               variance_l1mask = MaskedLeverageOne()), rd)
+                               variance_leverage_one_mask = MaskedLeverageOne()), rd)
     @test isa(prior(est(MarketCapWeights(), plain), rd), LowOrderPrior)
     # The refusal of a step names the observation of the whole fit, as that of the batch does.
     # Asset 1 loses its sibling at row 101, which is a row of the second step.
@@ -4144,7 +4167,7 @@ end
     ld = data(late)
     msg = "asset 1 is alone in a level of a factor at observation 101 of the fit"
     for pe in (est(blend(0.5), plain),
-               est(MarketCapWeights(), plain; variance_l1mask = MaskedLeverageOne()))
+               est(MarketCapWeights(), plain; variance_leverage_one_mask = MaskedLeverageOne()))
         @test_throws msg prior(pe, ld)
         st = partial_fit!(pe, PO.port_opt_view(ld, 1:90, :))
         @test_throws msg partial_fit!(st, PO.port_opt_view(ld, 91:110, :))
@@ -4159,7 +4182,7 @@ end
         @test PO.leverage_one_variance_residuals(rule, plain, h1, E, 0) === E
     end
     # With no lone asset the rule changes nothing.
-    a, b = (prior(est(blend(0.5), plain; variance_l1mask = rule), data(full))
+    a, b = (prior(est(blend(0.5), plain; variance_leverage_one_mask = rule), data(full))
             for rule in (UnmaskedLeverageOne(), MaskedLeverageOne()))
     @test !any(a.rr.csr.h1)
     # The variance of one residual is `NaN`, so the first row needs `isequal`.
@@ -4182,12 +4205,12 @@ end
     g = sqrt(mcap[1, 1]) / sum(sqrt, mcap[1, :])
     sv = SimpleVariance(; cvg = CoveragePolicy())
     for lambda in (0.5, 1.0), rule in (UnmaskedLeverageOne(), MaskedLeverageOne())
-        pe = CrossSectionalFactorPrior(; minra = 5, families = ["industry" => nothing],
+        pe = CrossSectionalFactorPrior(; min_assets = 5, families = ["industry" => nothing],
                                        wa = BlendedInverseVarianceWeights(;
                                                                           lambda = lambda),
                                        ve = WindowedVariance(; ve = sv,
                                                              window = collect(1:50)),
-                                       variance_l1mask = rule,
+                                       variance_leverage_one_mask = rule,
                                        factors = ["market" => ConstantExposure(),
                                                   "industry" =>
                                                       OneHotExposure(; field = "industry",

@@ -19,7 +19,7 @@ asset_axis_fields
 
 ## Summary statistics
 
-Some estimators and constraints reduce a vector to one number, such as its minimum, mean, median or maximum. Each type below names one reduction, and some of them take observation weights. `vec_to_real_measure` applies the reduction to a vector.
+Some estimators and constraints reduce a vector to one number, such as its minimum, mean, median or maximum. Each type below names one reduction, and some of them take observation weights. `vector_to_scalar_measure` applies the reduction to a vector.
 
 ```@docs
 factory(mv::MeanValue, args...; kwargs...)

@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the rules that build a covariance shrinkage target from the matrix being shrunk.
 
-Each rule builds one of the targets of Table 2 of [schaferstrimmer2005](@cite). The target is positive definite when the matrix being shrunk is, so a geodesic reaches it. Target E of that table has perfect positive correlation and rank one, so no rule builds it. [`DiagonalTarget`](@ref) builds target D of the same table. It is a [`RegimeAdjustedTarget`](@ref), so it joins the rules through [`CovarianceShrinkageTarget`](@ref) and not through this type.
+Each rule builds one of the targets of Table 2 of [schaferstrimmer2005](@cite). The target is positive definite when the matrix being shrunk is, so a geodesic reaches it. Target E of that table has perfect positive correlation and rank one, so no rule builds it. [`DiagonalTarget`](@ref) builds target D of the same table. It is an [`AbstractRegimeAdjustedTarget`](@ref), so it joins the rules through [`CovarianceShrinkageTarget`](@ref) and not through this type.
 
 # Interfaces
 
@@ -32,7 +32,7 @@ julia> function PortfolioOptimisers.shrinkage_target(::MyShrinkageTarget,
            return 2 * PortfolioOptimisers.shrinkage_target(IdentityTarget(), sigma)
        end
 
-julia> ce = GeodesicShrinkageCovariance(; tgt = MyShrinkageTarget(), alpha = 1);
+julia> ce = GeodesicShrinkageCovariance(; target = MyShrinkageTarget(), alpha = 1);
 
 julia> cov(ce, [1.0 2.0; 2.0 1.0; 0.0 0.5])
 2×2 Matrix{Float64}:
@@ -236,7 +236,7 @@ struct ConstantCorrelationTarget <: AbstractCovarianceShrinkageTarget end
 
 Groups the targets that a covariance shrinkage accepts: the rules that build the target from a matrix, and a fixed positive definite matrix.
 
-The members share no supertype. [`DiagonalTarget`](@ref) is also a [`RegimeAdjustedTarget`](@ref), and a matrix is data. So this union bounds the `tgt` field of [`GeodesicShrinkageCovariance`](@ref), of [`MinimumCovarianceDeterminantShrinkage`](@ref) and of [`TylerShrinkage`](@ref), and [`shrinkage_target`](@ref) dispatches on its members.
+The members share no supertype. [`DiagonalTarget`](@ref) is also an [`AbstractRegimeAdjustedTarget`](@ref), and a matrix is data. So this union bounds the `target` field of [`GeodesicShrinkageCovariance`](@ref), of [`MinimumCovarianceDeterminantShrinkage`](@ref) and of [`TylerShrinkage`](@ref), and [`shrinkage_target`](@ref) dispatches on its members.
 
 # Related
 
@@ -340,14 +340,14 @@ function assert_shrinkage_target(::Union{AbstractCovarianceShrinkageTarget, Diag
     return nothing
 end
 function assert_shrinkage_target(tgt::MatNum)::Nothing
-    assert_matrix_issquare(tgt, :tgt)
-    assert_finite(tgt, :tgt)
+    assert_matrix_issquare(tgt, :target)
+    assert_finite(tgt, :target)
     @argcheck(isapprox(tgt, transpose(tgt)),
               DomainError(tgt,
-                          "`tgt` is not symmetric. A covariance target is symmetric, and the shrinkage reads the upper triangle of the target alone, so an asymmetric matrix states two targets. State a symmetric matrix."))
+                          "`target` is not symmetric. A covariance target is symmetric, and the shrinkage reads the upper triangle of the target alone, so an asymmetric matrix states two targets. State a symmetric matrix."))
     @argcheck(LinearAlgebra.isposdef(LinearAlgebra.Symmetric(tgt)),
               DomainError(tgt,
-                          "`tgt` is not positive definite. The shrinkage reads the inverse of the target, which exists only when the target is positive definite. State a positive definite matrix, or repair it with `posdef`."))
+                          "`target` is not positive definite. The shrinkage reads the inverse of the target, which exists only when the target is positive definite. State a positive definite matrix, or repair it with `posdef`."))
     return nothing
 end
 """
@@ -404,7 +404,7 @@ $(DocStringExtensions.FIELDS)
     GeodesicShrinkageCovariance(;
         ce::StatsBase.CovarianceEstimator = Covariance(),
         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
-        tgt::CovarianceShrinkageTarget = ScaledIdentityTarget(),
+        target::CovarianceShrinkageTarget = ScaledIdentityTarget(),
         alpha::Number = 0.1,
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> GeodesicShrinkageCovariance
@@ -415,7 +415,7 @@ Keywords correspond to the struct's fields.
 
   - $(val_dict[:ce_cov])
   - `0 <= alpha <= 1`.
-  - A matrix `tgt` is square, finite, symmetric and positive definite, as [`assert_shrinkage_target`](@ref) states.
+  - A matrix `target` is square, finite, symmetric and positive definite, as [`assert_shrinkage_target`](@ref) states.
 
 ## Propagated parameters
 
@@ -429,7 +429,7 @@ Keywords correspond to the struct's fields.
 `GeodesicShrinkageCovariance` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
 
   - `ce` recurses through [`port_opt_view`](@ref) with every argument.
-  - The view slices a matrix `tgt` on both axes, because it is an asset-by-asset matrix. It keeps a target rule unchanged, because [`shrinkage_target`](@ref) builds the target of a rule from the viewed matrix.
+  - The view slices a matrix `target` on both axes, because it is an asset-by-asset matrix. It keeps a target rule unchanged, because [`shrinkage_target`](@ref) builds the target of a rule from the viewed matrix.
   - `cache` is sliced to the selected assets through [`port_opt_view`](@ref).
 
 # Examples
@@ -437,19 +437,19 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> GeodesicShrinkageCovariance()
 GeodesicShrinkageCovariance
-     ce ┼ Covariance
-        │    me ┼ SimpleExpectedReturns
-        │       │   w ┴ nothing
-        │    ce ┼ GeneralCovariance
-        │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-        │       │    w ┴ nothing
-        │   alg ┼ FullMoment()
-        │     w ┴ nothing
-    pdm ┼ PositiveDefinite
-        │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │   kwargs ┴ @NamedTuple{}: NamedTuple()
-    tgt ┼ ScaledIdentityTarget()
-  alpha ┴ Float64: 0.1
+      ce ┼ Covariance
+         │          me ┼ SimpleExpectedReturns
+         │             │   w ┴ nothing
+         │          ce ┼ GeneralCovariance
+         │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+         │             │    w ┴ nothing
+         │   deviation ┼ FullDeviation()
+         │           w ┴ nothing
+     pdm ┼ PositiveDefinite
+         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │   kwargs ┴ @NamedTuple{}: NamedTuple()
+  target ┼ ScaledIdentityTarget()
+   alpha ┴ Float64: 0.1
 
 julia> X = [0.01 0.02 0.0; -0.02 0.01 0.01; 0.03 -0.01 0.02; 0.0 0.01 -0.01];
 
@@ -483,7 +483,7 @@ true
     """
     $(field_dict[:mutgt]) A rule of [`CovarianceShrinkageTarget`](@ref), or a fixed positive definite matrix.
     """
-    tgt
+    target
     """
     Shrinkage intensity, the fraction of the geodesic from the matrix to the target that the estimate travels. `0` returns the matrix unchanged and `1` returns the target.
     """
@@ -494,24 +494,24 @@ true
     @fprop cache
     function GeodesicShrinkageCovariance(ce::StatsBase.CovarianceEstimator,
                                          pdm::Option{<:AbstractPositiveDefiniteEstimator},
-                                         tgt::CovarianceShrinkageTarget, alpha::Number,
+                                         target::CovarianceShrinkageTarget, alpha::Number,
                                          cache::Option{<:AbstractPartialFitState})
         assert_covariance_estimator(ce, :ce)
-        assert_shrinkage_target(tgt)
+        assert_shrinkage_target(target)
         assert_closed_unit_interval(alpha, :alpha)
-        return new{typeof(ce), typeof(pdm), typeof(tgt), typeof(alpha), typeof(cache)}(ce,
-                                                                                       pdm,
-                                                                                       tgt,
-                                                                                       alpha,
-                                                                                       cache)
+        return new{typeof(ce), typeof(pdm), typeof(target), typeof(alpha), typeof(cache)}(ce,
+                                                                                          pdm,
+                                                                                          target,
+                                                                                          alpha,
+                                                                                          cache)
     end
 end
 function GeodesicShrinkageCovariance(; ce::StatsBase.CovarianceEstimator = Covariance(),
                                      pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
-                                     tgt::CovarianceShrinkageTarget = ScaledIdentityTarget(),
+                                     target::CovarianceShrinkageTarget = ScaledIdentityTarget(),
                                      alpha::Number = 0.1,
                                      cache::Option{<:AbstractPartialFitState} = nothing)::GeodesicShrinkageCovariance
-    return GeodesicShrinkageCovariance(ce, pdm, tgt, alpha, cache)
+    return GeodesicShrinkageCovariance(ce, pdm, target, alpha, cache)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -526,7 +526,7 @@ The state a `cache` holds is the running detail of an incremental fit, not the c
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:ce, :pdm, :tgt, :alpha)`.
+  - `fields::Tuple`: The field names to render, which is `(:ce, :pdm, :target, :alpha)`.
 
 # Related
 
@@ -534,7 +534,7 @@ The state a `cache` holds is the running detail of an incremental fit, not the c
   - [`show_fields`](@ref)
   - [`set_show_nothing_fields!`](@ref)
 """
-show_fields(::GeodesicShrinkageCovariance) = (:ce, :pdm, :tgt, :alpha)
+show_fields(::GeodesicShrinkageCovariance) = (:ce, :pdm, :target, :alpha)
 """
     port_opt_view(ce::GeodesicShrinkageCovariance, i, args...) -> GeodesicShrinkageCovariance
 
@@ -545,7 +545,7 @@ A fixed target is an asset-by-asset matrix, so this method slices it on both axe
 # Algorithm
 
  1. View `ce.ce` with [`port_opt_view`](@ref) and every argument.
- 2. Slice a matrix `ce.tgt` with [`nothing_scalar_array_view`](@ref), and keep a target rule as it is.
+ 2. Slice a matrix `ce.target` with [`nothing_scalar_array_view`](@ref), and keep a target rule as it is.
  3. Slice `ce.cache` to the assets `i` with [`port_opt_view`](@ref).
  4. Rebuild the estimator with the viewed fields, `ce.pdm` and `ce.alpha`.
 
@@ -567,7 +567,11 @@ A fixed target is an asset-by-asset matrix, so this method slices it on both axe
 """
 function port_opt_view(ce::GeodesicShrinkageCovariance, i,
                        args...)::GeodesicShrinkageCovariance
-    tgt = isa(ce.tgt, AbstractMatrix) ? nothing_scalar_array_view(ce.tgt, i) : ce.tgt
+    tgt = if isa(ce.target, AbstractMatrix)
+        nothing_scalar_array_view(ce.target, i)
+    else
+        ce.target
+    end
     return GeodesicShrinkageCovariance(port_opt_view(ce.ce, i, args...), ce.pdm, tgt,
                                        ce.alpha, port_opt_view(ce.cache, i))
 end
@@ -818,7 +822,7 @@ function geodesic_shrinkage!(ce::GeodesicShrinkageCovariance, sigma::MatNum)
     block = whole ? sigma : sigma[blk, blk]
     posdef!(ce.pdm, block)
     if !iszero(ce.alpha)
-        block .= geodesic_point(ce.tgt, block, ce.alpha)
+        block .= geodesic_point(ce.target, block, ce.alpha)
     end
     if !whole
         sigma[blk, blk] = block
@@ -829,7 +833,7 @@ end
     Statistics.cov(ce::GeodesicShrinkageCovariance, X::MatNum; dims::Int = 1, kwargs...)
     Statistics.cor(ce::GeodesicShrinkageCovariance, X::MatNum; dims::Int = 1, kwargs...)
 
-Computes the covariance matrix with `ce.ce`, and shrinks it towards `ce.tgt` along the geodesic of the positive definite matrices.
+Computes the covariance matrix with `ce.ce`, and shrinks it towards `ce.target` along the geodesic of the positive definite matrices.
 
 [`GeodesicShrinkageCovariance`](@ref) states the mathematics. The estimator forwards the sample and its keywords to `ce.ce` unchanged. So an active mask reaches an inner estimator that reads one, and the inner estimator keeps or refuses a gap.
 

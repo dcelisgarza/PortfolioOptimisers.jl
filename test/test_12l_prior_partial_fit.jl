@@ -225,11 +225,12 @@ end
         nx = ["a$i" for i in 1:6]
         rows(i) = ReturnsResult(; nx = nx, X = Xv[i, :], nf = ["f1", "f2", "f3"],
                                 F = F[i, :])
-        semi = Coskewness(; alg = SemiMoment())
+        semi = Coskewness(; deviation = DownsideDeviation())
         # Two folds, one fold beside a refit, one fold with the other slot empty.
-        for kw in ((;), (; ske = semi), (; kte = Cokurtosis(; alg = SemiMoment())),
-                   (; ske = nothing), (; kte = nothing)),
-            low in (EmpiricalPrior(), FactorPrior())
+        for kw in
+            ((;), (; ske = semi), (; kte = Cokurtosis(; deviation = DownsideDeviation())),
+             (; ske = nothing), (; kte = nothing)), low in
+                                                    (EmpiricalPrior(), FactorPrior())
 
             host(p) = HighOrderPriorEstimator(; pe = p, kw...)
             b = prior(host(low), rows(window))
@@ -377,20 +378,21 @@ end
     end
 
     @testset "A mixed host folds what folds and refits the rest from its own rows" begin
-        # A `SemiMoment` co-moment cannot fold; the host runs its batch verb over the rows
+        # A `DownsideDeviation` co-moment cannot fold; the host runs its batch verb over the rows
         # that the embedded prior folded.
-        mixed = HighOrderPriorEstimator(; ske = Coskewness(; alg = SemiMoment()))
+        mixed = HighOrderPriorEstimator(;
+                                        ske = Coskewness(; deviation = DownsideDeviation()))
         @test !pe.supports_partial_fit(mixed.ske)
         @test pe.supports_partial_fit(mixed.kte)
         o = prior(fold(mixed, X))
         b = prior(mixed, X)
         @test isapprox(o.kt, b.kt; rtol = 1e-10)
         @test isapprox(o.sk, b.sk; rtol = 1e-12)
-        # The same rule one layer down: a `SemiMoment` covariance inside an empirical prior.
+        # The same rule one layer down: a `DownsideDeviation` covariance inside an empirical prior.
         semi = EmpiricalPrior(;
                               ce = PortfolioOptimisersCovariance(;
                                                                  ce = Covariance(;
-                                                                                 alg = SemiMoment())))
+                                                                                 deviation = DownsideDeviation())))
         @test !pe.supports_partial_fit(semi.ce)
         @test pe.supports_partial_fit(semi.me)
         os = prior(fold(semi, X))
@@ -421,7 +423,7 @@ end
         @test isapprox(cov(im), cov(X); rtol = 1e-10)
         @test isapprox(cor(im), cor(X); rtol = 1e-10)
         # A caller's own algorithm is handed the whole sample, and is refused by name.
-        alg = PortfolioOptimisersCovariance(; mp = MatrixProcessing(; alg = AlgProbe()))
+        alg = PortfolioOptimisersCovariance(; mp = MatrixProcessing(; custom = AlgProbe()))
         @test !pe.supports_partial_fit(alg)
         @test_throws ArgumentError partial_fit!(alg, view(X, 1, :))
         @test_throws ArgumentError partial_fit!(alg, X)
@@ -430,7 +432,7 @@ end
         @test pe.supports_partial_fit(w)
         @test isapprox(cov(w), cov(alg, X); rtol = 1e-12)
         # An estimator of a caller's own in `mp` is refused by name as well, where the check
-        # read the field `alg` that its interface does not state (#1765).
+        # read the field `custom` that its interface does not state (#1765).
         own = PortfolioOptimisersCovariance(; mp = MatrixProcessingProbe())
         @test !pe.supports_partial_fit(own)
         @test !pe.supports_shape_processing(own.mp)
@@ -515,11 +517,11 @@ end
         amsk = trues(size(X))
         amsk[1:10, 2] .= false
         msk = partial_fit!(pe.update_online_estimator(pe.Online(FactorPrior())), X, F;
-                           active_mask = amsk)
+                           amsk = amsk)
         st = pe.partial_fit_cache(msk)
         @test pe.sample_buffer(st) == X
         @test pe.factor_buffer(st) == F
-        @test pe.sample_buffer_kwargs(st).active_mask == amsk
+        @test pe.sample_buffer_kwargs(st).amsk == amsk
         # `show` renders the backing beside the rest.
         @test occursin("F", sprint(show, st))
     end
@@ -539,11 +541,11 @@ end
               true
         # Opinion pooling: any `true` wins, all `false` is `false`, else `nothing`.
         @test pe.needs_factor_returns(OpinionPoolingPrior(; pes = [EntropyPoolingPrior()],
-                                                          pe2 = ep_f)) === true
+                                                          pe = ep_f)) === true
         @test pe.needs_factor_returns(OpinionPoolingPrior(; pes = [EntropyPoolingPrior()])) ===
               false
         @test pe.needs_factor_returns(OpinionPoolingPrior(; pes = [EntropyPoolingPrior()],
-                                                          pe1 = OptionalFactorProbe())) ===
+                                                          data_pe = OptionalFactorProbe())) ===
               nothing
         # `true`: a factor leaf under an optional-argument host records `F`, and the
         # online fit equals the batch fit over the same arguments.
@@ -765,10 +767,10 @@ end
                              fill_limit = 0.8)
         w = pe.update_online_estimator(pe.Online(est))
         for i in axes(Xg, 1)
-            w = partial_fit!(w, view(Xg, i, :); active_mask = view(amsk, i, :))
+            w = partial_fit!(w, view(Xg, i, :); amsk = view(amsk, i, :))
         end
         o = prior(w)
-        b = prior(est, Xg; active_mask = amsk)
+        b = prior(est, Xg; amsk = amsk)
         @test isfinite.(o.mu) == isfinite.(b.mu)
         @test isapprox(o.mu[isfinite.(o.mu)], b.mu[isfinite.(b.mu)]; rtol = 1e-12)
     end
@@ -801,7 +803,7 @@ end
         semi = EmpiricalPrior(; horizon = 21,
                               ce = PortfolioOptimisersCovariance(;
                                                                  ce = Covariance(;
-                                                                                 alg = SemiMoment())))
+                                                                                 deviation = DownsideDeviation())))
         o = prior(fold(semi, X))
         b = prior(semi, X)
         @test isapprox(o.mu, b.mu; rtol = 1e-12)
@@ -813,11 +815,11 @@ end
         # while `pr.X` keeps the last `w` rows.
         w = 25
         h = HighOrderPriorEstimator(; pe = EmpiricalPrior(; max_scenarios = w),
-                                    ske = Coskewness(; alg = SemiMoment()))
+                                    ske = Coskewness(; deviation = DownsideDeviation()))
         o = prior(fold(h, X))
         b = prior(h, X)
         @test isapprox(o.kt, b.kt; rtol = 1e-12)
-        @test b.sk == coskewness(Coskewness(; alg = SemiMoment()), X)[1]
+        @test b.sk == coskewness(Coskewness(; deviation = DownsideDeviation()), X)[1]
         @test isapprox(o.sk, b.sk; rtol = 1e-12)
         @test isapprox(o.V, b.V; rtol = 1e-12)
         @test o.X == b.X == X[(end - w + 1):end, :]
@@ -827,7 +829,7 @@ end
         cvg = CoveragePolicy(; min_coverage = 0.2)
         Xg = copy(X)
         Xg[1:30, 3] .= NaN
-        skg = Coskewness(; alg = SemiMoment(), cvg = cvg)
+        skg = Coskewness(; deviation = DownsideDeviation(), cvg = cvg)
         ktg = Cokurtosis(; cvg = cvg)
         hg = HighOrderPriorEstimator(;
                                      pe = EmpiricalPrior(;
@@ -854,10 +856,10 @@ end
                                                                 pe = pe.Online(EmpiricalPrior();
                                                                                max_history = m),
                                                                 ske = Coskewness(;
-                                                                                 alg = SemiMoment())))
+                                                                                 deviation = DownsideDeviation())))
         oo = prior(fold(ho, X))
         @test isapprox(oo.sk,
-                       coskewness(Coskewness(; alg = SemiMoment()),
+                       coskewness(Coskewness(; deviation = DownsideDeviation()),
                                   X[(end - m + 1):end, :])[1]; rtol = 1e-12)
         # `combine_factor_answers` is Kleene's strong disjunction, `nothing` the unknown
         # value, over every tuple of one to three answers.
@@ -973,8 +975,8 @@ end
 
     @testset "The refit equals the matrix form and honours the estimation mask" begin
         a = steps(online(EmpiricalPrior()), rd(masks))
-        b = partial_fit!(online(EmpiricalPrior()), X; active_mask = M, estimation_mask = Em)
-        @test po.sample_buffer_kwargs(a.cache).estimation_mask == Em
+        b = partial_fit!(online(EmpiricalPrior()), X; amsk = M, emsk = Em)
+        @test po.sample_buffer_kwargs(a.cache).emsk == Em
         @test isequal(prior(a).mu, prior(b).mu) && isequal(prior(a).sigma, prior(b).sigma)
         @test isequal(prior(a).sigma, prior(EmpiricalPrior(), rd(masks)).sigma)
         # The probe reads the estimation mask, so a refit that dropped it would differ.
@@ -1034,7 +1036,7 @@ end
         @test occursin("the carry of `EmpiricalPrior` reads no Panel Field", m)
         # With equal masks the carry folds the active mask, as its matrix form does.
         a = partial_fit!(EmpiricalPrior(), rd(same))
-        b = partial_fit!(EmpiricalPrior(), X; active_mask = M)
+        b = partial_fit!(EmpiricalPrior(), X; amsk = M)
         @test isequal(a.cache.buf.A, b.cache.buf.A)
         @test isnothing(partial_fit!(EmpiricalPrior(), rd(nothing)).cache.buf.A)
         static = AssetPanel(; pf = [NumericPanelField(; name = "cap", vals = ones(N))])
@@ -1077,7 +1079,7 @@ end
         all_steps(est, r) = foldl((e, i) -> partial_fit!(e, rows(r, i:i)), 1:(3 * T);
                                   init = est)
         for ce in (ImpliedVolatility(; ppy = 252),
-                   ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium()))
+                   ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium()))
             pb = prior(EmpiricalPrior(; ce = ce), r)
             # The refit gives the batch answer, and so does the carry on a complete surface.
             # The read-out reads a view of the buffer and the batch fit reads a matrix, so
@@ -1113,7 +1115,8 @@ end
         p = po.buffer_asset_panel(steps(EmpiricalPrior(), rd(tv)).cache.buf)
         @test p.amsk == A && p.emsk == A && isnothing(p.pf)
         # A gapped sample: the plain method refuses it, the batch fit and the carry answer.
-        for ce in (Covariance(; alg = SemiMoment()), StatsBase.SimpleCovariance()),
+        for ce in
+            (Covariance(; deviation = DownsideDeviation()), StatsBase.SimpleCovariance()),
             horizon in (nothing, 5)
 
             est = EmpiricalPrior(; ce = ce, horizon = horizon)
@@ -1125,8 +1128,8 @@ end
             @test isapprox(po.forecast_location(steps(est, r0)),
                            po.forecast_location(est, r0); rtol = 1e-12, nans = true)
         end
-        h = HighOrderPriorEstimator(; kte = Cokurtosis(; alg = SemiMoment()),
-                                    ske = Coskewness(; alg = SemiMoment()))
+        h = HighOrderPriorEstimator(; kte = Cokurtosis(; deviation = DownsideDeviation()),
+                                    ske = Coskewness(; deviation = DownsideDeviation()))
         hb = prior(h, r0)
         hc = prior(steps(h, r0))
         @test any(isnan, hb.kt)
@@ -1136,9 +1139,8 @@ end
         # A time-varying active mask: the refit reads it, as the batch fit does. The members
         # that fold read it under a Coverage Policy.
         cvg = CoveragePolicy(; min_coverage = 0.2)
-        for ce in
-            (Covariance(; alg = SemiMoment(), cvg = cvg), Covariance(; alg = SemiMoment()),
-             StatsBase.SimpleCovariance())
+        for ce in (Covariance(; deviation = DownsideDeviation(), cvg = cvg),
+                   Covariance(; deviation = DownsideDeviation()), StatsBase.SimpleCovariance())
             est = EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = cvg), ce = ce)
             b = prior(est, rd(tv))
             c = prior(steps(est, rd(tv)))
@@ -1147,7 +1149,7 @@ end
             @test !isapprox(prior(est, r0).sigma, b.sigma; nans = true)
         end
         # The third and the fourth order under the same mask: `kte` and `ske` hold no state
-        # under `SemiMoment`, so the carry refits them from its buffer (#1772).
+        # under `DownsideDeviation`, so the carry refits them from its buffer (#1772).
         hb = prior(h, rd(tv))
         hc = prior(steps(h, rd(tv)))
         @test isnothing(steps(h, rd(tv)).kte.cache)
@@ -1156,7 +1158,7 @@ end
         @test isapprox(hc.V, hb.V; rtol = 1e-12, nans = true)
         @test !isapprox(prior(h, r0).kt, hb.kt; nans = true)
         est = EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = cvg),
-                             ce = Covariance(; alg = SemiMoment(), cvg = cvg))
+                             ce = Covariance(; deviation = DownsideDeviation(), cvg = cvg))
         c = po.forecast_location(steps(est, rd(tv)))
         @test isequal(c, po.forecast_location(est, rd(tv)))
         @test !isequal(c, po.forecast_location(est, r0))
@@ -1184,44 +1186,41 @@ end
             b = f(est, X, tv)
             b2 = f(est, permutedims(X), tv; dims = 2)
             @test isapprox(vec(b2), vec(b); rtol = 1e-12, nans = true)
-            @test isequal(f(est, permutedims(X), nothing; dims = 2,
-                            active_mask = permutedims(A)), b2)
-            o2 = f(partial_fit!(est, permutedims(X); dims = 2,
-                                active_mask = permutedims(A)))
+            @test isequal(f(est, permutedims(X), nothing; dims = 2, amsk = permutedims(A)),
+                          b2)
+            o2 = f(partial_fit!(est, permutedims(X); dims = 2, amsk = permutedims(A)))
             @test isapprox(vec(o2), vec(b); rtol = 1e-12, nans = true)
             @test isnan(vec(b)[3]) && isfinite(vec(b)[1])
-            @test isequal(f(est, X, nothing; active_mask = A), b)
-            @test_throws IsNonFiniteError f(est, X[:, [1, 3, 4]];
-                                            active_mask = A[:, [1, 3, 4]])
-            @test isapprox(f(est, Xc; active_mask = Ac[:, [1, 4]]), f(est, Xc))
-            @test_throws DimensionMismatch f(est, Xc; active_mask = Ac)
-            o = f(partial_fit!(est, X; active_mask = A))
+            @test isequal(f(est, X, nothing; amsk = A), b)
+            @test_throws IsNonFiniteError f(est, X[:, [1, 3, 4]]; amsk = A[:, [1, 3, 4]])
+            @test isapprox(f(est, Xc; amsk = Ac[:, [1, 4]]), f(est, Xc))
+            @test_throws DimensionMismatch f(est, Xc; amsk = Ac)
+            o = f(partial_fit!(est, X; amsk = A))
             @test isapprox(vec(o), vec(b); rtol = 1e-12, nans = true)
         end
-        # The `SemiMoment` arm has no fold, and the buffer of an `Online` refits through the
+        # The `DownsideDeviation` arm has no fold, and the buffer of an `Online` refits through the
         # keyword form, which refuses the gap. The panel form and the keyword mask agree.
-        sce = Covariance(; alg = SemiMoment())
+        sce = Covariance(; deviation = DownsideDeviation())
         for f in (Statistics.cov, Statistics.cor)
             b = f(sce, X, tv)
             @test isnan(b[3, 3]) && isfinite(b[1, 1])
-            @test isequal(f(sce, X, nothing; active_mask = A), b)
-            @test_throws IsNonFiniteError f(sce, X[:, [1, 3, 4]];
-                                            active_mask = A[:, [1, 3, 4]])
+            @test isequal(f(sce, X, nothing; amsk = A), b)
+            @test_throws IsNonFiniteError f(sce, X[:, [1, 3, 4]]; amsk = A[:, [1, 3, 4]])
             @test isapprox(f(sce, permutedims(X), tv; dims = 2), b; rtol = 1e-12,
                            nans = true)
         end
         # The third and the fourth order fold, and the panel form, read the mask too.
         ske = Coskewness()
         sb = coskewness(ske, X, tv)
-        so = coskewness(partial_fit!(ske, X; active_mask = A))
+        so = coskewness(partial_fit!(ske, X; amsk = A))
         @test isapprox(so[1], sb[1]; rtol = 1e-12, nans = true)
         @test isapprox(so[2], sb[2]; rtol = 1e-12, nans = true)
-        @test isapprox(cokurtosis(partial_fit!(Cokurtosis(), X; active_mask = A)),
+        @test isapprox(cokurtosis(partial_fit!(Cokurtosis(), X; amsk = A)),
                        cokurtosis(Cokurtosis(), X, tv); rtol = 1e-12, nans = true)
         @test_throws IsNonFiniteError coskewness(ske, X[:, [1, 3, 4]];
-                                                 active_mask = A[:, [1, 3, 4]])
+                                                 amsk = A[:, [1, 3, 4]])
         @test_throws IsNonFiniteError cokurtosis(Cokurtosis(), X[:, [1, 3, 4]];
-                                                 active_mask = A[:, [1, 3, 4]])
+                                                 amsk = A[:, [1, 3, 4]])
         # The batch fit, the carry and the refit of the default priors agree, and so does the
         # matrix form that gives the masks as keywords.
         for est in (EmpiricalPrior(), HighOrderPriorEstimator())
@@ -1230,7 +1229,7 @@ end
             c = prior(steps(est, rd(tv)))
             @test isapprox(c.mu, b.mu; rtol = 1e-12, nans = true)
             @test isapprox(c.sigma, b.sigma; rtol = 1e-12, nans = true)
-            k = prior(est, X; active_mask = A)
+            k = prior(est, X; amsk = A)
             @test isequal(k.mu, b.mu) && isequal(k.sigma, b.sigma)
         end
         b = prior(EmpiricalPrior(), rd(tv))
@@ -1287,7 +1286,7 @@ end
         @test po.reads_panel_fields(MeucciEntropyPoolingPrior(; pe = PanelFieldProbe()))
         @test !po.reads_panel_fields(OpinionPoolingPrior(; pes = [EntropyPoolingPrior()]))
         @test po.reads_panel_fields(OpinionPoolingPrior(; pes = [EntropyPoolingPrior()],
-                                                        pe1 = PanelFieldProbe()))
+                                                        data_pe = PanelFieldProbe()))
         # Every host that passes the panel, the series and the timestamps to the prior it
         # embeds answers for that prior: the augmented Black-Litterman prior through its asset
         # prior, and the hosts of a factor-axis prior through an embedding prior.
@@ -1315,33 +1314,33 @@ end
         end
     end
     @testset "A pool pins its choice over the panel of its buffer (#1749)" begin
-        # `pe1` reads a Panel Field and the estimation mask, so a pin that dropped the panel
+        # `data_pe` reads a Panel Field and the estimation mask, so a pin that dropped the panel
         # raises, and a pin that dropped the mask runs another fit.
         Xp = randn(rng, T, N) ./ 100
         Fp = randn(rng, T, 3) ./ 100
         pnl = AssetPanel(; pf = [cap], amsk = trues(T, N), emsk = Em)
         rdp = ReturnsResult(; nx = nx, X = Xp, nf = string.("F", 1:3), F = Fp, pnl = pnl)
-        sw(choice) = StepwiseRegression(; alg = ForwardSelection(), choice = choice)
+        sw(choice) = StepwiseRegression(; direction = ForwardSelection(), choice = choice)
         function pool(re)
             return OpinionPoolingPrior(; pes = [EntropyPoolingPrior()],
-                                       pe1 = PanelFieldProbe(),
-                                       pe2 = FactorPrior(; re = re))
+                                       data_pe = PanelFieldProbe(),
+                                       pe = FactorPrior(; re = re))
         end
         r = rows(rdp, 1:20)
         s = partial_fit!(online(pool(sw(PinnedChoice()))), r)
         @test !po.pending_choice(s)
-        # The pin gives `pe2` the weights that the batch fit pools over the panel. The probe
+        # The pin gives `pe` the weights that the batch fit pools over the panel. The probe
         # answers on the rows it reads, so the pool reads `r.X`.
         wp = first(po.opinion_pooling_weights(pool(sw(BatchChoice())), r.X, r.F, r.pnl))
-        @test s.pe2.re.included ==
+        @test s.pe.re.included ==
               po.pin_regression_choice(sw(PinnedChoice()), r.X, r.F, wp).included
         # So the stream is the batch fit over the same rows.
         b = prior(pool(sw(BatchChoice())), r)
         @test prior(s).mu ≈ b.mu && prior(s).sigma ≈ b.sigma
         # A later step keeps the choice, and reads out the batch fit of the pinned pool.
         s2 = partial_fit!(s, rows(rdp, 21:T))
-        @test s2.pe2.re.included == s.pe2.re.included
-        b2 = prior(pool(s.pe2.re), rdp)
+        @test s2.pe.re.included == s.pe.re.included
+        b2 = prior(pool(s.pe.re), rdp)
         @test prior(s2).mu ≈ b2.mu && prior(s2).sigma ≈ b2.sigma
         # The batch fit of an entropy-pooling prior pins its pool over the same panel.
         ep = EntropyPoolingPrior(; pe = pool(sw(PinnedChoice())))

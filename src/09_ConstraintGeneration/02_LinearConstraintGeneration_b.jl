@@ -763,7 +763,7 @@ function expand_prior_term(v::AbstractString, eqn::AbstractString, sets::Univers
     return isnothing(term) ? nothing : [term]
 end
 """
-    replace_group_by_assets(res::PR_VecPR, sets::UniverseSets, bl_flag::Bool = false,
+    replace_group_by_assets(res::PR_VecPR, sets::UniverseSets, group_mean::Bool = false,
                             ep_flag::Bool = false, rho_flag::Bool = false;
                             ledger::Option{<:AbstractVector} = nothing)
 
@@ -804,7 +804,7 @@ The two lines are different operations. The first repeats the coefficient on eve
 
   - `res`: A [`ParsingResult`](@ref) object containing variables and coefficients to be expanded.
   - `sets`: A [`UniverseSets`](@ref) object specifying the asset universe and groupings.
-  - `bl_flag`: Selects which of the two expansions above runs. `false` takes the first, which constrains the sum over the group. `true` takes the second, the Black-Litterman-style expansion, which constrains the mean.
+  - `group_mean`: Selects which of the two expansions above runs. `false` takes the first, which constrains the sum over the group. `true` takes the second, the Black-Litterman-style expansion, which constrains the mean.
   - `ep_flag`: If `true`, the function expands `prior(...)` expressions, for entropy pooling.
   - `rho_flag`: If `true`, the function expands correlation views `(A, B)`, for entropy pooling.
   - $(arg_dict[:ledger]) A shed group is recorded into it through [`record_group_shed!`](@ref).
@@ -813,7 +813,7 @@ The two lines are different operations. The first repeats the coefficient on eve
 
 The three flags are not independent, and five guards hold the grammar they describe.
 
-  - `bl_flag` can only be `true` if both `ep_flag` and `rho_flag` are `false`.
+  - `group_mean` can only be `true` if both `ep_flag` and `rho_flag` are `false`.
   - `rho_flag` can only be `true` if `ep_flag` is also `true`.
   - The pattern `(a, b)` can only be used when `ep_flag` and `rho_flag` are both `true`.
   - The pattern `prior(a)` can only be used when `ep_flag` is `true`.
@@ -868,11 +868,11 @@ ParsingResult
   - [`record_group_shed!`](@ref)
 """
 function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
-                                 bl_flag::Bool = false, ep_flag::Bool = false,
+                                 group_mean::Bool = false, ep_flag::Bool = false,
                                  rho_flag::Bool = false;
                                  ledger::Option{<:AbstractVector} = nothing)::ParsingResult
-    @argcheck(!(bl_flag && (rho_flag || ep_flag)),
-              ArgumentError("bl_flag can only be true if ep_flag and rho_flag are false. Got\nbl_flag => $(bl_flag)\nep_flag => $(ep_flag)\nrho_flag => $(rho_flag)."))
+    @argcheck(!(group_mean && (rho_flag || ep_flag)),
+              ArgumentError("group_mean can only be true if ep_flag and rho_flag are false. Got\ngroup_mean => $(group_mean)\nep_flag => $(ep_flag)\nrho_flag => $(rho_flag)."))
     @argcheck(!(rho_flag && !ep_flag),
               ArgumentError("rho_flag can only be true if ep_flag is also true. Got\nrho_flag => $rho_flag\nep_flag => $ep_flag"))
     # A group is a description the data resolves, so it sheds the members that left the
@@ -897,7 +897,7 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
                 end
                 asset = shed_departed_members(asset, other, ledger, v, res.eqn)
                 push!(idx_rm, i)
-                c = !bl_flag ? coeffs[i] : coeffs[i] / length(asset)
+                c = !group_mean ? coeffs[i] : coeffs[i] / length(asset)
                 append!(variables_tmp, asset)
                 append!(coeffs_tmp, Iterators.repeated(c, length(asset)))
             else
@@ -1597,7 +1597,7 @@ end
                        key::Option{<:AbstractString} = nothing;
                        ops1::Tuple = ("==", "<=", ">="),
                        ops2::Tuple = (:call, :(==), :(<=), :(>=)), datatype::DataType = Float64,
-                       strict::Bool = false, bl_flag::Bool = false,
+                       strict::Bool = false, group_mean::Bool = false,
                        rr::Option{<:RowBasis} = nothing)
 
 Parse and convert one or more linear constraint equations into a [`LinearConstraint`](@ref) object.
@@ -1609,7 +1609,7 @@ The function parses one or more equations, given as strings, as expressions or a
 This method is the whole pipeline, and each step names the stage that owns it.
 
  1. Parse `eqn` with [`parse_equation`](@ref), giving `lcs`, one [`ParsingResult`](@ref) per equation. Each result carries the equation in canonical form.
- 2. Expand every group name of `lcs` into its members with [`replace_group_by_assets`](@ref), giving results written in names of the universe. `bl_flag` selects which of the two expansions runs.
+ 2. Expand every group name of `lcs` into its members with [`replace_group_by_assets`](@ref), giving results written in names of the universe. `group_mean` selects which of the two expansions runs.
  3. Assemble the coefficient matrices and the right-hand sides from `lcs` with [`get_linear_constraints`](@ref), which resolves each name against the universe `key` names and separates the equality rows from the inequality rows.
  4. Return what [`get_linear_constraints`](@ref) gives, which is a [`LinearConstraint`](@ref), or `nothing` when no row survived.
 
@@ -1621,7 +1621,7 @@ This method is the whole pipeline, and each step names the stage that owns it.
   - `ops2`: Tuple of valid comparison operators as expression heads.
   - `datatype`: Numeric type for coefficients and right-hand side.
   - `strict`: If `true`, a variable name that the universe does not hold throws. If `false`, it warns.
-  - `bl_flag`: If `true`, a group expands to the mean over its members, as the Black-Litterman views need. If `false`, it expands to the sum.
+  - `group_mean`: If `true`, a group expands to the mean over its members, as the Black-Litterman views need. If `false`, it expands to the sum.
   - `key`: Key naming the universe the variables resolve against. Defaults to `sets.xkey`.
   - `rr`: Loadings or a [`ConstraintBasis`](@ref) to re-base through, or `nothing` for an ordinary asset-space constraint.
 
@@ -1662,22 +1662,22 @@ function linear_constraints(eqn::EqnType, sets::UniverseSets,
                             ops1::Tuple = ("==", "<=", ">="),
                             ops2::Tuple = (:call, :(==), :(<=), :(>=)),
                             datatype::DataType = Float64, strict::Bool = false,
-                            bl_flag::Bool = false,
+                            group_mean::Bool = false,
                             rr::Option{<:RowBasis} = nothing)::Option{<:LinearConstraint}
     lcs = parse_equation(eqn; ops1 = ops1, ops2 = ops2, datatype = datatype)
-    lcs = replace_group_by_assets(lcs, sets, bl_flag)
+    lcs = replace_group_by_assets(lcs, sets, group_mean)
     return get_linear_constraints(lcs, sets, key; datatype = datatype, strict = strict,
                                   rr = rr)
 end
 """
     linear_constraints(lcs::LinearConstraintEstimator, sets::UniverseSets;
                        datatype::DataType = Float64, strict::Bool = false,
-                       bl_flag::Bool = false,
+                       group_mean::Bool = false,
                        rr::Option{<:AbstractLoadingsRegressionResult} = nothing,
                        rd::Option{<:ReturnsResult} = nothing)
     linear_constraints(lcs::VecLcE, sets::UniverseSets;
                        datatype::DataType = Float64, strict::Bool = false,
-                       bl_flag::Bool = false,
+                       group_mean::Bool = false,
                        rr::Option{<:AbstractLoadingsRegressionResult} = nothing,
                        rd::Option{<:ReturnsResult} = nothing)
 
@@ -1700,7 +1700,7 @@ The method takes `rr`, so that a caller that holds loadings, such as [`resolve_j
   - `sets`: A [`UniverseSets`](@ref) object specifying the asset universe and groupings.
   - `datatype`: Numeric type for coefficients and right-hand side.
   - `strict`: If `true`, a variable name that the universe does not hold throws. If `false`, it warns.
-  - `bl_flag`: If `true`, a group expands to the mean over its members, as the Black-Litterman views need. If `false`, it expands to the sum.
+  - `group_mean`: If `true`, a group expands to the mean over its members, as the Black-Litterman views need. If `false`, it expands to the sum.
   - `rr`: Accepted and dropped. A bare estimator never re-bases.
   - `rd`: Accepted and dropped. A bare estimator never asks for a refit.
 
@@ -1717,18 +1717,18 @@ The method takes `rr`, so that a caller that holds loadings, such as [`resolve_j
 """
 function linear_constraints(lcs::LinearConstraintEstimator, sets::UniverseSets;
                             datatype::DataType = Float64, strict::Bool = false,
-                            bl_flag::Bool = false,
+                            group_mean::Bool = false,
                             rr::Option{<:AbstractLoadingsRegressionResult} = nothing,
                             rd::Option{<:ReturnsResult} = nothing)::Option{<:LinearConstraint}
     return linear_constraints(lcs.val, sets, lcs.key; datatype = datatype, strict = strict,
-                              bl_flag = bl_flag)
+                              group_mean = group_mean)
 end
 function linear_constraints(lcs::VecLcE, sets::UniverseSets; datatype::DataType = Float64,
-                            strict::Bool = false, bl_flag::Bool = false,
+                            strict::Bool = false, group_mean::Bool = false,
                             rr::Option{<:AbstractLoadingsRegressionResult} = nothing,
                             rd::Option{<:ReturnsResult} = nothing)
     return [linear_constraints(lc, sets; datatype = datatype, strict = strict,
-                               bl_flag = bl_flag, rr = rr, rd = rd) for lc in lcs]
+                               group_mean = group_mean, rr = rr, rd = rd) for lc in lcs]
 end
 
 export LinearConstraintEstimator, parse_equation, replace_group_by_assets,

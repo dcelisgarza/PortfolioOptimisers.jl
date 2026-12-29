@@ -49,7 +49,7 @@ the worked step the paper prints for five assets at its defaults.
               path.gap_tol == 1e-8 &&
               isnothing(path.ve) &&
               isnothing(path.w) &&
-              isnothing(path.ic)
+              isnothing(path.intercept_col)
         ratio = path.strength.ratio
         # Orthonormal columns have the closed form `S(Pᵀy, λϑ) / (1 + λ(1 − ϑ))`.
         Q = Matrix(qr(randn(rng, 8, 3)).Q)[:, 1:3]
@@ -143,7 +143,7 @@ the worked step the paper prints for five assets at its defaults.
         @test_throws DomainError CoordinateDescent(; max_iters = 0)
         @test_throws DomainError CoordinateDescent(; tol = 0)
         @test_throws DomainError ElasticNet(; gap_tol = -1e-8)
-        @test_throws DomainError ElasticNet(; ic = 0)
+        @test_throws DomainError ElasticNet(; intercept_col = 0)
         @test_throws DomainError InterceptColumn(0)
         @test_throws IsEmptyError ElasticNet(; w = StatsBase.pweights(Float64[]))
         @test ElasticNet(; theta = 0, strength = FixedStrength(; gamma = 1)).theta == 0
@@ -162,13 +162,13 @@ the worked step the paper prints for five assets at its defaults.
             s = ones(n)
             if !isnothing(tgt.ve)
                 s = map(x -> iszero(x) ? 1.0 : x, vec(std(tgt.ve, X; dims = 1)))
-                isnothing(tgt.ic) || (s[tgt.ic] = 1.0)
+                isnothing(tgt.intercept_col) || (s[tgt.intercept_col] = 1.0)
             end
             P = X ./ s'
             z = b .* s
             corr = P' * (v .* (y .- P * z))
             return maximum(map(1:n) do k
-                               if k == something(tgt.ic, 0)
+                               if k == something(tgt.intercept_col, 0)
                                    abs(corr[k])
                                elseif iszero(z[k])
                                    max(abs(corr[k]) - lam * tgt.theta, 0)
@@ -222,7 +222,7 @@ the worked step the paper prints for five assets at its defaults.
         # intercept column, an unpenalised target ignores the intercept column, and the
         # target states its weights.
         tw = factory(factory(ElasticNet(; ve = SimpleVariance()), ic1), wv)
-        @test tw.w === wv && tw.ve.w === wv && tw.ic == 1
+        @test tw.w === wv && tw.ve.w === wv && tw.intercept_col == 1
         @test po.regression_target_weights(tw) === wv
         @test isnothing(po.regression_target_weights(ElasticNet()))
         @test factory(LinearModel(), ic1) === LinearModel()
@@ -263,7 +263,7 @@ the worked step the paper prints for five assets at its defaults.
         function objective(tgt, m, X, y)
             v = isnothing(tgt.w) ? ones(length(y)) : po.kish_frequency_weights(tgt.w)
             b = S.coef(m)
-            p = [k for k in eachindex(b) if k != something(tgt.ic, 0)]
+            p = [k for k in eachindex(b) if k != something(tgt.intercept_col, 0)]
             return sum(v .* (y .- X * b) .^ 2) +
                    m.gamma *
                    (2 * tgt.theta * sum(abs, b[p]) + (1 - tgt.theta) * sum(abs2, b[p]))
@@ -487,24 +487,25 @@ the worked step the paper prints for five assets at its defaults.
         # The valid pairs construct, and a refused pair is a `MethodError`, through the
         # keyword and the positional constructor alike.
         for c in (:aic, :aicc, :bic)
-            @test StepwiseRegression(; crit = c, tgt = ElasticNet()).tgt == ElasticNet()
+            @test StepwiseRegression(; crit = c, target = ElasticNet()).target ==
+                  ElasticNet()
         end
         for c in (:r2, :adjr2, PValue())
-            @test_throws MethodError StepwiseRegression(; crit = c, tgt = ElasticNet())
-            @test StepwiseRegression(; crit = c).tgt == LinearModel()
+            @test_throws MethodError StepwiseRegression(; crit = c, target = ElasticNet())
+            @test StepwiseRegression(; crit = c).target == LinearModel()
         end
-        @test_throws MethodError StepwiseRegression(; tgt = ElasticNet())
+        @test_throws MethodError StepwiseRegression(; target = ElasticNet())
         @test_throws MethodError StepwiseRegression(Val(:r2), ForwardSelection(),
                                                     ElasticNet(), BatchChoice(), nothing,
                                                     nothing)
         # Each search runs, names the intercept to the target, and writes the residual count
         # of the fit of each asset into `edof`, a real count.
         for c in (:aic, :aicc, :bic), alg in (ForwardSelection(), BackwardElimination())
-            re = StepwiseRegression(; crit = c, alg = alg, tgt = ElasticNet())
+            re = StepwiseRegression(; crit = c, direction = alg, target = ElasticNet())
             r = regression(re, Xs, F)
             @test eltype(r.edof) == Float64
             for i in 1:2
-                inc = po.stepwise_factor_set(re, re.tgt, Xs[:, i], F, i)
+                inc = po.stepwise_factor_set(re, re.target, Xs[:, i], F, i)
                 m = S.fit(factory(ElasticNet(), InterceptColumn(1)), [ones(n) F[:, inc]],
                           Xs[:, i])
                 @test r.edof[i] ≈ m.rdof &&
@@ -519,7 +520,7 @@ the worked step the paper prints for five assets at its defaults.
         # A selected factor that the penalty sets to zero keeps its place in the set, with a
         # zero in its row, and the intercept stays at the mean of the asset.
         big = ElasticNet(; strength = FixedStrength(; gamma = 1e10))
-        rb = regression(StepwiseRegression(; crit = :bic, tgt = big,
+        rb = regression(StepwiseRegression(; crit = :bic, target = big,
                                            included = [[1, 2], [4]]), Xs, F)
         @test all(iszero, rb.M) && rb.b ≈ vec(mean(Xs; dims = 1))
         @test rb.edof ≈ [n - 1, n - 1]
@@ -539,16 +540,18 @@ the worked step the paper prints for five assets at its defaults.
         @test po.trend_reverting_fraction(ones(Float32, 2, 3)) === 0.0f0
         X32 = Float32.(0.02 .* randn(StableRNG(5), 20, 4))
         k32 = KernelTrendPattern(; nu = 0.5f0,
-                                 tgt = ElasticNet(; theta = 0.99f0,
-                                                  strength = MiddleOfPath(; ratio = 1.0f-3),
-                                                  alg = CoordinateDescent(; tol = 1.0f-6)))
-        @test eltype(vec(mean(PriceLevelExpectedReturns(; alg = k32), X32))) == Float32
+                                 target = ElasticNet(; theta = 0.99f0,
+                                                     strength = MiddleOfPath(;
+                                                                             ratio = 1.0f-3),
+                                                     alg = CoordinateDescent(;
+                                                                             tol = 1.0f-6)))
+        @test eltype(vec(mean(PriceLevelExpectedReturns(; stat = k32), X32))) == Float32
     end
 
     @testset "The statistic: the hand recursion, the fold, the batch and the memory" begin
         w, nu = 5, 0.5
         alg = KernelTrendPattern(; window = w, nu = nu)
-        @test alg.window == 5 && alg.nu == 0.5 && alg.tgt == ElasticNet()
+        @test alg.window == 5 && alg.nu == 0.5 && alg.target == ElasticNet()
         @test po.folds(alg) && isnothing(po.window_rows(alg)) && po.memory_rows(alg) == 2w
         @test po.rows_needed(alg) == 1
         # The paper's three states, row by row, on the levels the memory reaches; the
@@ -564,13 +567,13 @@ the worked step the paper prints for five assets at its defaults.
             ptilde = vec(maximum(Pw; dims = 1))
             y = nu .* ptilde .+ (1 - nu) .* (t == 1 ? phat : phat ./ X[t, :])
             Pt = permutedims(Pw)
-            yhat = max.(Pt * enet(alg.tgt, Pt, y), 0)
+            yhat = max.(Pt * enet(alg.target, Pt, y), 0)
             lam = po.trend_reverting_fraction(P)
             c = min.(lam ./ (2 .* X[t, :]), 1)
             phat = c .* ptilde .+ (1 .- c) .* yhat
             hand[t, :] .= phat
         end
-        me = PriceLevelExpectedReturns(; alg = alg)
+        me = PriceLevelExpectedReturns(; stat = alg)
         mf = me
         for t in 1:T
             mf = po.partial_fit!(mf, R[t, :])
@@ -590,14 +593,14 @@ the worked step the paper prints for five assets at its defaults.
         P1 = levels(X[1:1, :])
         y1 = nu .* vec(maximum(P1; dims = 1)) .+ (1 - nu)
         Pt1 = permutedims(P1)
-        @test isapprox(1 .+ vec(mean(one_row)), max.(Pt1 * enet(alg.tgt, Pt1, y1), 0);
+        @test isapprox(1 .+ vec(mean(one_row)), max.(Pt1 * enet(alg.target, Pt1, y1), 0);
                        atol = 1e-12)
         # A flat panel is shrunk alike in every asset: the middle of the path takes
         # `sqrt(ratio)` off the regression of ones on ones, the ridge share a little more,
         # and the recursion compounds it to the fixed point `p̂ = s (ν + (1 − ν) p̂)`, so the
         # centred forecast is zero.
         flat = vec(mean(me, zeros(12, N)))
-        shrink = 1 - sqrt(alg.tgt.strength.ratio)
+        shrink = 1 - sqrt(alg.target.strength.ratio)
         @test isapprox(flat, fill(shrink * nu / (1 - shrink * (1 - nu)) - 1, N);
                        atol = 5e-4)
         @test maxerr(flat, fill(flat[1], N)) < 1e-12
@@ -611,7 +614,8 @@ the worked step the paper prints for five assets at its defaults.
         @test po.port_opt_view(mf, [1, 3]).cache.hist == st.hist[:, [1, 3]]
         @test_throws ArgumentError po.merge_states(st, c)
         # A statistic without a memory carries `nothing` there, and its fold is unchanged.
-        ema = po.partial_fit!(PriceLevelExpectedReturns(; alg = ExponentialMovingAverage()),
+        ema = po.partial_fit!(PriceLevelExpectedReturns(;
+                                                        stat = ExponentialMovingAverage()),
                               R[1:3, :])
         @test isnothing(ema.cache.hist) && po.memory_rows(ExponentialMovingAverage()) == 0
         @test isnothing(copy(ema.cache).hist) &&
@@ -656,20 +660,20 @@ the worked step the paper prints for five assets at its defaults.
         _, wh = po.online_update!(flat, nothing, u, X[5, :], nothing, set)
         @test wh == u
         flat_rd = ReturnsResult(; nx = nx, X = zeros(12, N))
-        @test optimise(OPS(; alg = KernelTrendPatternTracking()), flat_rd).w ≈ u
+        @test optimise(OPS(; rule = KernelTrendPatternTracking()), flat_rd).w ≈ u
         # At the default the answer through the statistic is one-hot on real data, unless two
         # kernel-scaled forecasts are within `2 / eta`. The default cap reaches the polished
         # path, so a larger cap gives the same answer (#1259). On rows 1:18 two assets are
         # within `2 / eta`; a cap of 1000 sweeps gave a one-hot answer there, from a path the
         # sweeps had not solved.
-        opt = OPS(; alg = KernelTrendPatternTracking())
+        opt = OPS(; rule = KernelTrendPatternTracking())
         wo = optimise(opt, rows(rd, 1:18)).w
-        @test wo ≈ optimise(OPS(; alg = KernelTrendPatternTracking(; iters = 10^7)),
+        @test wo ≈ optimise(OPS(; rule = KernelTrendPatternTracking(; max_iters = 10^7)),
                    rows(rd, 1:18)).w
         @test count(>(1e-12), wo) == 2 && sum(wo) ≈ 1
         @test count(>(1e-12), optimise(opt, rows(rd, 1:20)).w) == 1
         @test count(>(1e-12),
-                    optimise(OPS(; alg = KernelTrendPatternTracking(; iters = 1000)),
+                    optimise(OPS(; rule = KernelTrendPatternTracking(; max_iters = 1000)),
                              rows(rd, 1:18)).w) == 1
         # Validation and the forecaster slot.
         @test_throws DomainError KernelTrendTracking(; eta = 0)
@@ -681,33 +685,34 @@ the worked step the paper prints for five assets at its defaults.
         @test po.port_opt_view(KernelTrendTracking(; eta = 3, q = 4), [1, 2]).q == 4
         # The paper's constructor addresses every parameter.
         k = KernelTrendPatternTracking(; window = 3, nu = 0.4, theta = 0.9, ratio = 1e-2,
-                                       iters = 50, tol = 1e-6, q = 5, eta = 900)
-        @test k.me.alg.window == 3 &&
-              k.me.alg.nu == 0.4 &&
-              k.me.alg.tgt.theta == 0.9 &&
-              k.me.alg.tgt.strength.ratio == 1e-2 &&
-              k.me.alg.tgt.alg.max_iters == 50 &&
-              k.me.alg.tgt.alg.tol == 1e-6 &&
+                                       max_iters = 50, tol = 1e-6, q = 5, eta = 900)
+        @test k.me.stat.window == 3 &&
+              k.me.stat.nu == 0.4 &&
+              k.me.stat.target.theta == 0.9 &&
+              k.me.stat.target.strength.ratio == 1e-2 &&
+              k.me.stat.target.alg.max_iters == 50 &&
+              k.me.stat.target.alg.tol == 1e-6 &&
               k.q == 5 &&
               k.eta == 900
-        @test isa(KernelTrendPatternTracking().me.alg, KernelTrendPattern)
-        @test KernelTrendPatternTracking().me.alg.tgt == ElasticNet()
+        @test isa(KernelTrendPatternTracking().me.stat, KernelTrendPattern)
+        @test KernelTrendPatternTracking().me.stat.target == ElasticNet()
         # #1885: the regression of the intermediate state is a swappable target. Ordinary
         # least squares on the same window runs, and differs from the elastic net.
-        ols = PriceLevelExpectedReturns(; alg = KernelTrendPattern(; tgt = LinearModel()))
+        ols = PriceLevelExpectedReturns(;
+                                        stat = KernelTrendPattern(; target = LinearModel()))
         mo = vec(mean(ols, R[1:18, :]))
         @test all(isfinite, mo) && length(mo) == N
         @test maxerr(mo,
-                     vec(mean(PriceLevelExpectedReturns(; alg = KernelTrendPattern()),
+                     vec(mean(PriceLevelExpectedReturns(; stat = KernelTrendPattern()),
                               R[1:18, :]))) > 1e-6
-        @test sum(optimise(OPS(; alg = KernelTrendTracking(; me = ols)), rows(rd, 1:18)).w) ≈
+        @test sum(optimise(OPS(; rule = KernelTrendTracking(; me = ols)), rows(rd, 1:18)).w) ≈
               1
     end
 
     @testset "The head's verbs" begin
         for alg in (KernelTrendPatternTracking(),
                     KernelTrendTracking(; me = SimpleExpectedReturns(), eta = 0.5))
-            opt = OPS(; alg = alg)
+            opt = OPS(; rule = alg)
             @test po.rows_needed(opt) == 1
             o = po.partial_fit!(opt, rows(rd, 1:10))
             @test o.cache.X.X.n == 1 && isa(o.cache.st.st, po.ForecasterState)
@@ -723,7 +728,7 @@ the worked step the paper prints for five assets at its defaults.
             batch = 1 .+ vec(mean(alg.me, R[1:18, :]))
             @test maxerr(folded, batch) < 1e-12
             # A bounded set is honoured in the rule's Euclidean geometry.
-            capped = OPS(; alg = alg,
+            capped = OPS(; rule = alg,
                          set = BoundedAllocationSet(;
                                                     wb = WeightBounds(; lb = 0, ub = 0.5)))
             wc = optimise(capped, rows(rd, 1:18)).w
@@ -738,7 +743,7 @@ the worked step the paper prints for five assets at its defaults.
             pred = cross_val_predict(opt, rows(rd, 1:12), cv)
             @test isapprox(pred.pred[1].res.w, optimise(opt, rows(rd, 1:5)).w; atol = 1e-14)
         end
-        h = po.partial_fit!(OPS(; alg = KernelTrendPatternTracking()), rows(rd, 1:12))
+        h = po.partial_fit!(OPS(; rule = KernelTrendPatternTracking()), rows(rd, 1:12))
         @test size(h.cache.st.st.me.cache.hist) == (10, N)
     end
 

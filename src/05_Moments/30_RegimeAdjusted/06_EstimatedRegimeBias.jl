@@ -480,14 +480,14 @@ end
 function estimated_bias_factor(m::RegimeTermMoments{<:FirstMomentRegimeAdjusted},
                                I::EstimatedBiasIntegrals, c::Number)
     f = estimated_bias_factor(RootMeanSquaredAdjusted(), I, c)
-    q = estimated_bias_factor(m.method, I, c)
+    q = estimated_bias_factor(m.regime_method, I, c)
     return (f, q / f, f / q - one(f))
 end
 function estimated_bias_factor(m::RegimeTermMoments{<:LogRegimeAdjusted},
                                I::EstimatedBiasIntegrals, c::Number)
     f = estimated_bias_factor(RootMeanSquaredAdjusted(), I, c)
     v = 2 * (I.l1 - Base.MathConstants.eulergamma * I.l0) - I.l0^2
-    return (f, estimated_bias_factor(m.method, I, c) / f, v)
+    return (f, estimated_bias_factor(m.regime_method, I, c) / f, v)
 end
 """
     regime_bias_table(method, decay::Number, K::Integer, centring::AbstractCentring, debias)
@@ -506,7 +506,7 @@ this verb with `centring` bound to its own type. Without that method this method
 
 # Arguments
 
-  - `method::Union{RegimeAdjustedMethod, RegimeTermMoments}`: Regime adjustment method, or the
+  - `method::Union{AbstractRegimeAdjustedMethod, RegimeTermMoments}`: Regime adjustment method, or the
     table of the moments of one term.
   - `decay::Number`: Decay of the weights.
   - `K::Integer`: Largest count of terms in the table.
@@ -524,7 +524,7 @@ this verb with `centring` bound to its own type. Without that method this method
   - [`AbstractCentring`](@ref)
   - [`mahalanobis_level_bias`](@ref)
 """
-function regime_bias_table(method::Union{RegimeAdjustedMethod, RegimeTermMoments},
+function regime_bias_table(method::Union{AbstractRegimeAdjustedMethod, RegimeTermMoments},
                            decay::Number, K::Integer, centring::AbstractCentring,
                            debias::Option{<:AbstractRegimeDebias} = ExactDebias())
     law = centring_law(centring)
@@ -565,7 +565,7 @@ The table agrees with the eigenvalues of a dense ``M`` on a grid of step ``1/200
 
 # Arguments
 
-  - `method::Union{RegimeAdjustedMethod, RegimeTermMoments}`: Regime adjustment method, or the
+  - `method::Union{AbstractRegimeAdjustedMethod, RegimeTermMoments}`: Regime adjustment method, or the
     table of the moments of one term.
   - `decay::Number`: Decay of the weights.
   - `K::Integer`: Largest count of terms in the table.
@@ -588,7 +588,7 @@ The table agrees with the eigenvalues of a dense ``M`` on a grid of step ``1/200
   - [`regime_bias!`](@ref)
   - [`EstimatedCentring`](@ref)
 """
-function regime_bias_table(method::Union{RegimeAdjustedMethod, RegimeTermMoments},
+function regime_bias_table(method::Union{AbstractRegimeAdjustedMethod, RegimeTermMoments},
                            decay::Number, K::Integer, ::EstimatedCentring,
                            debias::Option{<:AbstractRegimeDebias} = ExactDebias())
     base = regime_bias_table(method, decay, K, PreCentred())

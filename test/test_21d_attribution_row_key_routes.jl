@@ -58,7 +58,7 @@ function PortfolioOptimisers.attribution_idiosyncratic_returns(::RowKeyLoadings,
     return pr.o_X - pr.X
 end
 function PortfolioOptimisers.attribution_factor_returns(::RowKeyLoadings, pr::RowKeyPrior)
-    return pr.fpr.X
+    return pr.f_pr.X
 end
 
 @testset "The row key of a walk-forward attribution, by route (#1495)" begin
@@ -224,7 +224,7 @@ end
     @testset "A Scenario Cap of the factor prior keeps the last rows on both sides" begin
         pft = prior(FactorPrior(), rdt)
         pc = prior(FactorPrior(; pe = EmpiricalPrior(; max_scenarios = 50)), rdt)
-        @test size(pc.X) == (50, N) && size(pc.o_X) == (50, N) && size(pc.fpr.X) == (50, K)
+        @test size(pc.X) == (50, N) && size(pc.o_X) == (50, N) && size(pc.f_pr.X) == (50, K)
         @test pc.rr.idx == 201:T && pc.rr.ts == ts[201:T]
         # The cut changes no moment, and the rows are the last rows of the uncapped fit.
         @test pc.mu == pft.mu && pc.sigma == pft.sigma
@@ -248,7 +248,7 @@ end
                                                                                    cv) in
                                                                                   ("KFold" =>
                                                                                        KFold(;
-                                                                                             n = 3),
+                                                                                             n_folds = 3),
                                                                                    "Hindsight" =>
                                                                                        hs,
                                                                                    "Combinatorial" =>
@@ -267,7 +267,7 @@ end
     end
 
     @testset "A randomised Pipeline path against a prior on its own assets" begin
-        pe5() = CrossSectionalFactorPrior(; lambda = 1, factors = factors, minra = 5)
+        pe5() = CrossSectionalFactorPrior(; lambda = 1, factors = factors, min_assets = 5)
         mr = MultipleRandomised(IndexWalkForward(60, 30); n_subsets = 2, subset_size = 8,
                                 window_size = 150, seed = 1)
         pipe = Pipeline(; steps = ("prior" => pe5(), "opt" => InverseVolatility()))
@@ -297,17 +297,17 @@ end
         @test same_attribution(factor_attribution(pp, pcs), factor_attribution(dp, pcs))
     end
 
-    @testset "A FactorPrior block under every scheme, $(nm)" for (nm, cv, pe) in
-                                                                 (("KFold", KFold(; n = 3),
-                                                                   FactorPrior()),
-                                                                  ("Hindsight", hs,
-                                                                   FactorPrior()),
-                                                                  ("Combinatorial", ccv,
-                                                                   FactorPrior()),
-                                                                  ("OnlineWalkForward",
-                                                                   OnlineIndexWalkForward(120,
-                                                                                          40),
-                                                                   Online(FactorPrior())))
+    @testset "A FactorPrior block under every scheme, $(nm)" for (nm, cv, pe) in (("KFold",
+                                                                                   KFold(; n_folds = 3),
+                                                                                   FactorPrior()),
+                                                                                  ("Hindsight", hs,
+                                                                                   FactorPrior()),
+                                                                                  ("Combinatorial", ccv,
+                                                                                   FactorPrior()),
+                                                                                  ("OnlineWalkForward",
+                                                                                   OnlineIndexWalkForward(120,
+                                                                                                          40),
+                                                                                   Online(FactorPrior())))
         pf = prior(FactorPrior(), rdf)
         mp = cross_val_predict(InverseVolatility(; pe = pe), rdf, cv)
         # Measured: a relative difference below 1e-15 on each path.

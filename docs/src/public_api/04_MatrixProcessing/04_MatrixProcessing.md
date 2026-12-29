@@ -13,7 +13,7 @@ A matrix processing estimator changes a covariance or correlation matrix after i
 
 Run the positive definite projection first. The other steps work best on a positive definite matrix, and the denoising and detoning steps can project the matrix again.
 
-For the other steps, the only order with a known reason is to denoise before you detone. You set the order as a tuple or vector of the step symbols `:pdm`, `:dn`, `:dt` and `:alg`, and the steps run from left to right. The default order is `(:pdm, :dn, :dt, :alg)`.
+For the other steps, the only order with a known reason is to denoise before you detone. You set the order as a tuple or vector of the step symbols `:pdm`, `:dn`, `:dt` and `:custom`, and the steps run from left to right. The default order is `(:pdm, :dn, :dt, :custom)`.
 
 ```@docs
 AbstractMatrixProcessingEstimator

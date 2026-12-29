@@ -21,5 +21,5 @@ PositiveDefiniteRepairError
 DistanceReaderRefusalError
 NoInvestableAssetError
 SingularFitError
-Base.showerror(io::IO, err::PortfolioOptimisersError)
+Base.showerror(io::IO, err::AbstractPortfolioOptimisersError)
 ```

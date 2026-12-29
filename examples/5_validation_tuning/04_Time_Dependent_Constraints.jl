@@ -23,7 +23,7 @@ is [`TD_Option`](@ref), accepts three forms.
     `i`, with the folds in the order that `split` returns them.
  3. A callable, `TimeDependent(f)`. The loop that runs one optimisation per fold, the fold loop,
     calls `f(ctx)` on every fold to compute the value. `f` is a function, or a struct that subtypes
-    [`TimeDependentConstraintCallable`](@ref).
+    [`AbstractTimeDependentConstraintCallable`](@ref).
 
 Two rules decide which value a fold gets.
 
@@ -115,7 +115,7 @@ compare a vector schedule and a callable that state the same rule.
 deleverage_fn = TimeDependent(ctx -> WeightBounds(; lb = 0.0,
                                                   ub = 0.35 -
                                                        0.15 * (ctx.i - 1) /
-                                                       max(ctx.n - 1, 1)));
+                                                       max(ctx.n_folds - 1, 1)));
 #=
 This callable changes with the data. It computes the annualised volatility of an equal-weight
 portfolio over the fold's training window, and it lowers the cap as that volatility rises. It
@@ -131,20 +131,20 @@ end
 vol_cap_td = TimeDependent(vol_cap);
 #=
 A callable can also be a struct with a method that takes the context. The struct subtypes
-[`TimeDependentConstraintCallable`](@ref), which is a subtype of [`TimeDependentCallable`](@ref). A
+[`AbstractTimeDependentConstraintCallable`](@ref), which is a subtype of [`AbstractTimeDependentCallable`](@ref). A
 struct has two advantages over a function. Its parameters are fields you can inspect. A
 [`needs_previous_weights`](@ref) method on its type can declare that it uses the previous weights,
 with no [`PreviousWeightsFunction`](@ref) wrapper.
 
 We write the falling cap once more, as a type whose two parameters are the first cap and the last.
 =#
-struct DeleverageCap <: PortfolioOptimisers.TimeDependentConstraintCallable
+struct DeleverageCap <: PortfolioOptimisers.AbstractTimeDependentConstraintCallable
     hi::Float64
     lo::Float64
 end
 function (c::DeleverageCap)(ctx::TimeDependentContext)
     return WeightBounds(; lb = 0.0,
-                        ub = c.hi - (c.hi - c.lo) * (ctx.i - 1) / max(ctx.n - 1, 1))
+                        ub = c.hi - (c.hi - c.lo) * (ctx.i - 1) / max(ctx.n_folds - 1, 1))
 end
 deleverage_struct = TimeDependent(DeleverageCap(0.35, 0.2))
 #=
@@ -270,7 +270,7 @@ the other blocks. A schedule works here with no change. Entry `i` is the constra
 is out of sample. The library does not treat these folds as a timeline. No fold gets the previous
 fold's weights, and the folds run in parallel.
 =#
-kfold = KFold(; n = 4)
+kfold = KFold(; n_folds = 4)
 mr_kf_sched = MeanRisk(; opt = JuMPOptimiser(; slv = slv, wb = deleverage(4)))
 pred_kf_static = cross_val_predict(mr_static, rd, kfold)
 pred_kf_sched = cross_val_predict(mr_kf_sched, rd, kfold)
@@ -395,7 +395,7 @@ compute the out-of-sample returns that the outer optimiser combines.
 st_inner = Stacking(;
                     opti = [MeanRisk(;
                                      opt = JuMPOptimiser(; slv = slv, wb = deleverage(4))),
-                            mr_static], opto = mr_static, cv = KFold(; n = 4))
+                            mr_static], opto = mr_static, cv = KFold(; n_folds = 4))
 res_st_inner = optimise(st_inner, rd)
 maximum(res_st_inner.w)
 #=
@@ -405,7 +405,7 @@ try
     optimise(Stacking(;
                       opti = [MeanRisk(;
                                        opt = JuMPOptimiser(; slv = slv, wb = deleverage(7))),
-                              mr_static], opto = mr_static, cv = KFold(; n = 4)), rd)
+                              mr_static], opto = mr_static, cv = KFold(; n_folds = 4)), rd)
 catch err
     err
 end
@@ -421,7 +421,7 @@ st_nested = Stacking(;
                      opti = [MeanRisk(;
                                       opt = JuMPOptimiser(; slv = slv,
                                                           wb = deleverage(n_wf))),
-                             mr_static], opto = mr_static, cv = KFold(; n = 4))
+                             mr_static], opto = mr_static, cv = KFold(; n_folds = 4))
 pred_st_nested = cross_val_predict(st_nested, rd, wf)
 pretty_table(DataFrame(:fold => 1:n_wf, :stacked => max_weights(pred_st_nested));
              formatters = [resfmt])
@@ -472,7 +472,7 @@ st_bind_near = Stacking(;
                         opti = [MeanRisk(;
                                          opt = JuMPOptimiser(; slv = slv,
                                                              wb = deleverage(4, :nearest))),
-                                mr_static], opto = mr_static, cv = KFold(; n = 4))
+                                mr_static], opto = mr_static, cv = KFold(; n_folds = 4))
 pred_bind_near = cross_val_predict(st_bind_near, rd, wf)
 pretty_table(DataFrame(:fold => 1:n_wf, :nearest => max_weights(pred_bind_near));
              formatters = [resfmt])
@@ -521,7 +521,7 @@ place.
 |---|---|---|---|---|
 | Static | the field itself | when you build the optimiser | yes | constraints that do not change |
 | Vector schedule | `field = TimeDependent([v₁, …, vₙ])` | every entry when you build the optimiser, and the length when the fold loop splits the data | yes, unless an entry needs the previous weights on a timeline scheme | plans known in advance: a falling cap, a mandate in phases, regime dates |
-| Callable | `field = TimeDependent(f)`, with `f` a function or a [`TimeDependentConstraintCallable`](@ref) struct | its value on every fold, through the constructor of the field's optimiser | yes, unless it declares the previous weights on a timeline scheme, through the [`PreviousWeightsFunction`](@ref) wrapper or the struct's method | values computed from the fold: the volatility regime, the number of assets, the previous weights |
+| Callable | `field = TimeDependent(f)`, with `f` a function or an [`AbstractTimeDependentConstraintCallable`](@ref) struct | its value on every fold, through the constructor of the field's optimiser | yes, unless it declares the previous weights on a timeline scheme, through the [`PreviousWeightsFunction`](@ref) wrapper or the struct's method | values computed from the fold: the volatility regime, the number of assets, the previous weights |
 
 Under every scheme, entry `i` is the value for fold `i` in the order of `split`, and
 `ctx.train_idx[ctx.i]` and `ctx.test_idx[ctx.i]` are the windows of that fold. In every form, each

@@ -55,7 +55,7 @@ wf = IndexWalkForward(252, 21)
 gs = GridSearchCrossValidation(["r" => [Variance(), ConditionalValueatRisk(),
                                         ConditionalDrawdownatRisk(), UlcerIndex(),
                                         MaximumDrawdown()]];
-                               r = MeanReturnRiskRatio(; rk = ConditionalValueatRisk(),
+                               r = MeanReturnRiskRatio(; r = ConditionalValueatRisk(),
                                                        rf = rf), cv = wf, n_best = 3)
 gs_res = search_cross_validation(mr, gs, rd)
 [nameof(typeof(e.r)) for e in gs_res.ranked]
@@ -199,4 +199,4 @@ and dark. You can also [open the report in its own tab](portfolio_report.html).
 #src   when CrossReferences runs, after ExpandTemplates) and rewritten for prettyurls. The raw
 #src   iframe is not rewritten, so it carries `../`.
 #src - The notebook run writes the two files into examples/6_post_processing; .gitignore holds them.
-#src - MeanAbsoluteDeviation is not a RiskMeasure, so MeanRisk refuses it in the grid.
+#src - MeanAbsoluteDeviation is not an AbstractRiskMeasure, so MeanRisk refuses it in the grid.

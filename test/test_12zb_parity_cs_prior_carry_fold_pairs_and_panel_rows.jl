@@ -124,7 +124,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -146,7 +146,7 @@ end
     function near(x, b; tol = 1e-12)
         return all(((p, q),) -> close_to(p, q; tol = tol),
                    ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
+                    (x.f_pr.X, b.f_pr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
                     (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
@@ -161,7 +161,8 @@ end
         pp = parity_panel(; T = 1200, N = 40, seed = 1471).rd
         Np = size(pp.X, 2)
         sty(d) = CompositeExposure(; descriptors = [d], family = "style")
-        cfg = (; minra = 5, pe = GRID_PE, ve = GRID_VE, families = ["industry" => nothing],
+        cfg = (; min_assets = 5, pe = GRID_PE, ve = GRID_VE,
+               families = ["industry" => nothing],
                factors = ["market" => ConstantExposure(),
                           "industry" =>
                               OneHotExposure(; field = "industry", family = "industry"),
@@ -246,7 +247,7 @@ end
                 @test relerr(x.pr.sigma, b.sigma) <= 1e-12
                 @test relerr(x.pr.rr.vs, b.rr.vs) <= 1e-12
                 fc(rf) = rf isa TargetReturnForecastResult ? [rf.calib] : rf.coef
-                @test relerr(fc(x.pr.rr.rf), fc(b.rr.rf)) <= 1e-12
+                @test relerr(fc(x.pr.rr.rf), fc(b.rr.forecast)) <= 1e-12
             end
         end
         @testset "A forecast of a pair of leverage one counts no return twice (#1572)" begin
@@ -266,7 +267,8 @@ end
                 @test pr.rr.csr.h1[end, 3]
                 @test abs(pr.rr.b[3]) < 1e-15
                 @test maximum(abs, filter(isfinite, pr.rr.b)) > 1e-3
-                @test isapprox(pr.mu[3], lambda * m0[3] + (1 - lambda) * pr.rr.rf.mu[3];
+                @test isapprox(pr.mu[3],
+                               lambda * m0[3] + (1 - lambda) * pr.rr.forecast.mu[3];
                                rtol = 1e-12)
             end
             # A pair of the calibration slope is the orthogonal forecast of a row and the
@@ -331,13 +333,15 @@ end
                                                                 vals = mcap),
                                               CategoricalPanelInput(; name = "industry",
                                                                     vals = lvl)]))
-        lcfg = (; minra = 5, pe = GRID_PE, ve = GRID_VE, families = ["industry" => nothing],
+        lcfg = (; min_assets = 5, pe = GRID_PE, ve = GRID_VE,
+                families = ["industry" => nothing],
                 factors = ["market" => ConstantExposure(),
                            "industry" =>
                                OneHotExposure(; field = "industry", family = "industry")])
-        @test CrossSectionalFactorPrior(; lcfg...).l1mask === MaskedLeverageOne()
+        @test CrossSectionalFactorPrior(; lcfg...).leverage_one_mask === MaskedLeverageOne()
         a = prior(CrossSectionalFactorPrior(; lcfg...), lp)
-        b = prior(CrossSectionalFactorPrior(; lcfg..., l1mask = UnmaskedLeverageOne()), lp)
+        b = prior(CrossSectionalFactorPrior(; lcfg...,
+                                            leverage_one_mask = UnmaskedLeverageOne()), lp)
         h1 = a.rr.csr.h1
         vs = a.rr.vs
         r1 = findall(view(h1, :, 1))
@@ -373,13 +377,13 @@ end
                                    t = 0.5)
         ta = prior(CrossSectionalFactorPrior(; lcfg..., ce = tc), lp)
         tb = prior(CrossSectionalFactorPrior(; lcfg..., ce = tc,
-                                             l1mask = UnmaskedLeverageOne()), lp)
+                                             leverage_one_mask = UnmaskedLeverageOne()), lp)
         @test a.sigma == b.sigma
         @test relerr(ta.sigma, tb.sigma) > 1e-2
         # The carry fold masks the same rows, so it equals the batch fit under each rule.
         le = (0, 200, 201, 300)
         for l1 in (MaskedLeverageOne(), UnmaskedLeverageOne()), ce in (nothing, tc)
-            pe = CrossSectionalFactorPrior(; lcfg..., ce = ce, l1mask = l1)
+            pe = CrossSectionalFactorPrior(; lcfg..., ce = ce, leverage_one_mask = l1)
             for (k, x) in enumerate(stream(pe, lp, le))
                 @test x.pe.cache isa po.CrossSectionalCarryState
                 bk = batch(pe, k, lp, le)
@@ -434,8 +438,8 @@ end
         e = (0, 10, 40, 41, 80, 81, 120, 160)
         for (factors, kept) in ((bounded, 2), (ew, 2), (derived, 2))
             pe = CrossSectionalFactorPrior(; lambda = 1, factors = factors,
-                                           families = ["industry" => nothing], minra = 5,
-                                           pe = GRID_PE, ve = GRID_VE)
+                                           families = ["industry" => nothing],
+                                           min_assets = 5, pe = GRID_PE, ve = GRID_VE)
             for (k, x) in enumerate(stream(pe, syn, e))
                 b = batch(pe, k, syn, e)
                 @test isa(x.pr, LowOrderPrior)

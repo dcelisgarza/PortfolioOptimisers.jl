@@ -4,7 +4,7 @@ series rolls with the observation (#1398, map #1375).
 
 Before #1398 a wrapper answered only `(X::MatNum; kwargs...)`. On a panel the call reached the
 generic reduce-and-expand, which reduced the WHOLE sample to its Coverage Universe, so an asset
-that listed at any row, before or inside the window, came back `NaN`. With an `active_mask`
+that listed at any row, before or inside the window, came back `NaN`. With an `amsk`
 keyword the wrapper cut the returns and passed the mask whole, which raised a
 `DimensionMismatch`, so a windowed exponentially weighted estimator could not sit in the variance
 slot of a Cross-Sectional Factor Prior at all.
@@ -66,10 +66,9 @@ end
     @test all(isfinite, sigma)
     @test all(isfinite, cov(WindowedCovariance(; window = 40), X, pnl)[4, 1:2])
 
-    # The `active_mask` keyword is cut with the returns. Before the fix it raised a
+    # The `amsk` keyword is cut with the returns. Before the fix it raised a
     # `DimensionMismatch`.
-    @test isequal(cov(WindowedCovariance(; ce = ce, window = 40), X; active_mask = amsk),
-                  sigma)
+    @test isequal(cov(WindowedCovariance(; ce = ce, window = 40), X; amsk = amsk), sigma)
     # `dims = 2` cuts the columns of the returns and the rows of the panel.
     @test isequal(cov(WindowedCovariance(; ce = ce, window = 40), permutedims(X), pnl;
                       dims = 2), sigma)
@@ -83,11 +82,10 @@ end
                   cov(ce, X[win, :], nothing))
 
     # The preamble cuts only the keywords the caller gave, and passes the others through.
-    kw = PortfolioOptimisers.windowed_keywords(win, 1; active_mask = amsk, foo = 1)
-    @test keys(kw) == (:active_mask, :foo)
-    @test kw.active_mask == amsk[win, :] && kw.foo == 1
-    @test PortfolioOptimisers.windowed_keywords(:, 1; estimation_mask = amsk).estimation_mask ===
-          amsk
+    kw = PortfolioOptimisers.windowed_keywords(win, 1; amsk = amsk, foo = 1)
+    @test keys(kw) == (:amsk, :foo)
+    @test kw.amsk == amsk[win, :] && kw.foo == 1
+    @test PortfolioOptimisers.windowed_keywords(:, 1; emsk = amsk).emsk === amsk
     @test isempty(PortfolioOptimisers.windowed_keywords(win, 1))
     # The Exogenous Series and the timestamps have one entry for each observation as well.
     E, ts = reshape(collect(1.0:(2 * size(X, 1))), :, 2), collect(1:size(X, 1))
@@ -107,29 +105,27 @@ end
     # ends at `t`, and the last row is the batch fit on the whole sample.
     for wr in (WindowedVariance(; ve = ve, window = 40),
                WindowedCovariance(; ce = ce, window = 40))
-        S = PortfolioOptimisers.variance_series(wr, X; active_mask = amsk,
-                                                estimation_mask = amsk)
+        S = PortfolioOptimisers.variance_series(wr, X; amsk = amsk, emsk = amsk)
         @test size(S) == size(X)
-        @test all(t -> isequal(S[t, :], vec(var(wr, X[1:t, :]; active_mask = amsk[1:t, :]))),
-                  1:T)
+        @test all(t -> isequal(S[t, :], vec(var(wr, X[1:t, :]; amsk = amsk[1:t, :]))), 1:T)
         @test isequal(PortfolioOptimisers.variance_series(wr, X, pnl), S)
         @test isequal(PortfolioOptimisers.variance_series(wr, permutedims(X); dims = 2,
-                                                          active_mask = permutedims(amsk)),
+                                                          amsk = permutedims(amsk)),
                       permutedims(S))
     end
     # Before the window is full, row `t` keeps every row up to `t`, so it equals the series of
     # the unwrapped estimator.
     S = PortfolioOptimisers.variance_series(WindowedVariance(; ve = ve, window = 40), X;
-                                            active_mask = amsk)
-    S0 = PortfolioOptimisers.variance_series(ve, X; active_mask = amsk)
+                                            amsk = amsk)
+    S0 = PortfolioOptimisers.variance_series(ve, X; amsk = amsk)
     @test isequal(S[1:40, :], S0[1:40, :])
     @test !isequal(S[41:end, :], S0[41:end, :])
     # An index-vector window keeps its entries up to `t`, and a row before its first entry is
     # `NaN`.
     wi = WindowedVariance(; ve = ve, window = collect(60:3:120))
-    Si = PortfolioOptimisers.variance_series(wi, X; active_mask = amsk)
+    Si = PortfolioOptimisers.variance_series(wi, X; amsk = amsk)
     @test all(isnan, Si[1:59, :])
-    @test isequal(Si[end, :], vec(var(wi, X; active_mask = amsk)))
+    @test isequal(Si[end, :], vec(var(wi, X; amsk = amsk)))
     @test PortfolioOptimisers.windowed_series_rows(nothing, 5) == 1:5
     @test PortfolioOptimisers.windowed_series_rows(3, 5) == 3:5
     @test PortfolioOptimisers.windowed_series_rows(3, 2) == 1:2
@@ -207,8 +203,9 @@ end
     ve = ExpWeightedVariance(; decay = 2.0^(-1 / 10), min_obs = 5, centring = PreCentred())
     fit(v, wa = MarketCapWeights()) = prior(CrossSectionalFactorPrior(; lambda = 1,
                                                                       factors = factors,
-                                                                      minra = 5, wa = wa,
-                                                                      ve = v), fx.rd)
+                                                                      min_assets = 5,
+                                                                      wa = wa, ve = v),
+                                            fx.rd)
     base = fit(ve)
     # A window longer than the sample keeps every row, so the prior is unchanged. Before the
     # fix the wrapper raised a `DimensionMismatch` on the prior's masks.
@@ -234,12 +231,12 @@ of its EW moments, and the stored files pin it over a stream of batches inside t
 =#
 const SW_DECAY = 2.0^(-1 / 10)
 sw_blocks(e) = [(e[b] + 1):e[b + 1] for b in 1:(length(e) - 1)]
-function sw_fold(est, X, r; active_mask = nothing)
+function sw_fold(est, X, r; amsk = nothing)
     if length(r) == 1
-        m = isnothing(active_mask) ? (;) : (; active_mask = vec(active_mask))
+        m = isnothing(amsk) ? (;) : (; amsk = vec(amsk))
         return partial_fit!(est, X[r[1], :]; m...)
     end
-    m = isnothing(active_mask) ? (;) : (; active_mask = active_mask)
+    m = isnothing(amsk) ? (;) : (; amsk = amsk)
     return partial_fit!(est, X[r, :]; m...)
 end
 
@@ -264,8 +261,8 @@ end
     # A plain co-moment refuses a gapped matrix, so the mask keyword reaches the three
     # mask-aware inner estimators alone.
     for (f, make) in cases[1:3]
-        @test isequal(f(make(SeedWindow()), X; active_mask = amsk),
-                      f(make(RollingWindow()), X; active_mask = amsk))
+        @test isequal(f(make(SeedWindow()), X; amsk = amsk),
+                      f(make(RollingWindow()), X; amsk = amsk))
     end
 end
 
@@ -306,13 +303,13 @@ end
         pe = EmpiricalPrior(; me = me, ce = ce)
         s = max(1, edges[2] - n + 1)
         for r in sw_blocks(edges)
-            pe = sw_fold(pe, X, r; active_mask = am[r, :])
-            vw = sw_fold(vw, X, r; active_mask = am[r, :])
+            pe = sw_fold(pe, X, r; amsk = am[r, :])
+            vw = sw_fold(vw, X, r; amsk = am[r, :])
             t = last(r)
             pr = prior(pe)
-            @test isequal(pr.mu, vec(mean(mi, X[s:t, :]; active_mask = am[s:t, :])))
-            @test isequal(pr.sigma, cov(ci, X[s:t, :]; active_mask = am[s:t, :]))
-            @test isequal(vec(var(vw)), vec(var(vi, X[s:t, :]; active_mask = am[s:t, :])))
+            @test isequal(pr.mu, vec(mean(mi, X[s:t, :]; amsk = am[s:t, :])))
+            @test isequal(pr.sigma, cov(ci, X[s:t, :]; amsk = am[s:t, :]))
+            @test isequal(vec(var(vw)), vec(var(vi, X[s:t, :]; amsk = am[s:t, :])))
         end
         # The first fold spends the window and keeps the rule.
         @test isnothing(pe.me.window) && isnothing(pe.ce.window) && isnothing(vw.window)
@@ -320,15 +317,14 @@ end
     end
     # `dims = 2` folds the columns, and an index-vector window cuts the first block by index.
     ce = WindowedCovariance(; ce = ci, window = 30, rule = SeedWindow())
-    @test isequal(cov(partial_fit!(ce, permutedims(X); dims = 2,
-                                   active_mask = permutedims(am))),
-                  cov(partial_fit!(ce, X; active_mask = am)))
+    @test isequal(cov(partial_fit!(ce, permutedims(X); dims = 2, amsk = permutedims(am))),
+                  cov(partial_fit!(ce, X; amsk = am)))
     idx = [3, 10, 20, 44, 45]
     ci2 = partial_fit!(WindowedCovariance(; ce = ci, window = idx, rule = SeedWindow()),
-                       X[1:45, :]; active_mask = am[1:45, :])
-    ci2 = partial_fit!(ci2, X[46:T, :]; active_mask = am[46:T, :])
+                       X[1:45, :]; amsk = am[1:45, :])
+    ci2 = partial_fit!(ci2, X[46:T, :]; amsk = am[46:T, :])
     rows = vcat(idx, 46:T)
-    @test isequal(cov(ci2), cov(ci, X[rows, :]; active_mask = am[rows, :]))
+    @test isequal(cov(ci2), cov(ci, X[rows, :]; amsk = am[rows, :]))
 end
 
 @testset "A seed window on the higher moments and in a high order prior" begin
@@ -419,7 +415,7 @@ end
     wtd = WindowedCovariance(; ce = ew, w = StatsBase.eweights(40, 0.1),
                              rule = SeedWindow())
     @test_throws ArgumentError partial_fit!(wtd, X)
-    semi = seed(Covariance(; alg = SemiMoment()))
+    semi = seed(Covariance(; deviation = DownsideDeviation()))
     @test PortfolioOptimisers.supports_partial_fit(semi)
     @test_throws ArgumentError partial_fit!(EmpiricalPrior(; ce = semi), X)
 end
@@ -463,8 +459,8 @@ end
         end
         M, C, V = load(c, "MuSeries"), load(c, "CovSeries"), load(c, "VarSeries")
         for (b, r) in enumerate(sw_blocks(streams[st]))
-            pe = sw_fold(pe, X, r; active_mask = am[r, :])
-            vw = sw_fold(vw, X, r; active_mask = am[r, :])
+            pe = sw_fold(pe, X, r; amsk = am[r, :])
+            vw = sw_fold(vw, X, r; amsk = am[r, :])
             pr = prior(pe)
             Ob = C[((b - 1) * N + 1):(b * N), :]
             @test parity_compare(pr.mu, M[b, :]; rtol = 1e-14,
@@ -505,7 +501,7 @@ row `j` reads the last `n` rows of the first fit and every row after them, rows 
                "style2" => mpass("style2")]
     vi = ExpWeightedVariance(; decay = SW_DECAY, min_obs = 5, centring = PreCentred())
     # The market-cap weights read no variance, so the residuals do not depend on `ve`.
-    est(ve) = CrossSectionalFactorPrior(; lambda = 1, factors = factors, minra = 5,
+    est(ve) = CrossSectionalFactorPrior(; lambda = 1, factors = factors, min_assets = 5,
                                         wa = MarketCapWeights(), ve = ve)
     n, T0 = 20, 50
     pe = est(WindowedVariance(; ve = vi, window = n, rule = SeedWindow()))
@@ -521,7 +517,7 @@ row `j` reads the last `n` rows of the first fit and every row after them, rows 
     @test k > n
     for j in axes(E, 1)
         r = j <= k ? (max(1, j - n + 1):j) : (s:j)
-        @test isequal(pr.rr.vs[j, :], vec(var(vi, E[r, :]; active_mask = am[r, :])))
+        @test isequal(pr.rr.vs[j, :], vec(var(vi, E[r, :]; amsk = am[r, :])))
     end
     # The oracle's row `j` is the fit on rows `1:j`, the series with no window. The two agree
     # until the window fills, and differ at the last row.

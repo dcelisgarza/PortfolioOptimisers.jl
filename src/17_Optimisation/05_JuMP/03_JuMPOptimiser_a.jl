@@ -18,7 +18,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ResolvedJuMPOptimiser(;
-        pr::AbstractPriorResult, fees::Option{<:Fees}, ret::JRE_VecJRE, sca::Option{<:Scalariser},
+        pr::AbstractPriorResult, fees::Option{<:Fees}, ret::JRE_VecJRE, sca::Option{<:AbstractScalariser},
         imsk::Option{<:BitVector} = nothing, cbr::Rcb_VecRcb
     ) -> ResolvedJuMPOptimiser
 
@@ -67,7 +67,7 @@ true
     """
     $(field_dict[:sca_res])
     """
-    sca::Option{<:Scalariser}
+    sca::Option{<:AbstractScalariser}
     """
     $(field_dict[:imsk])
     """
@@ -77,14 +77,14 @@ true
     """
     cbr
     function ResolvedJuMPOptimiser(pr::AbstractPriorResult, fees::Option{<:Fees},
-                                   ret::JRE_VecJRE, sca::Option{<:Scalariser},
+                                   ret::JRE_VecJRE, sca::Option{<:AbstractScalariser},
                                    imsk::Option{<:BitVector}, cbr::Rcb_VecRcb)
         return new{typeof(pr), typeof(fees), typeof(imsk), typeof(cbr)}(pr, fees, ret, sca,
                                                                         imsk, cbr)
     end
 end
 function ResolvedJuMPOptimiser(; pr::AbstractPriorResult, fees::Option{<:Fees},
-                               ret::JRE_VecJRE, sca::Option{<:Scalariser},
+                               ret::JRE_VecJRE, sca::Option{<:AbstractScalariser},
                                imsk::Option{<:BitVector} = nothing,
                                cbr::Rcb_VecRcb)::ResolvedJuMPOptimiser
     return ResolvedJuMPOptimiser(pr, fees, ret, sca, imsk, cbr)
@@ -130,7 +130,7 @@ The function does not report the reduction, because [`investable_reduction`](@re
 
 # Arguments
 
-  - `optimiser::JuMPOptimisationEstimator`: The optimiser head to view.
+  - `optimiser::AbstractJuMPOptimisationEstimator`: The optimiser head to view.
   - $(arg_dict[:rd])
   - $(arg_dict[:pr])
   - $(arg_dict[:imsk])
@@ -149,13 +149,14 @@ The function does not report the reduction, because [`investable_reduction`](@re
   - [`resolve_jump_optimiser`](@ref)
   - [`port_opt_view`](@ref)
 """
-function investable_view(optimiser::JuMPOptimisationEstimator, rd::Option{<:ReturnsResult},
-                         ::AbstractPriorResult, ::Nothing)
+function investable_view(optimiser::AbstractJuMPOptimisationEstimator,
+                         rd::Option{<:ReturnsResult}, ::AbstractPriorResult, ::Nothing)
     assert_universe_axis_order(optimiser, rd)
     return optimiser, rd
 end
-function investable_view(optimiser::JuMPOptimisationEstimator, rd::Option{<:ReturnsResult},
-                         pr::AbstractPriorResult, imsk::BitVector)
+function investable_view(optimiser::AbstractJuMPOptimisationEstimator,
+                         rd::Option{<:ReturnsResult}, pr::AbstractPriorResult,
+                         imsk::BitVector)
     assert_universe_axis_order(optimiser, rd)
     X = something(returns_matrix(rd), pr.X)
     idx = InvestableIndex(imsk)
@@ -205,12 +206,12 @@ Keywords correspond to the struct's fields. The keyword constructor expands the 
 
 # Related
 
-  - [`BaseJuMPOptimisationResult`](@ref)
-  - [`RiskJuMPOptimisationResult`](@ref)
+  - [`AbstractBaseJuMPOptimisationResult`](@ref)
+  - [`AbstractRiskJuMPOptimisationResult`](@ref)
   - [`JuMPOptimiser`](@ref)
   - [`set_retcode`](@ref): Rebuilds the result with a new return code, and does not expand the weights again.
 """
-@concrete struct JuMPOptimisationResult <: BaseJuMPOptimisationResult
+@concrete struct JuMPOptimisationResult <: AbstractBaseJuMPOptimisationResult
     """
     $(field_dict[:jor])
     """
@@ -227,7 +228,7 @@ Keywords correspond to the struct's fields. The keyword constructor expands the 
     $(field_dict[:model])
     """
     model
-    # The type is declared here and not beside its supertype `BaseJuMPOptimisationResult`, so
+    # The type is declared here and not beside its supertype `AbstractBaseJuMPOptimisationResult`, so
     # that this constructor can bind `ResolvedJuMPOptimiser` and the solution types.
     function JuMPOptimisationResult(jor::ResolvedJuMPOptimiser,
                                     retcode::OptRetCode_VecOptRetCode,
@@ -243,7 +244,7 @@ function JuMPOptimisationResult(; jor::ResolvedJuMPOptimiser,
                                 model::Option{<:JuMP.Model})::JuMPOptimisationResult
     # Every JuMP family builds its result through this constructor, so the weight expansion
     # is here. `MeanRisk`, `RiskBudgeting`, `RelaxedRiskBudgeting`, `FactorRiskContribution`
-    # and `NearOptimalCentering` all call it. The expansion is not in the inner constructor,
+    # and `NearOptimalCentring` all call it. The expansion is not in the inner constructor,
     # because a new value of `sol` there makes the inferred field types wider.
     return JuMPOptimisationResult(jor, retcode, expand_investable_weights(jor.imsk, sol),
                                   model)
@@ -253,8 +254,8 @@ end
 function result_investable_mask(res::JuMPOptimisationResult)
     return res.jor.imsk
 end
-function result_investable_mask(res::Union{RiskJuMPOptimisationResult,
-                                           NonRiskJuMPOptimisationResult})
+function result_investable_mask(res::Union{AbstractRiskJuMPOptimisationResult,
+                                           AbstractNonRiskJuMPOptimisationResult})
     return result_investable_mask(res.jr)
 end
 """
@@ -334,17 +335,17 @@ $(DocStringExtensions.FIELDS)
         bgt::TD_Option{<:Num_BgtCE} = 1.0,
         fees::TD_Option{<:FeesE_Fees} = nothing,
         ret::TD{<:JRE_VecJRE} = ArithmeticReturn(),
-        sca::TD_Option{<:NonHierarchicalScalariser} = nothing,
+        sca::TD_Option{<:AbstractNonHierarchicalScalariser} = nothing,
         sc::Number = 1,
         so::Number = 1,
         strict::Bool = false,
-        leak::Option{<:GateLeakAction} = nothing,
-        kceil::Option{<:ScaleCeilingAction} = nothing,
+        leak::Option{<:AbstractGateLeakAction} = nothing,
+        kceil::Option{<:AbstractScaleCeilingAction} = nothing,
         cache::Option{<:ReturnsBufferState} = nothing,
         slots...,
     ) -> JuMPOptimiser
 
-Keywords correspond to the struct's fields and to the slots of [`ConstraintBlock`](@ref). `slots...` takes each keyword of the block with its type and its default: `wb`, `sbgt`, `gbgt`, `lt`, `st`, `lcse`, `cte`, `gcarde`, `sgcarde`, `smtx`, `sgmtx`, `slt`, `sst`, `sglt`, `sgst`, `conc`, `tn`, `sets`, `tr`, `ple`, `ccnt`, `cobj`, `ss`, `card`, `scard`, `l2c`, `lpc`, `linfc`, `l1`, `l2`, `lp`, `linf` and `xbgt`. The constructor builds the block in `cbe` from these flat keywords, with the defaults of the block. When the caller gives `cbe`, a flat keyword replaces that slot of the given block, and a slot that the caller does not name keeps its value, see [`constraint_block`](@ref). So the default of a flat keyword never overwrites a slot of a given block. A name that is neither a field nor a slot raises a `MethodError`.
+Keywords correspond to the struct's fields and to the slots of [`ConstraintBlock`](@ref). `slots...` takes each keyword of the block with its type and its default: `wb`, `sbgt`, `gbgt`, `lt`, `st`, `lcse`, `cte`, `gcarde`, `sgcarde`, `smtx`, `sgmtx`, `slt`, `sst`, `sglt`, `sgst`, `conc`, `tn`, `sets`, `tr`, `ple`, `ccnt`, `cobj`, `big_m`, `card`, `scard`, `l2c`, `lpc`, `linfc`, `l1`, `l2`, `lp`, `linf` and `xbgt`. The constructor builds the block in `cbe` from these flat keywords, with the defaults of the block. When the caller gives `cbe`, a flat keyword replaces that slot of the given block, and a slot that the caller does not name keeps its value, see [`constraint_block`](@ref). So the default of a flat keyword never overwrites a slot of a given block. A name that is neither a field nor a slot raises a `MethodError`.
 
 A field or a slot typed [`TD_Option`](@ref) or [`TD`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. A cross-validation fold loop resolves the schedule at each fold, and an `optimise` call outside a fold loop reads the static default of the field. So the prior estimator, the returns model, the scalariser, the asset sets and the constraints can change from fold to fold. The execution settings `slv`, `sc`, `so`, `leak`, `kceil` and `strict` are static.
 
@@ -358,10 +359,10 @@ The constructor of [`ConstraintBlock`](@ref) checks each slot on its own. This c
 
   - If `slv` is a vector: `!isempty(slv)`.
   - If `bgt` is a number: `isfinite(bgt)`.
-  - If `bgt` is a [`BudgetCostEstimator`](@ref): `isnothing(sbgt)`. Otherwise the constructor raises a `ConflictingArgumentError`.
+  - If `bgt` is an [`AbstractBudgetCostEstimator`](@ref): `isnothing(sbgt)`. Otherwise the constructor raises a `ConflictingArgumentError`.
   - `sc` and `so` are finite and `> 0`. Each row of the model is `sc * (e) <= 0`, and the objective is multiplied by `so`. A negative scale flips the rows or the sense of the objective, and a zero scale removes them.
   - If `sbgt` or `gbgt` is a number: it is finite and `>= 0`.
-  - If `bgt` is a number below zero, or a [`BudgetRange`](@ref) whose `ub` is below zero: `!isnothing(sbgt)`, see [`assert_net_budget_admissible`](@ref). With no short budget the long parts sum to the net budget, and they cannot sum below zero. A [`BudgetCostEstimator`](@ref) writes no row on the long parts, so it passes. Otherwise the constructor raises an `IsNothingError`.
+  - If `bgt` is a number below zero, or a [`BudgetRange`](@ref) whose `ub` is below zero: `!isnothing(sbgt)`, see [`assert_net_budget_admissible`](@ref). With no short budget the long parts sum to the net budget, and they cannot sum below zero. An [`AbstractBudgetCostEstimator`](@ref) writes no row on the long parts, so it passes. Otherwise the constructor raises an `IsNothingError`.
   - If `gbgt` is not `nothing`: `bgt` and `sbgt` are not both numbers, see [`assert_gross_budget_admissible`](@ref). Two numbers fix the gross budget of the model at `bgt + 2 * sbgt`, which is the row that `gbgt` writes. The realised gross exposure `norm(w, 1)` equals this budget when `xbgt` is `true`, and it can be smaller when `xbgt` is `false`.
   - If `gbgt` is not `nothing` and `wb` is a [`WeightBounds`](@ref): `wb` admits a negative weight. The check of an [`AbstractWeightBoundsEstimator`](@ref) waits for the solve.
   - If `gbgt` has an upper end: it is non-negative, and it is at least the least magnitude that `bgt` admits, see [`assert_gross_budget_reaches_net`](@ref). The gross exposure is at least `abs(sum(w))`, so a smaller gross budget leaves no feasible weights. An `ArgumentError` is thrown otherwise.
@@ -378,12 +379,12 @@ A value outside its bound raises an `IsEmptyError`, an `IsNonFiniteError`, a `Do
 
 # Related
 
-  - [`BaseJuMPOptimisationEstimator`](@ref)
+  - [`AbstractBaseJuMPOptimisationEstimator`](@ref)
   - [`MeanRisk`](@ref)
   - [`RiskBudgeting`](@ref)
   - [`RelaxedRiskBudgeting`](@ref)
 """
-@concrete struct JuMPOptimiser <: BaseJuMPOptimisationEstimator
+@concrete struct JuMPOptimiser <: AbstractBaseJuMPOptimisationEstimator
     """
     $(field_dict[:pe])
     """
@@ -439,18 +440,18 @@ A value outside its bound raises an `IsEmptyError`, an `IsNonFiniteError`, a `Do
     function JuMPOptimiser(pe::Onl{<:TD{<:PrE_Pr}}, slv::Slv_VecSlv, cbe::ConstraintBlock,
                            bgt::TD_Option{<:Num_BgtCE}, fees::TD_Option{<:FeesE_Fees},
                            ret::TD{<:JRE_VecJRE},
-                           sca::TD_Option{<:NonHierarchicalScalariser}, sc::Number,
-                           so::Number, strict::Bool, leak::Option{<:GateLeakAction},
-                           kceil::Option{<:ScaleCeilingAction},
+                           sca::TD_Option{<:AbstractNonHierarchicalScalariser}, sc::Number,
+                           so::Number, strict::Bool, leak::Option{<:AbstractGateLeakAction},
+                           kceil::Option{<:AbstractScaleCeilingAction},
                            cache::Option{<:ReturnsBufferState})
         if isa(slv, VecSlv)
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
         if isa(bgt, Number)
             @argcheck(isfinite(bgt), IsNonFiniteError("bgt must be finite, got $bgt"))
-        elseif isa(bgt, BudgetCostEstimator)
+        elseif isa(bgt, AbstractBudgetCostEstimator)
             @argcheck(isnothing(cbe.sbgt),
-                      ConflictingArgumentError("sbgt must be nothing when bgt is a BudgetCostEstimator, got sbgt = $(cbe.sbgt)"))
+                      ConflictingArgumentError("sbgt must be nothing when bgt is an AbstractBudgetCostEstimator, got sbgt = $(cbe.sbgt)"))
         end
         # Each row is `sc * (e) <= 0` and the objective is multiplied by `so`, so a scale
         # that is not positive flips or removes the rows and the objective.
@@ -482,10 +483,10 @@ function JuMPOptimiser(; pe::Onl{<:TD{<:PrE_Pr}} = EmpiricalPrior(), slv::Slv_Ve
                        bgt::TD_Option{<:Num_BgtCE} = 1.0,
                        fees::TD_Option{<:FeesE_Fees} = nothing,
                        ret::TD{<:JRE_VecJRE} = ArithmeticReturn(),
-                       sca::TD_Option{<:NonHierarchicalScalariser} = nothing,
+                       sca::TD_Option{<:AbstractNonHierarchicalScalariser} = nothing,
                        sc::Number = 1, so::Number = 1, strict::Bool = false,
-                       leak::Option{<:GateLeakAction} = nothing,
-                       kceil::Option{<:ScaleCeilingAction} = nothing,
+                       leak::Option{<:AbstractGateLeakAction} = nothing,
+                       kceil::Option{<:AbstractScaleCeilingAction} = nothing,
                        cache::Option{<:ReturnsBufferState} = nothing,
                        slots...)::JuMPOptimiser
     return JuMPOptimiser(pe, slv, constraint_block(cbe; slots...), bgt, fees, ret, sca, sc,

@@ -79,7 +79,7 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
     @test count(w[.!iszero.(vec(res.gcardr.A_eq[1, :]))] .> 1e-10) == 3
 
     opt = JuMPOptimiser(; pe = pr, slv = mip_slv, scard = 1,
-                        smtx = AssetSetsMatrixEstimator(; val = "clusters1"), sets = sets)
+                        smtx = AssetSetsMatrixEstimator(; group = "clusters1"), sets = sets)
     mre = MeanRisk(; r = ConditionalValueatRisk(), obj = MinimumRisk(), opt = opt)
     res = optimise(mre, rd)
     w = res.w
@@ -87,7 +87,7 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
 
     opt = JuMPOptimiser(; pe = pr, slv = mip_slv, scard = 2,
                         slt = Threshold(; val = fill(0.51, 3)),
-                        smtx = AssetSetsMatrixEstimator(; val = "clusters1"), sets = sets)
+                        smtx = AssetSetsMatrixEstimator(; group = "clusters1"), sets = sets)
     mre = MeanRisk(; r = ConditionalValueatRisk(), obj = MinimumRisk(), opt = opt)
     res = optimise(mre, rd)
     w = res.w
@@ -97,7 +97,7 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
                         slt = Threshold(; val = fill(0.73, 3)),
                         sst = Threshold(; val = 0.38), wb = WeightBounds(; lb = -1, ub = 1),
                         sbgt = 1, bgt = nothing,
-                        smtx = AssetSetsMatrixEstimator(; val = "clusters1"), sets = sets)
+                        smtx = AssetSetsMatrixEstimator(; group = "clusters1"), sets = sets)
     mre = MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio(; rf = rf), opt = opt)
     res = optimise(mre, rd)
     w = res.w
@@ -107,15 +107,16 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
     @test isapprox(maximum(ts), 0.73)
 
     opt = JuMPOptimiser(; pe = pr, slv = mip_slv, scard = 2,
-                        smtx = AssetSetsMatrixEstimator(; val = "clusters2"), sets = sets)
+                        smtx = AssetSetsMatrixEstimator(; group = "clusters2"), sets = sets)
     mre = MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio(; rf = rf), opt = opt)
     res = optimise(mre, rd)
     w = res.w
     @test sum(.!iszero.([sum(w[res.smtx[i, :]]) for i in axes(res.smtx, 1)])) == 2
 
     opt = JuMPOptimiser(; pe = pr, slv = mip_slv, scard = [1, 1],
-                        smtx = [AssetSetsMatrixEstimator(; val = "clusters1"),
-                                AssetSetsMatrixEstimator(; val = "clusters2")], sets = sets)
+                        smtx = [AssetSetsMatrixEstimator(; group = "clusters1"),
+                                AssetSetsMatrixEstimator(; group = "clusters2")],
+                        sets = sets)
     mre = MeanRisk(; r = ConditionalValueatRisk(), obj = MinimumRisk(), opt = opt)
     res = optimise(mre, rd)
     w = res.w
@@ -134,7 +135,7 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
     end
     sets.dict["clusters3"] = clusters3
     opt = JuMPOptimiser(; pe = pr, slv = mip_slv, scard = 1,
-                        smtx = AssetSetsMatrixEstimator(; val = "clusters3"), sets = sets)
+                        smtx = AssetSetsMatrixEstimator(; group = "clusters3"), sets = sets)
     mre = MeanRisk(; r = ConditionalValueatRisk(), obj = MinimumRisk(), opt = opt)
     @test isapprox(res.w, optimise(mre, rd).w)
 
@@ -188,7 +189,7 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
                                                                                     val = [:(ux_industries ==
                                                                                              4)]),
                                                 sgmtx = AssetSetsMatrixEstimator(;
-                                                                                 val = "nx_industries"),
+                                                                                 group = "nx_industries"),
                                                 sets = sets)), rd)
     @test res.sgmtx == m_idx
     @test count((m_idx * res.w) .> 1e-10) == 4
@@ -206,12 +207,12 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
                                                                                             :(ux_industries <=
                                                                                               6)])],
                                                 sgmtx = [AssetSetsMatrixEstimator(;
-                                                                                  val = "nx_industries")],
+                                                                                  group = "nx_industries")],
                                                 sets = sets)), rd)
     @test 4 <= count((m_idx * res.w) .> 5e-10) <= 6
 
     slt = ThresholdEstimator(; val = fill(0.015, 7), key = "ux_industries")
-    smtx = AssetSetsMatrixEstimator(; val = "nx_industries")
+    smtx = AssetSetsMatrixEstimator(; group = "nx_industries")
     res = optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
                             opt = JuMPOptimiser(; slv = mip_slv, scard = 5, slt = slt,
                                                 smtx = smtx, sglt = slt,
@@ -243,7 +244,7 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
                                                                                             :(ux_industries <=
                                                                                               6)])],
                                                 sgmtx = [AssetSetsMatrixEstimator(;
-                                                                                  val = "nx_industries")],
+                                                                                  group = "nx_industries")],
                                                 sets = sets)), rd)
     @test res.sgmtx[1] == m_idx
     ts = res.sgmtx[1] * res.w
@@ -251,7 +252,7 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
     @test all(ts[ts .< 0 .&& abs.(ts) .>= 1e-10] .<= -0.32 + sqrt(eps()))
     @test all(ts[ts .>= 0 .&& abs.(ts) .>= 1e-10] .>= 0.53 - sqrt(eps()))
 
-    smtx = AssetSetsMatrixEstimator(; val = "nx_industries")
+    smtx = AssetSetsMatrixEstimator(; group = "nx_industries")
     slt = ThresholdEstimator(; val = fill(0.53, 7), key = "ux_industries")
     sst = ThresholdEstimator(; val = fill(0.32, 7), key = "ux_industries")
     res = optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
@@ -437,7 +438,7 @@ end
     rdn = ReturnsResult(; nx = nxc, X = Xn)
     lce1 = LinearConstraintEstimator(; key = "ux_grp", val = [:(ux_grp <= 1)])
     for (sgc, sgm) in
-        ((lce1, AssetSetsMatrixEstimator(; val = "nx_grp")), (one_of_three, S3))
+        ((lce1, AssetSetsMatrixEstimator(; group = "nx_grp")), (one_of_three, S3))
         res = solve_c(rdn; sgcarde = sgc, sgmtx = sgm)
         @test iszero(res.w[6]) && held(S3 * res.w) == 1
     end
@@ -446,7 +447,7 @@ end
     # them (#3139). `g2` holds 0.7 or nothing, and it holds less with no threshold.
     # A threshold on each side makes the net weight of the sub-group at least 0.7 in size.
     long_short = (; wb = WeightBounds(; lb = -1, ub = 1), sbgt = 1, bgt = 1)
-    grps = AssetSetsMatrixEstimator(; val = "nx_grp")
+    grps = AssetSetsMatrixEstimator(; group = "nx_grp")
     lce2 = LinearConstraintEstimator(; key = "ux_grp", val = "g2 == 1")
     th2 = ThresholdEstimator(; val = ["g2" => 0.7], key = "ux_grp")
     for j in (1, 3, 6), side in ((;), long_short)
@@ -464,7 +465,7 @@ end
 
     # With names in `on`, each number acts on the sub-group that it names (#3139). Before, the
     # number of `g1` acted on `g2`, because `on` dropped the row of `g1`.
-    on = AssetSetsMatrixEstimator(; val = "nx_grp", on = ["c", "d", "e", "f"])
+    on = AssetSetsMatrixEstimator(; group = "nx_grp", on = ["c", "d", "e", "f"])
     for side in ((;), long_short), g in (2, 3)
         t = ThresholdEstimator(; val = ["g$g" => 0.7], key = "ux_grp")
         res = solve_c(; sglt = t, sgst = t, sgmtx = on,
@@ -495,7 +496,7 @@ end
                               sgcarde = LinearConstraintEstimator(; val = "$g == 1",
                                                                   key = "ux_grp"),
                               sglt = ThresholdEstimator(; val = [g => 0.7], key = "ux_grp"),
-                              sgmtx = AssetSetsMatrixEstimator(; val = "nx_grp"))
+                              sgmtx = AssetSetsMatrixEstimator(; group = "nx_grp"))
                 @test sum(res.w[grp[i] .== g]) >= 0.7 - 1e-7
                 return res.w
             end
@@ -668,12 +669,12 @@ end
     @test isapprox(JuMP.value.(res.plr.A .* res.model[:W]), zeros(size(pr.sigma)),
                    atol = 1e-10)
 
-    plc = SemiDefinitePhylogenyEstimator(; pl = ClustersEstimator(), p = 1000)
+    plc = SemiDefinitePhylogenyEstimator(; pl = ClustersEstimator(), pen = 1000)
     opt = JuMPOptimiser(; pe = pr, slv = mip_slv, sbgt = 1, bgt = 1, ple = plc,
                         wb = WeightBounds(; lb = -1, ub = 1))
     @test isapprox(res.w, optimise(MeanRisk(; obj = MinimumRisk(), opt = opt)).w)
 
-    plc = SemiDefinitePhylogeny(; A = phylogeny_matrix(clr, pr.X), p = 10)
+    plc = SemiDefinitePhylogeny(; A = phylogeny_matrix(clr, pr.X), pen = 10)
     opt = JuMPOptimiser(; pe = pr, slv = mip_slv, sbgt = 1, bgt = 1, ple = plc,
                         wb = WeightBounds(; lb = -1, ub = 1))
     @test isapprox(res.w, optimise(MeanRisk(; obj = MinimumRisk(), opt = opt)).w)
@@ -694,7 +695,7 @@ end
                     2.284039630442464e-9, 4.098035458673607e-9, 2.8259584736181038e-9,
                     1.9502905591238874e-9, 0.4730283635464767], rtol = 1e-6)
 
-    plc = SemiDefinitePhylogeny(; A = phylogeny_matrix(clr, pr.X), p = 5)
+    plc = SemiDefinitePhylogeny(; A = phylogeny_matrix(clr, pr.X), pen = 5)
     opt = JuMPOptimiser(; pe = pr, slv = mip_slv, sbgt = 1, bgt = 1, ple = plc,
                         wb = WeightBounds(; lb = -1, ub = 1))
     res2 = optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio(; rf = rf),
@@ -727,7 +728,7 @@ end
                     1.2549206102211462e-9, 5.816904347357348e-10, 9.192974758044433e-10,
                     1.3752920313726993e-9, 0.05823418837805521], rtol = 1e-6)
 
-    plc = SemiDefinitePhylogeny(; A = phylogeny_matrix(clr, pr.X), p = 5)
+    plc = SemiDefinitePhylogeny(; A = phylogeny_matrix(clr, pr.X), pen = 5)
     opt = JuMPOptimiser(; pe = pr, slv = mip_slv, sbgt = 1, bgt = 1, ple = plc,
                         wb = WeightBounds(; lb = -1, ub = 1))
     res2 = optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumUtility(),
@@ -784,7 +785,7 @@ end
                             opt = JuMPOptimiser(; slv = mip_slv,
                                                 wb = WeightBounds(; lb = 0, ub = 0.4),
                                                 ple = [SemiDefinitePhylogeny(; A = A1,
-                                                                             p = 0.05),
+                                                                             pen = 0.05),
                                                        pl1])), rdp)
     @test isa(res.retcode, OptimisationSuccess)
     @test haskey(res.model, :sdp_plg_1) && haskey(res.model, :card_plg_2)
@@ -823,7 +824,7 @@ end
                                       timestamp = :Date)[(end - 252):end])
     wr = vec(rdb.X)
     opt = JuMPOptimiser(; pe = pr, slv = slv,
-                        tr = TrackingError(; tr = ReturnsTracking(; w = wr), err = 3e-3))
+                        tr = TrackingError(; tr = ReturnsTracking(; B = wr), err = 3e-3))
     @test !PortfolioOptimisers.needs_previous_weights(opt)
     mre = MeanRisk(; obj = MinimumRisk(), opt = opt)
     @test !PortfolioOptimisers.needs_previous_weights(mre)
@@ -831,8 +832,8 @@ end
     @test LinearAlgebra.norm(rd.X * res.w - wr) / sqrt(size(rd.X, 1)) <= 3e-3
 
     opt = JuMPOptimiser(; pe = pr, slv = slv,
-                        tr = TrackingError(; tr = ReturnsTracking(; w = wr), err = 2.5e-3,
-                                           alg = L1Norm()))
+                        tr = TrackingError(; tr = ReturnsTracking(; B = wr), err = 2.5e-3,
+                                           norm = L1Norm()))
     mre = MeanRisk(; obj = MinimumRisk(), opt = opt)
     res = optimise(mre)
     @test LinearAlgebra.norm(rd.X * res.w - wr, 1) / size(rd.X, 1) <= 2.5e-3
@@ -845,13 +846,13 @@ end
     res = optimise(mre)
     @test LinearAlgebra.norm(rd.X * (res.w - w0)) / sqrt(size(rd.X, 1)) <= 2e-3
 
-    # `err` is stated in the units of `alg`, so a `SquaredL2Norm` bound is on the squared
+    # `err` is stated in the units of `norm`, so a `SquaredL2Norm` bound is on the squared
     # error. The model shares the `L2Norm` cone and square-roots the bound to match, which is
     # what `tracking_error_soc_factor` is for.
     sq = SquaredL2Norm()
     opt = JuMPOptimiser(; pe = pr, slv = slv,
-                        tr = TrackingError(; tr = ReturnsTracking(; w = wr), err = 9e-6,
-                                           alg = sq))
+                        tr = TrackingError(; tr = ReturnsTracking(; B = wr), err = 9e-6,
+                                           norm = sq))
     mre = MeanRisk(; obj = MinimumRisk(), opt = opt)
     res = optimise(mre)
     @test PortfolioOptimisers.norm_error(sq, rd.X * res.w, wr, size(rd.X, 1)) <=
@@ -864,7 +865,7 @@ end
     #=
     Issue #547 asked for the `SquaredL2Norm` conversion to be confirmed against a solved
     model, because the `TrackingError` docstring states it as a trap: `err` is read in the
-    units of `alg`, so the same number is two different bounds. The conversion is the
+    units of `norm`, so the same number is two different bounds. The conversion is the
     square root and it carries no dependence on `T`, so a `SquaredL2Norm` bound of `9e-6`
     and an `L2Norm` bound of `3e-3` are the SAME bound. `tracking_error_soc_factor` writes
     one cone bound for both, and the two models must therefore return the same weights.
@@ -873,11 +874,11 @@ end
     belongs to `TrackingRiskMeasure`.
     =#
     optsq = JuMPOptimiser(; pe = pr, slv = slv,
-                          tr = TrackingError(; tr = ReturnsTracking(; w = wr), err = 9e-6,
-                                             alg = SquaredL2Norm()))
+                          tr = TrackingError(; tr = ReturnsTracking(; B = wr), err = 9e-6,
+                                             norm = SquaredL2Norm()))
     optl2 = JuMPOptimiser(; pe = pr, slv = slv,
-                          tr = TrackingError(; tr = ReturnsTracking(; w = wr), err = 3e-3,
-                                             alg = L2Norm()))
+                          tr = TrackingError(; tr = ReturnsTracking(; B = wr), err = 3e-3,
+                                             norm = L2Norm()))
     ressq = optimise(MeanRisk(; obj = MinimumRisk(), opt = optsq))
     resl2 = optimise(MeanRisk(; obj = MinimumRisk(), opt = optl2))
     @test PortfolioOptimisers.tracking_error_soc_factor(SquaredL2Norm(), 9e-6,
@@ -902,8 +903,8 @@ end
     @test !(:tracking_risk_1 in ks)
     # `ddof` moves the cone bound, so it moves the realised deviation
     optd0 = JuMPOptimiser(; pe = pr, slv = slv,
-                          tr = TrackingError(; tr = ReturnsTracking(; w = wr), err = 3e-3,
-                                             alg = L2Norm(; ddof = 0)))
+                          tr = TrackingError(; tr = ReturnsTracking(; B = wr), err = 3e-3,
+                                             norm = L2Norm(; ddof = 0)))
     resd0 = optimise(MeanRisk(; obj = MinimumRisk(), opt = optd0))
     @test LinearAlgebra.norm(rd.X * resd0.w - wr) > LinearAlgebra.norm(rd.X * resl2.w - wr)
     @test isapprox(LinearAlgebra.norm(rd.X * resd0.w - wr),
@@ -912,15 +913,15 @@ end
                    rtol = 1e-6)
 
     opt = JuMPOptimiser(; pe = pr, slv = slv,
-                        tr = TrackingError(; tr = ReturnsTracking(; w = wr), err = 4.5e-3,
-                                           alg = LpNorm()))
+                        tr = TrackingError(; tr = ReturnsTracking(; B = wr), err = 4.5e-3,
+                                           norm = LpNorm()))
     mre = MeanRisk(; obj = MinimumRisk(), opt = opt)
     res = optimise(mre)
     @test LinearAlgebra.norm(rd.X * res.w - wr, 3) / cbrt(size(rd.X, 1) - 1) <= 4.5e-3
 
     opt = JuMPOptimiser(; pe = pr, slv = slv,
-                        tr = TrackingError(; tr = ReturnsTracking(; w = wr), err = 2e-2,
-                                           alg = LInfNorm()))
+                        tr = TrackingError(; tr = ReturnsTracking(; B = wr), err = 2e-2,
+                                           norm = LInfNorm()))
     mre = MeanRisk(; obj = MinimumRisk(), opt = opt)
     res = optimise(mre)
     @test isa(res.retcode, PortfolioOptimisers.OptimisationSuccess)
@@ -928,13 +929,13 @@ end
 
     opt = JuMPOptimiser(; pe = pr, slv = slv,
                         tr = [TrackingError(; tr = WeightsTracking(; w = w0), err = 2e-3,
-                                            alg = L1Norm())])
+                                            norm = L1Norm())])
     mre = MeanRisk(; obj = MinimumRisk(), opt = opt)
     res = optimise(mre)
     @test LinearAlgebra.norm(rd.X * (res.w - w0), 1) / size(rd.X, 1) <= 2e-3
 
     tr = RiskTrackingError(; err = 0.0, tr = WeightsTracking(; w = w0),
-                           alg = DependentVariableTracking())
+                           tracking = DependentVariableTracking())
     opt = JuMPOptimiser(; pe = pr, slv = slv, tr = tr)
     @test PortfolioOptimisers.needs_previous_weights(opt)
     mre = MeanRisk(; r = ConditionalValueatRisk(), opt = opt)
@@ -946,7 +947,7 @@ end
                    rtol = 1e-6)
 
     tr = RiskTrackingError(; err = 0.5, tr = WeightsTracking(; w = w0),
-                           alg = IndependentVariableTracking())
+                           tracking = IndependentVariableTracking())
     # At the default scale the solver leaves each book about 1e-3 from the optimum.
     opt = JuMPOptimiser(; pe = pr, slv = slv, tr = tr, so = 1e3)
     mre = MeanRisk(; obj = MaximumRatio(), opt = opt)
@@ -957,7 +958,7 @@ end
                    rtol = 1e-4)
 
     tr = RiskTrackingError(; err = 0, tr = WeightsTracking(; w = w0),
-                           alg = IndependentVariableTracking())
+                           tracking = IndependentVariableTracking())
     opt = JuMPOptimiser(; pe = pr, slv = slv, tr = tr)
     mre = MeanRisk(; obj = MaximumRatio(), opt = opt)
     res = optimise(mre)
@@ -1415,7 +1416,7 @@ end
     #=
     `AbstractEstimatorValueAlgorithm` splits by the shape of the value the algorithm
     returns. `UniformValues` returns a `Num_VecNum`, so it sits under
-    `VectorAbstractEstimatorValueAlgorithm`, and a slot that resolves a value admits that
+    `AbstractVectorEstimatorValueAlgorithm`, and a slot that resolves a value admits that
     branch by writing it into its own bound.
 
     An equation slot admits no branch at all. `LinearConstraintEstimator` used to accept
@@ -1427,7 +1428,7 @@ end
     itself, at the slot the caller wrote.
     =#
     sets = UniverseSets(; xkey = "nx", dict = Dict("nx" => ["A", "B", "C", "D"]))
-    @test UniformValues <: PortfolioOptimisers.VectorAbstractEstimatorValueAlgorithm
+    @test UniformValues <: PortfolioOptimisers.AbstractVectorEstimatorValueAlgorithm
     @test UniformValues <: PortfolioOptimisers.AbstractEstimatorValueAlgorithm
     @test UniformValues <: PortfolioOptimisers.VectorEstValType
     @test !(UniformValues <: PortfolioOptimisers.EqnType)
@@ -1455,7 +1456,7 @@ end
 @testset "A slot over the universe refuses a matrix at the keyword (issue #1804)" begin
     #=
     `EstValType{T}` accepts a `MatNum` for every `T`, so each slot bound by
-    `EstValType{<:VectorAbstractEstimatorValueAlgorithm}` accepted a matrix, and its
+    `EstValType{<:AbstractVectorEstimatorValueAlgorithm}` accepted a matrix, and its
     resolver raised a `TypeError` later, because the result holds a `Num_VecNum` only.
     `VectorEstValType` leaves the matrix out, so the keyword constructor refuses it. The
     positional route goes through the generic constructor of `@concrete`, which #264 owns.
@@ -1487,8 +1488,8 @@ end
     # The big-M constant of these books with a finite bound on every weight is the ceiling of
     # `k` times the largest bound above one (#2373). An absent bound is infinite, so the
     # constant falls back to the largest finite bound times 1000, and to 1000 when every
-    # bound is absent. A stated `ss` is used as it is. The model keeps the constant under
-    # `:ss`. `nothing` in the table reads the ceiling. A bound that is absent gives no gate
+    # bound is absent. A stated `big_m` is used as it is. The model keeps the constant under
+    # `:big_m`. `nothing` in the table reads the ceiling. A bound that is absent gives no gate
     # row, so `xbgt` pins the decomposition, and its rows bind the binaries with the
     # constant (#2464).
     Xm = 0.01 .* randn(StableRNG(1919), 60, 5) .+ 0.001
@@ -1507,10 +1508,10 @@ end
           2000.0), (nothing, WeightBounds(; lb = nothing, ub = nothing), true, 1000.0))
         res = optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio(),
                                 opt = JuMPOptimiser(; pe = prm, slv = slvm, card = 3,
-                                                    ss = ss, wb = wb, xbgt = xbgt)))
+                                                    big_m = ss, wb = wb, xbgt = xbgt)))
         @test isa(res.retcode, OptimisationSuccess)
         @test haskey(res.model, :k_ceil) == isnothing(ss)
-        @test res.model[:ss] == (isnothing(expected) ? res.model[:k_ceil] : expected)
+        @test res.model[:big_m] == (isnothing(expected) ? res.model[:k_ceil] : expected)
         @test count(abs.(res.w) .> 1e-8) <= 3
     end
     # A constant far above the gated terms gives the same book, because each constant
@@ -1520,8 +1521,8 @@ end
                                                                  kw...)))
     kw = (; card = 3, wb = WeightBounds(; lb = 0.0, ub = 1.0))
     res = mip_book(MaximumRatio(); kw...)
-    @test res.model[:ss] < 1000
-    @test isapprox(res.w, mip_book(MaximumRatio(); kw..., ss = 1000.0).w; atol = 1e-8)
+    @test res.model[:big_m] < 1000
+    @test isapprox(res.w, mip_book(MaximumRatio(); kw..., big_m = 1000.0).w; atol = 1e-8)
     # A constant `k` takes the exact bound of the weights, and a sub-group takes the bound of
     # its largest group sum under a key of its own.
     th = Threshold(; val = 0.05)
@@ -1530,23 +1531,23 @@ end
     res = mip_book(MinimumRisk(); kw...)
     @test isa(res.retcode, OptimisationSuccess)
     @test pe.mip_indicators(res.model) isa pe.LongShortIndicators
-    @test res.model[:ss] == 0.8
-    @test isapprox(res.w, mip_book(MinimumRisk(); kw..., ss = 1000.0).w; atol = 1e-8)
+    @test res.model[:big_m] == 0.8
+    @test isapprox(res.w, mip_book(MinimumRisk(); kw..., big_m = 1000.0).w; atol = 1e-8)
     kw = (; wb = WeightBounds(; lb = -0.5, ub = 0.8), sbgt = 0.3,
           smtx = [1 1 0 0 0; 0 0 1 1 1], scard = 1, slt = th, sst = th)
     res = mip_book(MinimumRisk(); kw...)
     @test isa(res.retcode, OptimisationSuccess)
     @test haskey(res.model, :sw_mip_st_1_)
-    @test !haskey(res.model, :ss)
+    @test !haskey(res.model, :big_m)
     @test res.model[:sss_1_] ≈ 2.4
-    @test isapprox(res.w, mip_book(MinimumRisk(); kw..., ss = 1000.0).w; atol = 1e-8)
+    @test isapprox(res.w, mip_book(MinimumRisk(); kw..., big_m = 1000.0).w; atol = 1e-8)
     # A stated `ohf` scales `k`, and the gate rows keep `k` at or below the constant, so the
     # constant scales with it (#2302). A constant of 500 made this feasible book fail.
     function solve_ohf(; cap = 0.5, ss = nothing, obj...)
         return optimise(MeanRisk(; r = ConditionalValueatRisk(),
                                  obj = MaximumRatio(; obj...),
                                  opt = JuMPOptimiser(; pe = prm, slv = slvm, card = 3,
-                                                     ss = ss,
+                                                     big_m = ss,
                                                      wb = WeightBounds(; lb = 0.0,
                                                                        ub = cap))))
     end
@@ -1558,8 +1559,8 @@ end
         e = PortfolioOptimisers.tangency_excess_estimate(prm.mu, prm.sigma, 1, 0,
                                                          mean(max.(prm.mu, 0)), 100,
                                                          ScaleCeilingEstimate())
-        @test res.model[:ss] ≈ 10 * 5.0 / e * max(cap, 1)
-        @test 500 < value(res.model[:k]) < res.model[:ss]
+        @test res.model[:big_m] ≈ 10 * 5.0 / e * max(cap, 1)
+        @test 500 < value(res.model[:k]) < res.model[:big_m]
         cap == 0.5 && @test isapprox(res.w, base.w; atol = 1e-4)
     end
     # A rate that one asset of five exceeds makes the excess return small, and `k` large.
@@ -1677,7 +1678,7 @@ end
                (; bgt = BudgetCosts(; bgt = 0.02, w = zeros(5), vp = 1e-3, vn = 1e-3),
                 wb = cap(0.01)), (; ret = ArithmeticReturn(; mu = prm.mu / 1e4), wb = cap(0.5)))
         res = solve_small(; kw...)
-        ref = solve_small(; kw..., ss = 1e5)
+        ref = solve_small(; kw..., big_m = 1e5)
         @test 1000 * maximum(res.wb.ub) < value(ref.model[:k])
         @test isapprox(shape(res.w), shape(ref.w); rtol = 1e-3)
     end
@@ -1701,7 +1702,7 @@ end
     # with the default factor is the solve with `nothing`.
     let kw = (; bgt = 0.02, wb = cap(0.01))
         res = solve_small(; kw...)
-        alt = solve_small(; kw..., ss = BoundBigM())
+        alt = solve_small(; kw..., big_m = BoundBigM())
         @test isapprox(alt.w, res.w; rtol = 1e-6, atol = 1e-9)
         @test JuMP.has_values(alt.model) && haskey(alt.model, :k_ceil)
     end
@@ -1773,13 +1774,14 @@ end
                          (bond..., (; lt = Threshold(; val = 0.05))))
         pr = panel_prior(mu, sd)
         res, ratio = book(pr; kw...)
-        ref, ratio_ref = book(pr; kw..., ss = 2e4)
+        ref, ratio_ref = book(pr; kw..., big_m = 2e4)
         old, ratio_old = book(pr; kw...,
-                              ss = 10 * clamp(mean(abs, mu), 1e-3, 1e3) / mean(max.(mu, 0)))
+                              big_m = 10 * clamp(mean(abs, mu), 1e-3, 1e3) /
+                                      mean(max.(mu, 0)))
         @test isapprox(ratio, ratio_ref; rtol = 1e-6)
         @test ratio > 1.3 * ratio_old
-        @test value(res.model[:k]) > old.model[:ss]
-        @test value(res.model[:k]) < res.model[:ss]
+        @test value(res.model[:k]) > old.model[:big_m]
+        @test value(res.model[:k]) < res.model[:big_m]
         @test argmax(res.w) == 1
     end
     # An asset of low volatility that the bounds hold at a quarter of the book. The estimate
@@ -1790,9 +1792,9 @@ end
                      vcat(1e-5, range(0.008, 0.015; length = 9)))
     wb = WeightBounds(; lb = 0.0, ub = 0.25)
     res, ratio = book(pr; card = 5, wb = wb)
-    @test value(res.model[:k]) < res.model[:ss] < 100 * value(res.model[:k])
+    @test value(res.model[:k]) < res.model[:big_m] < 100 * value(res.model[:k])
     @test count(>(1e-6), res.w) == 5
-    @test isapprox(ratio, book(pr; card = 5, wb = wb, ss = 30)[2]; rtol = 1e-6)
+    @test isapprox(ratio, book(pr; card = 5, wb = wb, big_m = 30)[2]; rtol = 1e-6)
     # The estimate. Equal volatilities keep the mean of the positive excess returns.
     sig(s2) = Matrix(Diagonal(s2))
     est(args...; reach = 100) = pe.tangency_excess_estimate(args..., reach,
@@ -1833,8 +1835,8 @@ end
     res, _ = book(pr; card = 2, lcse = lcse)
     @test isapprox(res.w, [0, 0, 1]; atol = 1e-6)
     # The linear rows hold one book, so the least excess return gives its `k` (#2850).
-    @test value(res.model[:k]) <= res.model[:ss]
-    @test isapprox(value(res.model[:k]), res.model[:ss]; rtol = 1e-5)
+    @test value(res.model[:k]) <= res.model[:big_m]
+    @test isapprox(value(res.model[:k]), res.model[:big_m]; rtol = 1e-5)
     # The same at a rate, where the asset earns `5e-7` above it, and the others `1e-3`.
     pr = panel_prior([0.002, 0.002, 0.0010005], fill(0.01, 3))
     sol = optimise(MeanRisk(; r = r, obj = MaximumRatio(; rf = 0.001),
@@ -1842,7 +1844,7 @@ end
                                                 lcse = lcse)))
     @test isa(sol.retcode, OptimisationSuccess)
     @test isapprox(sol.w, [0, 0, 1]; atol = 1e-6)
-    @test value(sol.model[:k]) < sol.model[:ss]
+    @test value(sol.model[:k]) < sol.model[:big_m]
     # When each asset earns more than the rate, and one of them almost nothing more, the best
     # book is far from that asset. At a constant of 1e4 and a `k` of one half, HiGHS held a
     # sixth asset at 1.2 % of this book, through its integrality tolerance.
@@ -1856,7 +1858,7 @@ end
     @test count(>(1e-6), res.w) <= 5
     # The book of the asset of the least excess return alone meets every row, so the ceiling
     # of `k` holds its scale (#2850), far above the `k` of the best book.
-    @test res.model[:ss] > 1000 * value(res.model[:k])
+    @test res.model[:big_m] > 1000 * value(res.model[:k])
     # Cash is an asset with no variance. The bound keeps the risk of the book positive.
     pr = panel_prior(vcat(2e-5, bond[1][2:end]), vcat(0.0, bond[2][2:end]))
     @test iszero(pr.sigma[1, :])
@@ -1864,11 +1866,11 @@ end
     res, ratio = book(pr; card = 3, wb = wb)
     @test isapprox(res.w[1], 0.98; atol = 1e-6)
     @test 0 < expected_risk(r, res.w, pr)
-    @test isapprox(ratio, book(pr; card = 3, wb = wb, ss = 2e4)[2]; rtol = 1e-6)
+    @test isapprox(ratio, book(pr; card = 3, wb = wb, big_m = 2e4)[2]; rtol = 1e-6)
     @test ratio >
           1.3 *
-          book(pr; card = 3, wb = wb, ss = 10 * mean(abs, pr.mu) / mean(max.(pr.mu, 0)))[2]
-    @test res.model[:ss] > 2 * value(res.model[:k])
+          book(pr; card = 3, wb = wb, big_m = 10 * mean(abs, pr.mu) / mean(max.(pr.mu, 0)))[2]
+    @test res.model[:big_m] > 2 * value(res.model[:k])
     # Fees take the risk form, where the variance of the book sets `k`. The book of an asset
     # that earns much for its low volatility has a small return constant and a large `k`.
     pr = panel_prior(vcat(1.5e-4, bond[1][2:end]), vcat(1e-4, bond[2][2:end]))
@@ -1880,9 +1882,9 @@ end
         return sol, (dot(sol.w, pr.mu) - 1e-6) / sqrt(dot(sol.w, pr.sigma, sol.w))
     end
     res, ratio = sharpe()
-    @test isapprox(ratio, sharpe(; ss = 1e4)[2]; rtol = 1e-3)
-    @test ratio > 4 * sharpe(; ss = 66)[2]
-    @test 300 < value(res.model[:k]) < res.model[:ss]
+    @test isapprox(ratio, sharpe(; big_m = 1e4)[2]; rtol = 1e-3)
+    @test ratio > 4 * sharpe(; big_m = 66)[2]
+    @test 300 < value(res.model[:k]) < res.model[:big_m]
     # The terms that can take the risk form.
     ar = ArithmeticReturn()
     ucs = BoxUncertaintySet(; lb = [0.0], ub = [1.0])
@@ -1943,7 +1945,7 @@ end
         @test isapprox(ratio, ratio_ref; rtol = 1e-6)
         @test !haskey(ref.model, :k_ceil)
         @test isapprox(value(res.model[:k]), 1e-3 / 1.225e-5; rtol = 1e-6)
-        @test res.model[:ss] ≈ 10 * 1e-3 / 1.225e-5
+        @test res.model[:big_m] ≈ 10 * 1e-3 / 1.225e-5
         @test all(>(0.005 - 1e-8), res.w)
     end
     # Three assets, and a rate `5e-7` below the best return that the turnover allows.
@@ -1955,7 +1957,7 @@ end
         res, _ = book(pr3, dot(mu3, w) - 5e-7; tn = Turnover(; w = w0, val = v),
                       lt = Threshold(; val = 0.05))
         @test isapprox(res.w, w; atol = 1e-5)
-        @test value(res.model[:k]) < res.model[:ss]
+        @test value(res.model[:k]) < res.model[:big_m]
     end
     # The head of the factor risk contribution reads the same ceiling.
     F = hcat(pr.X[:, 1:5] * fill(0.2, 5), pr.X[:, 6:10] * fill(0.2, 5))
@@ -1965,7 +1967,7 @@ end
                                           opt = JuMPOptimiser(; slv = slvm, tn = tn,
                                                               lt = lt)), rdf)
     @test isa(frc.retcode, OptimisationSuccess)
-    @test frc.model[:ss] ≈ 10 * 1e-3 / 1.225e-5
+    @test frc.model[:big_m] ≈ 10 * 1e-3 / 1.225e-5
     # A model of no such bound keeps the ceiling of the estimate bit for bit.
     function ceil_k(obj, pr; eb = nothing, risk_form = false)
         m = JuMP.Model()
@@ -1998,13 +2000,13 @@ end
     # default computes it. A model with no gate, or with a stated constant, holds no ceiling.
     res, _ = book(pr, 1e-5)
     @test !haskey(res.model, :k_ceil)
-    res, _ = book(pr, 1e-5; lt = lt, ss = 1e4)
+    res, _ = book(pr, 1e-5; lt = lt, big_m = 1e4)
     @test !haskey(res.model, :k_ceil)
-    @test res.model[:ss] == 1e4
+    @test res.model[:big_m] == 1e4
     for (ss, held) in ((50.0, false), (nothing, true))
         rb = optimise(RiskBudgeting(; r = r,
                                     opt = JuMPOptimiser(; pe = pr, slv = mip_slv, lt = lt,
-                                                        ss = ss)))
+                                                        big_m = ss)))
         @test isa(rb.retcode, OptimisationSuccess)
         @test haskey(rb.model, :k_ceil) == held
     end
@@ -2060,11 +2062,11 @@ end
 
 # A gate of a custom constraint under a variable `k` (#2833). Hold asset 1 or asset 2, not
 # both.
-struct PickOneOf2833 <: PortfolioOptimisers.CustomJuMPConstraint end
+struct PickOneOf2833 <: PortfolioOptimisers.AbstractCustomJuMPConstraint end
 function PortfolioOptimisers.add_custom_constraint!(m::JuMP.Model, ::PickOneOf2833, o, a)
     pe = PortfolioOptimisers
-    z, g = pe.declare_mip_gate!(m, pe.AssetMIPSpace(:pick_), :b, :g, 2, a.cbr.wb, a.cbr.ss,
-                                1)
+    z, g = pe.declare_mip_gate!(m, pe.AssetMIPSpace(:pick_), :b, :g, 2, a.cbr.wb,
+                                a.cbr.big_m, 1)
     y = pe.get_w(m)
     sc = pe.get_constraint_scale(m)
     JuMP.@constraint(m, sc * (y[1:2] .- g) .<= 0)
@@ -2072,7 +2074,7 @@ function PortfolioOptimisers.add_custom_constraint!(m::JuMP.Model, ::PickOneOf28
     return nothing
 end
 # The same gate with a big-M constant of its own (#2874).
-struct PickOneStated2874 <: PortfolioOptimisers.CustomJuMPConstraint
+struct PickOneStated2874 <: PortfolioOptimisers.AbstractCustomJuMPConstraint
     ss::Float64
 end
 function PortfolioOptimisers.add_custom_constraint!(m::JuMP.Model, c::PickOneStated2874, o,
@@ -2086,7 +2088,7 @@ function PortfolioOptimisers.add_custom_constraint!(m::JuMP.Model, c::PickOneSta
     return nothing
 end
 # A reward on the first two assets, a negative term of the Objective Penalty (#2874).
-struct PairReward2874 <: PortfolioOptimisers.CustomJuMPObjective
+struct PairReward2874 <: PortfolioOptimisers.AbstractCustomJuMPObjective
     lam::Float64
 end
 function PortfolioOptimisers.add_custom_objective_term!(m::JuMP.Model, obj,
@@ -2113,16 +2115,16 @@ end
     # Two bonds that earn below the rate and five equities. A linear row holds the bonds at
     # 97 % at least, so the best book earns little above the rate and needs `k = 72.8`. The
     # gate of the cardinality read a ceiling of 28.6 before the linear row existed, so HiGHS
-    # reported the model infeasible, and a stated `ss` solved it.
+    # reported the model infeasible, and a stated `big_m` solved it.
     mu = vcat(fill(0.9e-5, 2), fill(5e-4, 5))
     pr = panel_prior(mu, vcat(fill(2e-3, 2), fill(1e-2, 5)))
     lcs = LinearConstraint(;
                            ineq = PartialLinearConstraint(; A = [-1.0 -1.0 0 0 0 0 0],
                                                           B = [-0.97]))
-    function book(ss; kw...)
+    function book(big_m; kw...)
         sol = optimise(MeanRisk(; r = r, obj = MaximumRatio(; rf = 1e-5),
                                 opt = JuMPOptimiser(; pe = pr, slv = slvm, lcse = lcs,
-                                                    ss = ss, kw...)))
+                                                    big_m = big_m, kw...)))
         @test isa(sol.retcode, OptimisationSuccess)
         return sol, (dot(sol.w, pr.mu) - 1e-5) / expected_risk(r, sol.w, pr)
     end
@@ -2147,7 +2149,7 @@ end
     # The risk form, which a fee takes, reads the ceiling from the least risk of the
     # relaxation, a bound for every degree of the risk.
     # The objective of this form is near 1e-6, below the tolerances of HiGHS, so `so` scales
-    # it. The reference states `ss = 10`: `1e5` lets the binaries leak and holds five assets.
+    # it. The reference states `big_m = 10`: `1e5` lets the binaries leak and holds five assets.
     res, ratio = book(nothing; card = 4, fees = Fees(; l = 1e-6), so = 1e4)
     ref, ratio_ref = book(10.0; card = 4, fees = Fees(; l = 1e-6), so = 1e4)
     @test haskey(res.model, :sr_risk)
@@ -2329,8 +2331,8 @@ end
     res, ratio = book(nothing; card = 4, ccnt = PickOneStated2874(1e5))
     ref, ratio_ref = book(1e5; card = 4, ccnt = PickOneStated2874(1e5))
     @test isapprox(ratio, ratio_ref; rtol = 1e-6)
-    @test value(res.model[:ss]) ≈ res.model[:k_ceil]
-    @test value(res.model[:pick_ss]) == 1e5
+    @test value(res.model[:big_m]) ≈ res.model[:k_ceil]
+    @test value(res.model[:pick_big_m]) == 1e5
     # Rows that all state the constant compute no ceiling.
     @test !haskey(ref.model, :k_ceil)
     @test isempty(ref.model[:big_m_rows])
@@ -2351,7 +2353,7 @@ end
     cl = ConcentrationLimit(; t = 0.15, c = 0.3, s = 0.6)
     @test pe.mip_ss_space(pe.ConcentrationMIPSpace(cl, 1, :blk_2_)) ==
           pe.AssetMIPSpace(:blk_2_)
-    m[:ss] = 1.0
+    m[:big_m] = 1.0
     @test !pe.reads_scale_ceiling(m, [rw(asp, nothing)])
     @test pe.reads_scale_ceiling(m, [rw(pe.AssetMIPSpace(:pick_), nothing)])
     # A reward lowers the objective of a cut book with its scale, so the least risk alone
@@ -2402,8 +2404,8 @@ end
 
 @testset "A later block reads the big-M constant of its own prefix (#2878)" begin
     # Each block registers its constant under the key of its prefix. Before, the first block
-    # that registered the shared key `:ss` set the constant of every block, so a later block
-    # dropped its stated `ss`. Every block bounds the same weights, so the default constant
+    # that registered the shared key `:big_m` set the constant of every block, so a later block
+    # dropped its stated `big_m`. Every block bounds the same weights, so the default constant
     # of each block, the head included, reads the intersection of the bounds of all blocks
     # (the ruling N5 of 2026-12-17). Before, the default read the bounds of the head alone.
     pe = PortfolioOptimisers
@@ -2420,10 +2422,10 @@ end
     function two_blocks(ssh, ssb; bh = 1.0, b = 1.0, obj = MinimumRisk())
         opt = JuMPOptimiser(; pe = pr, slv = slv, wb = WeightBounds(; lb = -bh, ub = bh),
                             sbgt = sb, lt = Threshold(; val = 0.02),
-                            st = Threshold(; val = 0.02), ss = ssh)
+                            st = Threshold(; val = 0.02), big_m = ssh)
         set = ProgrammeAllocationSet(; slv = slv, wb = WeightBounds(; lb = -b, ub = b),
                                      sbgt = sb, lt = Threshold(; val = 0.03),
-                                     st = Threshold(; val = 0.03), ss = ssb)
+                                     st = Threshold(; val = 0.03), big_m = ssb)
         set = pe.resolve_allocation_set(set, 6, false, Float64)
         res = optimise(MeanRisk(; r = ConditionalValueatRisk(), opt = opt, obj = obj), rd;
                        blocks = ((set, rd),))
@@ -2436,61 +2438,61 @@ end
         return abs.(c) ./ pe.get_constraint_scale(m)
     end
     m = two_blocks(nothing, 7.0)
-    @test m[:ss] == 1.0
-    @test m[:blk_2_ss] == 7.0
+    @test m[:big_m] == 1.0
+    @test m[:blk_2_big_m] == 7.0
     @test all(x -> isapprox(x, 1.0; rtol = 1e-10), row_ss(m, :w_mip_lt))
     @test all(x -> isapprox(x, 7.0; rtol = 1e-10), row_ss(m, :blk_2_w_mip_lt))
     @test all(x -> isapprox(x, 7.0; rtol = 1e-10), row_ss(m, :blk_2_w_mip_st))
     # The stated constant of the head stays with the head, and the default of the later
     # block reads the tighter bounds of the two blocks, its own here.
     m = two_blocks(10.0, nothing; b = 0.5)
-    @test m[:ss] == 10.0
-    @test m[:blk_2_ss] ≈ 0.5
+    @test m[:big_m] == 10.0
+    @test m[:blk_2_big_m] ≈ 0.5
     @test all(x -> isapprox(x, 10.0; rtol = 1e-10), row_ss(m, :w_mip_st))
     @test all(x -> isapprox(x, 0.5; rtol = 1e-10), row_ss(m, :blk_2_w_mip_lt))
     # A number `k`. The head is tighter: the later block reads the bounds of the head.
     m = two_blocks(nothing, nothing; bh = 0.5, b = 1.0)
-    @test m[:ss] ≈ 0.5
-    @test m[:blk_2_ss] ≈ 0.5
+    @test m[:big_m] ≈ 0.5
+    @test m[:blk_2_big_m] ≈ 0.5
     @test all(x -> isapprox(x, 0.5; rtol = 1e-10), row_ss(m, :blk_2_w_mip_lt))
     # The later block is tighter: the head reads the bounds of the later block.
     m = two_blocks(nothing, nothing; bh = 1.0, b = 0.5)
-    @test m[:ss] ≈ 0.5
-    @test m[:blk_2_ss] ≈ 0.5
+    @test m[:big_m] ≈ 0.5
+    @test m[:blk_2_big_m] ≈ 0.5
     @test all(x -> isapprox(x, 0.5; rtol = 1e-10), row_ss(m, :w_mip_lt))
     # A stated constant of one block holds for that block alone.
     m = two_blocks(nothing, 7.0; bh = 1.0, b = 0.5)
-    @test m[:ss] ≈ 0.5
-    @test m[:blk_2_ss] == 7.0
+    @test m[:big_m] ≈ 0.5
+    @test m[:blk_2_big_m] == 7.0
     # A variable `k`. The rows of each block wait for the ceiling of `k`, and the default
     # constant is the ceiling times the largest bound of the intersection, when it is above
     # one.
     mr = MaximumRatio()
     m = two_blocks(nothing, 7.0; obj = mr)
-    @test m[:blk_2_ss] == 7.0
-    @test value(m[:ss]) ≈ m[:k_ceil]
+    @test m[:blk_2_big_m] == 7.0
+    @test value(m[:big_m]) ≈ m[:k_ceil]
     m = two_blocks(nothing, nothing; obj = mr)
-    @test value(m[:blk_2_ss]) ≈ m[:k_ceil]
+    @test value(m[:blk_2_big_m]) ≈ m[:k_ceil]
     m = two_blocks(1e3, nothing; obj = mr)
-    @test m[:ss] == 1e3
+    @test m[:big_m] == 1e3
     @test haskey(m, :k_ceil)
-    @test value(m[:blk_2_ss]) ≈ m[:k_ceil]
+    @test value(m[:blk_2_big_m]) ≈ m[:k_ceil]
     m = two_blocks(nothing, nothing; bh = 2.0, b = 1.5, obj = mr)
-    @test value(m[:ss]) ≈ 1.5 * m[:k_ceil]
-    @test value(m[:blk_2_ss]) ≈ 1.5 * m[:k_ceil]
+    @test value(m[:big_m]) ≈ 1.5 * m[:k_ceil]
+    @test value(m[:blk_2_big_m]) ≈ 1.5 * m[:k_ceil]
     m = two_blocks(nothing, nothing; bh = 1.5, b = 2.0, obj = mr)
-    @test value(m[:ss]) ≈ 1.5 * m[:k_ceil]
-    @test value(m[:blk_2_ss]) ≈ 1.5 * m[:k_ceil]
+    @test value(m[:big_m]) ≈ 1.5 * m[:k_ceil]
+    @test value(m[:blk_2_big_m]) ≈ 1.5 * m[:k_ceil]
     m = two_blocks(nothing, 7.0; bh = 2.0, b = 1.5, obj = mr)
-    @test value(m[:ss]) ≈ 1.5 * m[:k_ceil]
-    @test m[:blk_2_ss] == 7.0
+    @test value(m[:big_m]) ≈ 1.5 * m[:k_ceil]
+    @test m[:blk_2_big_m] == 7.0
     # A model of two blocks registers the bounds of both, and a model of one block none.
     @test length(m[:block_wb]) == 2
     opt = JuMPOptimiser(; pe = pr, slv = slv, wb = WeightBounds(; lb = -0.5, ub = 0.5),
                         sbgt = sb, lt = Threshold(; val = 0.02))
     res = optimise(MeanRisk(; r = ConditionalValueatRisk(), opt = opt), rd)
     @test !haskey(res.model, :block_wb)
-    @test res.model[:ss] ≈ 0.5
+    @test res.model[:big_m] ≈ 0.5
 end
 
 @testset "The action on a failed certificate of the ceiling of the scale (#2850)" begin
@@ -2555,13 +2557,13 @@ end
         @test res.w == ref.w
         @test res.model[:k_ceil] == ref.model[:k_ceil]
     end
-    # The raise stops after `maxiter` solves, keeps the last book, and warns.
+    # The raise stops after `max_iters` solves, keeps the last book, and warns.
     calls = Float64[]
     # The entry takes the form that `check_scale_ceiling!` writes, a `NamedTuple`.
     entry = (; objective = 2.0, floor = 1.0, factor = 2.0)
     out = @test_logs (:warn, r"solved 2 more times") pe.scale_ceiling_solve(
                                                                             RaiseScaleCeiling(;
-                                                                                              maxiter = 2),
+                                                                                              max_iters = 2),
                                                                             1.0) do fac
         push!(calls, fac)
         return fac, OptimisationSuccess(; res = Dict{Symbol, Any}(:scale_ceiling => entry))
@@ -2601,8 +2603,8 @@ end
                                                                                         RaiseScaleCeiling(),
                                                                                         1.0f0)
     @test out32[1] === 8.0f0
-    @test RaiseScaleCeiling().maxiter == 3
-    @test_throws DomainError RaiseScaleCeiling(; maxiter = 0)
+    @test RaiseScaleCeiling().max_iters == 3
+    @test_throws DomainError RaiseScaleCeiling(; max_iters = 0)
     @test isnothing(JuMPOptimiser(; slv = slvm).kceil)
 end
 
@@ -2627,7 +2629,7 @@ end
     function book(leak; card = 1, obj = MaximumRatio())
         return optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = obj,
                                  opt = JuMPOptimiser(; pe = pr, slv = highs(1e-3),
-                                                     card = card, ss = 1e6, leak = leak)))
+                                                     card = card, big_m = 1e6, leak = leak)))
     end
     res = book(nothing)
     @test isa(res.retcode, OptimisationSuccess)
@@ -2672,7 +2674,7 @@ end
                                  opt = JuMPOptimiser(; pe = pr, slv = highs(1e-3),
                                                      wb = WeightBounds(; lb = -1.0,
                                                                        ub = 1.0), bgt = bc,
-                                                     xbgt = true, ss = ss, leak = leak)))
+                                                     xbgt = true, big_m = ss, leak = leak)))
     end
     res = xbook(nothing)
     @test all(>(1e-3), value.(res.model[:lw]))
@@ -2680,7 +2682,7 @@ end
     @test found[1] == :xbgt_ib
     @test 1e-6 < found[3] < 1e-3
     # The check scales each sign bit by the big-M constant of the pin that reads it
-    # (#2881). At `ss = 1e6` the solver holds each bit near 2.5e-8, below the tolerance,
+    # (#2881). At `big_m = 1e6` the solver holds each bit near 2.5e-8, below the tolerance,
     # and the pin still lets each long part hold 0.025. The leak is that term.
     res = xbook(nothing; ss = 1e6)
     found = pe.gate_leak(res.model, 1e-6)
@@ -2703,7 +2705,7 @@ end
     @test res.retcode.res[:gate_leak][:action] == :polish
     # The binaries of a mixed-integer value at risk join the check too, so the polished
     # copy holds no binary.
-    v = optimise(MeanRisk(; r = ValueatRisk(; alg = MIPValueatRisk()),
+    v = optimise(MeanRisk(; r = ValueatRisk(; formulation = MIPValueatRisk()),
                           opt = JuMPOptimiser(; pe = pr, slv = highs(1e-3))))
     @test [g.key for g in v.model[:mip_gates]] == [:z_var_1]
     # Each binary takes the big-M constant of the row that reads it as its scale.
@@ -2803,13 +2805,13 @@ end
     sc = scales(mr(; conc = ConcentrationLimit(; t = 0.15, c = 0.2, s = 0.4)))
     @test all(==(0.2), sc[:conc_z_1][1])
     sc = scales(mr(; wb = WeightBounds(; lb = -1.0, ub = 1.0), card = 3, xbgt = true,
-                   ss = 10.0))
+                   big_m = 10.0))
     @test all(==(1.0), sc[:ilb][1]) && all(==(10.0), sc[:ilb][2])
     @test all(==(1.0), sc[:isb][1]) && all(==(10.0), sc[:isb][2])
     # A threshold reads a long-short bit with its value and the big-M constant, and a fixed
     # fee reads its gate with the fee.
     sc = scales(mr(; wb = WeightBounds(; lb = -1.0, ub = 1.0), lt = Threshold(; val = 0.05),
-                   ss = 10.0))
+                   big_m = 10.0))
     @test sc[:ilb] == (ones(8), fill(10.0, 8)) && all(iszero, sc[:isb][2])
     sc = scales(mr(; fees = Fees(; fl = 2.0), card = 4))
     @test all(==(2.0), sc[:ib][1])
@@ -2987,7 +2989,7 @@ end
                                                                  0 0 0 0 1 1 1])
     # A head whose default bounds are `nothing` refuses a cardinality of its finaliser.
     wf = JuMPWeightFinaliser(; slv = slvg, card = 3,
-                             alg = ErrorWeightFinaliser(; dev = AbsoluteWeightDeviation()))
+                             obj = ErrorWeightFinaliser(; dev = AbsoluteWeightDeviation()))
     opti = [InverseVolatility(), EqualWeighted()]
     @test_throws ArgumentError optimise(Stacking(; opti, opto = EqualWeighted(), wf), rdg)
     res = optimise(Stacking(; opti, opto = EqualWeighted(), wf,
@@ -2997,18 +2999,18 @@ end
 end
 
 @testset "A vector of membership estimators is viewed estimator by estimator (#1912)" begin
-    smtx = [AssetSetsMatrixEstimator(; val = "clusters1"),
-            AssetSetsMatrixEstimator(; val = "clusters2")]
+    smtx = [AssetSetsMatrixEstimator(; group = "clusters1"),
+            AssetSetsMatrixEstimator(; group = "clusters2")]
     v = PortfolioOptimisers.port_opt_view(smtx, [1, 2])
     @test length(v) == 2
     @test all(x -> x isa AssetSetsMatrixEstimator, v)
-    @test [x.val for x in v] == ["clusters1", "clusters2"]
+    @test [x.group for x in v] == ["clusters1", "clusters2"]
 end
 
 # A custom action on a Gate Leak (#2906): solve the model again with the solvers of the
 # optimiser, through the two public helpers that the `# Interfaces` section of
-# `GateLeakAction` names.
-struct ResolveWithOwnSolvers2906 <: PortfolioOptimisers.GateLeakAction
+# `AbstractGateLeakAction` names.
+struct ResolveWithOwnSolvers2906 <: PortfolioOptimisers.AbstractGateLeakAction
     tol::Float64
 end
 function PortfolioOptimisers.take_gate_leak_action!(model::JuMP.Model,
@@ -3052,7 +3054,7 @@ end
     function book(leak; slv = [dead, highs(1e-3)])
         return optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio(),
                                  opt = JuMPOptimiser(; pe = pr, slv = slv, card = 1,
-                                                     ss = 1e6, leak = leak)))
+                                                     big_m = 1e6, leak = leak)))
     end
     # The solver that solves is the second of the vector, and the first one failed.
     res = @test_logs (:warn, r"Gate leak") match_mode = :any book(RefuseGateLeak())

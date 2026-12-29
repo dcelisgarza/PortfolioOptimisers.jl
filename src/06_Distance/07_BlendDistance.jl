@@ -7,7 +7,7 @@ A rule reads the weighted distance matrices of the parts and returns one distanc
 
 # Interfaces
 
-A blend rule of your own subtypes `AbstractDistanceBlendAlgorithm`, goes into the field `alg` of a [`BlendDistance`](@ref), and adds this method:
+A blend rule of your own subtypes `AbstractDistanceBlendAlgorithm`, goes into the field `blend` of a [`BlendDistance`](@ref), and adds this method:
 
   - `blend_distances(alg::MyBlend, w::VecNum, Ds::AbstractVector{<:MatNum}) -> MatNum`: Join the distance matrices `Ds` of the parts with a positive weight, under their normalised weights `w`, into one distance matrix. `w` and `Ds` have one entry for each such part, in the order of the parts.
 
@@ -168,7 +168,7 @@ A part reads its distance in its own units. A part whose range is not ``[0,\\,1]
 
 # Interfaces
 
-A scale rule of your own subtypes `AbstractDistanceScaleAlgorithm`, goes into the field `scale` of a [`BlendDistance`](@ref), alone or as an entry of a vector, and adds this method:
+A scale rule of your own subtypes `AbstractDistanceScaleAlgorithm`, goes into the field `scaler` of a [`BlendDistance`](@ref), alone or as an entry of a vector, and adds this method:
 
   - `scale_distance(alg::MyScale, D::MatNum) -> MatNum`: The distance matrix `D` of one part in the new units. The method must not write to `D`, because a part can return a matrix that its caller holds.
 
@@ -186,7 +186,7 @@ Divides the distance matrix of a part by its largest finite entry.
 
 The result lies in ``[0,\\,1]`` at every finite entry. A matrix whose largest finite entry is zero stays as it is. The maximum ignores a `NaN` and an infinite entry, so the `NaN` row of an asset that the part cannot read stays a `NaN` row, and an infinite entry stays infinite.
 
-The maximum comes from the matrix of the fit. So each fold of a cross-validation and each cluster of a [`NestedClustered`](@ref) gets a scale of its own for the part. On a chord part, the scale also breaks the chord identity that [`BlendDistance`](@ref) states. Scale the unbounded parts alone, with a vector in `scale`.
+The maximum comes from the matrix of the fit. So each fold of a cross-validation and each cluster of a [`NestedClustered`](@ref) gets a scale of its own for the part. On a chord part, the scale also breaks the chord identity that [`BlendDistance`](@ref) states. Scale the unbounded parts alone, with a vector in `scaler`.
 
 # Mathematical definition
 
@@ -219,7 +219,7 @@ A part is any distance estimator: a [`Distance`](@ref), a [`DistanceDistance`](@
 
 !!! warning "A part whose range is not [0, 1] outweighs the other parts"
 
-    With `scale = nothing`, the blend reads each part in its own units. A [`FeatureDistance`](@ref) under `Distances.Euclidean` or another unbounded metric, a [`Distance`](@ref) under [`LogDistance`](@ref), and a [`DistanceDistance`](@ref) can give distances far above `1`. Such a part then sets the blend at any weight. The bounded forms are the canonical [`Distance`](@ref) of a correlation, [`ChordDistance`](@ref) and [`AngularDistance`](@ref). Give an unbounded part a scale rule, such as [`MaximumScale`](@ref), with a vector in `scale` that keeps `nothing` for the bounded parts.
+    With `scaler = nothing`, the blend reads each part in its own units. A [`FeatureDistance`](@ref) under `Distances.Euclidean` or another unbounded metric, a [`Distance`](@ref) under [`LogDistance`](@ref), and a [`DistanceDistance`](@ref) can give distances far above `1`. Such a part then sets the blend at any weight. The bounded forms are the canonical [`Distance`](@ref) of a correlation, [`ChordDistance`](@ref) and [`AngularDistance`](@ref). Give an unbounded part a scale rule, such as [`MaximumScale`](@ref), with a vector in `scaler` that keeps `nothing` for the bounded parts.
 
 !!! note "What a blend gives out of sample"
 
@@ -259,7 +259,7 @@ Where:
   - ``D_{k}``: The distance matrix of part ``k``.
   - ``s_{k}``: The scale rule of part ``k``, the identity when it is `nothing`.
   - ``w_{k}``: The normalised weight of part ``k``. The weights sum to `1`.
-  - ``\\beta``: The blend rule, `alg`.
+  - ``\\beta``: The blend rule, `blend`.
   - ``\\sigma``: The similarity transformation, `sim`.
 
 # Fields
@@ -271,19 +271,19 @@ $(DocStringExtensions.FIELDS)
     BlendDistance(;
         des::AbstractVector{<:AbstractDistanceEstimator},
         w::Option{<:VecNum} = nothing,
-        alg::AbstractDistanceBlendAlgorithm = QuadraticBlend(),
-        scale::Union{Nothing, AbstractDistanceScaleAlgorithm,
+        blend::AbstractDistanceBlendAlgorithm = QuadraticBlend(),
+        scaler::Union{Nothing, AbstractDistanceScaleAlgorithm,
                      AbstractVector{<:Option{<:AbstractDistanceScaleAlgorithm}}} = nothing,
         sim::AbstractSimilarityMatrixAlgorithm = blend_similarity(alg, des, w)
     ) -> BlendDistance
 
-Keywords correspond to the struct's fields. The keyword `des` has no default. The constructor sets `sim` to [`blend_similarity`](@ref) of `alg`, `des` and `w`, so the printed object shows the resolved similarity. Under [`QuadraticBlend`](@ref), parts with a positive weight that hold one `sim` of the chord family give that `sim`, so a blend of [`WalkDistance`](@ref) parts takes [`OrthantChordSimilarity`](@ref). Every other blend takes the similarity of its rule. The field `w` keeps the weights as the caller states them, and the kernel divides them by their sum.
+Keywords correspond to the struct's fields. The keyword `des` has no default. The constructor sets `sim` to [`blend_similarity`](@ref) of `blend`, `des` and `w`, so the printed object shows the resolved similarity. Under [`QuadraticBlend`](@ref), parts with a positive weight that hold one `sim` of the chord family give that `sim`, so a blend of [`WalkDistance`](@ref) parts takes [`OrthantChordSimilarity`](@ref). Every other blend takes the similarity of its rule. The field `w` keeps the weights as the caller states them, and the kernel divides them by their sum.
 
 ## Validation
 
   - `!isempty(des)`. Raises an [`IsEmptyError`](@ref).
   - If `w` is not `nothing`: `!isempty(w)`, `length(w) == length(des)`, every entry is finite and non-negative, and at least one entry is positive.
-  - If `scale` is a vector: `length(scale) == length(des)`.
+  - If `scaler` is a vector: `length(scaler) == length(des)`.
 
 ## Propagated parameters
 
@@ -294,15 +294,15 @@ Keywords correspond to the struct's fields. The keyword `des` has no default. Th
 # Examples
 
 ```jldoctest
-julia> BlendDistance(; des = [Distance(; alg = CanonicalDistance()), FeatureDistance()])
+julia> BlendDistance(; des = [Distance(; transform = CanonicalDistance()), FeatureDistance()])
 BlendDistance
-    des ┼ 2-element Vector{PortfolioOptimisers.AbstractDistanceEstimator}
-        │ Distance ⋯
-        │ FeatureDistance ⋯
-      w ┼ nothing
-    alg ┼ QuadraticBlend()
-  scale ┼ nothing
-    sim ┴ ChordSimilarity()
+     des ┼ 2-element Vector{PortfolioOptimisers.AbstractDistanceEstimator}
+         │ Distance ⋯
+         │ FeatureDistance ⋯
+       w ┼ nothing
+   blend ┼ QuadraticBlend()
+  scaler ┼ nothing
+     sim ┴ ChordSimilarity()
 ```
 
 # Related
@@ -331,19 +331,19 @@ BlendDistance
     """
     $(field_dict[:bdalg])
     """
-    alg
+    blend
     """
     $(field_dict[:bdscale])
     """
-    scale
+    scaler
     """
     $(field_dict[:bdsim])
     """
     sim
     function BlendDistance(des::AbstractVector{<:AbstractDistanceEstimator},
-                           w::Option{<:VecNum}, alg::AbstractDistanceBlendAlgorithm,
-                           scale::Union{Nothing, AbstractDistanceScaleAlgorithm,
-                                        AbstractVector{<:Option{<:AbstractDistanceScaleAlgorithm}}},
+                           w::Option{<:VecNum}, blend::AbstractDistanceBlendAlgorithm,
+                           scaler::Union{Nothing, AbstractDistanceScaleAlgorithm,
+                                         AbstractVector{<:Option{<:AbstractDistanceScaleAlgorithm}}},
                            sim::AbstractSimilarityMatrixAlgorithm)::BlendDistance
         @argcheck(!isempty(des), IsEmptyError("`BlendDistance.des` cannot be empty"))
         if !isnothing(w)
@@ -357,24 +357,25 @@ BlendDistance
                       DomainError(w,
                                   "`BlendDistance.w` has no positive entry, so no part enters the blend. State a positive weight for at least one part."))
         end
-        if isa(scale, AbstractVector)
-            @argcheck(length(scale) == length(des),
-                      DimensionMismatch("`BlendDistance.scale` has $(length(scale)) entries, but `des` has $(length(des)) parts. State one rule or `nothing` for each part, or one rule for every part."))
+        if isa(scaler, AbstractVector)
+            @argcheck(length(scaler) == length(des),
+                      DimensionMismatch("`BlendDistance.scaler` has $(length(scaler)) entries, but `des` has $(length(des)) parts. State one rule or `nothing` for each part, or one rule for every part."))
         end
-        return new{typeof(des), typeof(w), typeof(alg), typeof(scale), typeof(sim)}(des, w,
-                                                                                    alg,
-                                                                                    scale,
-                                                                                    sim)
+        return new{typeof(des), typeof(w), typeof(blend), typeof(scaler), typeof(sim)}(des,
+                                                                                       w,
+                                                                                       blend,
+                                                                                       scaler,
+                                                                                       sim)
     end
 end
 function BlendDistance(; des::AbstractVector{<:AbstractDistanceEstimator},
                        w::Option{<:VecNum} = nothing,
-                       alg::AbstractDistanceBlendAlgorithm = QuadraticBlend(),
-                       scale::Union{Nothing, AbstractDistanceScaleAlgorithm,
-                                    AbstractVector{<:Option{<:AbstractDistanceScaleAlgorithm}}} = nothing,
-                       sim::AbstractSimilarityMatrixAlgorithm = blend_similarity(alg, des,
+                       blend::AbstractDistanceBlendAlgorithm = QuadraticBlend(),
+                       scaler::Union{Nothing, AbstractDistanceScaleAlgorithm,
+                                     AbstractVector{<:Option{<:AbstractDistanceScaleAlgorithm}}} = nothing,
+                       sim::AbstractSimilarityMatrixAlgorithm = blend_similarity(blend, des,
                                                                                  w))::BlendDistance
-    return BlendDistance(des, w, alg, scale, sim)
+    return BlendDistance(des, w, blend, scaler, sim)
 end
 function default_similarity(::AbstractDistanceBlendAlgorithm)::ComplementSimilarity
     return ComplementSimilarity()
@@ -710,7 +711,7 @@ Each consumer calls `distance(de, ce, X; …)` or `cor_and_dist(de, ce, X; …)`
  1. Take the parts with a positive weight with [`positive_parts`](@ref). A part with weight zero computes nothing.
  2. For each such part `k`, compute its distance matrix with `distance(de.des[k], ce, X; kwargs...)`, and change its units with [`scale_distance`](@ref) under the scale rule of the part, [`part_scale`](@ref).
  3. Normalise the weights with [`blend_weights`](@ref), and keep the weights of the parts of step 1.
- 4. Join the matrices of step 2 with [`blend_distances`](@ref) under `de.alg`.
+ 4. Join the matrices of step 2 with [`blend_distances`](@ref) under `de.blend`.
 
 # Arguments
 
@@ -737,10 +738,10 @@ Each consumer calls `distance(de, ce, X; …)` or `cor_and_dist(de, ce, X; …)`
 """
 function distance(de::BlendDistance, ce, X; kwargs...)
     ks = positive_parts(de)
-    Ds = [scale_distance(part_scale(de.scale, k), distance(de.des[k], ce, X; kwargs...))
+    Ds = [scale_distance(part_scale(de.scaler, k), distance(de.des[k], ce, X; kwargs...))
           for k in ks]
     T = mapreduce(eltype, promote_type, Ds)
-    return blend_distances(de.alg, blend_weights(de.w, length(de.des), T)[ks], Ds)
+    return blend_distances(de.blend, blend_weights(de.w, length(de.des), T)[ks], Ds)
 end
 """
     cor_and_dist(de::BlendDistance, ce, X; kwargs...)

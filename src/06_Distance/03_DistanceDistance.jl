@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures how differently two assets relate to the whole universe, by a metric over the columns of a distance matrix.
 
-Two assets are close under this estimator when their columns of the base distance matrix are close. Then the two assets have similar distances to every other asset. Thus the estimator can separate two assets that have the same distance under [`Distance`](@ref) but different positions in the universe. It applies a metric of [`Distances.jl`](https://docs.juliahub.com/General/Distances/stable/) to the matrix of a base [`Distance`](@ref), which it makes from `power` and `alg`.
+Two assets are close under this estimator when their columns of the base distance matrix are close. Then the two assets have similar distances to every other asset. Thus the estimator can separate two assets that have the same distance under [`Distance`](@ref) but different positions in the universe. It applies a metric of [`Distances.jl`](https://docs.juliahub.com/General/Distances/stable/) to the matrix of a base [`Distance`](@ref), which it makes from `power` and `transform`.
 
 !!! note
 
@@ -36,10 +36,10 @@ $(DocStringExtensions.FIELDS)
         args::Tuple = (),
         kwargs::NamedTuple = (;),
         power::Option{<:Integer} = nothing,
-        alg::AbstractDistanceAlgorithm = SimpleDistance()
+        transform::AbstractDistanceAlgorithm = SimpleDistance()
     ) -> DistanceDistance
 
-Keywords correspond to the struct's fields. The estimator passes `power` and `alg` to a [`Distance`](@ref), so they have the meaning and the defaults that its docstring states.
+Keywords correspond to the struct's fields. The estimator passes `power` and `transform` to a [`Distance`](@ref), so they have the meaning and the defaults that its docstring states.
 
 ## Validation
 
@@ -50,11 +50,11 @@ Keywords correspond to the struct's fields. The estimator passes `power` and `al
 ```jldoctest
 julia> DistanceDistance()
 DistanceDistance
-  metric ┼ Distances.Euclidean: Distances.Euclidean(0.0)
-    args ┼ Tuple{}: ()
-  kwargs ┼ @NamedTuple{}: NamedTuple()
-   power ┼ nothing
-     alg ┴ SimpleDistance()
+     metric ┼ Distances.Euclidean: Distances.Euclidean(0.0)
+       args ┼ Tuple{}: ()
+     kwargs ┼ @NamedTuple{}: NamedTuple()
+      power ┼ nothing
+  transform ┴ SimpleDistance()
 ```
 
 !!! warning "The default metric leaves the unit interval"
@@ -96,23 +96,24 @@ DistanceDistance
     """
     $(field_dict[:dalg])
     """
-    alg
+    transform
     function DistanceDistance(metric::Distances.Metric, args::Tuple, kwargs::NamedTuple,
-                              power::Option{<:Integer}, alg::AbstractDistanceAlgorithm)
+                              power::Option{<:Integer},
+                              transform::AbstractDistanceAlgorithm)
         if !isnothing(power)
             @argcheck(one(power) <= power,
                       DomainError(power,
                                   "`DistanceDistance.power` is $power, but it must be at least `1`. State an integer in `1:typemax(Int)`, or `nothing` for the plain distance."))
         end
         return new{typeof(metric), typeof(args), typeof(kwargs), typeof(power),
-                   typeof(alg)}(metric, args, kwargs, power, alg)
+                   typeof(transform)}(metric, args, kwargs, power, transform)
     end
 end
 function DistanceDistance(; metric::Distances.Metric = Distances.Euclidean(),
                           args::Tuple = (), kwargs::NamedTuple = (;),
                           power::Option{<:Integer} = nothing,
-                          alg::AbstractDistanceAlgorithm = SimpleDistance())::DistanceDistance
-    return DistanceDistance(metric, args, kwargs, power, alg)
+                          transform::AbstractDistanceAlgorithm = SimpleDistance())::DistanceDistance
+    return DistanceDistance(metric, args, kwargs, power, transform)
 end
 """
     distance(de::DistanceDistance, ce::StatsBase.CovarianceEstimator, X::MatNum;
@@ -122,10 +123,10 @@ Compute the distance-of-distances matrix from a covariance estimator and a data 
 
 # Algorithm
 
- 1. Build a base [`Distance`](@ref) with `de.power` and `de.alg`. Call [`distance`](@ref) on it with `ce`, `X`, `dims` and `kwargs`. The result is the base distance matrix `D`.
+ 1. Build a base [`Distance`](@ref) with `de.power` and `de.transform`. Call [`distance`](@ref) on it with `ce`, `X`, `dims` and `kwargs`. The result is the base distance matrix `D`.
  2. Apply `de.metric` to `D` with `Distances.pairwise`, and give it the fields `de.args` and `de.kwargs`. The result is the distance-of-distances matrix.
 
-When `alg` is a [`CanonicalDistance`](@ref), step 1 selects the algorithm of `D` by the type of `ce`. The metric runs after that selection. [`distance`](@ref) holds the redirect table.
+When `transform` is a [`CanonicalDistance`](@ref), step 1 selects the algorithm of `D` by the type of `ce`. The metric runs after that selection. [`distance`](@ref) holds the redirect table.
 
 `Distances.pairwise` reads each column of `D` as one observation. The call passes `dims = 2` before the splat of `de.kwargs`, so a `dims` in `de.kwargs` replaces it. The axis does not change the result, because a base distance matrix is symmetric. The axis matters only when `de.args` holds a second matrix of a different shape.
 
@@ -149,7 +150,8 @@ When `alg` is a [`CanonicalDistance`](@ref), step 1 selects the algorithm of `D`
 """
 function distance(de::DistanceDistance, ce::StatsBase.CovarianceEstimator, X::MatNum;
                   dims::Int = 1, kwargs...)
-    D = distance(Distance(; power = de.power, alg = de.alg), ce, X; dims = dims, kwargs...)
+    D = distance(Distance(; power = de.power, transform = de.transform), ce, X; dims = dims,
+                 kwargs...)
     return Distances.pairwise(de.metric, D, de.args...; dims = 2, de.kwargs...)
 end
 """
@@ -159,10 +161,10 @@ Compute the distance-of-distances matrix from a correlation or covariance matrix
 
 # Algorithm
 
- 1. Build a base [`Distance`](@ref) with `de.power` and `de.alg`. Call [`distance`](@ref) on it with `rho`, `args` and `kwargs`. The result is the base distance matrix `D`.
+ 1. Build a base [`Distance`](@ref) with `de.power` and `de.transform`. Call [`distance`](@ref) on it with `rho`, `args` and `kwargs`. The result is the base distance matrix `D`.
  2. Apply `de.metric` to `D` with `Distances.pairwise`, and give it the fields `de.args` and `de.kwargs`. The result is the distance-of-distances matrix.
 
-When `alg` is a [`CanonicalDistance`](@ref), the base distance replaces it with [`SimpleDistance`](@ref) before step 1. This route has no covariance estimator, so the redirect table cannot select a row, and the base distance takes the fallback of the table.
+When `transform` is a [`CanonicalDistance`](@ref), the base distance replaces it with [`SimpleDistance`](@ref) before step 1. This route has no covariance estimator, so the redirect table cannot select a row, and the base distance takes the fallback of the table.
 
 `Distances.pairwise` reads the columns of `D`, as it does on the route of the covariance estimator above. The call passes `dims = 2`, and a `dims` in `de.kwargs` replaces it.
 
@@ -184,13 +186,14 @@ When `alg` is a [`CanonicalDistance`](@ref), the base distance replaces it with 
   - [`distance`](@ref)
 """
 function distance(de::DistanceDistance, rho::MatNum, args...; kwargs...)
-    D = distance(Distance(; power = de.power, alg = de.alg), rho, args...; kwargs...)
+    D = distance(Distance(; power = de.power, transform = de.transform), rho, args...;
+                 kwargs...)
     return Distances.pairwise(de.metric, D, de.args...; dims = 2, de.kwargs...)
 end
-# The matrix method builds the base `Distance` from `de.alg`, and the metric reads that distance
+# The matrix method builds the base `Distance` from `de.transform`, and the metric reads that distance
 # matrix alone, so the estimator reads `X` only when its algorithm does.
 function reads_sample_values(de::DistanceDistance)
-    return reads_sample_values(de.alg)
+    return reads_sample_values(de.transform)
 end
 """
     cor_and_dist(de::DistanceDistance, ce::StatsBase.CovarianceEstimator, X::MatNum;
@@ -200,7 +203,7 @@ Compute the correlation matrix and the distance-of-distances matrix from a covar
 
 # Algorithm
 
- 1. Build a base [`Distance`](@ref) with `de.power` and `de.alg`. Call [`cor_and_dist`](@ref) on it with `ce`, `X`, `dims` and `kwargs`. One pass gives the correlation matrix `rho` and the base distance matrix `D`.
+ 1. Build a base [`Distance`](@ref) with `de.power` and `de.transform`. Call [`cor_and_dist`](@ref) on it with `ce`, `X`, `dims` and `kwargs`. One pass gives the correlation matrix `rho` and the base distance matrix `D`.
  2. Apply `de.metric` to `D` with `Distances.pairwise`, and give it the fields `de.args` and `de.kwargs`. The result is the distance-of-distances matrix.
  3. Return `rho` without a change, together with that matrix. The metric reads the distance matrix alone, so the method returns the correlation of the base estimator.
 
@@ -226,8 +229,8 @@ The second element is the matrix that [`distance`](@ref) returns for the same `d
 """
 function cor_and_dist(de::DistanceDistance, ce::StatsBase.CovarianceEstimator, X::MatNum;
                       dims::Int = 1, kwargs...)
-    rho, D = cor_and_dist(Distance(; power = de.power, alg = de.alg), ce, X; dims = dims,
-                          kwargs...)
+    rho, D = cor_and_dist(Distance(; power = de.power, transform = de.transform), ce, X;
+                          dims = dims, kwargs...)
     return rho, Distances.pairwise(de.metric, D, de.args...; dims = 2, de.kwargs...)
 end
 

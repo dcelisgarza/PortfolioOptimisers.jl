@@ -30,8 +30,8 @@ end
     rows(r, i) = po.port_opt_view(r, i, :)
 
     # The library's path after t rows is the prototype's W[t + 1, :].
-    function libpath(alg; kw...)
-        opt = OPS(; alg = alg, kw...)
+    function libpath(rule; kw...)
+        opt = OPS(; rule = rule, kw...)
         W = zeros(T, N)
         W[1, :] .= 1 / N
         for t in 1:(T - 1)
@@ -85,7 +85,7 @@ end
                      PT.universal_portfolio(X; n_experts = 50, rng = StableRNG(11)).weights) <
               1e-14
         # The Causal Pass takes the one more update the prototype's driver stops short of.
-        w_next = optimise(OPS(; alg = ExponentiatedGradient()), rd).w
+        w_next = optimise(OPS(; rule = ExponentiatedGradient()), rd).w
         p = PT.exponentiated_gradient(X)
         w_last = p.weights[T, :]
         x_last = X[T, :]
@@ -103,7 +103,7 @@ end
         Rrev[2:2:end, 2] .= 0.10
         rdrev = ReturnsResult(; nx = ["A", "B"], X = Rrev)
         wealth(alg, r) = begin
-            opt = OPS(; alg = alg)
+            opt = OPS(; rule = alg)
             s = 1.0
             w = fill(0.5, 2)
             for t in axes(r.X, 1)
@@ -124,7 +124,7 @@ end
                     ExpectationMaximisation(), AggregatingAlgorithm(), TopK(; k = 2),
                     WeakAggregatingAlgorithm(),
                     AggregatingExponentialGradient(; etas = [0.05, 0.1]))
-            opt = OPS(; alg = alg)
+            opt = OPS(; rule = alg)
             o = po.partial_fit!(opt, rows(rd, 1:10))
             o = po.partial_fit!(o, rows(rd, 11:17))
             o = po.partial_fit!(o, rows(rd, 18:18))
@@ -142,24 +142,24 @@ end
         end
         # A walk-forward at test_size = 1 holds the same path as the prototype, one row on.
         cv = OnlineIndexWalkForward(5, 1)
-        pred = cross_val_predict(OPS(; alg = PassiveAggressiveMeanReversion()), rd, cv)
+        pred = cross_val_predict(OPS(; rule = PassiveAggressiveMeanReversion()), rd, cv)
         p = PT.pamr(X)
         @test isapprox(pred.pred[1].res.w, p.weights[6, :]; atol = 1e-14)
         # A block of k rows is k updates and one read-out: the fold's target is the
         # Next-Period Allocation as of the block's end.
         cv5 = OnlineIndexWalkForward(5, 5)
-        pred5 = cross_val_predict(OPS(; alg = PassiveAggressiveMeanReversion()), rd, cv5)
+        pred5 = cross_val_predict(OPS(; rule = PassiveAggressiveMeanReversion()), rd, cv5)
         @test isapprox(pred5.pred[1].res.w, p.weights[6, :]; atol = 1e-14)
         cvb = IndexWalkForward(5, 5; expand_train = true)
-        predb = cross_val_predict(OPS(; alg = PassiveAggressiveMeanReversion()), rd, cvb)
+        predb = cross_val_predict(OPS(; rule = PassiveAggressiveMeanReversion()), rd, cvb)
         @test isapprox(predb.pred[1].res.w, p.weights[6, :]; atol = 1e-14)
         @test isapprox(predb.mrd.X, pred5.mrd.X; atol = 1e-14)
         # The uncapped refit that `Online(head)` stands for is the online arm bit for bit,
         # and the capped one restarts the recursion from `w0` inside each window.
         @test all(a.res.w == b.res.w for (a, b) in zip(predb.pred, pred5.pred))
-        prr = cross_val_predict(OPS(; alg = ExponentiatedGradient()), rd,
+        prr = cross_val_predict(OPS(; rule = ExponentiatedGradient()), rd,
                                 IndexWalkForward(8, 3))
-        @test all(prr.pred[i].res.w == optimise(OPS(; alg = ExponentiatedGradient()),
+        @test all(prr.pred[i].res.w == optimise(OPS(; rule = ExponentiatedGradient()),
                        rows(rd, (1 + 3 * (i - 1)):(8 + 3 * (i - 1)))).w
                   for i in eachindex(prr.pred))
     end
@@ -168,14 +168,14 @@ end
         # Absent, uniform over the pinned universe; given, projected once and held for
         # one period by a rule that does not read it.
         w0 = [0.7, 0.1, 0.1, 0.1]
-        crp = OPS(; alg = ConstantRebalancedPortfolio(), w0 = w0)
+        crp = OPS(; rule = ConstantRebalancedPortfolio(), w0 = w0)
         @test optimise(crp, rows(rd, 1:1)).w == fill(0.25, 4)
-        eg = OPS(; alg = ExponentiatedGradient(), w0 = w0)
+        eg = OPS(; rule = ExponentiatedGradient(), w0 = w0)
         x1 = X[1, :]
         q = w0 .* exp.(0.05 .* x1 ./ dot(w0, x1))
         @test isapprox(optimise(eg, rows(rd, 1:1)).w, q ./ sum(q); atol = 1e-14)
         # A start outside the set is projected, never refused.
-        out = OPS(; alg = BuyAndHold(), w0 = [2.0, 0.5, -0.2, 0.1])
+        out = OPS(; rule = BuyAndHold(), w0 = [2.0, 0.5, -0.2, 0.1])
         r1 = optimise(out, rows(rd, 1:1)).w
         pw0 = po.project_simplex([2.0, 0.5, -0.2, 0.1])
         @test isapprox(r1, pw0 .* x1 ./ dot(pw0, x1); atol = 1e-14)
@@ -189,22 +189,22 @@ end
                                (ExpertMixture(; experts = exps), false), (NewtonStep(), true),
                                (ExpertMixture(; experts = [ExponentiatedGradient(), BuyAndHold()]), true))
             for t in 1:3
-                a = optimise(OPS(; alg = alg, w0 = w0), rows(rd, 1:t)).w
-                b = optimise(OPS(; alg = alg), rows(rd, 1:t)).w
+                a = optimise(OPS(; rule = alg, w0 = w0), rows(rd, 1:t)).w
+                b = optimise(OPS(; rule = alg), rows(rd, 1:t)).w
                 @test (a != b) == carries
             end
         end
         # A zero under the entropic geometry stays zero.
-        egz = OPS(; alg = ExponentiatedGradient(), w0 = [0.5, 0.5, 0.0, 0.0])
+        egz = OPS(; rule = ExponentiatedGradient(), w0 = [0.5, 0.5, 0.0, 0.0])
         @test optimise(egz, rows(rd, 1:3)).w[3:4] == [0.0, 0.0]
         # A negative entry under the entropic geometry is refused at the projection.
-        @test_throws DomainError optimise(OPS(; alg = ExponentiatedGradient(),
+        @test_throws DomainError optimise(OPS(; rule = ExponentiatedGradient(),
                                               w0 = [0.6, 0.6, -0.2, 0.0]), rows(rd, 1:1))
-        @test_throws DimensionMismatch optimise(OPS(; alg = BuyAndHold(), w0 = [0.5, 0.5]),
+        @test_throws DimensionMismatch optimise(OPS(; rule = BuyAndHold(), w0 = [0.5, 0.5]),
                                                 rows(rd, 1:1))
-        @test_throws DomainError OPS(; alg = BuyAndHold(), w0 = [0.5, NaN])
+        @test_throws DomainError OPS(; rule = BuyAndHold(), w0 = [0.5, NaN])
         # A view slices and renormalises w0 with the names.
-        v = po.port_opt_view(OPS(; alg = BuyAndHold(), w0 = w0), [1, 2], R)
+        v = po.port_opt_view(OPS(; rule = BuyAndHold(), w0 = w0), [1, 2], R)
         @test isapprox(v.w0, [0.875, 0.125]; atol = 1e-14)
     end
 
@@ -217,7 +217,7 @@ end
         Rg[.!amsk] .= NaN
         pnl = AssetPanel(; amsk = amsk, emsk = copy(amsk))
         rdg = ReturnsResult(; nx = nx, X = Rg, ts = ts, pnl = pnl)
-        opt = OPS(; alg = ExponentiatedGradient())
+        opt = OPS(; rule = ExponentiatedGradient())
         # An inactive cell is filled silently: no warning over the unlisted span.
         res = @test_nowarn optimise(opt, rows(rdg, 1:5))
         # The book holds a zero on the unlisted leg and the iterate keeps 1/N, and the Result
@@ -233,11 +233,11 @@ end
         @test res11.w[4] > 0.2
         # The step leaves the unlisted leg out, so the fund of each rule is the recursion
         # over the listed names alone (#2346).
-        full = optimise(OPS(; alg = ExponentiatedGradient()),
+        full = optimise(OPS(; rule = ExponentiatedGradient()),
                         ReturnsResult(; nx = nx[1:3], X = R[1:5, 1:3])).w
         @test isapprox(res.w[1:3], full; atol = 1e-15)
-        bah = optimise(OPS(; alg = BuyAndHold()), rows(rdg, 1:5)).w
-        bah3 = optimise(OPS(; alg = BuyAndHold()),
+        bah = optimise(OPS(; rule = BuyAndHold()), rows(rdg, 1:5)).w
+        bah3 = optimise(OPS(; rule = BuyAndHold()),
                         ReturnsResult(; nx = nx[1:3], X = R[1:5, 1:3])).w
         @test isapprox(bah[1:3], bah3; atol = 1e-14) && bah[4] == 0
         # An active cell with a non-finite return is a Held Gap: a warning, and a refusal
@@ -246,7 +246,7 @@ end
         Rh[3, 2] = NaN
         rdh = ReturnsResult(; nx = nx, X = Rh, ts = ts)
         @test_logs (:warn, r"non-finite return") optimise(opt, rows(rdh, 1:5))
-        @test_throws ArgumentError optimise(OPS(; alg = ExponentiatedGradient(),
+        @test_throws ArgumentError optimise(OPS(; rule = ExponentiatedGradient(),
                                                 strict = true), rows(rdh, 1:5))
         # The message names the row's index in the whole fold, across blocks.
         o12 = po.partial_fit!(opt, rows(rdh, 1:2))
@@ -256,13 +256,13 @@ end
         # entropic step keeps the zero exact, and so does a Euclidean step that moves no
         # weight onto it (#1308).
         for alg in (ExponentiatedGradient(), BuyAndHold())
-            @test_nowarn optimise(OPS(; alg = alg, w0 = [0.5, 0.0, 0.25, 0.25],
+            @test_nowarn optimise(OPS(; rule = alg, w0 = [0.5, 0.0, 0.25, 0.25],
                                       strict = true), rows(rdh, 1:5))
         end
         # The step reads x = 1 at the gap: the same answer as a zero return.
         Rz = copy(R)
         Rz[3, 2] = 0.0
-        @test optimise(OPS(; alg = ExponentiatedGradient(), strict = true),
+        @test optimise(OPS(; rule = ExponentiatedGradient(), strict = true),
                        rows(ReturnsResult(; nx = nx, X = Rz, ts = ts), 1:5)).w ==
               @test_logs (:warn, r"non-finite return") optimise(opt, rows(rdh, 1:5)).w
         @test po.price_relative(NaN) == 1.0 && po.price_relative(0.5) == 1.5
@@ -280,7 +280,7 @@ end
                                                       nx[1:3], true, 7)
         # The buffer keeps the gap and the row's active mask, and the carrier the rule reads
         # is the buffer under the pinned names with the masks as a time-varying panel.
-        ob = po.partial_fit!(OPS(; alg = MovingAverageReversion(; window = 4)),
+        ob = po.partial_fit!(OPS(; rule = MovingAverageReversion(; window = 4)),
                              rows(rdg, 9:12))
         B = ob.cache.X.X
         @test B.n == 3 && size(B.A) == size(B.X)
@@ -300,17 +300,17 @@ end
         # gap, and a folding price-level statistic reads the mask itself, so it resets the
         # gapped asset and answers `NaN` for it until the asset quotes again.
         rg = [0.1, NaN, -0.2]
-        pl = po.partial_fit!(PriceLevelExpectedReturns(; alg = ExponentialMovingAverage()),
+        pl = po.partial_fit!(PriceLevelExpectedReturns(; stat = ExponentialMovingAverage()),
                              rg)
         @test pl.cache.nu == [1, 0, 1] && isnan(vec(mean(pl))[2])
         @test all(isfinite, vec(mean(po.partial_fit!(pl, [0.0, 0.05, 0.0]))))
-        @test isa(optimise(OPS(; alg = KernelTrendPatternTracking()), rows(rdg, 1:30)).retcode,
+        @test isa(optimise(OPS(; rule = KernelTrendPatternTracking()), rows(rdg, 1:30)).retcode,
                   OptimisationSuccess)
         @test isnothing(po.last_active_mask(AssetPanel(;
                                                        pf = [NumericPanelField(; name = "a",
                                                                                vals = ones(4))])))
         # On a static panel the buffer records no mask and the carrier carries no panel.
-        os = po.partial_fit!(OPS(; alg = MovingAverageReversion(; window = 4)),
+        os = po.partial_fit!(OPS(; rule = MovingAverageReversion(; window = 4)),
                              rows(rd, 1:4))
         @test isnothing(os.cache.X.X.A) && isnothing(po.buffer_panel(os.cache.X.X))
         @test isnothing(po.buffer_returns_result(os.cache.X).pnl)
@@ -323,7 +323,7 @@ end
                             F = R[1:Tx, 1:1] ./ 2, nb = ["BM"], B = R[1:Tx, 2] ./ 3,
                             ne = ["E1"], E = R[1:Tx, 3:3], iv = 0.2 .+ abs.(R[1:Tx, :]),
                             ivpa = 1.1)
-        ox = po.partial_fit!(OPS(; alg = MovingAverageReversion(; window = 4)), rdx)
+        ox = po.partial_fit!(OPS(; rule = MovingAverageReversion(; window = 4)), rdx)
         wx = po.buffer_returns_result(ox.cache.X)
         kx = (Tx - size(wx.X, 1) + 1):Tx
         @test wx.X == rdx.X[kx, :] &&
@@ -333,18 +333,18 @@ end
               wx.ts == tsx[kx] &&
               wx.iv == rdx.iv[kx, :]
         @test wx.nf == ["F1"] && wx.nb == ["BM"] && wx.ne == ["E1"] && wx.ivpa == 1.1
-        @test isa(optimise(OPS(; alg = MovingAverageReversion(; window = 4)), rdx).retcode,
+        @test isa(optimise(OPS(; rule = MovingAverageReversion(; window = 4)), rdx).retcode,
                   OptimisationSuccess)
         # A windowed statistic over a relisted asset reads the rows it has, not filled
         # zeros: at row 15 a plain moving average over D is undefined, so the step holds
         # that leg, and the answer is finite.
         mar = MovingAverageReversion(; window = 15)
-        om = po.partial_fit!(OPS(; alg = mar), rows(rdg, 1:15))
+        om = po.partial_fit!(OPS(; rule = mar), rows(rdg, 1:15))
         crd15 = po.buffer_returns_result(om.cache.X)
-        muD = vec(mean(PriceLevelExpectedReturns(; alg = MovingAverage(; window = 15)),
+        muD = vec(mean(PriceLevelExpectedReturns(; stat = MovingAverage(; window = 15)),
                        crd15.X, crd15.pnl; dims = 1))
         @test isnan(muD[4]) && all(isfinite, muD[1:3])
-        mres = optimise(OPS(; alg = mar), rows(rdg, 1:15))
+        mres = optimise(OPS(; rule = mar), rows(rdg, 1:15))
         @test isa(mres.retcode, OptimisationSuccess) && all(isfinite, mres.w)
         # A delisted asset at the last row leaves the read-out; a window with every
         # asset dead answers a failure a fallback walks on from.
@@ -356,9 +356,9 @@ end
         R0[3, :] .= NaN
         rd0 = ReturnsResult(; nx = nx, X = R0,
                             pnl = AssetPanel(; amsk = amsk0, emsk = amsk0))
-        dead = optimise(OPS(; alg = BuyAndHold()), rd0)
+        dead = optimise(OPS(; rule = BuyAndHold()), rd0)
         @test isa(dead.retcode, OptimisationFailure)
-        held = OPS(; alg = BuyAndHold(), fb = PreviousWeights(; w = fill(0.25, 4)))
+        held = OPS(; rule = BuyAndHold(), fb = PreviousWeights(; w = fill(0.25, 4)))
         hs = po.partial_fit!(held, rd0)
         @test optimise(hs).w == fill(0.25, 4)
         # A fallback that needs rows steps with the head, so online it answers from the
@@ -375,7 +375,7 @@ end
         caps = BoundedAllocationSet(;
                                     wb = WeightBounds(; lb = 0.0,
                                                       ub = [1.0, 1.0, 0.4, 0.4]))
-        failing(fb) = OPS(; alg = BuyAndHold(), set = caps, w0 = w0, fb = fb)
+        failing(fb) = OPS(; rule = BuyAndHold(), set = caps, w0 = w0, fb = fb)
         for fb in (EqualWeighted(), InverseVolatility(), failing(EqualWeighted()))
             head = failing(fb)
             b = optimise(head, rd1)
@@ -405,7 +405,7 @@ end
         @test opwh.w == fill(0.25, N) && length(opwh.fb) == 1
         # The warm-up resolves a wrapper in the prior of the fallback of a
         # `PreviousWeights`, because that fallback steps.
-        pwo = OPS(; alg = BuyAndHold(), w0 = w0,
+        pwo = OPS(; rule = BuyAndHold(), w0 = w0,
                   fb = PreviousWeights(;
                                        fb = InverseVolatility(;
                                                               pe = Online(EmpiricalPrior();
@@ -426,22 +426,23 @@ end
     end
 
     @testset "The state: view, copy, merge, pin and the row buffer" begin
-        opt = OPS(; alg = MovingAverageReversion(; window = 4))
+        opt = OPS(; rule = MovingAverageReversion(; window = 4))
         o = po.partial_fit!(opt, rows(rd, 1:9))
         st = o.cache
         @test st.X.X.n == 3 && st.X.max_history == 3
         @test st.nx == nx && st.n == 9 && isnothing(st.amsk)
-        @test isnothing(po.partial_fit!(OPS(; alg = BuyAndHold()), rows(rd, 1:3)).cache.X)
-        @test isnothing(po.partial_fit!(OPS(; alg = NewtonStep()), rows(rd, 1:3)).cache.X) ==
+        @test isnothing(po.partial_fit!(OPS(; rule = BuyAndHold()), rows(rd, 1:3)).cache.X)
+        @test isnothing(po.partial_fit!(OPS(; rule = NewtonStep()), rows(rd, 1:3)).cache.X) ==
               true
         # A rule tree that reads every row keeps them uncapped; a forecaster that folds is
         # carried on the Rule State and the head holds the current row alone for it, the row
         # verbatim that the fold reads (ADR 0158, ADR 0170).
-        pref = OPS(; alg = ForecastReversion(; me = MedianExpectedReturns()))
+        pref = OPS(; rule = ForecastReversion(; me = MedianExpectedReturns()))
         @test isnothing(po.partial_fit!(pref, rows(rd, 1:9)).cache.X.max_history)
         @test po.partial_fit!(pref, rows(rd, 1:9)).cache.X.X.n == 9
         pfold = po.partial_fit!(OPS(;
-                                    alg = ForecastReversion(; me = SimpleExpectedReturns())),
+                                    rule = ForecastReversion(;
+                                                             me = SimpleExpectedReturns())),
                                 rows(rd, 1:9)).cache
         @test pfold.X.X.n == 1 && pfold.X.max_history == 1
         @test pfold.st.st isa po.ForecasterState && pfold.st.st.me.cache.n == 9
@@ -449,7 +450,7 @@ end
         # A copy aliases no array.
         c = copy(st)
         @test c.w == st.w && c.w !== st.w && c.X.X !== st.X.X && c.ts !== st.ts
-        ns = po.partial_fit!(OPS(; alg = NewtonStep()), rows(rd, 1:3)).cache
+        ns = po.partial_fit!(OPS(; rule = NewtonStep()), rows(rd, 1:3)).cache
         nc = copy(ns)
         @test nc.st.A == ns.st.A && nc.st.A !== ns.st.A
         # A view slices every per-asset axis and renormalises the allocation.
@@ -460,17 +461,17 @@ end
         vn = po.port_opt_view(ns, [2, 4], R)
         @test vn.st.A == ns.st.A[[2, 4], [2, 4]] && vn.st.b == ns.st.b[[2, 4]]
         mixs = po.partial_fit!(OPS(;
-                                   alg = UniversalPortfolio(; N = N, n_experts = 5,
-                                                            seed = 1)), rows(rd, 1:3)).cache
+                                   rule = UniversalPortfolio(; N = N, n_experts = 5,
+                                                             seed = 1)), rows(rd, 1:3)).cache
         vm = po.port_opt_view(mixs, [1, 2], R)
         @test length(vm.st.h) == 5 && all(h -> isapprox(sum(h), 1; atol = 1e-14), vm.st.h)
         @test vm.st.p == mixs.st.p
         # The head's view reaches the rule and the set.
         vo = po.port_opt_view(OPS(;
-                                  alg = ConstantRebalancedPortfolio(;
-                                                                    w = [0.4, 0.3, 0.2,
-                                                                         0.1])), [1, 2], R)
-        @test vo.alg.w == [0.4, 0.3] ./ 0.7
+                                  rule = ConstantRebalancedPortfolio(;
+                                                                     w = [0.4, 0.3, 0.2,
+                                                                          0.1])), [1, 2], R)
+        @test vo.rule.w == [0.4, 0.3] ./ 0.7
         # A stepped head viewed by the loop's multiple-randomised path is the same
         # recursion over the selected assets.
         vs = po.port_opt_view(o, [1, 3], R)
@@ -516,7 +517,7 @@ end
         @test_throws DomainError LinearSlack(; C = 0)
         @test_throws DomainError ForecastReversion(; eps = 0)
         @test_throws DomainError MovingAverage(; window = 1)
-        @test_throws DomainError SpatialMedian(; iters = 0)
+        @test_throws DomainError SpatialMedian(; max_iters = 0)
         @test_throws DomainError ConstantRebalancedPortfolio(; w = [0.5, -0.5])
         # Every Allocation Set has a budget of one, so a target off it would scale the
         # expert's first-period return in a mixture.
@@ -528,7 +529,7 @@ end
         @test_throws Exception ExpertMixture(;
                                              experts = AbstractOnlinePortfolioSelectionAlgorithm[])
         @test_throws ArgumentError ExpertMixture(; experts = [BuyAndHold()],
-                                                 alg = MovingAverageReversion())
+                                                 weighting = MovingAverageReversion())
         @test_throws DimensionMismatch ExpertMixture(;
                                                      experts = [BuyAndHold(), NewtonStep()],
                                                      p0 = [1.0])
@@ -566,7 +567,7 @@ end
         s3 = po.resolve_allocation_set(BoundedAllocationSet(), 3, false, Float64)
         @test po.project(EuclideanProjection(), s3, [2.0, -1.0, 0.5], w3) ==
               po.project_simplex([2.0, -1.0, 0.5])
-        capped = OPS(; alg = ExponentiatedGradient(),
+        capped = OPS(; rule = ExponentiatedGradient(),
                      set = BoundedAllocationSet(; wb = WeightBounds(0, 0.4)))
         wc = optimise(capped, rd).w
         @test all(<=(0.4 + 1e-12), wc) && isapprox(sum(wc), 1; atol = 1e-12)
@@ -574,15 +575,15 @@ end
         # the default Allocation Set when it has none.
         cap4 = BoundedAllocationSet(; wb = WeightBounds(0, 0.4))
         free4 = BoundedAllocationSet()
-        withd = po.partial_fit!(OPS(; alg = ExponentiatedGradient(),
+        withd = po.partial_fit!(OPS(; rule = ExponentiatedGradient(),
                                     set = TimeDependent(; val = [free4, free4],
                                                         default = cap4)), rd)
         @test withd.cache.w == po.partial_fit!(capped, rd).cache.w
-        nod = po.partial_fit!(OPS(; alg = ExponentiatedGradient(),
+        nod = po.partial_fit!(OPS(; rule = ExponentiatedGradient(),
                                   set = TimeDependent(; val = [cap4, cap4])), rd)
         @test nod.cache.w ==
-              po.partial_fit!(OPS(; alg = ExponentiatedGradient()), rd).cache.w
-        lower = OPS(; alg = PassiveAggressiveMeanReversion(),
+              po.partial_fit!(OPS(; rule = ExponentiatedGradient()), rd).cache.w
+        lower = OPS(; rule = PassiveAggressiveMeanReversion(),
                     set = BoundedAllocationSet(; wb = WeightBounds(0.1, 1)))
         @test all(>=(0.1 - 1e-12), optimise(lower, rd).w)
         # A negative lower bound is admitted under the Euclidean geometry and refused under
@@ -602,12 +603,12 @@ end
         Rtrend = zeros(20, 4)
         Rtrend[:, 1] .= 0.05
         rdt = ReturnsResult(; nx = nx, X = Rtrend)
-        free = po.partial_fit!(OPS(; alg = ExpertMixture(; experts = exps)), rdt).cache
+        free = po.partial_fit!(OPS(; rule = ExpertMixture(; experts = exps)), rdt).cache
         held = po.partial_fit!(OPS(;
-                                   alg = ExpertMixture(; experts = exps,
-                                                       eset = BoundedAllocationSet(;
-                                                                                   wb = WeightBounds(0,
-                                                                                                     0.5)))),
+                                   rule = ExpertMixture(; experts = exps,
+                                                        eset = BoundedAllocationSet(;
+                                                                                    wb = WeightBounds(0,
+                                                                                                      0.5)))),
                                rdt).cache
         @test free.st.p[1] > 0.5
         @test all(<=(0.5 + 1e-12), held.st.p) && isapprox(sum(held.st.p), 1; atol = 1e-12)
@@ -643,8 +644,8 @@ end
         # A mixture's weighting under the Newton step carries a K × K Gram.
         mix = ExpertMixture(;
                             experts = [BuyAndHold(), ExponentiatedGradient(), NewtonStep()],
-                            alg = NewtonStep())
-        ms = po.partial_fit!(OPS(; alg = mix), rows(rd, 1:4)).cache
+                            weighting = NewtonStep())
+        ms = po.partial_fit!(OPS(; rule = mix), rows(rd, 1:4)).cache
         @test size(ms.st.pst.A) == (3, 3) && isapprox(sum(ms.st.p), 1; atol = 1e-14)
         @test isapprox(sum(ms.w), 1; atol = 1e-14)
         # The mixture's regret against its best expert is bounded by log K under the
@@ -652,7 +653,7 @@ end
         up = UniversalPortfolio(; N = N, n_experts = 30, seed = 2)
         S_mix = 1.0
         w = fill(0.25, N)
-        opt = OPS(; alg = up)
+        opt = OPS(; rule = up)
         for t in 1:T
             S_mix *= dot(w, X[t, :])
             w = optimise(opt, rows(rd, 1:t)).w
@@ -662,7 +663,7 @@ end
         # The forecaster: the levels reconstructed with the last one at one, and the
         # ledger's three-asset example.
         Xe = [0.90 1.05 1.00; 1.05 1.00 0.98]
-        mu = vec(mean(PriceLevelExpectedReturns(; alg = MovingAverage(; window = 3)),
+        mu = vec(mean(PriceLevelExpectedReturns(; stat = MovingAverage(; window = 3)),
                       Xe .- 1; dims = 1))
         @test isapprox(1 .+ mu, [1.0035, 0.9841, 1.0136]; atol = 5e-5)
         @test size(mean(PriceLevelExpectedReturns(), transpose(Xe .- 1); dims = 2)) ==
@@ -677,11 +678,12 @@ end
                                            experts = [BuyAndHold(),
                                                       MovingAverageReversion(; window = 7)])) ==
               6
-        @test po.rows_needed(OPS(; alg = NewtonStep())) == 0
+        @test po.rows_needed(OPS(; rule = NewtonStep())) == 0
         # The spatial median is the coordinatewise median of a symmetric cloud, and the
         # modified iteration stays defined on a data point.
         function spatial_median(P, iters, tol)
-            return po.price_level_statistic(SpatialMedian(; iters = iters, tol = tol), P)
+            return po.price_level_statistic(SpatialMedian(; max_iters = iters, tol = tol),
+                                            P)
         end
         P = [1.0 0.0; -1.0 0.0; 0.0 1.0; 0.0 -1.0]
         @test isapprox(spatial_median(P, 100, 1e-10), [0.0, 0.0]; atol = 1e-8)
@@ -698,7 +700,7 @@ end
         @test spatial_median(P3, 10, 1e-8) == [0.0, 0.0]
         # A forecast that is the same at every asset moves nothing.
         flat = ReturnsResult(; nx = ["A", "B"], X = [0.01 0.01; 0.02 0.02; -0.01 -0.01])
-        @test optimise(OPS(; alg = MovingAverageReversion(; window = 3)), flat).w ==
+        @test optimise(OPS(; rule = MovingAverageReversion(; window = 3)), flat).w ==
               [0.5, 0.5]
         # A vector concentration draws the experts from the asymmetric prior.
         upv = UniversalPortfolio(; N = 3, n_experts = 4, alpha = [1.0, 2.0, 3.0], seed = 1)
@@ -721,8 +723,8 @@ end
         cvd = OnlineIndexWalkForward(5, 1; pws = DriftedWeights())
         cvb = IndexWalkForward(5, 3)
         # The Result carries the fee, the fold charges it, and a fee-free head is unchanged.
-        for (opt, optf) in ((OPS(; alg = ExponentiatedGradient()),
-                             OPS(; alg = ExponentiatedGradient(), fees = fees)),
+        for (opt, optf) in ((OPS(; rule = ExponentiatedGradient()),
+                             OPS(; rule = ExponentiatedGradient(), fees = fees)),
                             (EqualWeighted(), EqualWeighted(; fees = fees)),
                             (InverseVolatility(), InverseVolatility(; fees = fees)),
                             (RandomWeighted(; seed = 1), RandomWeighted(; seed = 1, fees = fees)))
@@ -750,17 +752,19 @@ end
                   cross_val_predict(PreviousWeights(; w = fill(0.25, N)), rd, cvb).mrd.X)
         # A `FeesEstimator` needs sets on the heads that resolve one.
         @test_throws IsNothingError EqualWeighted(; fees = FeesEstimator(; l = 0.01))
-        @test_throws IsNothingError OPS(; alg = BuyAndHold(),
+        @test_throws IsNothingError OPS(; rule = BuyAndHold(),
                                         fees = FeesEstimator(; l = 0.01))
         # The head's `factory` threads the previous weights into the fee and nowhere else.
-        opt = OPS(; alg = ExponentiatedGradient(), fees = tnfees, w0 = fill(0.25, N))
+        opt = OPS(; rule = ExponentiatedGradient(), fees = tnfees, w0 = fill(0.25, N))
         of = po.factory(opt, [0.4, 0.3, 0.2, 0.1])
-        @test of.fees.tn.w == [0.4, 0.3, 0.2, 0.1] && of.w0 == opt.w0 && of.alg === opt.alg
+        @test of.fees.tn.w == [0.4, 0.3, 0.2, 0.1] &&
+              of.w0 == opt.w0 &&
+              of.rule === opt.rule
         # A turnover fee on the family needs a Previous-Weights Source at the loop's
         # door; without a `tn` term nothing is checked, and the batch loop is untouched.
         @test_throws ArgumentError cross_val_predict(opt, rd, cv)
         @test isa(cross_val_predict(opt, rd, cvd), MultiPeriodPredictionResult)
-        @test isa(cross_val_predict(OPS(; alg = ExponentiatedGradient(), fees = fees), rd,
+        @test isa(cross_val_predict(OPS(; rule = ExponentiatedGradient(), fees = fees), rd,
                                     cv), MultiPeriodPredictionResult)
         @test isa(cross_val_predict(opt, rd, cvb), MultiPeriodPredictionResult)
         @test isa(cross_val_predict(EqualWeighted(; fees = tnfees), rd, cv),
@@ -768,25 +772,25 @@ end
         # A per-fold schedule on `fees` is read through every entry it can be seen to
         # hold and its default: a scheduled turnover fee is refused at the door as a
         # static one is, and a schedule with no turnover term passes.
-        K = length(cross_val_predict(OPS(; alg = BuyAndHold()), rd, cv).pred)
+        K = length(cross_val_predict(OPS(; rule = BuyAndHold()), rd, cv).pred)
         @test po.fees_carry_turnover(TimeDependent(; val = [fees, tnfees], default = fees))
         @test po.fees_carry_turnover(TimeDependent(; val = fill(fees, K), default = tnfees))
         @test !po.fees_carry_turnover(TimeDependent(; val = fill(fees, K),
                                                     default = nothing))
         # A callable's output does not exist before the fold does, so it is not read.
         @test !po.fees_carry_turnover(TimeDependent(; val = ctx -> tnfees, default = fees))
-        sched = OPS(; alg = BuyAndHold(),
+        sched = OPS(; rule = BuyAndHold(),
                     fees = TimeDependent(; val = fill(tnfees, K), default = fees))
         @test_throws ArgumentError cross_val_predict(sched, rd, cv)
         @test isa(cross_val_predict(sched, rd, cvd), MultiPeriodPredictionResult)
-        @test isa(cross_val_predict(OPS(; alg = BuyAndHold(),
+        @test isa(cross_val_predict(OPS(; rule = BuyAndHold(),
                                         fees = TimeDependent(; val = fill(fees, K),
                                                              default = nothing)), rd, cv),
                   MultiPeriodPredictionResult)
         # Under the source the turnover fee is charged against the drifted book.
         pd = cross_val_predict(opt, rd, cvd)
-        p0 = cross_val_predict(OPS(; alg = ExponentiatedGradient(), w0 = fill(0.25, N)), rd,
-                               cvd)
+        p0 = cross_val_predict(OPS(; rule = ExponentiatedGradient(), w0 = fill(0.25, N)),
+                               rd, cvd)
         @test all(<(0), pd.mrd.X .- p0.mrd.X)
         # A static turnover fee makes the head need the previous weights, so the loop
         # threads the drifted book into every fold's fee — never the constructor's `w`.
@@ -795,8 +799,8 @@ end
         # Buy and hold's target is the drifted book, so a pure turnover fee charges nothing
         # after the first fold, whose fee is the entry trade from the constructor's `w`.
         tnonly = Fees(; tn = Turnover(; w = zeros(N), val = 0.02))
-        bah = cross_val_predict(OPS(; alg = BuyAndHold(), fees = tnonly), rd, cvd)
-        bah0 = cross_val_predict(OPS(; alg = BuyAndHold()), rd, cvd)
+        bah = cross_val_predict(OPS(; rule = BuyAndHold(), fees = tnonly), rd, cvd)
+        bah0 = cross_val_predict(OPS(; rule = BuyAndHold()), rd, cvd)
         @test isapprox(bah.mrd.X[1], bah0.mrd.X[1] - 0.02; atol = 1e-14)
         @test isapprox(bah.mrd.X[2:end], bah0.mrd.X[2:end]; atol = 1e-14)
         # The batch loop threads the previous target into a static fee on the other naive
@@ -809,8 +813,8 @@ end
                       2:length(pb.pred))
         end
         # `needs_previous_weights` is the naive family's derived rule.
-        @test !po.needs_previous_weights(OPS(; alg = BuyAndHold()))
-        @test po.needs_previous_weights(OPS(; alg = BuyAndHold(), fb = PreviousWeights()))
+        @test !po.needs_previous_weights(OPS(; rule = BuyAndHold()))
+        @test po.needs_previous_weights(OPS(; rule = BuyAndHold(), fb = PreviousWeights()))
         # A fee is problem definition and may be scheduled per fold on the naive heads.
         td = EqualWeighted(;
                            fees = TimeDependent(; val = [fees, nothing], default = nothing))
@@ -829,21 +833,21 @@ end
                                                               ub = 1.0), sets = sets)
         for alg in (ExponentiatedGradient(), MirrorDescent(; proj = EuclideanProjection()))
             r = @test_logs((:warn, Regex(missing_name)), match_mode = :any,
-                           optimise(OPS(; alg = alg, set = set), rd))
+                           optimise(OPS(; rule = alg, set = set), rd))
             @test isa(r.retcode, OptimisationSuccess) && r.w[1] >= 0.1 - 1e-12
             @test isapprox(sum(r.w), 1; atol = 1e-12)
-            @test_throws ArgumentError optimise(OPS(; alg = alg, set = set, strict = true),
+            @test_throws ArgumentError optimise(OPS(; rule = alg, set = set, strict = true),
                                                 rd)
         end
         # The same holds for the fee, which the read-out resolves.
         fe = FeesEstimator(; l = Dict("A" => 0.01, "Z" => 0.02))
         fset = BoundedAllocationSet(; sets = sets)
         r = @test_logs((:warn, Regex(missing_name)), match_mode = :any,
-                       optimise(OPS(; alg = ExponentiatedGradient(), set = fset, fees = fe),
-                                rd))
+                       optimise(OPS(; rule = ExponentiatedGradient(), set = fset,
+                                    fees = fe), rd))
         @test r.fees.l == [0.01, 0.0, 0.0, 0.0]
-        @test_throws ArgumentError optimise(OPS(; alg = ExponentiatedGradient(), set = fset,
-                                                fees = fe, strict = true), rd)
+        @test_throws ArgumentError optimise(OPS(; rule = ExponentiatedGradient(),
+                                                set = fset, fees = fe, strict = true), rd)
         # Composed under a meta-optimiser, the inner head sees a cluster or a subset of the
         # universe, and a bound on an asset outside it is a name that its `sets` does not
         # hold. The inner head's own `strict` decides.
@@ -852,11 +856,11 @@ end
         outside = "variable `A` not in asset universe"
         for meta in (opti -> NestedClustered(; opti = opti, opto = EqualWeighted()),
                      opti -> SubsetResampling(; opt = opti, subset_size = 2, n_subsets = 6, seed = 1))
-            inner = OPS(; alg = ExponentiatedGradient(), set = iset)
+            inner = OPS(; rule = ExponentiatedGradient(), set = iset)
             r = @test_logs((:warn, Regex(outside)), match_mode = :any,
                            optimise(meta(inner), rd))
             @test isapprox(sum(r.w), 1; atol = 1e-12)
-            strict_inner = OPS(; alg = ExponentiatedGradient(), set = iset, strict = true)
+            strict_inner = OPS(; rule = ExponentiatedGradient(), set = iset, strict = true)
             err = try
                 optimise(meta(strict_inner), rd)
                 nothing
@@ -880,7 +884,7 @@ end
         pe_iv = EmpiricalPrior(;
                                ce = PortfolioOptimisersCovariance(;
                                                                   ce = ImpliedVolatility(;
-                                                                                         alg = ImpliedVolatilityPremium(),
+                                                                                         predictor = ImpliedVolatilityPremium(),
                                                                                          ppy = 1),
                                                                   mp = MatrixProcessing(;
                                                                                         pdm = nothing)))
@@ -901,7 +905,7 @@ end
         for alg in (ForecastReversion(; me = fr), ForecastReversion(; me = wme),
                     ForecastTracking(; me = fr),
                     MirrorDescent(; obj = RiskLoss(; window = 8, pe = pe_iv)))
-            opt = OPS(; alg = alg)
+            opt = OPS(; rule = alg)
             wb = optimise(opt, rdv).w
             o = opt
             for t in 1:T
@@ -914,7 +918,7 @@ end
         # The Risk Loss reads the surface: its path differs from the one under the
         # sample covariance.
         md(pe) = optimise(OPS(;
-                              alg = MirrorDescent(; obj = RiskLoss(; window = 8, pe = pe))),
+                              rule = MirrorDescent(; obj = RiskLoss(; window = 8, pe = pe))),
                           rdv).w
         @test !isapprox(md(pe_iv), md(EmpiricalPrior()); atol = 1e-6)
     end
@@ -938,8 +942,8 @@ end
                 ForecastReversion(), ForecastReversion(; me = SimpleExpectedReturns()),
                 ForecastReversion(; scale = MovingAverage()), AntiCorrelation(; window = 5))
         for alg in algs, (b, e) in ((rdb, exv), (rdm, exm)), t in (6, 15, T)
-            @test optimise(OPS(; alg = alg, x_src = xs), rows(b, 1:t)).w ==
-                  optimise(OPS(; alg = alg), rows(e, 1:t)).w
+            @test optimise(OPS(; rule = alg, x_src = xs), rows(b, 1:t)).w ==
+                  optimise(OPS(; rule = alg), rows(e, 1:t)).w
         end
         # The frame moves a rule that is not invariant to it.
         @test !isapprox(optimise(OPS(; x_src = xs), rdb).w, optimise(OPS(), rdb).w;
@@ -951,7 +955,7 @@ end
         @test_throws TypeError OPS(; x_src = true)
         # Online equals batch in the Excess Frame.
         for alg in algs
-            opt = OPS(; alg = alg, x_src = xs)
+            opt = OPS(; rule = alg, x_src = xs)
             o = opt
             for t in 1:T
                 o = po.partial_fit!(o, rows(rdm, t:t))
@@ -974,7 +978,7 @@ end
         # A pattern selector reads the frame, and the leader reads the raw rows, so a
         # selector that reads no returns does not move.
         ftl(sel, x_src) = Logging.with_logger(Logging.NullLogger()) do
-            return optimise(OPS(; alg = FollowTheLeader(; sel = sel), x_src = x_src),
+            return optimise(OPS(; rule = FollowTheLeader(; sel = sel), x_src = x_src),
                             rows(rdm, 1:12)).w
         end
         @test !isapprox(ftl(CorrelationMatch(), xs), ftl(CorrelationMatch(), nothing);
@@ -1003,9 +1007,9 @@ end
         # A Risk Loss whose prior reads the Excess Frame is a reader of the group, so its
         # head pins the names, whatever the source of the step is.
         ol = OPS(; x_src = DataSource(),
-                 alg = MirrorDescent(;
-                                     obj = RiskLoss(; window = 2,
-                                                    pe = EmpiricalPrior(; x_src = xs))))
+                 rule = MirrorDescent(;
+                                      obj = RiskLoss(; window = 2,
+                                                     pe = EmpiricalPrior(; x_src = xs))))
         ol = po.partial_fit!(ol, rows(rdb, 1:3))
         @test ol.cache.nb == ["BM"]
         @test_throws ArgumentError po.partial_fit!(ol, rows(rdb2, 4:5))
@@ -1043,20 +1047,20 @@ end
         # plain head on `X - B`. The loss's prior alone moves the head, and online equals
         # batch. The step states `DataSource()`, so the mix is stated and silent.
         md(src) = MirrorDescent(; eta = 50.0, obj = loss(src))
-        @test optimise(OPS(; alg = md(xs), x_src = xs), rdm).w ==
-              optimise(OPS(; alg = md(nothing)), exm).w
-        w = optimise(OPS(; alg = md(xs), x_src = DataSource()), rdm).w
-        @test !isapprox(w, optimise(OPS(; alg = md(nothing)), rdm).w; atol = 1e-6)
-        o = OPS(; alg = md(xs), x_src = DataSource())
+        @test optimise(OPS(; rule = md(xs), x_src = xs), rdm).w ==
+              optimise(OPS(; rule = md(nothing)), exm).w
+        w = optimise(OPS(; rule = md(xs), x_src = DataSource()), rdm).w
+        @test !isapprox(w, optimise(OPS(; rule = md(nothing)), rdm).w; atol = 1e-6)
+        o = OPS(; rule = md(xs), x_src = DataSource())
         for t in 1:T
             o = po.partial_fit!(o, rows(rdm, t:t))
         end
         @test optimise(o).w == w
         @test po.factory(loss(xs), u).pe.x_src === xs
         # Rows with no benchmark are refused.
-        @test_throws ArgumentError optimise(OPS(; alg = md(xs), x_src = DataSource()),
+        @test_throws ArgumentError optimise(OPS(; rule = md(xs), x_src = DataSource()),
                                             rows(rd, 1:10))
-        @test_throws ArgumentError po.partial_fit!(OPS(; alg = md(xs),
+        @test_throws ArgumentError po.partial_fit!(OPS(; rule = md(xs),
                                                        x_src = DataSource()),
                                                    rows(rd, 1:10))
         # A data benchmark under a prior of the Excess Frame would subtract the benchmark
@@ -1074,40 +1078,40 @@ end
         xs = ExcessSource()
         md(src) = MirrorDescent(; obj = RiskLoss(; pe = EmpiricalPrior(; x_src = src)))
         raw_step = r"`OnlinePortfolioSelection` holds a reader that states `x_src = ExcessSource\(\)`.*: `OnlinePortfolioSelection`\."
-        @test_logs (:warn, raw_step) OPS(; alg = md(xs))
+        @test_logs (:warn, raw_step) OPS(; rule = md(xs))
         # A prior at `nothing` beside a step of the Excess Frame warns with its path.
         raw_loss = r"read the raw returns data: `alg.obj.pe`\."
-        @test_logs (:warn, raw_loss) OPS(; alg = md(nothing), x_src = xs)
+        @test_logs (:warn, raw_loss) OPS(; rule = md(nothing), x_src = xs)
         # The paths of a rule over rules name each expert.
         mix = ExpertMixture(; experts = [md(nothing), md(xs)])
-        @test_logs (:warn, r"`alg.experts\[1\].obj.pe`\.") OPS(; alg = mix)
+        @test_logs (:warn, r"`alg.experts\[1\].obj.pe`\.") OPS(; rule = mix)
         # A stated mix is silent, and so is a group with no reader of the Excess Frame.
-        @test_logs OPS(; alg = md(xs), x_src = DataSource())
-        @test_logs OPS(; alg = md(DataSource()), x_src = xs)
-        @test_logs OPS(; alg = md(nothing))
-        fr = po.group_frames(OPS(; alg = md(nothing), x_src = xs))
-        @test fr.excess && fr.raw == ["alg.obj.pe"]
-        @test po.group_source(OPS(; alg = md(xs), x_src = DataSource())) === xs
+        @test_logs OPS(; rule = md(xs), x_src = DataSource())
+        @test_logs OPS(; rule = md(DataSource()), x_src = xs)
+        @test_logs OPS(; rule = md(nothing))
+        fr = po.group_frames(OPS(; rule = md(nothing), x_src = xs))
+        @test fr.excess && fr.raw == ["rule.obj.pe"]
+        @test po.group_source(OPS(; rule = md(xs), x_src = DataSource())) === xs
         @test isnothing(po.group_source(OPS()))
         # A leader is a head with its own group, so the walk stops at it.
         lead = MeanRisk(;
                         opt = JuMPOptimiser(; pe = EmpiricalPrior(; x_src = xs),
                                             slv = Solver(; solver = nothing)))
-        @test po.group_frames(OPS(; alg = FollowTheLeader(; opt = lead))).raw ==
+        @test po.group_frames(OPS(; rule = FollowTheLeader(; opt = lead))).raw ==
               ["OnlinePortfolioSelection"]
-        @test !po.group_frames(OPS(; alg = FollowTheLeader(; opt = lead))).excess
+        @test !po.group_frames(OPS(; rule = FollowTheLeader(; opt = lead))).excess
     end
 
     @testset "Show, docs and the search seam" begin
-        opt = po.partial_fit!(OPS(; alg = BuyAndHold()), rows(rd, 1:3))
+        opt = po.partial_fit!(OPS(; rule = BuyAndHold()), rows(rd, 1:3))
         s = sprint(show, MIME("text/plain"), opt)
         @test occursin("BuyAndHold", s) && !occursin("cache", s)
         # The search addresses a rule's knob by path.
         cv = OnlineIndexWalkForward(5, 1)
-        gs = GridSearchCrossValidation(["alg.me.alg.window" => [3, 5]]; cv = cv,
-                                       r = MeanReturn(; flag = true))
-        res = search_cross_validation(OPS(; alg = MovingAverageReversion()), gs, rd)
-        @test res.opt.alg.me.alg.window in (3, 5)
+        gs = GridSearchCrossValidation(["rule.me.stat.window" => [3, 5]]; cv = cv,
+                                       r = MeanReturn(; log_returns = true))
+        res = search_cross_validation(OPS(; rule = MovingAverageReversion()), gs, rd)
+        @test res.opt.rule.me.stat.window in (3, 5)
         @test size(res.test_scores, 2) == 2
     end
 
@@ -1144,7 +1148,7 @@ end
         b = [0.1, 0.2, 0.3, 0.4]
         Wc = libpath(ConstantRebalancedPortfolio(; w = b))
         @test maxerr(Wc[2:end, :], repeat(b', T - 1)) < 1e-15
-        @test po.partial_fit!(OPS(; alg = ConstantRebalancedPortfolio(; w = b),
+        @test po.partial_fit!(OPS(; rule = ConstantRebalancedPortfolio(; w = b),
                                   w0 = [0.7, 0.1, 0.1, 0.1]), rows(rd, 1:1)).cache.w ≈ b
         S(v, t) = prod(dot(v, X[s, :]) for s in 1:t)
         @test prod(dot(Wc[s, :], X[s, :]) for s in 2:T) ≈ S(b, T) / S(b, 1)
@@ -1229,7 +1233,8 @@ end
         up = UniversalPortfolio(; N = N, n_experts = 50, seed = 3)
         B = reduce(hcat, [e.w for e in up.experts])
         St = [S(B[:, k], 25) for k in 1:50]
-        @test maxerr(optimise(OPS(; alg = up), rows(rd, 1:25)).w, B * St ./ sum(St)) < 1e-15
+        @test maxerr(optimise(OPS(; rule = up), rows(rd, 1:25)).w, B * St ./ sum(St)) <
+              1e-15
         Wu = libpath(up)
         Wu[1, :] .= vec(mean(B; dims = 2))
         Su = prod(dot(Wu[t, :], X[t, :]) for t in 1:(T - 1))

@@ -94,11 +94,11 @@ function assert_frontier_sweep_cap(model::JuMP.Model)
     return nothing
 end
 """
-    assert_frontier_sweep_owner(model::JuMP.Model, optimiser::JuMPOptimisationEstimator)
+    assert_frontier_sweep_owner(model::JuMP.Model, optimiser::AbstractJuMPOptimisationEstimator)
 
 Check that the model holds no frontier when its optimiser solves the model once.
 
-A return term with a [`Frontier`](@ref) or a vector floor adds an entry to `:ret_frontier`, and a risk measure with a [`Frontier`](@ref) or a vector ceiling adds an entry to `:risk_frontier`. [`MeanRisk`](@ref) and [`NearOptimalCentering`](@ref) sweep these entries, and each has a method that returns `nothing`. Every other optimiser solves its model once, so the solve would ignore the bound and return one portfolio. [`assemble_jump_model!`](@ref) runs this check after [`assert_frontier_sweep_cap`](@ref).
+A return term with a [`Frontier`](@ref) or a vector floor adds an entry to `:ret_frontier`, and a risk measure with a [`Frontier`](@ref) or a vector ceiling adds an entry to `:risk_frontier`. [`MeanRisk`](@ref) and [`NearOptimalCentring`](@ref) sweep these entries, and each has a method that returns `nothing`. Every other optimiser solves its model once, so the solve would ignore the bound and return one portfolio. [`assemble_jump_model!`](@ref) runs this check after [`assert_frontier_sweep_cap`](@ref).
 
 # Algorithm
 
@@ -122,10 +122,10 @@ A return term with a [`Frontier`](@ref) or a vector floor adds an entry to `:ret
   - [`set_risk_upper_bound!`](@ref)
 """
 function assert_frontier_sweep_owner(model::JuMP.Model,
-                                     optimiser::JuMPOptimisationEstimator)::Nothing
+                                     optimiser::AbstractJuMPOptimisationEstimator)::Nothing
     _, factors = frontier_sweep_points(model)
     @argcheck(isempty(factors),
-              ArgumentError("`$(nameof(typeof(optimiser)))` solves its model once and does not sweep a frontier, so it cannot honour the bounds $(join((key for (key, _) in factors), ", ")). Give each of them one number, or use `MeanRisk` or `NearOptimalCentering`, which sweep a frontier."))
+              ArgumentError("`$(nameof(typeof(optimiser)))` solves its model once and does not sweep a frontier, so it cannot honour the bounds $(join((key for (key, _) in factors), ", ")). Give each of them one number, or use `MeanRisk` or `NearOptimalCentring`, which sweep a frontier."))
     return nothing
 end
 """
@@ -164,7 +164,7 @@ end
 
 Return the fixed scale of a bound: the largest absolute value of the finite entries of `vals`, or one when each of them is zero. An entry that is not finite states no size: it is the bound of a point with no anchor, and it must not change the scale of the other points. A number is its own only value, and a vector holds the points of a sweep.
 
-Each bound row divides its expression by this scale, so that its coefficients are of order one. Clarabel judges a residual against a norm of order one, so a row whose coefficients are of the size of a fourth moment, near `1e-7`, can pass with a residual that is a large share of the bound. The equilibration of the solver scales such a row up only to its cap, `1e4` by default. Under the exponential cones of [`ConstrainedNearOptimalCentering`](@ref), the solve then stops at `ALMOST_SOLVED`, and the row breaks. For that centring on 20 assets of the S&P 500, with Clarabel at its default settings, the undivided ceilings of [`EntropicValueatRisk`](@ref) and [`Kurtosis`](@ref) broke by up to `1.7 %` and `0.9 %`. The divided ceilings held to `5e-7`.
+Each bound row divides its expression by this scale, so that its coefficients are of order one. Clarabel judges a residual against a norm of order one, so a row whose coefficients are of the size of a fourth moment, near `1e-7`, can pass with a residual that is a large share of the bound. The equilibration of the solver scales such a row up only to its cap, `1e4` by default. Under the exponential cones of [`ConstrainedNearOptimalCentring`](@ref), the solve then stops at `ALMOST_SOLVED`, and the row breaks. For that centring on 20 assets of the S&P 500, with Clarabel at its default settings, the undivided ceilings of [`EntropicValueatRisk`](@ref) and [`Kurtosis`](@ref) broke by up to `1.7 %` and `0.9 %`. The divided ceilings held to `5e-7`.
 
 A sweep writes its parameter in units of this scale, so the parameter takes the values `vals ./ bound_scale(vals)`, which lie in ``[-1, 1]``. A solver that does not take a parameter directly receives it through a bridge, as a variable that an equality row fixes. A parameter in the units of the point gives that row the coefficient `-1`, which stops the scale-up of a row whose other coefficients are small.
 
@@ -272,7 +272,7 @@ end
 
 Register one parameter and one bound row for each swept risk measure.
 
-It is the twin of [`set_ret_frontier_parameters!`](@ref). The risk side adds the direction ``d`` of the bound, which turns the ceiling into a floor for a measure whose flag is `false`. `k` multiplies the bound, as it multiplies the scalar bound of [`set_risk_upper_bound!`](@ref). Two heads call this builder. Under [`MeanRisk`](@ref), `k` is the ratio variable for a [`MaximumRatio`](@ref) objective and the number `1` for any other objective. Under `MaximumRatio`, ``u_j k`` is the product of a parameter and a variable, so a conic solver needs a parametric wrapper, as the docstring of [`Frontier`](@ref) shows. [`NearOptimalCentering`](@ref) minimises a barrier and registers `k = 1`, so the factor has no effect there. One builder for both heads keeps the two from drifting apart.
+It is the twin of [`set_ret_frontier_parameters!`](@ref). The risk side adds the direction ``d`` of the bound, which turns the ceiling into a floor for a measure whose flag is `false`. `k` multiplies the bound, as it multiplies the scalar bound of [`set_risk_upper_bound!`](@ref). Two heads call this builder. Under [`MeanRisk`](@ref), `k` is the ratio variable for a [`MaximumRatio`](@ref) objective and the number `1` for any other objective. Under `MaximumRatio`, ``u_j k`` is the product of a parameter and a variable, so a conic solver needs a parametric wrapper, as the docstring of [`Frontier`](@ref) shows. [`NearOptimalCentring`](@ref) minimises a barrier and registers `k = 1`, so the factor has no effect there. One builder for both heads keeps the two from drifting apart.
 
 # JuMP formulation
 
@@ -327,7 +327,7 @@ end
 
 Join the two sweep axes into the flat sequence of sweep points.
 
-The risk axis changes fastest, so the flat order runs over the risk points inside each return point. [`NearOptimalCentering`](@ref) solves its anchor portfolios as one [`MeanRisk`](@ref) sweep over the same two frontiers and pairs anchor `i` with sweep point `i`, so this one statement of the order keeps the two sweeps aligned. An axis that is `nothing` is not swept. When both are `nothing`, the sweep is one point that writes nothing.
+The risk axis changes fastest, so the flat order runs over the risk points inside each return point. [`NearOptimalCentring`](@ref) solves its anchor portfolios as one [`MeanRisk`](@ref) sweep over the same two frontiers and pairs anchor `i` with sweep point `i`, so this one statement of the order keeps the two sweeps aligned. An axis that is `nothing` is not swept. When both are `nothing`, the sweep is one point that writes nothing.
 
 # Arguments
 
@@ -395,9 +395,9 @@ end
 
 Solve the model once for each sweep point and collect the outcomes.
 
-Every frontier sweep ends in this loop. The head builds the model once and sets its objective once. A sweep point changes only the values of the parameters, so the loop builds no constraint between two solves. `point!` is the hook of the optimiser. The loop calls it with the flat index of the point, from one, after it writes the bounds of the point. The hook returns `nothing` when the point has a model to solve, and an [`OptimisationFailure`](@ref) when it has none. [`NearOptimalCentering`](@ref) uses it to move `noc_rk` and `noc_rt` to the anchor of that point, and [`MeanRisk`](@ref) passes no hook.
+Every frontier sweep ends in this loop. The head builds the model once and sets its objective once. A sweep point changes only the values of the parameters, so the loop builds no constraint between two solves. `point!` is the hook of the optimiser. The loop calls it with the flat index of the point, from one, after it writes the bounds of the point. The hook returns `nothing` when the point has a model to solve, and an [`OptimisationFailure`](@ref) when it has none. [`NearOptimalCentring`](@ref) uses it to move `noc_rk` and `noc_rt` to the anchor of that point, and [`MeanRisk`](@ref) passes no hook.
 
-The method with `n::Integer` sweeps `n` points that write no bound. It is the [`NearOptimalCentering`](@ref) sweep over a vector of anchors with no frontier.
+The method with `n::Integer` sweeps `n` points that write no bound. It is the [`NearOptimalCentring`](@ref) sweep over a vector of anchors with no frontier.
 
 # Algorithm
 
@@ -410,7 +410,7 @@ The method with `n::Integer` sweeps `n` points that write no bound. It is the [`
 # Arguments
 
   - $(arg_dict[:model])
-  - `opt::JuMPOptimisationEstimator`: The optimiser, for [`optimise_JuMP_model!`](@ref).
+  - `opt::AbstractJuMPOptimisationEstimator`: The optimiser, for [`optimise_JuMP_model!`](@ref).
   - `points`: A [`frontier_sweep_axes`](@ref) iterator, or the point count `n`.
   - `point!`: Hook with one argument, the flat index of the sweep point. It returns `nothing`, or the [`OptimisationFailure`](@ref) of a point with no model. It defaults to a hook that returns `nothing`.
 
@@ -425,10 +425,10 @@ The method with `n::Integer` sweeps `n` points that write no bound. It is the [`
   - [`solve_mean_risk!`](@ref)
   - [`solve_noc!`](@ref)
 """
-function frontier_sweep!(model::JuMP.Model, opt::JuMPOptimisationEstimator, points,
+function frontier_sweep!(model::JuMP.Model, opt::AbstractJuMPOptimisationEstimator, points,
                          point! = Returns(nothing))
     n = length(points)
-    retcodes = sizehint!(OptimisationReturnCode[], n)
+    retcodes = sizehint!(AbstractOptimisationReturnCode[], n)
     sols = sizehint!(JuMPOptimisationSolution[], n)
     for (i, point) in enumerate(points)
         set_frontier_point!(model, point)
@@ -443,7 +443,7 @@ function frontier_sweep!(model::JuMP.Model, opt::JuMPOptimisationEstimator, poin
     end
     return retcodes, sols
 end
-function frontier_sweep!(model::JuMP.Model, opt::JuMPOptimisationEstimator, n::Integer,
-                         point!)
+function frontier_sweep!(model::JuMP.Model, opt::AbstractJuMPOptimisationEstimator,
+                         n::Integer, point!)
     return frontier_sweep!(model, opt, Iterators.repeated((), n), point!)
 end

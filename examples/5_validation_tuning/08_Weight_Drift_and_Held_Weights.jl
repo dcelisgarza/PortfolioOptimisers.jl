@@ -118,7 +118,7 @@ So the two series come from one set of decisions, and every difference between t
 
 ret_target = pred_target.mrd.X
 ret_held = pred_held.mrd.X
-sm = LowOrderMoment(; alg = SecondMoment())
+sm = LowOrderMoment(; moment = SecondMoment())
 
 summary_df = DataFrame(:quantity =>
                            ["cumulative return", "mean return", "return volatility",

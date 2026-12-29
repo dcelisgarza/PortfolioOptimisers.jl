@@ -85,7 +85,8 @@ end
     wv = WindowedVariance(; ve = ExpWeightedVariance(; decay = 2.0^(-1 / 20), min_obs = 5),
                           window = 60)
     # A covariance estimator with no fold, which the idiosyncratic correlation reads.
-    semi = ThresholdedCovariance(; ce = Covariance(; alg = SemiMoment()), t = 0.2)
+    semi = ThresholdedCovariance(; ce = Covariance(; deviation = DownsideDeviation()),
+                                 t = 0.2)
     user = vcat(base.factors,
                 ["user" =>
                      CompositeExposure(; descriptors = [CarryRuleUserDescriptor("style1")],
@@ -114,7 +115,7 @@ end
                  (; ofit = UnadjustedForecast(), rfe = ExpWeightedReturnForecast(; scores = DescriptorScores(; descriptors = [CarryRuleUserDescriptor("style1")]), half_life = 10.0)) => "the Return Forecast `rfe` (ExpWeightedReturnForecast) has no finite look-back",
                  (; ve = wv) => "`ve` (WindowedVariance) does not fold",
                  (; pe = EntropyPoolingPrior(; pe = GRID_PE)) => "the factor prior `pe` (EntropyPoolingPrior) does not fold",
-                 (; pe = EmpiricalPrior(; ce = Covariance(; alg = SemiMoment()))) => "the factor prior `pe` (EmpiricalPrior) does not fold",
+                 (; pe = EmpiricalPrior(; ce = Covariance(; deviation = DownsideDeviation()))) => "the factor prior `pe` (EmpiricalPrior) does not fold",
                  (; ce = semi) => "`ce` (ThresholdedCovariance) does not fold, so it estimates the idiosyncratic correlation again over every row",
                  (; ce = BlockDiagonalCovariance()) => "`ce` (BlockDiagonalCovariance) does not fold"]
         for (cfg, part) in cases
@@ -141,7 +142,9 @@ end
         @test Base.ispublic(po, :carry_folds)
         @test po.carry_folds(GRID_PE)
         @test po.carry_folds(EmpiricalPrior())
-        @test !po.carry_folds(EmpiricalPrior(; ce = Covariance(; alg = SemiMoment())))
+        @test !po.carry_folds(EmpiricalPrior(;
+                                             ce = Covariance(;
+                                                             deviation = DownsideDeviation())))
         @test !po.carry_folds(EntropyPoolingPrior(; pe = GRID_PE))
         # A sample buffer refits over every row, so it does not fold on the carry.
         @test !po.carry_folds(po.update_online_estimator(Online(EmpiricalPrior())))
@@ -244,7 +247,7 @@ end
         pf = CrossSectionalFactorPrior(; lambda = 1, base...,
                                        pe = EmpiricalPrior(;
                                                            ce = Covariance(;
-                                                                           alg = SemiMoment())))
+                                                                           deviation = DownsideDeviation())))
         sf = stream(pf)
         near(a, b) = size(a) == size(b) &&
                      all(((x, y),) -> isequal(x, y) || isapprox(x, y; atol = 1e-15),

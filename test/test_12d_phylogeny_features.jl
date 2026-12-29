@@ -54,7 +54,7 @@ end
     @test Zc == Matrix{Float64}(phylogeny_matrix(CLE, rd.X).X) + I
     @test all(z -> z in (0.0, 1.0), Zc)
     @test all(isone, diag(Zc))
-    # A partition has no hop structure to decay, so `alg` is inert rather than an error --
+    # A partition has no hop structure to decay, so `collapse` is inert rather than an error --
     # the same treatment a static feature matrix gets from `FeatureDistance`'s collapse alg.
     @test phylogeny_features(Proximity(; decay = nothing), CLE, rd.X) == Zc
 end
@@ -118,7 +118,7 @@ end
     ape = PhylogenyPanel()
     @test isa(ape, PortfolioOptimisers.AbstractAssetPanelEstimator)
     @test isa(ape.pl, NetworkEstimator)
-    @test ape.alg == Proximity()
+    @test ape.proximity == Proximity()
     @test isa(Proximity(), PortfolioOptimisers.AbstractPhylogenyFeatureAlgorithm)
     @test isa(Proximity(; decay = nothing),
               PortfolioOptimisers.AbstractPhylogenyFeatureAlgorithm)
@@ -126,7 +126,7 @@ end
     # Both sources refit, so the universe always matches by construction -- there is no
     # stored matrix left that could describe a different one.
     for alg in (Proximity(; decay = nothing), Proximity()), pl in (NTE, CLE)
-        Z = proxmat(PhylogenyPanel(; pl = pl, alg = alg), rd, rd.X)
+        Z = proxmat(PhylogenyPanel(; pl = pl, proximity = alg), rd, rd.X)
         @test size(Z) == (NA, NA)              # the only producer whose axes coincide
         @test Z == phylogeny_features(alg, pl, rd.X)
     end
@@ -192,8 +192,9 @@ end
                                                                  cle = ClustersEstimator(;
                                                                                          de = FeatureDistance(;
                                                                                                               ape = ape))))
-    wb = optimise(mk(PhylogenyPanel(; pl = NTE, alg = Proximity(; decay = nothing))), rd).w
-    wg = optimise(mk(PhylogenyPanel(; pl = NTE, alg = Proximity())), rd).w
+    wb = optimise(mk(PhylogenyPanel(; pl = NTE, proximity = Proximity(; decay = nothing))),
+                  rd).w
+    wg = optimise(mk(PhylogenyPanel(; pl = NTE, proximity = Proximity())), rd).w
     wc = optimise(mk(PhylogenyPanel(; pl = CLE)), rd).w
 
     for w in (wb, wg, wc)
@@ -209,8 +210,8 @@ end
 
     # How far neighbourhood overlap departs from the returns correlation depends on which
     # source it came from, and the two cases are genuinely different.
-    Dr = distance(Distance(; alg = CanonicalDistance()), PortfolioOptimisersCovariance(),
-                  rd.X)
+    Dr = distance(Distance(; transform = CanonicalDistance()),
+                  PortfolioOptimisersCovariance(), rd.X)
     hc = Clustering.hclust(Dr; linkage = :ward)
 
     # Endogenous: the network is *filtered from* that same correlation, so topology is not
@@ -295,8 +296,8 @@ end
            ReciprocalDecay(; power = 0.5), ReciprocalDecay(; power = 3.0))
     for dk in dks
         @test isa(dk, PortfolioOptimisers.AbstractSeparationDecayAlgorithm)
-        for dmax in (1, 2, 5, 8)
-            fs = [separation_decay(dk, d, dmax) for d in 0:dmax]
+        for max_d in (1, 2, 5, 8)
+            fs = [separation_decay(dk, d, max_d) for d in 0:max_d]
             @test all(isfinite, fs)
             @test fs[1] > 0                       # `f(0) > 0`
             @test all(<=(fs[1]), fs)              # and maximal
@@ -314,7 +315,7 @@ end
         @test separation_decay(dk, 0.5, 3) > separation_decay(dk, 1, 3)
     end
 
-    # `dmax` is the budget in scope and only `LinearDecay` reads it -- the other members are
+    # `max_d` is the budget in scope and only `LinearDecay` reads it -- the other members are
     # pinned at `f(0) = 1` and ignore it, which is what decouples contrast from reach.
     @test separation_decay(LinearDecay(), 0, 3) == 4
     @test separation_decay(LinearDecay(), 0, 7) == 8
@@ -374,8 +375,8 @@ end
     @test isnothing(Proximity(; decay = nothing).decay)
     # Constant, so it is the one decay that is not strictly decreasing -- which is why it
     # sits outside the loop above and why the contract asks for monotone *non*-increasing.
-    for dmax in (1, 2, 5, 8), d in 0:dmax
-        @test separation_decay(nothing, d, dmax) == 1
+    for max_d in (1, 2, 5, 8), d in 0:max_d
+        @test separation_decay(nothing, d, max_d) == 1
     end
     @test separation_decay(nothing, 0.5, 3) == separation_decay(nothing, 0, 3)
     @test separation_decay(nothing, 2, 3) == separation_decay(nothing, 2, 99)
@@ -403,21 +404,21 @@ end
 # A decay defined outside the library. `assert_separation_decay` is opt-out: the fallback on
 # the abstract type probes, and only the shipped members turn it off.
 struct DecayNoTop <: PortfolioOptimisers.AbstractSeparationDecayAlgorithm end
-PortfolioOptimisers.separation_decay(::DecayNoTop, d, dmax) = d + 1
+PortfolioOptimisers.separation_decay(::DecayNoTop, d, max_d) = d + 1
 struct DecayZeroAtZero <: PortfolioOptimisers.AbstractSeparationDecayAlgorithm end
-PortfolioOptimisers.separation_decay(::DecayZeroAtZero, d, dmax) = -float(d)
+PortfolioOptimisers.separation_decay(::DecayZeroAtZero, d, max_d) = -float(d)
 struct DecayNonMonotone <: PortfolioOptimisers.AbstractSeparationDecayAlgorithm end
-PortfolioOptimisers.separation_decay(::DecayNonMonotone, d, dmax) = d == 1 ? 0.1 : 1.0
+PortfolioOptimisers.separation_decay(::DecayNonMonotone, d, max_d) = d == 1 ? 0.1 : 1.0
 struct DecayInfinite <: PortfolioOptimisers.AbstractSeparationDecayAlgorithm end
-PortfolioOptimisers.separation_decay(::DecayInfinite, d, dmax) = iszero(d) ? Inf : 1.0
+PortfolioOptimisers.separation_decay(::DecayInfinite, d, max_d) = iszero(d) ? Inf : 1.0
 struct DecayFine <: PortfolioOptimisers.AbstractSeparationDecayAlgorithm end
-PortfolioOptimisers.separation_decay(::DecayFine, d, dmax) = inv(2.0^d)
+PortfolioOptimisers.separation_decay(::DecayFine, d, max_d) = inv(2.0^d)
 # Goes negative at `d = 2`, so a probe over `0:3` walks straight into it.
 struct DecayNegativeInLoop <: PortfolioOptimisers.AbstractSeparationDecayAlgorithm end
-PortfolioOptimisers.separation_decay(::DecayNegativeInLoop, d, dmax) = 1.0 - d
+PortfolioOptimisers.separation_decay(::DecayNegativeInLoop, d, max_d) = 1.0 - d
 # Non-negative everywhere `0:1` looks, negative by `d = 3`. Only the endpoint catches it.
 struct DecayNegativeAtBudget <: PortfolioOptimisers.AbstractSeparationDecayAlgorithm end
-PortfolioOptimisers.separation_decay(::DecayNegativeAtBudget, d, dmax) = 1.0 - d / 2
+PortfolioOptimisers.separation_decay(::DecayNegativeAtBudget, d, max_d) = 1.0 - d / 2
 
 @testset "The contract is enforced on extensions, not merely documented" begin
     # `Proximity`'s diagonal comes out of the decay itself, so a member that is not
@@ -441,7 +442,7 @@ PortfolioOptimisers.separation_decay(::DecayNegativeAtBudget, d, dmax) = 1.0 - d
     # *reachable* pair below an *unreachable* one. Caught at a probed `d`...
     @test_throws DomainError PortfolioOptimisers.assert_separation_decay(DecayNegativeInLoop(),
                                                                          0:3, 3)
-    # ...and caught at `dmax` when `ds` stops short of it, which is what makes the extra
+    # ...and caught at `max_d` when `ds` stops short of it, which is what makes the extra
     # out-of-loop evaluation load-bearing rather than redundant: every probed value here is
     # non-negative, and a weighted separation can never hand the probe an exhaustive `ds`.
     @test all(>=(0),
@@ -459,12 +460,12 @@ PortfolioOptimisers.separation_decay(::DecayNegativeAtBudget, d, dmax) = 1.0 - d
         @test isnothing(PortfolioOptimisers.assert_separation_decay(dk, 0:3, 3))
     end
     # And they would pass the probe if they did not: `LinearDecay` is negative above
-    # `dmax + 1`, but the clause is scoped to the budget, so nothing there is violated.
+    # `max_d + 1`, but the clause is scoped to the budget, so nothing there is violated.
     @test PortfolioOptimisers.separation_decay(LinearDecay(), 5, 3) == -1
-    for dk in (LinearDecay(), ExponentialDecay(), ReciprocalDecay()), dmax in (1, 3, 8)
+    for dk in (LinearDecay(), ExponentialDecay(), ReciprocalDecay()), max_d in (1, 3, 8)
         @test isnothing(invoke(PortfolioOptimisers.assert_separation_decay,
                                Tuple{PortfolioOptimisers.AbstractSeparationDecayAlgorithm,
-                                     Any, Number}, dk, 0:dmax, dmax))
+                                     Any, Number}, dk, 0:max_d, max_d))
     end
 
     # It fires from the kernel too, before the `assets^2` loop rather than inside it.
@@ -601,16 +602,16 @@ const WX = [0.0 1.0 5.0 0.0; 1.0 0.0 1.0 0.0; 5.0 1.0 0.0 0.1; 0.0 0.0 0.1 0.0]
 
 @testset "PathLength measures the structure the hop count counts" begin
     @test isa(PathLength(), PortfolioOptimisers.AbstractSeparationAlgorithm)
-    @test isnothing(PathLength().dmax)
-    @test PathLength(; dmax = 0.5).dmax == 0.5
+    @test isnothing(PathLength().max_d)
+    @test PathLength(; max_d = 0.5).max_d == 0.5
     @test isa(NetworkEstimator(; sep = PathLength()), NetworkEstimator)
     # A budget of zero keeps nothing but the diagonal, so it is refused as `HopCount`'s is.
-    @test_throws DomainError PathLength(; dmax = 0)
-    @test_throws DomainError PathLength(; dmax = -1.5)
-    @test_throws DomainError PathLength(; dmax = NaN)
+    @test_throws DomainError PathLength(; max_d = 0)
+    @test_throws DomainError PathLength(; max_d = -1.5)
+    @test_throws DomainError PathLength(; max_d = NaN)
 
     nt = NetworkEstimator(; sep = PathLength())
-    np = NetworkEstimator(; alg = MaximumDistanceSimilarity(), sep = PathLength())
+    np = NetworkEstimator(; graph = MaximumDistanceSimilarity(), sep = PathLength())
     dt = separation_matrix(nt.sep, nt, rd.X; dims = 1)
     @test isa(dt, Matrix{Float64})
     @test size(dt) == (NA, NA)
@@ -685,12 +686,12 @@ end
         nh = if isnothing(alg)
             NetworkEstimator(; sep = HopCount())
         else
-            NetworkEstimator(; alg = alg, sep = HopCount())
+            NetworkEstimator(; graph = alg, sep = HopCount())
         end
         np = if isnothing(alg)
             NetworkEstimator(; sep = PathLength())
         else
-            NetworkEstimator(; alg = alg, sep = PathLength())
+            NetworkEstimator(; graph = alg, sep = PathLength())
         end
         a = Float64.(separation_matrix(nh.sep, nh, rd.X; dims = 1)[up])
         b = separation_matrix(np.sep, np, rd.X; dims = 1)[up]
@@ -716,12 +717,12 @@ end
     d = separation_matrix(PathLength(), fixed_graph(PathLength(), WX))
     @test separation_budget(PathLength(), nte, d) == 2.1 == maximum(d)
     # A number below the diameter is used as given -- that is what buys fold-stability.
-    @test separation_budget(PathLength(; dmax = 1.0), nte, d) == 1.0
+    @test separation_budget(PathLength(; max_d = 1.0), nte, d) == 1.0
     # Above it, the clamp bites. It truncates nothing, since no pair sits beyond 2.1; it
     # keeps `LinearDecay`'s scale top off a number the graph never reaches.
-    @test separation_budget(PathLength(; dmax = 100.0), nte, d) == 2.1
+    @test separation_budget(PathLength(; max_d = 100.0), nte, d) == 2.1
     @test all(==(2.1 + 1),
-              diag(fixed_features(Proximity(), PathLength(; dmax = 100.0), WX)))
+              diag(fixed_features(Proximity(), PathLength(; max_d = 100.0), WX)))
 
     # `HopCount` is handed the same matrix and still pays nothing for it: its budget is
     # configured, so no reduction over `d` happens on that path at all.
@@ -729,7 +730,7 @@ end
 
     # An epsilon-ball: the budget cuts, the decay does not fall off. Newly expressible, and
     # what the flat decay `nothing` is for.
-    Zb = fixed_features(Proximity(; decay = nothing), PathLength(; dmax = 1.2), WX)
+    Zb = fixed_features(Proximity(; decay = nothing), PathLength(; max_d = 1.2), WX)
     @test sort(unique(Zb)) == [0.0, 1.0]
     @test Zb == Float64[(d[i, k] <= 1.2) for i in 1:4, k in 1:4]
     @test Zb[1, 3] == 0.0                         # 2.0 away, outside the ball
@@ -772,7 +773,7 @@ end
     for (alg, sep) in Iterators.product((Proximity(), Proximity(; decay = nothing),
                                          Proximity(; decay = ExponentialDecay(; rate = 0.8)),
                                          Proximity(; decay = ReciprocalDecay())),
-                                        (PathLength(), PathLength(; dmax = 0.5)))
+                                        (PathLength(), PathLength(; max_d = 0.5)))
         pl = NetworkEstimator(; sep = sep)
         Z = phylogeny_features(alg, pl, rd.X)
         @test isa(Z, Matrix{Float64})             # the gemm path, as for every other kernel
@@ -781,17 +782,17 @@ end
         @test all(isfinite, Z)
         @test all(>(0), diag(Z))                  # the diagonal is the top of the scale
         @test maximum(Z) == first(diag(Z))
-        @test proxmat(PhylogenyPanel(; pl = pl, alg = alg), rd, rd.X) == Z
+        @test proxmat(PhylogenyPanel(; pl = pl, proximity = alg), rd, rd.X) == Z
     end
 
-    # `dmax = nothing` reaches the whole connected component, so a flat decay over a graph
+    # `max_d = nothing` reaches the whole connected component, so a flat decay over a graph
     # that is connected by construction is the matrix of ones -- and a chosen budget is what
     # makes it selective again.
     pl = NetworkEstimator(; sep = PathLength())
     @test phylogeny_features(Proximity(; decay = nothing), pl, rd.X) == ones(NA, NA)
     @test any(iszero,
               phylogeny_features(Proximity(; decay = nothing),
-                                 NetworkEstimator(; sep = PathLength(; dmax = 0.5)), rd.X))
+                                 NetworkEstimator(; sep = PathLength(; max_d = 0.5)), rd.X))
 
     # `sep` is the estimator's, not the algorithm's, so a clustering source has no `sep` to
     # be inert -- swapping the separation cannot change a partition's answer because a
@@ -804,9 +805,9 @@ end
     # hop count; the radius ball now has to satisfy it too, and it is not a coincidence:
     # both sides threshold the same separations at the same budget.
     for alg in (KruskalTree(), MaximumDistanceSimilarity()),
-        sep in (HopCount(; n = 2), PathLength(), PathLength(; dmax = 0.5))
+        sep in (HopCount(; n = 2), PathLength(), PathLength(; max_d = 0.5))
 
-        pl = NetworkEstimator(; alg = alg, sep = sep)
+        pl = NetworkEstimator(; graph = alg, sep = sep)
         @test phylogeny_features(Proximity(; decay = nothing), pl, rd.X) ==
               Matrix{Float64}(phylogeny_matrix(pl, rd.X).X) + I
     end
@@ -831,7 +832,7 @@ end
     # The graph form of `Proximity`, under a path length, against a Floyd-Warshall
     # separation matrix of the same structure and each decay written out.
     for dk in decays, dmx in (nothing, 0.5, 2.0)
-        sep = PathLength(; dmax = dmx)
+        sep = PathLength(; max_d = dmx)
         pl = NetworkEstimator(; sep = sep)
         g = PO.separation_graph(sep, pl, rd.X; dims = 1)
         D = G.floyd_warshall_shortest_paths(g, G.weights(g)).dists

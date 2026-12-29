@@ -124,7 +124,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -146,7 +146,7 @@ end
     function near(x, b; tol = 1e-12)
         return all(((p, q),) -> close_to(p, q; tol = tol),
                    ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
+                    (x.f_pr.X, b.f_pr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
                     (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
@@ -177,7 +177,9 @@ end
         # A `ce` that does not fold makes the state keep the rows with no fill, and the call
         # with no data estimates the correlation over them again.
         pe = CrossSectionalFactorPrior(; lambda = 1,
-                                       ce = thr(Covariance(; alg = SemiMoment())), style...)
+                                       ce = thr(Covariance(;
+                                                           deviation = DownsideDeviation())),
+                                       style...)
         for (k, x) in enumerate(stream(pe, rd, e))
             @test near(x.pr, batch(pe, k, rd, e))
             st = x.pe.cache
@@ -213,7 +215,7 @@ end
                "size" =>
                    CompositeExposure(; descriptors = [LogMarketCap()], family = "style")]
         for fam in (["industry" => "industry=Energy"], ["industry" => nothing])
-            pe = CrossSectionalFactorPrior(; factors = dlf, families = fam, minra = 5)
+            pe = CrossSectionalFactorPrior(; factors = dlf, families = fam, min_assets = 5)
             for (k, x) in enumerate(stream(pe, dl, de))
                 @test agrees(x.pr, batch(pe, k, dl, de))
             end

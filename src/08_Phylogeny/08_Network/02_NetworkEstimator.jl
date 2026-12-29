@@ -65,7 +65,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Builds an asset network from a covariance estimate, and says which pairs of assets it relates.
 
-`ce` and `de` give the distance matrix of the assets. `alg` selects a minimum spanning tree or a PMFG over that matrix. `sep` measures how far apart two assets are in the graph, and it states the budget beyond which two assets count as unrelated.
+`ce` and `de` give the distance matrix of the assets. `graph` selects a minimum spanning tree or a PMFG over that matrix. `sep` measures how far apart two assets are in the graph, and it states the budget beyond which two assets count as unrelated.
 
 # Fields
 
@@ -75,8 +75,8 @@ $(DocStringExtensions.FIELDS)
 
     NetworkEstimator(;
         ce::StatsBase.CovarianceEstimator = PortfolioOptimisersCovariance(),
-        de::AbstractDistanceEstimator = Distance(; alg = CanonicalDistance()),
-        alg::Tree_SimMat = KruskalTree(),
+        de::AbstractDistanceEstimator = Distance(; transform = CanonicalDistance()),
+        graph::Tree_SimMat = KruskalTree(),
         sep::AbstractSeparationAlgorithm = HopCount(),
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> NetworkEstimator
@@ -112,25 +112,25 @@ julia> NetworkEstimator()
 NetworkEstimator
      ce ┼ PortfolioOptimisersCovariance
         │   ce ┼ Covariance
-        │      │    me ┼ SimpleExpectedReturns
-        │      │       │   w ┴ nothing
-        │      │    ce ┼ GeneralCovariance
-        │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-        │      │       │    w ┴ nothing
-        │      │   alg ┼ FullMoment()
-        │      │     w ┴ nothing
+        │      │          me ┼ SimpleExpectedReturns
+        │      │             │   w ┴ nothing
+        │      │          ce ┼ GeneralCovariance
+        │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+        │      │             │    w ┴ nothing
+        │      │   deviation ┼ FullDeviation()
+        │      │           w ┴ nothing
         │   mp ┼ MatrixProcessing
-        │      │     pdm ┼ PositiveDefinite
-        │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │      │      dn ┼ nothing
-        │      │      dt ┼ nothing
-        │      │     alg ┼ nothing
-        │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+        │      │      pdm ┼ PositiveDefinite
+        │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │      │       dn ┼ nothing
+        │      │       dt ┼ nothing
+        │      │   custom ┼ nothing
+        │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
      de ┼ Distance
-        │   power ┼ nothing
-        │     alg ┴ CanonicalDistance()
-    alg ┼ KruskalTree
+        │       power ┼ nothing
+        │   transform ┴ CanonicalDistance()
+  graph ┼ KruskalTree
         │     args ┼ Tuple{}: ()
         │   kwargs ┴ @NamedTuple{}: NamedTuple()
     sep ┼ HopCount
@@ -150,8 +150,8 @@ NetworkEstimator
 
 # References
 
-  - $(ref_dict[:mantegna1999]) Page 194, for the minimum spanning tree of a tree `alg`.
-  - $(ref_dict[:PMFG]) Section III.A, Algorithm 1, for the graph of a similarity `alg`.
+  - $(ref_dict[:mantegna1999]) Page 194, for the minimum spanning tree of a tree `graph`.
+  - $(ref_dict[:PMFG]) Section III.A, Algorithm 1, for the graph of a similarity `graph`.
   - $(ref_dict[:graphpo1]) Sections 3.1 and 3.2, for the two networks of a portfolio.
 """
 @propagatable @concrete struct NetworkEstimator <: AbstractNetworkEstimator
@@ -166,7 +166,7 @@ NetworkEstimator
     """
     $(field_dict[:ntalg])
     """
-    alg <: Tree_SimMat
+    graph <: Tree_SimMat
     """
     $(field_dict[:ntsep])
     """
@@ -176,25 +176,26 @@ NetworkEstimator
     """
     x_src
     function NetworkEstimator(ce::StatsBase.CovarianceEstimator,
-                              de::AbstractDistanceEstimator, alg::Tree_SimMat,
+                              de::AbstractDistanceEstimator, graph::Tree_SimMat,
                               sep::AbstractSeparationAlgorithm,
                               x_src::Option{<:AbstractReturnsSource})
         assert_covariance_estimator(ce, :ce)
         assert_returns_source(x_src, ALL_RETURNS_SOURCES, :NetworkEstimator)
-        return new{typeof(ce), typeof(de), typeof(alg), typeof(sep), typeof(x_src)}(ce, de,
-                                                                                    alg,
-                                                                                    sep,
-                                                                                    x_src)
+        return new{typeof(ce), typeof(de), typeof(graph), typeof(sep), typeof(x_src)}(ce,
+                                                                                      de,
+                                                                                      graph,
+                                                                                      sep,
+                                                                                      x_src)
     end
 end
 function NetworkEstimator(;
                           ce::StatsBase.CovarianceEstimator = PortfolioOptimisersCovariance(),
                           de::AbstractDistanceEstimator = Distance(;
-                                                                   alg = CanonicalDistance()),
-                          alg::Tree_SimMat = KruskalTree(),
+                                                                   transform = CanonicalDistance()),
+                          graph::Tree_SimMat = KruskalTree(),
                           sep::AbstractSeparationAlgorithm = HopCount(),
                           x_src::Option{<:AbstractReturnsSource} = nothing)
-    return NetworkEstimator(ce, de, alg, sep, x_src)
+    return NetworkEstimator(ce, de, graph, sep, x_src)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -240,25 +241,25 @@ NetworkClustersEstimator
     nte ┼ NetworkEstimator
         │      ce ┼ PortfolioOptimisersCovariance
         │         │   ce ┼ Covariance
-        │         │      │    me ┼ SimpleExpectedReturns
-        │         │      │       │   w ┴ nothing
-        │         │      │    ce ┼ GeneralCovariance
-        │         │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-        │         │      │       │    w ┴ nothing
-        │         │      │   alg ┼ FullMoment()
-        │         │      │     w ┴ nothing
+        │         │      │          me ┼ SimpleExpectedReturns
+        │         │      │             │   w ┴ nothing
+        │         │      │          ce ┼ GeneralCovariance
+        │         │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+        │         │      │             │    w ┴ nothing
+        │         │      │   deviation ┼ FullDeviation()
+        │         │      │           w ┴ nothing
         │         │   mp ┼ MatrixProcessing
-        │         │      │     pdm ┼ PositiveDefinite
-        │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │         │      │      dn ┼ nothing
-        │         │      │      dt ┼ nothing
-        │         │      │     alg ┼ nothing
-        │         │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+        │         │      │      pdm ┼ PositiveDefinite
+        │         │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │         │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │         │      │       dn ┼ nothing
+        │         │      │       dt ┼ nothing
+        │         │      │   custom ┼ nothing
+        │         │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
         │      de ┼ Distance
-        │         │   power ┼ nothing
-        │         │     alg ┴ CanonicalDistance()
-        │     alg ┼ KruskalTree
+        │         │       power ┼ nothing
+        │         │   transform ┴ CanonicalDistance()
+        │   graph ┼ KruskalTree
         │         │     args ┼ Tuple{}: ()
         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │     sep ┼ HopCount
@@ -272,14 +273,14 @@ NetworkClustersEstimator
         │   branchorder ┴ OptimalLeafOrder()
     onc ┼ OptimalNumberClusters
         │   max_k ┼ nothing
-        │     alg ┼ SecondOrderDifference
-        │         │      alg ┼ StandardisedValue
-        │         │          │   mv ┼ MeanValue
-        │         │          │      │   w ┴ nothing
-        │         │          │   sv ┼ StandardDeviationValue
-        │         │          │      │           w ┼ nothing
-        │         │          │      │   corrected ┴ Bool: true
-        │         │   centre ┴ Bool: false
+        │       k ┼ SecondOrderDifference
+        │         │   measure ┼ StandardisedValue
+        │         │           │   mv ┼ MeanValue
+        │         │           │      │   w ┴ nothing
+        │         │           │   sv ┼ StandardDeviationValue
+        │         │           │      │           w ┼ nothing
+        │         │           │      │   corrected ┴ Bool: true
+        │         │   central ┴ Bool: false
   x_src ┴ nothing
 ```
 

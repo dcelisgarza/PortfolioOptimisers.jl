@@ -7,11 +7,11 @@ A subtype predicts the realised volatility of each asset for the period that fol
 
 # Interfaces
 
-To add an implied volatility algorithm, subtype `ImpliedVolatilityAlgorithm` and add this method:
+To add an implied volatility algorithm, subtype `AbstractImpliedVolatilityAlgorithm` and add this method:
 
 ## Required method name
 
-  - `predict_realised_vols(alg::ImpliedVolatilityAlgorithm, iv::MatNum, X::MatNum, ivpa::Any)`: Returns the predicted realised volatility of each asset for the period that follows the sample.
+  - `predict_realised_vols(alg::AbstractImpliedVolatilityAlgorithm, iv::MatNum, X::MatNum, ivpa::Any)`: Returns the predicted realised volatility of each asset for the period that follows the sample.
 
 ### Arguments
 
@@ -31,7 +31,8 @@ The implied volatilities are the second positional argument, and the returns are
 The example below defines a minimal algorithm that returns the last row of `iv`.
 
 ```jldoctest
-julia> struct MyImpliedVolatilityAlgorithm <: PortfolioOptimisers.ImpliedVolatilityAlgorithm end
+julia> struct MyImpliedVolatilityAlgorithm <:
+              PortfolioOptimisers.AbstractImpliedVolatilityAlgorithm end
 
 julia> function PortfolioOptimisers.predict_realised_vols(::MyImpliedVolatilityAlgorithm,
                                                           iv::PortfolioOptimisers.MatNum, ::Any,
@@ -39,7 +40,7 @@ julia> function PortfolioOptimisers.predict_realised_vols(::MyImpliedVolatilityA
            return vec(iv[end, :])
        end
 
-julia> cov(ImpliedVolatility(; alg = MyImpliedVolatilityAlgorithm(), ppy = 1),
+julia> cov(ImpliedVolatility(; predictor = MyImpliedVolatilityAlgorithm(), ppy = 1),
            [0.1 0.2; 0.3 0.1; 0.2 0.4]; iv = [0.5 0.6; 0.4 0.7; 0.3 0.8])
 2×2 Matrix{Float64}:
   0.09       -0.0785584
@@ -54,13 +55,13 @@ julia> cov(ImpliedVolatility(; alg = MyImpliedVolatilityAlgorithm(), ppy = 1),
   - [`ImpliedVolatility`](@ref)
   - [`predict_realised_vols`](@ref)
 """
-abstract type ImpliedVolatilityAlgorithm <: AbstractAlgorithm end
+abstract type AbstractImpliedVolatilityAlgorithm <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Predicts realised volatility by a log-linear regression on implied volatility and on the realised volatility of the window before.
 
-`ImpliedVolatilityRegression` splits the sample into windows of `ws` rows that do not overlap. For each asset, it regresses the realised volatility of a window on the implied volatility at the end of the window before, and on the realised volatility of the window before. It then predicts the realised volatility of the next window from the last window. The regression is Equation 5 of [christensenprabhala1998](@cite), and both series enter it as natural logarithms. This type selects a method of [`predict_realised_vols`](@ref), and the docstring of that method states the model, the steps and the number of windows that the fit needs.
+`ImpliedVolatilityRegression` splits the sample into windows of `window` rows that do not overlap. For each asset, it regresses the realised volatility of a window on the implied volatility at the end of the window before, and on the realised volatility of the window before. It then predicts the realised volatility of the next window from the last window. The regression is Equation 5 of [christensenprabhala1998](@cite), and both series enter it as natural logarithms. This type selects a method of [`predict_realised_vols`](@ref), and the docstring of that method states the model, the steps and the number of windows that the fit needs.
 
 # Fields
 
@@ -70,15 +71,15 @@ $(DocStringExtensions.FIELDS)
 
     ImpliedVolatilityRegression(;
         ve::StatsBase.CovarianceEstimator = SimpleVariance(),
-        ws::Number = 20,
-        re::AbstractRegressionTarget = LinearModel()
+        window::Number = 20,
+        target::AbstractRegressionTarget = LinearModel()
     ) -> ImpliedVolatilityRegression
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `ws > 1`. A window of one row has no dispersion. Its corrected standard deviation is `NaN`, and its uncorrected one is zero, which has no logarithm.
+  - `window > 1`. A window of one row has no dispersion. Its corrected standard deviation is `NaN`, and its uncorrected one is zero, which has no logarithm.
 
 ## Propagated parameters
 
@@ -91,19 +92,19 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> ImpliedVolatilityRegression()
 ImpliedVolatilityRegression
-  ve ┼ SimpleVariance
-     │          me ┼ SimpleExpectedReturns
-     │             │   w ┴ nothing
-     │           w ┼ nothing
-     │   corrected ┴ Bool: true
-  ws ┼ Int64: 20
-  re ┼ LinearModel
-     │   kwargs ┴ @NamedTuple{}: NamedTuple()
+      ve ┼ SimpleVariance
+         │          me ┼ SimpleExpectedReturns
+         │             │   w ┴ nothing
+         │           w ┼ nothing
+         │   corrected ┴ Bool: true
+  window ┼ Int64: 20
+  target ┼ LinearModel
+         │   kwargs ┴ @NamedTuple{}: NamedTuple()
 ```
 
 # Related
 
-  - [`ImpliedVolatilityAlgorithm`](@ref)
+  - [`AbstractImpliedVolatilityAlgorithm`](@ref)
   - [`ImpliedVolatilityPremium`](@ref)
   - [`ImpliedVolatility`](@ref)
   - [`predict_realised_vols`](@ref): the model and the steps of the branch this tag selects.
@@ -115,34 +116,35 @@ ImpliedVolatilityRegression
 
   - $(ref_dict[:christensenprabhala1998]) Section 3.1, Equation 5.
 """
-@propagatable @concrete struct ImpliedVolatilityRegression <: ImpliedVolatilityAlgorithm
+@propagatable @concrete struct ImpliedVolatilityRegression <:
+                               AbstractImpliedVolatilityAlgorithm
     """
     $(field_dict[:ve_slot])
     """
     @fprop ve
     """
-    Number of rows in each window. The number of windows is `div(size(X, 1), ws)`, and the regression needs more than four windows.
+    Number of rows in each window. The number of windows is `div(size(X, 1), window)`, and the regression needs more than four windows.
     """
-    ws
+    window
     # crit
     """
-    $(field_dict[:retgt])
+    $(field_dict[:target])
     """
-    re
-    function ImpliedVolatilityRegression(ve::StatsBase.CovarianceEstimator, ws::Number,
-                                         re::AbstractRegressionTarget)
-        @argcheck(1 < ws,
-                  DomainError(ws,
-                              "`ImpliedVolatilityRegression.ws` is $ws, and a window of one row has no standard deviation whose logarithm the regression can take. State an integer greater than `1`."))
-        return new{typeof(ve), typeof(ws), typeof(re)}(ve, ws, re)
+    target
+    function ImpliedVolatilityRegression(ve::StatsBase.CovarianceEstimator, window::Number,
+                                         target::AbstractRegressionTarget)
+        @argcheck(1 < window,
+                  DomainError(window,
+                              "`ImpliedVolatilityRegression.window` is $window, and a window of one row has no standard deviation whose logarithm the regression can take. State an integer greater than `1`."))
+        return new{typeof(ve), typeof(window), typeof(target)}(ve, window, target)
     end
 end
 function ImpliedVolatilityRegression(; ve::StatsBase.CovarianceEstimator = SimpleVariance(),
-                                     ws::Number = 20,
+                                     window::Number = 20,
                                      #  crit::Union{Symbol, MinMaxValStepwiseRegressionCriterion,
                                      #              AbstractStepwiseRegressionCriterion} = :r2,
-                                     re::AbstractRegressionTarget = LinearModel())::ImpliedVolatilityRegression
-    return ImpliedVolatilityRegression(ve, ws, re)
+                                     target::AbstractRegressionTarget = LinearModel())::ImpliedVolatilityRegression
+    return ImpliedVolatilityRegression(ve, window, target)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -166,7 +168,7 @@ ImpliedVolatilityPremium()
 
 # Related
 
-  - [`ImpliedVolatilityAlgorithm`](@ref)
+  - [`AbstractImpliedVolatilityAlgorithm`](@ref)
   - [`ImpliedVolatilityRegression`](@ref)
   - [`ImpliedVolatility`](@ref)
   - [`predict_realised_vols`](@ref): the closed form of the branch this tag selects.
@@ -175,7 +177,7 @@ ImpliedVolatilityPremium()
 
   - $(ref_dict[:egbersswinkels2015]) Pages 14 to 26. $(ref_dict[:no_original_source])
 """
-struct ImpliedVolatilityPremium <: ImpliedVolatilityAlgorithm end
+struct ImpliedVolatilityPremium <: AbstractImpliedVolatilityAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -193,7 +195,7 @@ $(DocStringExtensions.FIELDS)
 
     ImpliedVolatility(;
         ce::StatsBase.CovarianceEstimator = Covariance(),
-        alg::ImpliedVolatilityAlgorithm = ImpliedVolatilityRegression(),
+        predictor::AbstractImpliedVolatilityAlgorithm = ImpliedVolatilityRegression(),
         ppy::Number,
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> ImpliedVolatility
@@ -210,7 +212,7 @@ Keywords correspond to the struct's fields. `ppy` has no default. The implied vo
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
   - `ce`: Recursively updated through [`factory`](@ref).
-  - `alg`: Recursively updated through [`factory`](@ref).
+  - `predictor`: Recursively updated through [`factory`](@ref).
   - `cache`: Carried unchanged through [`factory`](@ref).
 
 ## View parameters
@@ -225,30 +227,30 @@ Keywords correspond to the struct's fields. `ppy` has no default. The implied vo
 ```jldoctest
 julia> ImpliedVolatility(; ppy = 252)
 ImpliedVolatility
-   ce ┼ Covariance
-      │    me ┼ SimpleExpectedReturns
-      │       │   w ┴ nothing
-      │    ce ┼ GeneralCovariance
-      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-      │       │    w ┴ nothing
-      │   alg ┼ FullMoment()
-      │     w ┴ nothing
-  alg ┼ ImpliedVolatilityRegression
-      │   ve ┼ SimpleVariance
-      │      │          me ┼ SimpleExpectedReturns
-      │      │             │   w ┴ nothing
-      │      │           w ┼ nothing
-      │      │   corrected ┴ Bool: true
-      │   ws ┼ Int64: 20
-      │   re ┼ LinearModel
-      │      │   kwargs ┴ @NamedTuple{}: NamedTuple()
-  ppy ┴ Int64: 252
+         ce ┼ Covariance
+            │          me ┼ SimpleExpectedReturns
+            │             │   w ┴ nothing
+            │          ce ┼ GeneralCovariance
+            │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+            │             │    w ┴ nothing
+            │   deviation ┼ FullDeviation()
+            │           w ┴ nothing
+  predictor ┼ ImpliedVolatilityRegression
+            │       ve ┼ SimpleVariance
+            │          │          me ┼ SimpleExpectedReturns
+            │          │             │   w ┴ nothing
+            │          │           w ┼ nothing
+            │          │   corrected ┴ Bool: true
+            │   window ┼ Int64: 20
+            │   target ┼ LinearModel
+            │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        ppy ┴ Int64: 252
 ```
 
 # Related
 
   - [`AbstractCovarianceEstimator`](@ref)
-  - [`ImpliedVolatilityAlgorithm`](@ref)
+  - [`AbstractImpliedVolatilityAlgorithm`](@ref)
   - [`ImpliedVolatilityRegression`](@ref)
   - [`ImpliedVolatilityPremium`](@ref)
   - [`PortfolioOptimisersCovariance`](@ref)
@@ -263,7 +265,7 @@ ImpliedVolatility
     """
     Implied volatility algorithm that predicts the realised volatility of each asset.
     """
-    @fprop alg
+    @fprop predictor
     """
     Periods per year of the returns. It converts the annual implied volatility to the frequency of the returns. The `cov` and `cor` methods divide the implied volatilities by `sqrt(ppy)` before the algorithm reads them.
     """
@@ -273,18 +275,19 @@ ImpliedVolatility
     """
     @fprop @vprop cache
     function ImpliedVolatility(ce::StatsBase.CovarianceEstimator,
-                               alg::ImpliedVolatilityAlgorithm, ppy::Number,
+                               predictor::AbstractImpliedVolatilityAlgorithm, ppy::Number,
                                cache::Option{<:AbstractPartialFitState})
         assert_covariance_estimator(ce, :ce)
         assert_gt0(ppy, :ppy)
-        return new{typeof(ce), typeof(alg), typeof(ppy), typeof(cache)}(ce, alg, ppy, cache)
+        return new{typeof(ce), typeof(predictor), typeof(ppy), typeof(cache)}(ce, predictor,
+                                                                              ppy, cache)
     end
 end
 function ImpliedVolatility(; ce::StatsBase.CovarianceEstimator = Covariance(),
-                           alg::ImpliedVolatilityAlgorithm = ImpliedVolatilityRegression(),
+                           predictor::AbstractImpliedVolatilityAlgorithm = ImpliedVolatilityRegression(),
                            ppy::Number,
                            cache::Option{<:AbstractPartialFitState} = nothing)::ImpliedVolatility
-    return ImpliedVolatility(ce, alg, ppy, cache)
+    return ImpliedVolatility(ce, predictor, ppy, cache)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -299,7 +302,7 @@ A `cache` holds the state of an incremental fit. That state is not part of the c
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:ce, :alg, :ppy)`.
+  - `fields::Tuple`: The field names to render, which is `(:ce, :predictor, :ppy)`.
 
 # Related
 
@@ -307,7 +310,7 @@ A `cache` holds the state of an incremental fit. That state is not part of the c
   - [`show_fields`](@ref)
   - [`set_show_nothing_fields!`](@ref)
 """
-show_fields(::ImpliedVolatility) = (:ce, :alg, :ppy)
+show_fields(::ImpliedVolatility) = (:ce, :predictor, :ppy)
 """
     realised_vol(ce::StatsBase.CovarianceEstimator, X::MatNum, ws::Integer,
                  chunk::Option{<:Integer} = nothing, T::Option{<:Integer} = nothing,
@@ -624,7 +627,7 @@ This is Equation 5 of [christensenprabhala1998](@cite). It regresses the log rea
 
 # Algorithm
 
- 1. Read `T` and `N` from `size(X)`, and set `chunk` to `div(T, alg.ws)`.
+ 1. Read `T` and `N` from `size(X)`, and set `chunk` to `div(T, alg.window)`.
  2. Check that `chunk` exceeds four.
  3. Call [`realised_vol`](@ref) with `alg.ve`. The result is `rv`, the realised volatility of each window.
  4. Call [`implied_vol`](@ref) on `iv` with the same `chunk`, `T` and `N`. The result replaces `iv`, and holds the implied volatility at the last row of each window. The window count comes from `X`, so the function reads `iv` over the rows of the returns sample.
@@ -632,7 +635,7 @@ This is Equation 5 of [christensenprabhala1998](@cite). It regresses the log rea
  6. Replace `rv` and `iv` by their natural logarithms.
  7. Make `ovec`, the intercept column of ones, of length `T2 - 1`.
  8. For each asset `i`, make the design matrix `X_t` from `ovec` and the first `T2 - 1` rows of `iv` and `rv`. Make the response `y_t` from the rows `2:T2` of `rv`, and the prediction row `X_p` from the row `T2`.
- 9. Fit `alg.re` on `X_t` and `y_t`, with the first column named to it by `factory(alg.re, InterceptColumn(1))`, so that a penalised target such as [`ElasticNet`](@ref) does not shrink the intercept. Predict from `X_p` with the fit, and set `rv_p[i]` to the exponential of the prediction.
+ 9. Fit `alg.target` on `X_t` and `y_t`, with the first column named to it by `factory(alg.target, InterceptColumn(1))`, so that a penalised target such as [`ElasticNet`](@ref) does not shrink the intercept. Predict from `X_p` with the fit, and set `rv_p[i]` to the exponential of the prediction.
 10. Return `rv_p`.
 
 # Arguments
@@ -649,7 +652,7 @@ The implied volatilities are the second positional argument, and the returns are
   - `chunk > 4`. The fit has `chunk - 1` rows for three coefficients, so it has a residual only when `chunk > 4`.
   - `size(rv) == size(iv)`, one realised volatility for each implied volatility.
   - Each implied volatility on the last row of a window is positive. Otherwise the function throws a `DomainError`, because the fit takes its logarithm. An entry on a row that ends no window is not read.
-  - Each window has a positive realised volatility, and the returns of each asset are not all equal over it. Otherwise the function throws a `DomainError`. Constant returns over the `ws` rows of a window have a realised volatility of zero. In floating point, the round-off of their mean can leave a very small positive value instead, which depends on the order of the summation. So the function also compares the returns themselves.
+  - Each window has a positive realised volatility, and the returns of each asset are not all equal over it. Otherwise the function throws a `DomainError`. Constant returns over the `window` rows of a window have a realised volatility of zero. In floating point, the round-off of their mean can leave a very small positive value instead, which depends on the order of the summation. So the function also compares the returns themselves.
 
 # Returns
 
@@ -669,13 +672,13 @@ The implied volatilities are the second positional argument, and the returns are
 function predict_realised_vols(alg::ImpliedVolatilityRegression, iv::MatNum, X::MatNum,
                                ::Any)
     T, N = size(X)
-    chunk = div(T, alg.ws)
+    chunk = div(T, alg.window)
     msg = iv_rows_message(alg, T)
     if !isnothing(msg)
         throw(DomainError(chunk, msg))
     end
-    rv = realised_vol(alg.ve, X, alg.ws, chunk, T, N)
-    iv = implied_vol(iv, alg.ws, chunk, T, N)
+    rv = realised_vol(alg.ve, X, alg.window, chunk, T, N)
+    iv = implied_vol(iv, alg.window, chunk, T, N)
     @argcheck(size(rv) == size(iv), DimensionMismatch)
     # The fit takes the logarithm of both series, so a volatility of zero has no value in it.
     k = findfirst(x -> !(x > zero(x)), iv)
@@ -684,15 +687,15 @@ function predict_realised_vols(alg::ImpliedVolatilityRegression, iv::MatNum, X::
                           "`iv` holds $(iv[k]) for asset $(k[2]) on the last row of window $(k[1]) of $chunk. `ImpliedVolatilityRegression` takes the logarithm of the implied volatility on the last row of each window, so that value must be positive. State a positive implied volatility on that row, or use `ImpliedVolatilityPremium`."))
     # Constant returns can leave a standard deviation of the order of `eps` from the round-off
     # of their mean, so the check also compares the returns of each window.
-    offset = T - chunk * alg.ws
+    offset = T - chunk * alg.window
     k = findfirst(CartesianIndices(rv)) do k
         c, i = Tuple(k)
-        rows = (offset + (c - 1) * alg.ws + 1):(offset + c * alg.ws)
+        rows = (offset + (c - 1) * alg.window + 1):(offset + c * alg.window)
         return !(rv[k] > zero(rv[k])) || allequal(view(X, rows, i))
     end
     @argcheck(isnothing(k),
               DomainError(rv[k],
-                          "Window $(k[1]) of $chunk has no dispersion for asset $(k[2]): its realised volatility is $(rv[k]). `ImpliedVolatilityRegression` takes the logarithm of the realised volatility of each window, so that value must be positive. State another `ImpliedVolatilityRegression.ws`, or remove the asset."))
+                          "Window $(k[1]) of $chunk has no dispersion for asset $(k[2]): its realised volatility is $(rv[k]). `ImpliedVolatilityRegression` takes the logarithm of the realised volatility of each window, so that value must be positive. State another `ImpliedVolatilityRegression.window`, or remove the asset."))
     T2 = size(iv, 1)
     lrv = log.(rv)
     liv = log.(iv)
@@ -703,7 +706,7 @@ function predict_realised_vols(alg::ImpliedVolatilityRegression, iv::MatNum, X::
     # r2s = Vector{promote_type(eltype(lrv), eltype(liv))}(undef, N)
     rv_p = Vector{promote_type(eltype(lrv), eltype(liv))}(undef, N)
     # The column of ones is first, and a penalised target must not shrink its coefficient.
-    re = factory(alg.re, InterceptColumn(1))
+    re = factory(alg.target, InterceptColumn(1))
     # fr = []
     for i in 1:N
         Z = [view(liv, :, i) view(lrv, :, i)]
@@ -755,9 +758,9 @@ end
     Statistics.cov(ce::ImpliedVolatility, X::MatNum; dims::Int = 1, mean = nothing,
                    iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
 
-Returns the covariance matrix of `X`, scaled by the realised volatilities that `ce.alg` predicts from `iv`.
+Returns the covariance matrix of `X`, scaled by the realised volatilities that `ce.predictor` predicts from `iv`.
 
-This method computes the correlation matrix of `X` with the base estimator `ce.ce`. It predicts the realised volatilities from `iv` with the algorithm `ce.alg`, and converts the correlation matrix to a covariance matrix with those volatilities. The method applies no matrix processing. A [`PortfolioOptimisersCovariance`](@ref) that wraps the estimator applies it.
+This method computes the correlation matrix of `X` with the base estimator `ce.ce`. It predicts the realised volatilities from `iv` with the algorithm `ce.predictor`, and converts the correlation matrix to a covariance matrix with those volatilities. The method applies no matrix processing. A [`PortfolioOptimisersCovariance`](@ref) that wraps the estimator applies it.
 
 # Mathematical definition
 
@@ -781,7 +784,7 @@ So each diagonal entry of ``\\hat{\\mathbf{\\Sigma}}`` is the square of the pred
  2. Check that `X` and `iv` have the same size, so that row `t` of `iv` is the implied volatility of observation `t` of `X`. Refuse a gap in `X` with [`assert_finite_sample`](@ref). Refuse a gap or a negative entry in `iv` with [`assert_nonempty_nonneg_finite_val`](@ref).
  3. Call `Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, mean = mean, iv = iv, kwargs...)`. The result is `sigma`, the base correlation matrix. The call forwards the oriented `iv`, so a base estimator that reads its own implied volatility series receives it. A nested [`ImpliedVolatility`](@ref) is such an estimator. Each other estimator of the library takes `iv` into its own `kwargs...` and does not read it.
  4. Divide `iv` by `sqrt(ce.ppy)`. This converts the annual implied volatility to the frequency of `X`.
- 5. Call [`predict_realised_vols`](@ref) with `ce.alg`. The result replaces `iv`, and holds one predicted realised volatility for each asset. The implied volatilities are the second argument, and the returns are the third.
+ 5. Call [`predict_realised_vols`](@ref) with `ce.predictor`. The result replaces `iv`, and holds one predicted realised volatility for each asset. The implied volatilities are the second argument, and the returns are the third.
  6. Scale `sigma` in place with [`implied_covariance!`](@ref), which applies the closed form above. An asset with a predicted volatility of zero has a zero row and column, also when its base correlation is `NaN`. Every other asset with no defined correlation gets `NaN` on the diagonal too.
 
 # Arguments
@@ -801,7 +804,7 @@ So each diagonal entry of ``\\hat{\\mathbf{\\Sigma}}`` is the square of the pred
   - `size(X) == size(iv)`, one implied volatility for each return.
   - Each entry of `X` is finite. Otherwise the method throws an `IsNonFiniteError`. The panel method removes an asset with a gap from the Coverage Universe, and this check keeps the plain call in agreement with it. Without the check, a plain call reads past the gap and gives a value for an asset that the panel method does not price.
   - Each entry of `iv` is finite and not negative. Otherwise the method throws a `DomainError`. The method refuses a gap in `iv` for the same reason as a gap in `X`. [`ImpliedVolatilityPremium`](@ref) turns a negative entry into a negative volatility, and `StatsBase.cor2cov!` hides its sign. [`ImpliedVolatilityRegression`](@ref) takes the logarithm of the entry on the last row of each window, and refuses a zero there, through [`predict_realised_vols`](@ref).
-  - The checks of `ce.alg`, through [`predict_realised_vols`](@ref). [`ImpliedVolatilityPremium`](@ref) needs an `ivpa` that is not `nothing`, with each entry finite and strictly positive.
+  - The checks of `ce.predictor`, through [`predict_realised_vols`](@ref). [`ImpliedVolatilityPremium`](@ref) needs an `ivpa` that is not `nothing`, with each entry finite and strictly positive.
 
 # Returns
 
@@ -831,7 +834,7 @@ Returns the base correlation matrix of `X`, after the same checks as the covaria
 
 This method computes the correlation matrix of `X` with the base estimator `ce.ce`, and normalises it. The method applies no matrix processing. A [`PortfolioOptimisersCovariance`](@ref) that wraps the estimator applies it.
 
-A correlation has no scale, so the predicted realised volatilities cannot change it. The result is the base correlation of `X`. The volatility model runs in `cor` too, because `cor` must refuse each configuration that `cov` refuses. So a `ce.alg` that cannot answer the call raises an error here, as it does in `cov`. The method discards the prediction. It does not multiply `rho` by the prediction and then divide the prediction out again.
+A correlation has no scale, so the predicted realised volatilities cannot change it. The result is the base correlation of `X`. The volatility model runs in `cor` too, because `cor` must refuse each configuration that `cov` refuses. So a `ce.predictor` that cannot answer the call raises an error here, as it does in `cov`. The method discards the prediction. It does not multiply `rho` by the prediction and then divide the prediction out again.
 
 That round trip is the identity only in exact arithmetic. In floating point, the round-off of one multiplication and one division moves an off-diagonal entry. A predicted volatility of zero also makes the division compute zero divided by zero. So one asset with a last implied volatility of zero turns a full row and column of the correlation into `NaN`. Then the matrix processing of a wrapper raises an error on a matrix that has no defect of its own.
 
@@ -840,7 +843,7 @@ That round trip is the identity only in exact arithmetic. In floating point, the
  1. Refuse a call with no `iv` through [`assert_implied_volatility`](@ref). Orient `X` and `iv` to `observations × assets` with [`dims_oriented`](@ref). It checks `dims`, and it transposes both matrices when `dims` is `2`. Orient `mean` and the other keywords with [`dims_oriented_keywords`](@ref).
  2. Check that `X` and `iv` have the same size, so that row `t` of `iv` is the implied volatility of observation `t` of `X`. Refuse a gap in `X` with [`assert_finite_sample`](@ref). Refuse a gap or a negative entry in `iv` with [`assert_nonempty_nonneg_finite_val`](@ref).
  3. Call `Statistics.cor(library_covariance_estimator(ce.ce), X; dims = 1, mean = mean, iv = iv, kwargs...)`. The result is `rho`, the base correlation matrix. The call forwards the oriented `iv`, so a base estimator that reads its own implied volatility series receives it. A nested [`ImpliedVolatility`](@ref) is such an estimator.
- 4. Call [`predict_realised_vols`](@ref) with `ce.alg` and `iv / sqrt(ce.ppy)`, and discard the result. The call runs only for its errors. It divides `iv` by `sqrt(ce.ppy)`, as `cov` does.
+ 4. Call [`predict_realised_vols`](@ref) with `ce.predictor` and `iv / sqrt(ce.ppy)`, and discard the result. The call runs only for its errors. It divides `iv` by `sqrt(ce.ppy)`, as `cov` does.
  5. Normalise `rho` in place with [`cov2cor_nan!`](@ref). It divides the entry in row `i` and column `j` by the square roots of the diagonal entries `i` and `j`. It also copies the lower triangle into the upper triangle, clamps each off-diagonal entry into `[-1, 1]`, and sets each diagonal entry to one. A wrapper needs that diagonal of ones, because [`matrix_processing!`](@ref) reads the diagonal to find whether the matrix is a correlation matrix or a covariance matrix. The one exception is an asset whose base correlation is `NaN` on the diagonal, such as an asset with a zero variance: its diagonal entry stays `NaN`.
 
 # Arguments
@@ -860,7 +863,7 @@ That round trip is the identity only in exact arithmetic. In floating point, the
   - `size(X) == size(iv)`, one implied volatility for each return.
   - Each entry of `X` is finite. Otherwise the method throws an `IsNonFiniteError`. The panel method removes an asset with a gap from the Coverage Universe, and this check keeps the plain call in agreement with it. Without the check, a plain call reads past the gap and gives a value for an asset that the panel method does not price.
   - Each entry of `iv` is finite and not negative. Otherwise the method throws a `DomainError`. The method refuses a gap in `iv` for the same reason as a gap in `X`. [`ImpliedVolatilityPremium`](@ref) turns a negative entry into a negative volatility, and `StatsBase.cor2cov!` hides its sign. [`ImpliedVolatilityRegression`](@ref) takes the logarithm of the entry on the last row of each window, and refuses a zero there, through [`predict_realised_vols`](@ref).
-  - The checks of `ce.alg`, through [`predict_realised_vols`](@ref). [`ImpliedVolatilityPremium`](@ref) needs an `ivpa` that is not `nothing`, with each entry finite and strictly positive.
+  - The checks of `ce.predictor`, through [`predict_realised_vols`](@ref). [`ImpliedVolatilityPremium`](@ref) needs an `ivpa` that is not `nothing`, with each entry finite and strictly positive.
 
 # Returns
 
@@ -929,7 +932,7 @@ function implied_volatility_moment(finish, ce::ImpliedVolatility, X::MatNum,
     else
         Statistics.cor(est, X, pnl; dims = 1, iv = iv, kwargs...)
     end
-    return finish(rho, predict_realised_vols(ce.alg, iv / sqrt(ce.ppy), X, ivpa))
+    return finish(rho, predict_realised_vols(ce.predictor, iv / sqrt(ce.ppy), X, ivpa))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1053,12 +1056,12 @@ end
     Statistics.cov(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
                    dims::Int = 1, iv::Option{<:MatNum} = nothing,
                    ivpa::Option{<:Num_VecNum} = nothing,
-                   active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                   amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                    kwargs...) -> MatNum
     Statistics.cor(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
                    dims::Int = 1, iv::Option{<:MatNum} = nothing,
                    ivpa::Option{<:Num_VecNum} = nothing,
-                   active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                   amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                    kwargs...) -> MatNum
 
 Fits an implied volatility estimate on the Coverage Universe, and expands it to the full asset universe.
@@ -1073,7 +1076,7 @@ The inner estimator can be a [`BlockDiagonalCovariance`](@ref) that names a `gro
 
  1. Refuse a call with no `iv` through [`assert_implied_volatility`](@ref). Check `dims`, and orient `X` and `iv` to `observations × assets`. Orient `mean` and the other keywords with [`dims_oriented_keywords`](@ref).
  2. Check that `X` and `iv` have the same size.
- 3. Find the Coverage Universe of `X` and `iv` with [`coverage_mask`](@ref). When the caller gives `active_mask`, [`coverage_mask_source`](@ref) puts it in the place of the active mask of `pnl`.
+ 3. Find the Coverage Universe of `X` and `iv` with [`coverage_mask`](@ref). When the caller gives `amsk`, [`coverage_mask_source`](@ref) puts it in the place of the active mask of `pnl`.
  4. Slice `X` and its per-asset keywords to the Coverage Universe with [`coverage_keyword_columns`](@ref), and the panel with [`covered_field_panel`](@ref).
  5. Fit the slices with [`implied_volatility_moment`](@ref), as the two-argument method does.
  6. Expand the matrix with [`expand_moment`](@ref).
@@ -1150,10 +1153,10 @@ function implied_volatility_panel_moment(finish, ce::ImpliedVolatility, X::MatNu
                                          pnl::Option{<:AssetPanel}; dims::Int = 1,
                                          iv::Option{<:MatNum} = nothing,
                                          ivpa::Option{<:Num_VecNum} = nothing,
-                                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                                          kwargs...)
     assert_implied_volatility(iv)
-    src = coverage_mask_source(pnl, active_mask, dims)
+    src = coverage_mask_source(pnl, amsk, dims)
     X, iv = dims_oriented(dims, X, iv)
     kw = dims_oriented_keywords(dims; kwargs...)
     @argcheck(size(X) == size(iv), DimensionMismatch)
@@ -1169,7 +1172,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Give the panel of the covered assets to an estimator that reads a Panel Field, and `nothing` to every other estimator.
 
-A reduced fit reads returns with no gap, and it passes no mask to its inner estimator. The one estimator that needs the panel as well is a [`BlockDiagonalCovariance`](@ref) that names a `group`. The masks of the result are `true` at every cell. The keyword `active_mask` can take the place of the active mask of `pnl`, and the inner fit reads each cell that the Coverage Universe admits. A Known Group from the field `group` thus gives the same matrix as the same codes in the keyword `groups`.
+A reduced fit reads returns with no gap, and it passes no mask to its inner estimator. The one estimator that needs the panel as well is a [`BlockDiagonalCovariance`](@ref) that names a `group`. The masks of the result are `true` at every cell. The keyword `amsk` can take the place of the active mask of `pnl`, and the inner fit reads each cell that the Coverage Universe admits. A Known Group from the field `group` thus gives the same matrix as the same codes in the keyword `groups`.
 
 # Arguments
 
@@ -1210,9 +1213,9 @@ function Statistics.std(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPan
 end
 # `covers_an_asset` documents every method.
 function covers_an_asset(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPanel};
-                         dims::Int = 1,
-                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    flags = coverage_keyword_flags(ce, X, pnl, dims, active_mask; kwargs...)
+                         dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                         kwargs...)
+    flags = coverage_keyword_flags(ce, X, pnl, dims, amsk; kwargs...)
     if !(any(flags) && reads_panel_fields(ce))
         return parts_fit(ce, flags, X, dims; kwargs...)
     end
@@ -1235,7 +1238,7 @@ end
 
 Return the cause when `T` observations give too few windows for the regression of an [`ImpliedVolatilityRegression`](@ref), and `nothing` otherwise.
 
-The fit has one row fewer than the `div(T, alg.ws)` windows and three coefficients, so it needs more than four windows to have a residual. [`predict_realised_vols`](@ref) raises the cause. The method of [`fit_rows_message`](@ref) of the algorithm gives it to a prior, through the fields of an [`ImpliedVolatility`](@ref).
+The fit has one row fewer than the `div(T, alg.window)` windows and three coefficients, so it needs more than four windows to have a residual. [`predict_realised_vols`](@ref) raises the cause. The method of [`fit_rows_message`](@ref) of the algorithm gives it to a prior, through the fields of an [`ImpliedVolatility`](@ref).
 
 # Arguments
 
@@ -1252,21 +1255,20 @@ The fit has one row fewer than the `div(T, alg.ws)` windows and three coefficien
   - [`fit_rows_message`](@ref)
 """
 function iv_rows_message(alg::ImpliedVolatilityRegression, T::Integer)
-    chunk = div(T, alg.ws)
+    chunk = div(T, alg.window)
     return if 4 < chunk
         nothing
     else
-        "`X` holds $T observations, and `ImpliedVolatilityRegression.ws` is $(alg.ws), which gives $chunk windows. The fit has one row fewer than the windows and three coefficients, so it needs more than four windows to have a residual. State a shorter window or supply more observations."
+        "`X` holds $T observations, and `ImpliedVolatilityRegression.window` is $(alg.window), which gives $chunk windows. The fit has one row fewer than the windows and three coefficients, so it needs more than four windows to have a residual. State a shorter window or supply more observations."
     end
 end
 # The regression reads the windows of the observations (#2604). `fit_rows_message` documents
 # every method.
 function fit_rows_message(alg::ImpliedVolatilityRegression, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
-                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return leaf_rows_message(_ -> iv_rows_message(alg, size(X, 1)), alg, X, pnl,
-                             active_mask)
+                          amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return leaf_rows_message(_ -> iv_rows_message(alg, size(X, 1)), alg, X, pnl, amsk)
 end
 
 export ImpliedVolatility, ImpliedVolatilityPremium, ImpliedVolatilityRegression
-public ImpliedVolatilityAlgorithm, predict_realised_vols
+public AbstractImpliedVolatilityAlgorithm, predict_realised_vols

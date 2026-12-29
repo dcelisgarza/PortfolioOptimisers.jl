@@ -121,7 +121,8 @@
         ew = ExpWeightedExpectedReturns(; decay = 0.95, min_obs = 5)
         mean_of(rule) = WindowedExpectedReturns(; me = ew, window = 10, rule = rule)
         head(me) = OnlinePortfolioSelection(;
-                                            alg = ForecastReversion(; me = me, eps = 1.001))
+                                            rule = ForecastReversion(; me = me,
+                                                                     eps = 1.001))
         blend(h) = Blend(; members = [h, EqualWeighted()], ex = seq)
         pipeline(h) = Pipeline(; steps = [h])
         stepped(o) = foldl((e, r) -> partial_fit!(e, rows(r)), (1:200, 201:201, 202:260);
@@ -146,8 +147,8 @@
         @test weights(stepped(Online(blend(h)))) ≈ weights(blend(head(ew)), rows(1:260))
         # The forecaster of a Gradient Predictor folds in the same way.
         hint = MirrorDescent(; predictor = ForecastGradient(; me = mean_of(SeedWindow())))
-        @test isnothing(PO.seed_window_path(OnlinePortfolioSelection(; alg = hint)))
-        @test Online(blend(OnlinePortfolioSelection(; alg = hint))) isa Online
+        @test isnothing(PO.seed_window_path(OnlinePortfolioSelection(; rule = hint)))
+        @test Online(blend(OnlinePortfolioSelection(; rule = hint))) isa Online
         # The head fits a forecaster that does not fold again at each row, so no pass keeps its
         # window. The constructor of the rule refuses it, and `Online` refuses a member that
         # folds alone and is fitted again under the wrapper (#3164).

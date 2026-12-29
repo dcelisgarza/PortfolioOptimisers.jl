@@ -10,8 +10,8 @@ explicitly, so a change of our own defaults does not move these cases. They take
 clip and its centring. The idiosyncratic variance turns its floor off (`min_val = 0.0`), where
 both defaults floor at `1e-12`; that moves only a variance in `(0, 1e-12]`:
 
-  - `PitSmall`: `parity_small_panel()`, `minra = 5`. `PitLarge`: `parity_large_panel()` at the
-    default `minra`. The outputs are `mu`, `sigma`, the factor moments, the factor returns, the
+  - `PitSmall`: `parity_small_panel()`, `min_assets = 5`. `PitLarge`: `parity_large_panel()` at the
+    default `min_assets`. The outputs are `mu`, `sigma`, the factor moments, the factor returns, the
     scenarios, the exposure history, the regression and benchmark weights, the idiosyncratic
     variance history, the idiosyncratic block and the square root of the covariance on the
     investable assets.
@@ -49,10 +49,10 @@ end
     pe = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
                         ce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred(),
                                                                  debias = nothing,
-                                                                 regime_lohi_mult = (0.7,
-                                                                                     1.6)))
+                                                                 regime_mult_bounds = (0.7,
+                                                                                       1.6)))
     ve = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(), debias = nothing,
-                                           regime_lohi_mult = (0.7, 1.6), min_val = 0.0)
+                                           regime_mult_bounds = (0.7, 1.6), min_val = 0.0)
     # The oracle normalises a pair by the variances of all the rows of each asset, which is not
     # the default since #3005.
     ci = ExpWeightedCovariance(; centring = PreCentred(), pair_variance = OwnRowVariance())
@@ -63,7 +63,7 @@ end
     flat(Ms) = reshape(permutedims(Ms, (3, 2, 1)), size(Ms, 3), :)
     fxs = parity_small_panel()
     fxl = parity_large_panel()
-    prs = prior(est(; minra = 5), fxs.rd)
+    prs = prior(est(; min_assets = 5), fxs.rd)
     prl = prior(est(), fxl.rd)
     # The asset that lists again is in the warm-up of its variance at the latest observation of
     # the small panel, and the delisted asset is inactive, so neither is investable there.
@@ -86,8 +86,8 @@ end
         @test parity_compare(pr.sigma, load(c, "Sigma"); scale = :array,
                              name = "$(c) sigma").ok
         # Measured maxrel 1.5e-15 at most.
-        @test parity_compare(pr.fpr.mu, loadv(c, "FactorMu"); name = "$(c) fmu").ok
-        @test parity_compare(pr.fpr.sigma, load(c, "FactorCov"); name = "$(c) fcov").ok
+        @test parity_compare(pr.f_pr.mu, loadv(c, "FactorMu"); name = "$(c) fmu").ok
+        @test parity_compare(pr.f_pr.sigma, load(c, "FactorCov"); name = "$(c) fcov").ok
         @test parity_compare(rr.esigma, loadv(c, "IdioCov"); name = "$(c) esigma").ok
         # The square root on the investable assets, the form an optimiser reads: the loadings
         # times the Cholesky factor of the factor covariance, and the idiosyncratic
@@ -109,7 +109,7 @@ end
         # Measured maxrel 2.2e-16, 1.5e-15 and 2.9e-14.
         @test parity_compare(rr.rw, load(c, "RegressionWeights"); name = "rw").ok
         @test parity_compare(rr.vs, load(c, "IdioVariances"); name = "vs").ok
-        @test parity_compare(prs.fpr.X, load(c, "FactorReturns"); name = "f").ok
+        @test parity_compare(prs.f_pr.X, load(c, "FactorReturns"); name = "f").ok
         # A scenario is the sum of a systematic and an idiosyncratic return, so a small one
         # comes from a cancellation, and the comparison is against the largest entry. Measured
         # maxscaled 6.3e-16 on this host and on CI, where maxrel cell by cell moves with the
@@ -134,10 +134,10 @@ end
             zf = filter(isfinite, z)
             return isempty(zf) ? 0.0 : mean(zf)
         end
-        F = prs.fpr.X * transpose(rr.L)
+        F = prs.f_pr.X * transpose(rr.L)
         G = F .+ zbar .* transpose(sqrt.(rr.esigma))
         @test isapprox(prs.X[gap], G[gap]; rtol = 1e-12)
-        @test isnothing(prs.w) && isnothing(prs.fpr.w)
+        @test isnothing(prs.w) && isnothing(prs.f_pr.w)
     end
 
     @testset "The scenarios of the large panel are finite at the late assets (#3116)" begin
@@ -150,7 +150,7 @@ end
         @test all(isfinite, prl.X[:, il])
         pz = prior(est(; residual_fill = ZeroResidualFill()), fxl.rd)
         gap = .!amr[:, il]
-        @test isapprox(pz.X[:, il][gap], (prl.fpr.X * transpose(rr.L))[:, il][gap];
+        @test isapprox(pz.X[:, il][gap], (prl.f_pr.X * transpose(rr.L))[:, il][gap];
                        rtol = 1e-12)
         @test isequal(pz.mu, prl.mu) && isequal(pz.sigma, prl.sigma)
     end
@@ -182,7 +182,8 @@ end
         # Under a covariance estimator in the slot each covariance of the asset reads its variance through
         # its idiosyncratic correlation, so both sides write `NaN` over its row, and still
         # state its mean.
-        po = prior(est(; minra = 5, ce = ThresholdedCovariance(; ce = ci, t = 0.1)), fxs.rd)
+        po = prior(est(; min_assets = 5, ce = ThresholdedCovariance(; ce = ci, t = 0.1)),
+                   fxs.rd)
         @test isfinite(po.mu[i4]) && all(isnan, po.sigma[i4, :])
         @test all(isnan, load("PitSmallOverlay", "Sigma")[i4, :])
     end
@@ -199,7 +200,7 @@ end
                                                                           DiagonalCompletion(),
                                                                           FractionOf(0.5),
                                                                           S, ev, am)
-        pr = prior(est(; minra = 5, ce = tc), fxs.rd)
+        pr = prior(est(; min_assets = 5, ce = tc), fxs.rd)
         c = "PitSmallOverlay"
         K = size(pr.rr.L, 2)
         @test parity_compare(pr.mu, loadv(c, "Mu"); name = "overlay mu").ok
@@ -248,7 +249,7 @@ end
         raw = ThresholdedCovariance(; ce = ci, t = 0.1, pdm = nothing)
         B = idio(raw, Z, pl.rr.vs[end, :], amr)
         E = load("PitLargeOverlayRaw", "IdioCov")
-        st = partial_fit!(ci, Z; active_mask = amr).cache
+        st = partial_fit!(ci, Z; amsk = amr).cache
         w = sqrt.(LinearAlgebra.diag(st.weight))
         ratio = (w * transpose(w)) ./ st.weight
         same = [isapprox(ratio[i, j], 1; rtol = 1e-12) for i in axes(B, 1), j in axes(B, 2)]
@@ -278,7 +279,7 @@ end
         pr = prior(est(;
                        pe = EntropyPoolingPrior(; pe = pe, sets = sets, mu_views = views)),
                    fxl.rd)
-        @test pr.w === pr.fpr.w
+        @test pr.w === pr.f_pr.w
         @test length(pr.w) == size(pr.X, 1)
         @test parity_compare(collect(pr.w), loadv("EntropyPoolingLarge", "Weights");
                              name = "ep w").ok
@@ -288,10 +289,10 @@ end
         # This is the route of the oracle's history cap that the docstring of
         # `CrossSectionalFactorPrior` names (#1408).
         cap = EmpiricalPrior(; me = pe.me, ce = pe.ce, max_scenarios = 30)
-        pc = prior(est(; minra = 5, pe = cap), fxs.rd)
-        @test size(pc.X, 1) == size(pc.fpr.X, 1) == size(pc.o_X, 1) == 30
+        pc = prior(est(; min_assets = 5, pe = cap), fxs.rd)
+        @test size(pc.X, 1) == size(pc.f_pr.X, 1) == size(pc.o_X, 1) == 30
         @test isequal(pc.X, prs.X[(end - 29):end, :])
-        @test isequal(pc.fpr.X, prs.fpr.X[(end - 29):end, :])
+        @test isequal(pc.f_pr.X, prs.f_pr.X[(end - 29):end, :])
         @test isequal(pc.o_X, prs.o_X[(end - 29):end, :])
         @test isequal(pc.mu, prs.mu) && isequal(pc.sigma, prs.sigma)
         # The cap states the counts of the moments, which read every observation of the
@@ -315,14 +316,14 @@ end
         p2 = prior(est(; pe = ScaledWeightsPrior(ep, 2), lambda = pb), fxl.rd)
         @test isapprox(sum(p2.w), 1; rtol = 1e-14)
         @test p2.w isa StatsBase.ProbabilityWeights
-        @test p2.w === p2.fpr.w
+        @test p2.w === p2.f_pr.w
         @test parity_compare(collect(p2.w), collect(p1.w); name = "w").ok
         # Bit-equal under the default flags. Under `--check-bounds=yes`, the flag of CI, a sum
         # takes another order: measured maxrel 1.8e-15 (`mu`) and 1.5e-16 (`lambda`).
         @test parity_compare(p2.mu, p1.mu; rtol = 1e-14, name = "scaled mu").ok
         @test parity_compare(p2.sigma, p1.sigma; rtol = 1e-14, name = "scaled sigma").ok
         @test parity_compare(p2.X, p1.X; rtol = 1e-14, name = "scaled X").ok
-        @test parity_compare(p2.fpr.X, p1.fpr.X; rtol = 1e-14, name = "scaled f").ok
+        @test parity_compare(p2.f_pr.X, p1.f_pr.X; rtol = 1e-14, name = "scaled f").ok
         @test parity_compare([p2.rr.lambda], [p1.rr.lambda]; rtol = 1e-14,
                              name = "scaled lambda").ok
         @test 0 < p1.rr.lambda < 1
@@ -397,15 +398,15 @@ end
         fi = ["industry" => OneHotExposure(; field = "industry", family = "industry"),
               "style1" => mpass("style1"), "style2" => mpass("style2")]
         e(; kw...) = CrossSectionalFactorPrior(; lambda = 1, factors = fi, pe = pe, ve = ve,
-                                               minra = 5, kw...)
+                                               min_assets = 5, kw...)
         pr = prior(e(), rv)
         p3 = prior(e(), rv3)
         j = findfirst(==("industry=Utilities"), pr.rr.nf)
         live = setdiff(eachindex(pr.rr.nf), j)
-        @test all(iszero, pr.fpr.sigma[j, :]) && iszero(pr.fpr.mu[j])
-        @test pr.fpr.X[:, live] == p3.fpr.X
-        @test pr.fpr.mu[live] == p3.fpr.mu
-        @test pr.fpr.sigma[live, live] == p3.fpr.sigma
+        @test all(iszero, pr.f_pr.sigma[j, :]) && iszero(pr.f_pr.mu[j])
+        @test pr.f_pr.X[:, live] == p3.f_pr.X
+        @test pr.f_pr.mu[live] == p3.f_pr.mu
+        @test pr.f_pr.sigma[live, live] == p3.f_pr.sigma
         i = findall(isfinite, p3.mu)
         @test findall(isfinite, pr.mu) == i
         # Measured maxrel 1.7e-16, and a covariance bit-equal.
@@ -427,20 +428,21 @@ end
         rows(T) = PO.port_opt_view(fxs.rd, 1:T, :)
         ve60 = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(),
                                                  debias = nothing,
-                                                 regime_lohi_mult = (0.7, 1.6),
+                                                 regime_mult_bounds = (0.7, 1.6),
                                                  min_val = 0.0, min_obs = 60)
         @test PO.prices_no_asset(@test_logs((:warn,
                                              r"so the moments of no asset are determined"),
                                             match_mode = :any,
-                                            prior(est(; minra = 5), rows(40))))
+                                            prior(est(; min_assets = 5), rows(40))))
         @test PO.prices_no_asset(@test_logs((:warn,
                                              r"no asset is investable at the latest observation"),
                                             match_mode = :any,
-                                            prior(est(; minra = 5, ve = ve60), rows(50))))
+                                            prior(est(; min_assets = 5, ve = ve60),
+                                                  rows(50))))
         nmin = minimum(prs.rr.csr.n)
         @test nmin == 10
-        @test_throws ArgumentError prior(est(; minra = nmin + 1), fxs.rd)
-        @test isequal(prior(est(; minra = nmin), fxs.rd).mu, prs.mu)
+        @test_throws ArgumentError prior(est(; min_assets = nmin + 1), fxs.rd)
+        @test isequal(prior(est(; min_assets = nmin), fxs.rd).mu, prs.mu)
         cold = deepcopy(fxs.rd)
         cold.pnl.pf[findfirst(x -> x.name == "style1", cold.pnl.pf)].vals .= NaN
         # The window lies wholly inside the Descriptor warm-up, so the prior gives the `NaN`
@@ -449,13 +451,13 @@ end
         @test PO.prices_no_asset(@test_logs((:warn,
                                              r"have no finite Factor Exposure at any observation"),
                                             match_mode = :any,
-                                            prior(est(; minra = 5), cold)))
+                                            prior(est(; min_assets = 5), cold)))
         # The fits on the other side of the boundary, with the `NaN` pattern: both sides state
         # a mean for each active asset in the warm-up of its variance. Measured maxrel
         # 2.3e-15 and 1.1e-14.
         @testset "$(c)" for (c, rd, kw) in (("Rows41", rows(41), (;)),
                                             ("Idio61", rows(61), (; ve = ve60)))
-            pr = prior(est(; minra = 5, kw...), rd)
+            pr = prior(est(; min_assets = 5, kw...), rd)
             @test parity_compare(pr.mu, loadv(c, "Mu"); name = "$(c) mu").ok
         end
     end
@@ -534,7 +536,7 @@ end
         fa = f[2:end]
         # Measured 0.985, 1.005, 0.34 and 0.047.
         @test cor(fhat(pr)[:, 1], fa) > 0.98
-        @test isapprox(pr.fpr.sigma[1, 1], 0.01^2; rtol = 0.15)
+        @test isapprox(pr.f_pr.sigma[1, 1], 0.01^2; rtol = 0.15)
         @test all(isapprox.(pr.rr.vs[end, :], se .^ 2; rtol = 0.4))
         @test maximum(i -> abs(cor(ehat(pr)[:, i], fa)), 1:N) < 0.08
         @test size(fhat(pr)) == (T - 1, 1) && size(ehat(pr)) == (T - 1, N)
@@ -592,7 +594,7 @@ end
         pr = rec_fit(rec_rd(R; fields = ["beta1" => bcast(b1, T), "beta2" => bcast(b2, T)]);
                      factors = ["beta1" => pass("beta1"), "beta2" => pass("beta2")],
                      pe = EmpiricalPrior(), bp = 0.0, wa = eqw())
-        F = pr.fpr.sigma
+        F = pr.f_pr.sigma
         g = fhat(pr)
         @test cor(g[:, 1], f1[2:end]) > 0.99
         @test cor(g[:, 2], f2[2:end]) > 0.96
@@ -614,7 +616,7 @@ end
         pr = rec_fit(rec_rd(R; fields = ["beta1" => bcast(b1, T), "beta2" => bcast(b2, T)]);
                      factors = ["beta1" => pass("beta1"), "beta2" => pass("beta2")],
                      pe = EmpiricalPrior(), bp = 0.0, wa = eqw())
-        F = pr.fpr.sigma
+        F = pr.f_pr.sigma
         @test cor(fhat(pr)[:, 1], fs[2:end, 1]) > 0.99
         @test cor(fhat(pr)[:, 2], fs[2:end, 2]) > 0.98
         # The sample variance of this draw of the first factor is 5.3 % above `C[1, 1]`, so
@@ -656,7 +658,7 @@ end
         emsk[:, 1:ne] .= false
         pr = rec_fit(rec_rd(R; fields = ["beta" => bcast(betas, T)], emsk = emsk);
                      factors = ["beta" => pass("beta", "market")], bp = 0.0, wa = eqw(),
-                     minra = 5)
+                     min_assets = 5)
         g = fhat(pr)[:, 1]
         n = length(g)
         b = betas[(ne + 1):end]
@@ -709,7 +711,7 @@ end
                      factors = industry_factors(), families = fam, bp = 1.0, wa = capw)
         # The full basis: the raw factor returns, the factor covariance and the loadings.
         G = pr.rr.fr
-        F = pr.fpr.sigma
+        F = pr.f_pr.sigma
         n = size(G, 1)
         @test pr.rr.nf == ["market", "ind_1", "ind_2", "ind_3"] && size(G, 2) == 4
         @test maximum(abs, G[:, 2:4] * wind) < 1e-12
@@ -876,17 +878,19 @@ end
         full = rec_fit(rd; factors = ["signal" => pass("beta"), "noise" => pass("noise")],
                        bp = 0.0, wa = eqw()).rr
         truef = rec_fit(rd; factors = ["signal" => pass("beta")], bp = 0.0, wa = eqw()).rr
-        r2f, r2t = cs_regression_r2(full), cs_regression_r2(truef)
-        t = cs_regression_t_stats(full).X
-        rate = cs_regression_t_stat_exceedance_rate(full; threshold = 2).X
+        r2f, r2t = cross_sectional_regression_r2(full), cross_sectional_regression_r2(truef)
+        t = cross_sectional_regression_t_stats(full).X
+        rate = cross_sectional_regression_t_stat_exceedance_rate(full; threshold = 2).X
         @test mean(r2t) > 0.1
         @test minimum(r2f .- r2t) >= -1e-10
         @test size(t, 2) == 2
         @test median(abs.(t[:, 1])) > 3 && median(abs.(t[:, 2])) < 2
         @test rate[1] > 0.8 && rate[2] < 0.2
-        @test mean(cs_regression_aic(truef)) < mean(cs_regression_aic(full))
-        @test mean(cs_regression_bic(truef)) < mean(cs_regression_bic(full))
-        a2 = cs_regression_adjusted_r2(full)
+        @test mean(cross_sectional_regression_aic(truef)) <
+              mean(cross_sectional_regression_aic(full))
+        @test mean(cross_sectional_regression_bic(truef)) <
+              mean(cross_sectional_regression_bic(full))
+        a2 = cross_sectional_regression_adjusted_r2(full)
         @test length(a2) == length(r2f)
         @test all(i -> !(isfinite(a2[i]) && isfinite(r2f[i])) || a2[i] <= r2f[i] + 1e-12,
                   eachindex(a2))
@@ -917,7 +921,7 @@ end
         @test maximum(abs, sum(bs .* G[:, 2:4]; dims = 2)) < 1e-10
         @test !isapprox(mean(G[1:50, 1]), mean(G[(end - 49):end, 1]); atol = 1e-6)
         @test all(isapprox.(pr.rr.M[:, 1], 1; atol = 1e-10))
-        @test count(<(1e-12), abs.(eigvals(Symmetric(pr.fpr.sigma)))) == 1
+        @test count(<(1e-12), abs.(eigvals(Symmetric(pr.f_pr.sigma)))) == 1
         @test isposdef(Symmetric(pr.sigma))
     end
 
@@ -999,15 +1003,15 @@ end
             return pr, betas, alpha, delta
         end
         pr, betas = alpha_fit(77, false, 1.0)
-        span = pr.rr.M * pr.fpr.mu
+        span = pr.rr.M * pr.f_pr.mu
         @test maximum(abs, pr.mu - 0.002 .* betas) < 1e-10
         @test maximum(abs, pr.mu - span) < 1e-10
         @test maximum(abs, span - 0.002 .* betas) < 1e-10
         full, _, alpha, delta = alpha_fit(88, true, 1.0)
         zero, = alpha_fit(88, true, 0.0)
         @test maximum(abs, full.mu - alpha) < 1e-10
-        @test maximum(abs, zero.mu - zero.rr.M * zero.fpr.mu) < 1e-10
+        @test maximum(abs, zero.mu - zero.rr.M * zero.f_pr.mu) < 1e-10
         @test maximum(abs, full.mu - zero.mu) > 1e-5
-        @test maximum(abs, full.mu - full.rr.M * full.fpr.mu - delta) < 1e-10
+        @test maximum(abs, full.mu - full.rr.M * full.f_pr.mu - delta) < 1e-10
     end
 end

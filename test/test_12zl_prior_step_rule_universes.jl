@@ -62,7 +62,7 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
                              ts = ts, pnl = panel(c, base.pnl.pf), k...)
     end
     masks(c) = ReturnsResult(; nx = base.nx, X = c.X, ts = ts, pnl = panel(c, nothing))
-    csfp = CrossSectionalFactorPrior(; minra = 5,
+    csfp = CrossSectionalFactorPrior(; min_assets = 5,
                                      factors = ["size" => CompositeExposure(;
                                                                             descriptors = [LogMarketCap()],
                                                                             family = "style"),
@@ -74,14 +74,14 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
     regime = EmpiricalPrior(;
                             ce = RegimeAdjustedExpWeightedCovariance(; decay = 0.95,
                                                                      min_obs = 10))
-    semi = EmpiricalPrior(; ce = Covariance(; alg = SemiMoment()))
+    semi = EmpiricalPrior(; ce = Covariance(; deviation = DownsideDeviation()))
     rows(rd, r) = PO.port_opt_view(rd, r, :)
     function agrees(a, b; rtol = 1e-8)
         return isapprox(a.mu, b.mu; rtol = rtol, nans = true) &&
                isapprox(a.sigma, b.sigma; rtol = rtol, nans = true)
     end
     function outer(p, horizon; k...)
-        me = PriorExpectedReturns(; pe = p, rule = FoldOnStep())
+        me = PriorExpectedReturns(; pe = p, step_rule = FoldOnStep())
         return EmpiricalPrior(; me = me, horizon = horizon, k...)
     end
     # A read after a step leaves the next step unchanged. No universe takes more than four

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Base moments, private API of PortfolioOptimisers.jl: AbstractExpectedReturnsAlgorithm, AbstractMomentAlgorithm, assert_covariance_estimator, gap_fill_value, …"
+Description = "Base moments, private API of PortfolioOptimisers.jl: AbstractExpectedReturnsAlgorithm, AbstractDeviationForm, assert_covariance_estimator, gap_fill_value, …"
 ```
 
 # Base moments: private API
@@ -10,7 +10,7 @@ The abstract types below are the roots of the moment estimators. The functions a
 
 ```@docs
 AbstractExpectedReturnsAlgorithm
-AbstractMomentAlgorithm
+AbstractDeviationForm
 assert_covariance_estimator
 gap_fill_value(::StatsBase.CovarianceEstimator)
 buffer_refit
@@ -50,7 +50,7 @@ windowed_method_def
 
 ## Available-case co-moments
 
-An available-case fit estimates each asset from the rows where its return is finite and the asset is active. The two functions below build the block that the available-case coskewness and cokurtosis read. A co-moment reads every deviation from the mean with [`FullMoment`](@ref), or only the negative deviations with [`SemiMoment`](@ref), and [`coverage_comoment_deviations`](@ref) is the one step where the two differ.
+An available-case fit estimates each asset from the rows where its return is finite and the asset is active. The two functions below build the block that the available-case coskewness and cokurtosis read. A co-moment reads every deviation from the mean with [`FullDeviation`](@ref), or only the negative deviations with [`DownsideDeviation`](@ref), and [`coverage_comoment_deviations`](@ref) is the one step where the two differ.
 
 ```@docs
 coverage_comoment_deviations

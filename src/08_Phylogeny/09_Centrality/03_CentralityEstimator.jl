@@ -66,25 +66,25 @@ CentralityEstimator
      pl ┼ NetworkEstimator
         │      ce ┼ PortfolioOptimisersCovariance
         │         │   ce ┼ Covariance
-        │         │      │    me ┼ SimpleExpectedReturns
-        │         │      │       │   w ┴ nothing
-        │         │      │    ce ┼ GeneralCovariance
-        │         │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-        │         │      │       │    w ┴ nothing
-        │         │      │   alg ┼ FullMoment()
-        │         │      │     w ┴ nothing
+        │         │      │          me ┼ SimpleExpectedReturns
+        │         │      │             │   w ┴ nothing
+        │         │      │          ce ┼ GeneralCovariance
+        │         │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+        │         │      │             │    w ┴ nothing
+        │         │      │   deviation ┼ FullDeviation()
+        │         │      │           w ┴ nothing
         │         │   mp ┼ MatrixProcessing
-        │         │      │     pdm ┼ PositiveDefinite
-        │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │         │      │      dn ┼ nothing
-        │         │      │      dt ┼ nothing
-        │         │      │     alg ┼ nothing
-        │         │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+        │         │      │      pdm ┼ PositiveDefinite
+        │         │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │         │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │         │      │       dn ┼ nothing
+        │         │      │       dt ┼ nothing
+        │         │      │   custom ┼ nothing
+        │         │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
         │      de ┼ Distance
-        │         │   power ┼ nothing
-        │         │     alg ┴ CanonicalDistance()
-        │     alg ┼ KruskalTree
+        │         │       power ┼ nothing
+        │         │   transform ┴ CanonicalDistance()
+        │   graph ┼ KruskalTree
         │         │     args ┼ Tuple{}: ()
         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │     sep ┼ HopCount

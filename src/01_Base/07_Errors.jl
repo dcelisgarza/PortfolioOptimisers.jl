@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all custom exception types.
 
-All error types of `PortfolioOptimisers.jl` must subtype `PortfolioOptimisersError`.
+All error types of `PortfolioOptimisers.jl` must subtype `AbstractPortfolioOptimisersError`.
 
 # Related
 
@@ -20,7 +20,7 @@ All error types of `PortfolioOptimisers.jl` must subtype `PortfolioOptimisersErr
   - [`NoInvestableAssetError`](@ref)
   - [`SingularFitError`](@ref)
 """
-abstract type PortfolioOptimisersError <: Exception end
+abstract type AbstractPortfolioOptimisersError <: Exception end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -48,12 +48,12 @@ Stacktrace:
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
   - [`IsEmptyError`](@ref)
   - [`IsNonFiniteError`](@ref)
   - [`ConflictingArgumentError`](@ref)
 """
-@concrete struct IsNothingError <: PortfolioOptimisersError
+@concrete struct IsNothingError <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -86,12 +86,12 @@ Stacktrace:
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
   - [`IsNothingError`](@ref)
   - [`IsNonFiniteError`](@ref)
   - [`ConflictingArgumentError`](@ref)
 """
-@concrete struct IsEmptyError <: PortfolioOptimisersError
+@concrete struct IsEmptyError <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -124,12 +124,12 @@ Stacktrace:
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
   - [`IsNothingError`](@ref)
   - [`IsEmptyError`](@ref)
   - [`ConflictingArgumentError`](@ref)
 """
-@concrete struct IsNonFiniteError <: PortfolioOptimisersError
+@concrete struct IsNonFiniteError <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -162,12 +162,12 @@ Stacktrace:
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
   - [`IsNothingError`](@ref)
   - [`IsEmptyError`](@ref)
   - [`strict_diagnostic`](@ref)
 """
-@concrete struct IsZeroError <: PortfolioOptimisersError
+@concrete struct IsZeroError <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -191,8 +191,8 @@ Arguments correspond to the fields above.
 # Examples
 
 ```jldoctest
-julia> throw(ConflictingArgumentError("sbgt must be nothing when bgt is a BudgetCostEstimator"))
-ERROR: ConflictingArgumentError: sbgt must be nothing when bgt is a BudgetCostEstimator
+julia> throw(ConflictingArgumentError("sbgt must be nothing when bgt is an AbstractBudgetCostEstimator"))
+ERROR: ConflictingArgumentError: sbgt must be nothing when bgt is an AbstractBudgetCostEstimator
 Stacktrace:
  [1] top-level scope
    @ none:1
@@ -200,12 +200,12 @@ Stacktrace:
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
   - [`IsNothingError`](@ref)
   - [`IsEmptyError`](@ref)
   - [`IsNonFiniteError`](@ref)
 """
-@concrete struct ConflictingArgumentError <: PortfolioOptimisersError
+@concrete struct ConflictingArgumentError <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -238,10 +238,10 @@ Stacktrace:
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
   - [`@forward_properties`](@ref)
 """
-@concrete struct PropertyPathError <: PortfolioOptimisersError
+@concrete struct PropertyPathError <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -250,9 +250,9 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Exception type thrown when a [`DynamicAbstractWeights`](@ref) cannot resolve the observation weights for its data, because [`get_observation_weights`](@ref) has no method for the shape of that data.
+Exception type thrown when an [`AbstractDynamicWeights`](@ref) cannot resolve the observation weights for its data, because [`get_observation_weights`](@ref) has no method for the shape of that data.
 
-A `nothing` from [`get_observation_weights`](@ref) means that the caller asked for no weights. It never means that the weights are not available. Each `isnothing` branch after it reads `nothing` in that way and computes an unweighted result. A `DynamicAbstractWeights` that resolves to `nothing` thus gives an unweighted answer that looks correct, with no message. The library raises this error instead.
+A `nothing` from [`get_observation_weights`](@ref) means that the caller asked for no weights. It never means that the weights are not available. Each `isnothing` branch after it reads `nothing` in that way and computes an unweighted result. An `AbstractDynamicWeights` that resolves to `nothing` thus gives an unweighted answer that looks correct, with no message. The library raises this error instead.
 
 # Fields
 
@@ -276,11 +276,11 @@ Stacktrace:
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
-  - [`DynamicAbstractWeights`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
+  - [`AbstractDynamicWeights`](@ref)
   - [`get_observation_weights`](@ref)
 """
-@concrete struct ObservationWeightsError <: PortfolioOptimisersError
+@concrete struct ObservationWeightsError <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -315,12 +315,12 @@ Stacktrace:
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
   - [`SelfFinancingDrift`](@ref)
   - [`assert_positive_wealth`](@ref)
   - [`non_positive_wealth_index`](@ref)
 """
-@concrete struct NonPositiveWealthError <: PortfolioOptimisersError
+@concrete struct NonPositiveWealthError <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -355,12 +355,12 @@ Stacktrace:
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
   - [`PositiveDefinite`](@ref)
   - [`posdef!`](@ref)
   - [`assert_posdef_repair`](@ref)
 """
-@concrete struct PositiveDefiniteRepairError <: PortfolioOptimisersError
+@concrete struct PositiveDefiniteRepairError <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -396,12 +396,12 @@ Stacktrace:
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
   - [`assert_distance_reader_rows`](@ref)
   - [`distance_reader_refusal_mask`](@ref)
   - [`CoveragePolicy`](@ref)
 """
-@concrete struct DistanceReaderRefusalError <: PortfolioOptimisersError
+@concrete struct DistanceReaderRefusalError <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -450,7 +450,7 @@ Stacktrace:
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
   - [`investable_mask`](@ref)
   - [`prices_no_asset`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
@@ -458,7 +458,7 @@ Stacktrace:
   - [`covered_solve`](@ref)
   - [`OptimisationFailure`](@ref)
 """
-@concrete struct NoInvestableAssetError <: PortfolioOptimisersError
+@concrete struct NoInvestableAssetError <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -473,7 +473,7 @@ A robust scatter needs data in general position, see [`needs_general_position`](
 
 Ties, discrete returns and a window that is short against the number of assets give such values. The cause depends on the values, not on the number of observations, so [`fit_rows_message`](@ref) cannot read it before the fit. The message names the cause and the configuration that avoids it.
 
-A weighted fit and a weighted risk measure divide by the sum of their observation weights. They have no value over a window where no observation weight is above zero, see [`fit_observation_weights`](@ref) and [`checked_observation_weights`](@ref). A view that cuts fixed weights to the observations of a window can give such weights, see [`shared_series_estimator`](@ref). A [`DynamicAbstractWeights`](@ref) that resolves to zeros on the window gives them too. The cause is a value of the window, not of the configuration. An estimator and a risk measure thus accept such weights at construction, and the fit or the evaluation raises.
+A weighted fit and a weighted risk measure divide by the sum of their observation weights. They have no value over a window where no observation weight is above zero, see [`fit_observation_weights`](@ref) and [`checked_observation_weights`](@ref). A view that cuts fixed weights to the observations of a window can give such weights, see [`shared_series_estimator`](@ref). An [`AbstractDynamicWeights`](@ref) that resolves to zeros on the window gives them too. The cause is a value of the window, not of the configuration. An estimator and a risk measure thus accept such weights at construction, and the fit or the evaluation raises.
 
 A Wasserstein-robust tail measure has no value over a window whose scenarios lie farther outside the support of its ball than its radius, see [`robust_tail_support_distance`](@ref). The distance is a value of the window, so the evaluation and the JuMP build of the measure raise this error.
 
@@ -505,7 +505,7 @@ Stacktrace:
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
   - [`needs_general_position`](@ref)
   - [`warned_no_asset_prior`](@ref)
   - [`fit_observation_weights`](@ref)
@@ -520,7 +520,7 @@ Stacktrace:
   - [`SCovariance`](@ref)
   - [`MMCovariance`](@ref)
 """
-@concrete struct SingularFitError <: PortfolioOptimisersError
+@concrete struct SingularFitError <: AbstractPortfolioOptimisersError
     """
     $(field_dict[:msg])
     """
@@ -529,7 +529,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Print a subtype of `PortfolioOptimisersError` to `io` as its type name and its message, with no type parameters.
+Print a subtype of `AbstractPortfolioOptimisersError` to `io` as its type name and its message, with no type parameters.
 
 # Algorithm
 
@@ -548,10 +548,10 @@ Print a subtype of `PortfolioOptimisersError` to `io` as its type name and its m
 
 # Related
 
-  - [`PortfolioOptimisersError`](@ref)
+  - [`AbstractPortfolioOptimisersError`](@ref)
   - [`first_error_line`](@ref)
 """
-function Base.showerror(io::IO, err::PortfolioOptimisersError)
+function Base.showerror(io::IO, err::AbstractPortfolioOptimisersError)
     name = string(typeof(err))
     name = name[1:(findfirst(x -> (x == '{' || x == '('), name) - 1)]
     return print(io, "$name: $(err.msg)")

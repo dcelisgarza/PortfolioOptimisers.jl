@@ -496,7 +496,7 @@ as [`GreedyAllocation`](@ref) or [`DiscreteAllocation`](@ref), turns weights int
 the last prices. [`WeightsToShares`](@ref) is that allocator as the last step of a pipeline, so one
 `fit` goes from price data to share counts. It reads the target weights of the `opt` slot and the
 last price of the `prices` slot, and writes the finite allocation Result to the `allocation` slot.
-`alg` is the allocator, `GreedyAllocation()` by default, and `cash` is the money to invest.
+`allocator` is the allocator, `GreedyAllocation()` by default, and `cash` is the money to invest.
 
 We invest 10 000 in the inverse-volatility portfolio.
 =#

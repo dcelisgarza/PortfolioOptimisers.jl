@@ -648,9 +648,8 @@ end
 # every method.
 function fit_rows_message(ce::DistanceCovariance, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
-                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return leaf_rows_message(_ -> distance_rows_message(size(X, 1)), ce, X, pnl,
-                             active_mask)
+                          amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return leaf_rows_message(_ -> distance_rows_message(size(X, 1)), ce, X, pnl, amsk)
 end
 
 export DistanceCovariance

@@ -1242,7 +1242,7 @@ end
         # A `FactorSpace` row is dense by construction — one column per asset, all of them
         # non-zero — so it is the row that carried the largest violation when `MaximumRatio`
         # answered on the degenerate homogenised ray. The floor `MaximumRatio` now writes is
-        # what keeps it binding; `kmin` set below the collapse reproduces the defect exactly.
+        # what keeps it binding; `min_k` set below the collapse reproduces the defect exactly.
         # See the scale floor section of `MaximumRatio` for the mechanism.
         ue = EllipsoidalUncertaintySet(; sigma = Matrix(0.1I, 3, 3), k = 1e3,
                                        class = MuUncertaintySetClass())
@@ -1264,7 +1264,7 @@ end
         @test dot(held.jor.pr.rr.M[:, 1], held.w) >= 0.9 - 1e-5
         # Which the collapsed scale did not: a floor below the ray reports the same success
         # and hands back weights that break the mandate the caller wrote.
-        broken = ratio(MaximumRatio(; kmin = 1e-12))
+        broken = ratio(MaximumRatio(; min_k = 1e-12))
         @test isa(broken.retcode, PortfolioOptimisers.OptimisationSuccess)
         @test dot(broken.jor.pr.rr.M[:, 1], broken.w) < 0.9 - 1e-3
     end
@@ -1282,12 +1282,12 @@ end
         # `jump_optimiser_from_attributes`, where the pass-through method for a precomputed
         # `LinearConstraint` keeps it from being projected a second time. Its *constrained*
         # algorithm is the one that carries the linear constraints into the centering model
-        # — the default `UnconstrainedNearOptimalCentering` deliberately drops them there,
+        # — the default `UnconstrainedNearOptimalCentring` deliberately drops them there,
         # and does so for an asset-space constraint just the same.
-        noc = optimise(NearOptimalCentering(; alg = ConstrainedNearOptimalCentering(),
-                                            opt = JuMPOptimiser(; pe = FactorPrior(),
-                                                                slv = oslv, sets = osets,
-                                                                lcse = oece)), rdo)
+        noc = optimise(NearOptimalCentring(; constraints = ConstrainedNearOptimalCentring(),
+                                           opt = JuMPOptimiser(; pe = FactorPrior(),
+                                                               slv = oslv, sets = osets,
+                                                               lcse = oece)), rdo)
         @test isapprox(dot(noc.jor.pr.rr.M[:, 1], noc.w), 0.3; atol = 1e-6)
     end
     @testset "Missing loadings throw at the optimiser, ignoring `strict`" begin

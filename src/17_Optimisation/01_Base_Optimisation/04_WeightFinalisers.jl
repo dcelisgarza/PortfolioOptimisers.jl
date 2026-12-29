@@ -7,7 +7,7 @@ A subtype is the field `alg` of a [`JuMPWeightFinaliser`](@ref), and the field `
 
 # Interfaces
 
-To add a deviation, subtype `JuMPWeightFinaliserFormulation` and implement the method below.
+To add a deviation, subtype `AbstractJuMPWeightFinaliserFormulation` and implement the method below.
 
 ## `set_clustering_weight_finaliser_alg!`
 
@@ -29,7 +29,7 @@ To add a deviation, subtype `JuMPWeightFinaliserFormulation` and implement the m
   - [`JuMPWeightFinaliser`](@ref)
   - [`DiscreteAllocation`](@ref)
 """
-abstract type JuMPWeightFinaliserFormulation <: AbstractAlgorithm end
+abstract type AbstractJuMPWeightFinaliserFormulation <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -39,7 +39,7 @@ A subtype is the field `dev` of an [`ErrorWeightFinaliser`](@ref). It states the
 
 # Interfaces
 
-To add a deviation, subtype `WeightDeviation` and implement the two methods below.
+To add a deviation, subtype `AbstractWeightDeviation` and implement the two methods below.
 
 ## `weight_deviation`
 
@@ -76,7 +76,7 @@ To add a deviation, subtype `WeightDeviation` and implement the two methods belo
   - [`AbsoluteWeightDeviation`](@ref)
   - [`ErrorWeightFinaliser`](@ref)
 """
-abstract type WeightDeviation <: AbstractAlgorithm end
+abstract type AbstractWeightDeviation <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -101,11 +101,11 @@ RelativeWeightDeviation()
 
 # Related
 
-  - [`WeightDeviation`](@ref)
+  - [`AbstractWeightDeviation`](@ref)
   - [`AbsoluteWeightDeviation`](@ref)
   - [`ErrorWeightFinaliser`](@ref)
 """
-struct RelativeWeightDeviation <: WeightDeviation end
+struct RelativeWeightDeviation <: AbstractWeightDeviation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -128,11 +128,11 @@ AbsoluteWeightDeviation()
 
 # Related
 
-  - [`WeightDeviation`](@ref)
+  - [`AbstractWeightDeviation`](@ref)
   - [`RelativeWeightDeviation`](@ref)
   - [`ErrorWeightFinaliser`](@ref)
 """
-struct AbsoluteWeightDeviation <: WeightDeviation end
+struct AbsoluteWeightDeviation <: AbstractWeightDeviation end
 """
     weight_deviation(dev::RelativeWeightDeviation, x, w0::VecNum, c::Number)
     weight_deviation(dev::AbsoluteWeightDeviation, x, w0::VecNum, c::Number)
@@ -155,7 +155,7 @@ The relative method replaces each zero entry of a copy of `w0` with the `eps` of
 
 # Related
 
-  - [`WeightDeviation`](@ref)
+  - [`AbstractWeightDeviation`](@ref)
   - [`deviation_error_term`](@ref)
   - [`ErrorWeightFinaliser`](@ref)
 """
@@ -193,7 +193,7 @@ The cash left over is money. An absolute deviation is money too, so the term is 
 
 # Related
 
-  - [`WeightDeviation`](@ref)
+  - [`AbstractWeightDeviation`](@ref)
   - [`weight_deviation`](@ref)
   - [`set_discrete_error!`](@ref)
 """
@@ -208,7 +208,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the places of the Objective Penalty in the limit of a weight finaliser at a risk of exactly zero.
 
-A subtype is the field `pen` of an [`ErrorWeightFinaliser`](@ref). It has an effect in a [`JuMPWeightFinaliser`](@ref) alone, and only when all of these are true:
+A subtype is the field `placement` of an [`ErrorWeightFinaliser`](@ref). It has an effect in a [`JuMPWeightFinaliser`](@ref) alone, and only when all of these are true:
 
   - The deviation is a [`RelativeWeightDeviation`](@ref).
   - The block holds a penalty.
@@ -222,7 +222,7 @@ To add a place, subtype `AbstractPenaltyPlacement` and implement the method belo
 
 ## `penalty_level`
 
-  - `penalty_level(pen::MyPlacement, alg::NormError, M::Number) -> Number`: Gives the level at which the penalty enters the sequence of solves. The solves go from the highest level to level zero.
+  - `penalty_level(pen::MyPlacement, alg::AbstractNormError, M::Number) -> Number`: Gives the level at which the penalty enters the sequence of solves. The solves go from the highest level to level zero.
 
 The answer is any number from zero to `M`, and it does not have to be a level of the book:
 
@@ -248,12 +248,13 @@ An answer above `M` acts as `M`. An answer that is negative or `NaN` gives the p
 ```jldoctest
 julia> struct MyPlacement <: PortfolioOptimisers.AbstractPenaltyPlacement end
 
-julia> function PortfolioOptimisers.penalty_level(::MyPlacement, ::PortfolioOptimisers.NormError,
+julia> function PortfolioOptimisers.penalty_level(::MyPlacement,
+                                                  ::PortfolioOptimisers.AbstractNormError,
                                                   M::Number)
            return M / 4
        end
 
-julia> PortfolioOptimisers.penalty_level(ErrorWeightFinaliser(; pen = MyPlacement()), 2.0)
+julia> PortfolioOptimisers.penalty_level(ErrorWeightFinaliser(; placement = MyPlacement()), 2.0)
 0.5
 ```
 
@@ -321,7 +322,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Selects the norm of a weight deviation as the objective of a JuMP weight finaliser.
 
-The field `alg` is the norm, and the field `dev` states whether the deviation is relative to the target weights or absolute. The field `pen` places the Objective Penalty of a [`JuMPWeightFinaliser`](@ref) in the limit at a risk of exactly zero, see [`AbstractPenaltyPlacement`](@ref). A [`DiscreteAllocation`](@ref) has no such penalty, so `pen` has no effect there.
+The field `norm` is the norm, and the field `dev` states whether the deviation is relative to the target weights or absolute. The field `placement` places the Objective Penalty of a [`JuMPWeightFinaliser`](@ref) in the limit at a risk of exactly zero, see [`AbstractPenaltyPlacement`](@ref). A [`DiscreteAllocation`](@ref) has no such penalty, so `placement` has no effect there.
 
 # Mathematical definition
 
@@ -339,11 +340,11 @@ Where:
   - $(math_dict[:w_0_finaliser])
   - $(math_dict[:lb_ub_finaliser])
   - ``\\boldsymbol{d}``: The deviation of `dev`, ``\\boldsymbol{w} \\oslash \\boldsymbol{w}_{0} - \\boldsymbol{1}`` for a [`RelativeWeightDeviation`](@ref), and ``\\boldsymbol{w} - \\boldsymbol{w}_{0}`` for an [`AbsoluteWeightDeviation`](@ref).
-  - ``\\lVert \\cdot \\rVert``: The norm of `alg`.
+  - ``\\lVert \\cdot \\rVert``: The norm of `norm`.
   - $(math_dict[:oslash])
   - ``\\boldsymbol{1}``: Vector of ones.
 
-The programme bounds the norm itself. It does not divide the norm by [`norm_factor`](@ref), so the `ddof` of `alg` has no effect. A [`SquaredL2Norm`](@ref) and an [`L2Norm`](@ref) give the same programme, because the square increases on non-negative values and so does not move the minimiser.
+The programme bounds the norm itself. It does not divide the norm by [`norm_factor`](@ref), so the `ddof` of `norm` has no effect. A [`SquaredL2Norm`](@ref) and an [`L2Norm`](@ref) give the same programme, because the square increases on non-negative values and so does not move the minimiser.
 
 Each pair of a norm and a deviation has its own minimiser:
 
@@ -359,42 +360,42 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ErrorWeightFinaliser(;
-        alg::NormError = L1Norm(),
-        dev::WeightDeviation = RelativeWeightDeviation(),
-        pen::AbstractPenaltyPlacement = LimitPenaltyPlacement()
+        norm::AbstractNormError = L1Norm(),
+        dev::AbstractWeightDeviation = RelativeWeightDeviation(),
+        placement::AbstractPenaltyPlacement = LimitPenaltyPlacement()
     ) -> ErrorWeightFinaliser
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alg` is an [`LpNorm`](@ref): `alg.p > 1`.
+  - If `norm` is an [`LpNorm`](@ref): `norm.p > 1`.
 
 # Examples
 
 ```jldoctest
 julia> ErrorWeightFinaliser()
 ErrorWeightFinaliser
-  alg ┼ L1Norm
-      │   ddof ┴ Int64: 0
-  dev ┼ RelativeWeightDeviation()
-  pen ┴ LimitPenaltyPlacement()
+       norm ┼ L1Norm
+            │   ddof ┴ Int64: 0
+        dev ┼ RelativeWeightDeviation()
+  placement ┴ LimitPenaltyPlacement()
 ```
 
 # Related
 
-  - [`JuMPWeightFinaliserFormulation`](@ref)
-  - [`WeightDeviation`](@ref)
+  - [`AbstractJuMPWeightFinaliserFormulation`](@ref)
+  - [`AbstractWeightDeviation`](@ref)
   - [`AbstractPenaltyPlacement`](@ref)
-  - [`NormError`](@ref)
+  - [`AbstractNormError`](@ref)
   - [`JuMPWeightFinaliser`](@ref)
   - [`DiscreteAllocation`](@ref)
 """
-@concrete struct ErrorWeightFinaliser <: JuMPWeightFinaliserFormulation
+@concrete struct ErrorWeightFinaliser <: AbstractJuMPWeightFinaliserFormulation
     """
     $(field_dict[:wfnorm])
     """
-    alg
+    norm
     """
     $(field_dict[:wfdev])
     """
@@ -402,24 +403,24 @@ ErrorWeightFinaliser
     """
     $(field_dict[:wfpen])
     """
-    pen
-    function ErrorWeightFinaliser(alg::NormError, dev::WeightDeviation,
-                                  pen::AbstractPenaltyPlacement)
-        if isa(alg, LpNorm)
-            @argcheck(alg.p > 1,
-                      DomainError(alg.p,
-                                  "`LpNorm.p` is $(alg.p), and the model states the `p`-norm of the deviation with a power cone of exponent `1 / p`, so `1 < p` must hold. State a value greater than `1`."))
+    placement
+    function ErrorWeightFinaliser(norm::AbstractNormError, dev::AbstractWeightDeviation,
+                                  placement::AbstractPenaltyPlacement)
+        if isa(norm, LpNorm)
+            @argcheck(norm.p > 1,
+                      DomainError(norm.p,
+                                  "`LpNorm.p` is $(norm.p), and the model states the `p`-norm of the deviation with a power cone of exponent `1 / p`, so `1 < p` must hold. State a value greater than `1`."))
         end
-        return new{typeof(alg), typeof(dev), typeof(pen)}(alg, dev, pen)
+        return new{typeof(norm), typeof(dev), typeof(placement)}(norm, dev, placement)
     end
 end
-function ErrorWeightFinaliser(; alg::NormError = L1Norm(),
-                              dev::WeightDeviation = RelativeWeightDeviation(),
-                              pen::AbstractPenaltyPlacement = LimitPenaltyPlacement())::ErrorWeightFinaliser
-    return ErrorWeightFinaliser(alg, dev, pen)
+function ErrorWeightFinaliser(; norm::AbstractNormError = L1Norm(),
+                              dev::AbstractWeightDeviation = RelativeWeightDeviation(),
+                              placement::AbstractPenaltyPlacement = LimitPenaltyPlacement())::ErrorWeightFinaliser
+    return ErrorWeightFinaliser(norm, dev, placement)
 end
 """
-    set_norm_error_epigraph!(model::JuMP.Model, t, r::AbstractVector, alg::NormError)
+    set_norm_error_epigraph!(model::JuMP.Model, t, r::AbstractVector, alg::AbstractNormError)
 
 Adds the rows that bound the norm of `r` by `t`, ``t \\geq \\lVert \\boldsymbol{r} \\rVert``, and returns them.
 
@@ -462,7 +463,7 @@ Where:
 # Related
 
   - [`ErrorWeightFinaliser`](@ref)
-  - [`NormError`](@ref)
+  - [`AbstractNormError`](@ref)
   - [`norm_epigraph!`](@ref)
 """
 function set_norm_error_epigraph!(model::JuMP.Model, t, r::AbstractVector, ::L1Norm)
@@ -487,7 +488,7 @@ A subtype runs after the optimisation, and it keeps the sum of the weights. [`Th
 
 # Interfaces
 
-To add a method, subtype `WeightFinaliser` and implement the method below.
+To add a method, subtype `AbstractWeightFinaliser` and implement the method below.
 
 ## `opt_weight_bounds`
 
@@ -552,7 +553,7 @@ To add a method, subtype `WeightFinaliser` and implement the method below.
   - [`ThresholdWeightFinaliser`](@ref)
   - [`JuMPWeightFinaliser`](@ref)
 """
-abstract type WeightFinaliser <: AbstractAlgorithm end
+abstract type AbstractWeightFinaliser <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -573,7 +574,7 @@ The steps are those of [`opt_weight_bounds`](@ref) for this type.
  5. Subtract the mass that the clip added below `lb` from the mass that it removed above `ub`, giving `delta`.
  6. When `delta` is not zero, add `delta` to the free entries, in proportion to their weights.
  7. Multiply `w` by `s1 / sum(w)`, which restores the budget.
- 8. Stop when `w` breaks no bound. Else repeat from step 3, for at most `iter` passes.
+ 8. Stop when `w` breaks no bound. Else repeat from step 3, for at most `max_iters` passes.
  9. Return `w` when it is finite and breaks no bound. Else return the Euclidean projection of `w0`, [`euclidean_weight_projection`](@ref).
 
 # Fields
@@ -583,42 +584,42 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     IterativeWeightFinaliser(;
-        iter::Integer = 100
+        max_iters::Integer = 100
     ) -> IterativeWeightFinaliser
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `iter > 0`.
+  - `max_iters > 0`.
 
 # Examples
 
 ```jldoctest
 julia> IterativeWeightFinaliser()
 IterativeWeightFinaliser
-  iter ┴ Int64: 100
+  max_iters ┴ Int64: 100
 ```
 
 # Related
 
-  - [`WeightFinaliser`](@ref)
+  - [`AbstractWeightFinaliser`](@ref)
   - [`EuclideanWeightFinaliser`](@ref)
   - [`EntropicWeightFinaliser`](@ref)
   - [`JuMPWeightFinaliser`](@ref)
 """
-@concrete struct IterativeWeightFinaliser <: WeightFinaliser
+@concrete struct IterativeWeightFinaliser <: AbstractWeightFinaliser
     """
     $(field_dict[:iter])
     """
-    iter
-    function IterativeWeightFinaliser(iter::Integer)
-        @argcheck(iter > 0, DomainError(iter, "iter must be > 0"))
-        return new{typeof(iter)}(iter)
+    max_iters
+    function IterativeWeightFinaliser(max_iters::Integer)
+        @argcheck(max_iters > 0, DomainError(max_iters, "max_iters must be > 0"))
+        return new{typeof(max_iters)}(max_iters)
     end
 end
-function IterativeWeightFinaliser(; iter::Integer = 100)::IterativeWeightFinaliser
-    return IterativeWeightFinaliser(iter)
+function IterativeWeightFinaliser(; max_iters::Integer = 100)::IterativeWeightFinaliser
+    return IterativeWeightFinaliser(max_iters)
 end
 """
     opt_weight_bounds(wf::IterativeWeightFinaliser, wb::WeightBounds, w::VecNum, ctx...) -> VecNum
@@ -658,7 +659,7 @@ Every one of these methods but the one of [`ThresholdWeightFinaliser`](@ref) ret
 """
 function opt_weight_bounds end
 """
-    finalise_weight_bounds(wf::WeightFinaliser, wb::WeightBounds, w::VecNum, pr = nothing,
+    finalise_weight_bounds(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum, pr = nothing,
                            rd = nothing, sets = nothing, fees = nothing,
                            strict::Bool = false)
     finalise_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum,
@@ -681,7 +682,7 @@ The method of a [`ThresholdWeightFinaliser`](@ref) moves the weights with [`thre
 
 # Arguments
 
-  - `wf::WeightFinaliser`: The weight finaliser.
+  - `wf::AbstractWeightFinaliser`: The weight finaliser.
   - `wb::WeightBounds`: The weight bounds.
   - `w::VecNum`: The weights that the optimisation produced.
   - $(arg_dict[:pr]) It is `nothing` for a head that fits no prior.
@@ -696,13 +697,13 @@ The method of a [`ThresholdWeightFinaliser`](@ref) moves the weights with [`thre
 
 # Related
 
-  - [`WeightFinaliser`](@ref)
+  - [`AbstractWeightFinaliser`](@ref)
   - [`WeightBounds`](@ref)
   - [`weight_bounds_retcode`](@ref)
   - [`OptimisationSuccess`](@ref)
   - [`OptimisationFailure`](@ref)
 """
-function finalise_weight_bounds(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+function finalise_weight_bounds(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum,
                                 pr = nothing, rd = nothing, sets = nothing, fees = nothing,
                                 strict::Bool = false)
     s = sum(w)
@@ -723,14 +724,15 @@ Gives the return code of finalised weights, from a test of the bounds and the bu
 
 # Returns
 
-  - `retcode::OptimisationReturnCode`: An [`OptimisationSuccess`](@ref) when the weights meet the test of [`weights_meet_bounds`](@ref): they are finite, they lie in the bounds, and they sum to `s`, each to a tolerance. Otherwise an [`OptimisationFailure`](@ref) that names `wf` and `wb`.
+  - `retcode::AbstractOptimisationReturnCode`: An [`OptimisationSuccess`](@ref) when the weights meet the test of [`weights_meet_bounds`](@ref): they are finite, they lie in the bounds, and they sum to `s`, each to a tolerance. Otherwise an [`OptimisationFailure`](@ref) that names `wf` and `wb`.
 
 # Related
 
   - [`finalise_weight_bounds`](@ref)
   - [`weights_meet_bounds`](@ref)
 """
-function weight_bounds_retcode(wf::WeightFinaliser, wb::WeightBounds, w::VecNum, s::Number)
+function weight_bounds_retcode(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum,
+                               s::Number)
     return if weights_meet_bounds(wb, w, s)
         OptimisationSuccess()
     else
@@ -768,7 +770,7 @@ $(DocStringExtensions.FIELDS)
     k
 end
 """
-    finaliser_moves_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum) -> Bool
+    finaliser_moves_weights(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum) -> Bool
     finaliser_moves_weights(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum) -> Bool
     finaliser_moves_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum) -> Bool
 
@@ -799,11 +801,12 @@ A finaliser that changes weights inside their bounds adds a method.
   - [`level_weights`](@ref)
   - [`weights_break_bounds`](@ref)
 """
-function finaliser_moves_weights(::WeightFinaliser, wb::WeightBounds, w::VecNum)::Bool
+function finaliser_moves_weights(::AbstractWeightFinaliser, wb::WeightBounds,
+                                 w::VecNum)::Bool
     return weights_break_bounds(wb, w)
 end
 """
-    level_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum, wl::WeightLevels) -> VecNum
+    level_weights(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum, wl::WeightLevels) -> VecNum
 
 Gives the weights that a finaliser starts from, for a book in which a risk is exactly zero.
 
@@ -811,7 +814,7 @@ A small risk ``e`` gives each asset a positive weight, and the finaliser has an 
 
 # Algorithm
 
- 1. `wf` is an [`IterativeWeightFinaliser`](@ref): return [`active_level_weights`](@ref), the exact limit of the book that keeps the ratios. It is the answer of a loop that converges. A loop that stops at a small `iter` before that has another answer at a small risk.
+ 1. `wf` is an [`IterativeWeightFinaliser`](@ref): return [`active_level_weights`](@ref), the exact limit of the book that keeps the ratios. It is the answer of a loop that converges. A loop that stops at a small `max_iters` before that has another answer at a small risk.
  2. `wf` is an [`EntropicWeightFinaliser`](@ref): return the same vector. Under a negative lower bound the entropic projection is not defined, so return `w`.
  3. `wf` is a [`ThresholdWeightFinaliser`](@ref): return [`tail_level_weights`](@ref), which its rule reads as held weights. When its rule is `nothing` on the long side, the mass goes to cash and not to the other assets, so return `w`.
  4. `wf` is a [`JuMPWeightFinaliser`](@ref) whose objective does not divide by the weights, see [`divides_by_target`](@ref): return `w`.
@@ -838,7 +841,7 @@ A finaliser of your own that scales the weights adds a method that calls [`activ
   - [`moved_weight_levels`](@ref)
   - [`opt_weight_bounds`](@ref)
 """
-function level_weights(::WeightFinaliser, ::WeightBounds, w::VecNum, ::WeightLevels)
+function level_weights(::AbstractWeightFinaliser, ::WeightBounds, w::VecNum, ::WeightLevels)
     return w
 end
 function level_weights(::IterativeWeightFinaliser, wb::WeightBounds, w::VecNum,
@@ -1100,7 +1103,7 @@ function stated_weight_levels(wl::WeightLevels)
     return all(iszero, wl.k) ? nothing : wl
 end
 """
-    finalise_levelled_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+    finalise_levelled_weights(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum,
                               wl::Option{<:WeightLevels}, ctx...) -> Tuple
 
 Finalises a raw book that can hold [`WeightLevels`](@ref), and gives the levels of the final book.
@@ -1130,12 +1133,12 @@ Each head and each mix of books that can hold a level calls it in place of [`fin
   - [`zero_weight_levels`](@ref)
   - [`mixed_weight_levels`](@ref)
 """
-function finalise_levelled_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+function finalise_levelled_weights(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum,
                                    ::Nothing, ctx::Vararg{Any, N}) where {N}
     # A bare `ctx...` is not specialised when it is only passed on, and then allocates.
     return finalise_weight_bounds(wf, wb, w, ctx...)..., nothing
 end
-function finalise_levelled_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+function finalise_levelled_weights(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum,
                                    wl::WeightLevels, ctx::Vararg{Any, N}) where {N}
     moves = finaliser_moves_weights(wf, wb, w)
     retcode, wn = if moves
@@ -1147,7 +1150,7 @@ function finalise_levelled_weights(wf::WeightFinaliser, wb::WeightBounds, w::Vec
     return retcode, wn, moves ? moved_weight_levels(wf, wb, w, wn, wl) : wl
 end
 """
-    finalise_start_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+    finalise_start_weights(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum,
                            wl::WeightLevels, ctx...) -> Tuple
     finalise_start_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum,
                            wl::WeightLevels, ctx...) -> Tuple
@@ -1172,12 +1175,12 @@ The method for a [`JuMPWeightFinaliser`](@ref) also gives the levels to its prog
 
   - [`finalise_levelled_weights`](@ref)
 """
-function finalise_start_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+function finalise_start_weights(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum,
                                 wl::WeightLevels, ctx::Vararg{Any, N}) where {N}
     return finalise_weight_bounds(wf, wb, level_weights(wf, wb, w, wl), ctx...)
 end
 """
-    small_risk_moves_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+    small_risk_moves_weights(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum,
                              wl::WeightLevels) -> Bool
 
 Tests whether a finaliser changes the book at a small risk, for a book `w` that it does not change at a risk of zero.
@@ -1206,7 +1209,7 @@ A weight of exactly zero meets an upper bound of zero and each threshold. The sm
   - [`finalise_levelled_weights`](@ref)
   - [`moved_weight_levels`](@ref)
 """
-function small_risk_moves_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+function small_risk_moves_weights(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum,
                                   wl::WeightLevels)::Bool
     d = floatmin(typeof(sqrt(one(eltype(w)))))
     v = ifelse.(wl.k .> 0, sign.(wl.c) .* d, w)
@@ -1214,7 +1217,7 @@ function small_risk_moves_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecN
            sum(level_weight_bounds(wb, w, wl)[1]) >= sum(w)
 end
 """
-    moved_weight_levels(wf::WeightFinaliser, wb::WeightBounds, w0::VecNum, w::VecNum,
+    moved_weight_levels(wf::AbstractWeightFinaliser, wb::WeightBounds, w0::VecNum, w::VecNum,
                         wl::WeightLevels) -> Option{WeightLevels}
 
 Gives the levels of a book that its weight finaliser changes, at a risk of zero or at a small risk.
@@ -1247,7 +1250,7 @@ A finaliser of your own that scales the weights adds a method that calls [`bound
   - [`finalise_levelled_weights`](@ref)
   - [`WeightLevels`](@ref)
 """
-function moved_weight_levels(::WeightFinaliser, ::WeightBounds, ::VecNum, ::VecNum,
+function moved_weight_levels(::AbstractWeightFinaliser, ::WeightBounds, ::VecNum, ::VecNum,
                              ::WeightLevels)
     return nothing
 end
@@ -1385,7 +1388,7 @@ function mixed_weight_levels(w::VecNum, v, vl::Option{<:WeightLevels}, books)
     return stated_weight_levels(wl)
 end
 """
-    finalise_mixed_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum, v,
+    finalise_mixed_weights(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum, v,
                            vl::Option{<:WeightLevels}, books, ctx...) -> Tuple
 
 Finalises a mix of books that can hold [`WeightLevels`](@ref), and gives the levels of the final book.
@@ -1414,7 +1417,7 @@ Each optimiser that mixes books calls it in place of [`finalise_weight_bounds`](
   - [`finalise_levelled_weights`](@ref)
   - [`mixed_weight_levels`](@ref)
 """
-function finalise_mixed_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum, v,
+function finalise_mixed_weights(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum, v,
                                 vl::Option{<:WeightLevels}, books,
                                 ctx::Vararg{Any, N}) where {N}
     ml = mixed_weight_levels(w, v, vl, books)
@@ -1424,7 +1427,7 @@ function finalise_mixed_weights(wf::WeightFinaliser, wb::WeightBounds, w::VecNum
     return retcode, w, known ? wl : nothing
 end
 """
-    exact_mix_levels(wf::WeightFinaliser, wb::WeightBounds, w::VecNum,
+    exact_mix_levels(wf::AbstractWeightFinaliser, wb::WeightBounds, w::VecNum,
                      wl::Option{<:WeightLevels}) -> Option{WeightLevels}
     exact_mix_levels(wf::IterativeWeightFinaliser, wb::WeightBounds, w::VecNum,
                      wl::WeightLevels) -> Option{WeightLevels}
@@ -1471,7 +1474,7 @@ The loop also pins an asset with a small weight and a positive lower bound at th
   - [`finalise_mixed_weights`](@ref)
   - [`active_level_book`](@ref)
 """
-function exact_mix_levels(::WeightFinaliser, ::WeightBounds, ::VecNum,
+function exact_mix_levels(::AbstractWeightFinaliser, ::WeightBounds, ::VecNum,
                           wl::Option{<:WeightLevels})
     return isnothing(wl) || long_weight_levels(wl) ? wl : nothing
 end
@@ -1635,7 +1638,7 @@ function frontier_weight_levels(wls::AbstractVector)
     return all(isnothing, wls) ? nothing : collect(Option{WeightLevels}, wls)
 end
 """
-    weight_levels(res::OptimisationResult) -> Option{WL_VecWL}
+    weight_levels(res::AbstractOptimisationResult) -> Option{WL_VecWL}
 
 Gives the [`WeightLevels`](@ref) of the weights of a result, or `nothing` when each zero of the weights is a true zero.
 
@@ -1655,11 +1658,11 @@ The results of the inverse-risk heads and of the optimisers that mix books hold 
   - [`NaiveOptimisationResult`](@ref)
   - [`HierarchicalResult`](@ref)
 """
-function weight_levels(::OptimisationResult)::Nothing
+function weight_levels(::AbstractOptimisationResult)::Nothing
     return nothing
 end
 """
-    finaliser_readers(wf::WeightFinaliser) -> Tuple
+    finaliser_readers(wf::AbstractWeightFinaliser) -> Tuple
     finaliser_readers(wf::JuMPWeightFinaliser) -> Tuple
 
 Gives the distance readers of a weight finaliser, for the Investable Mask of its head.
@@ -1675,11 +1678,11 @@ A head composes its mask with the assets that its readers can read, see [`distan
   - [`distance_reader_entry_mask`](@ref)
   - [`fit_finaliser_readers`](@ref)
 """
-function finaliser_readers(::WeightFinaliser)::Tuple
+function finaliser_readers(::AbstractWeightFinaliser)::Tuple
     return ()
 end
 """
-    investable_finaliser(wf::WeightFinaliser, sets, strict::Bool, imsk, X::MatNum) -> WeightFinaliser
+    investable_finaliser(wf::AbstractWeightFinaliser, sets, strict::Bool, imsk, X::MatNum) -> AbstractWeightFinaliser
     investable_finaliser(wf::JuMPWeightFinaliser, sets, strict::Bool, imsk, X::MatNum) -> JuMPWeightFinaliser
     investable_finaliser(wf::ThresholdWeightFinaliser, sets, strict::Bool, imsk, X::MatNum) -> ThresholdWeightFinaliser
 
@@ -1697,7 +1700,7 @@ A [`JuMPWeightFinaliser`](@ref) holds a [`ConstraintBlock`](@ref) with no `sets`
 
 # Returns
 
-  - `wf::WeightFinaliser`: The finaliser on the assets of the mask.
+  - `wf::AbstractWeightFinaliser`: The finaliser on the assets of the mask.
 
 # Related
 
@@ -1706,11 +1709,11 @@ A [`JuMPWeightFinaliser`](@ref) holds a [`ConstraintBlock`](@ref) with no `sets`
   - [`investable_fees_view`](@ref)
   - [`finalise_weight_bounds`](@ref)
 """
-function investable_finaliser(wf::WeightFinaliser, ::Any, ::Bool, ::Any, ::MatNum)
+function investable_finaliser(wf::AbstractWeightFinaliser, ::Any, ::Bool, ::Any, ::MatNum)
     return wf
 end
 """
-    fit_finaliser_readers(wf::WeightFinaliser, pr, rd, strict::Bool) -> WeightFinaliser
+    fit_finaliser_readers(wf::AbstractWeightFinaliser, pr, rd, strict::Bool) -> AbstractWeightFinaliser
     fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::Option{<:AbstractPriorResult}, rd::Option{<:ReturnsResult}, strict::Bool) -> JuMPWeightFinaliser
 
 Fits the distance readers of a weight finaliser on the reduced prior and rows of its head.
@@ -1728,7 +1731,7 @@ A reader of a [`JuMPWeightFinaliser`](@ref) that states `x_src = PriorSource()` 
 
 # Returns
 
-  - `wf::WeightFinaliser`: The finaliser, with the results of its readers in the slots `cte` and `ple` of its block. A finaliser that states a prior holds the prior of its block in `pe`.
+  - `wf::AbstractWeightFinaliser`: The finaliser, with the results of its readers in the slots `cte` and `ple` of its block. A finaliser that states a prior holds the prior of its block in `pe`.
 
 # Related
 
@@ -1737,7 +1740,7 @@ A reader of a [`JuMPWeightFinaliser`](@ref) that states `x_src = PriorSource()` 
   - [`finaliser_prior`](@ref)
   - [`distance_reader_refusal_mask`](@ref)
 """
-function fit_finaliser_readers(wf::WeightFinaliser, ::Any, ::Any, ::Bool)
+function fit_finaliser_readers(wf::AbstractWeightFinaliser, ::Any, ::Any, ::Bool)
     return wf
 end
 """
@@ -1818,7 +1821,7 @@ end
 
 export IterativeWeightFinaliser, RelativeWeightDeviation, AbsoluteWeightDeviation,
        ErrorWeightFinaliser, LimitPenaltyPlacement, LevelZeroPenaltyPlacement
-public JuMPWeightFinaliserFormulation, WeightFinaliser, opt_weight_bounds, WeightDeviation,
-       AbstractPenaltyPlacement, weight_deviation, deviation_error_term, level_weights,
-       active_level_weights, tail_level_weights, finaliser_moves_weights,
-       moved_weight_levels, bounded_weight_levels, weight_levels
+public AbstractJuMPWeightFinaliserFormulation, AbstractWeightFinaliser, opt_weight_bounds,
+       AbstractWeightDeviation, AbstractPenaltyPlacement, weight_deviation,
+       deviation_error_term, level_weights, active_level_weights, tail_level_weights,
+       finaliser_moves_weights, moved_weight_levels, bounded_weight_levels, weight_levels

@@ -68,9 +68,9 @@ Where:
  1. If `opt` is an [`OptimEntropyPooling`](@ref), raise when `tvs` names a tail view, and call the three-argument form otherwise.
  2. Return `w` when `epc` holds no row and `tvs` names no tail view. An empty view set states nothing, so the posterior is the prior, and the method returns it exactly with no solve.
  3. Solve once with [`ep_jump_entropy_pooling`](@ref). The result is `w1`.
- 4. Read `iters`, the largest number of re-solves that a tail view constraint of `tvs` asks for, with [`ep_refine_iters`](@ref). It is zero when no tail view constraint is sequential, and the next two steps then do not run.
+ 4. Read `max_iters`, the largest number of re-solves that a tail view constraint of `tvs` asks for, with [`ep_refine_iters`](@ref). It is zero when no tail view constraint is sequential, and the next two steps then do not run.
  5. Read every tail view constraint again at `w1` with [`ep_refine_tail_view`](@ref). It returns the tail view constraint, and whether its surrogate row is tight at `w1`. Stop when every tail view constraint is tight.
- 6. Solve again with the new tail view constraints. The result is a new `w1`. Go back to step 5. Do at most `iters` re-solves, so the last posterior can have a slack row when the sequence did not reach a fixed point.
+ 6. Solve again with the new tail view constraints. The result is a new `w1`. Go back to step 5. Do at most `max_iters` re-solves, so the last posterior can have a slack row when the sequence did not reach a fixed point.
  7. Check every tail view constraint at `w1` with [`ep_check_tail_window`](@ref), which warns when the window of an integer tail view constraint can bind.
  8. Return `w1`, which [`ep_jump_entropy_pooling`](@ref) returns in the kind of `w`.
 
@@ -158,7 +158,7 @@ end
 
 Read the number of re-solves that a tail view constraint asks [`entropy_pooling`](@ref) for.
 
-A tail view constraint whose rows are fixed at construction asks for none. A sequential tail view constraint asks for the `iters` of its formulation. A vector of tail view constraints asks for the largest number of its entries, so one loop does the re-solves of every sequential view of the model.
+A tail view constraint whose rows are fixed at construction asks for none. A sequential tail view constraint asks for the `max_iters` of its formulation. A vector of tail view constraints asks for the largest number of its entries, so one loop does the re-solves of every sequential view of the model.
 
 # Arguments
 
@@ -167,7 +167,7 @@ A tail view constraint whose rows are fixed at construction asks for none. A seq
 
 # Returns
 
-  - `iters::Integer`: Number of re-solves, zero for a tail view constraint with fixed rows.
+  - `max_iters::Integer`: Number of re-solves, zero for a tail view constraint with fixed rows.
 
 # Related
 
@@ -300,7 +300,7 @@ Where:
 ## Variables
 
   - `t`: ``\\tau``, the margin.
-  - `p`: ``\\boldsymbol{p}``, the posterior probabilities, with a lower bound of zero. The variables off the support are fixed at zero.
+  - `pen`: ``\\boldsymbol{p}``, the posterior probabilities, with a lower bound of zero. The variables off the support are fixed at zero.
 
 ## Constraints
 
@@ -417,7 +417,7 @@ Build the entropy pooling model of one set of tail view constraints, and solve i
 
 # Algorithm
 
- 1. Read `sc1`, `sc2`, `so` and `slv` from `opt`, and make an empty `JuMP.Model`.
+ 1. Read `sc`, `slack_pen`, `so` and `slv` from `opt`, and make an empty `JuMP.Model`.
  2. Create the posterior variable `x` and the divergence variable `t`. Under [`ExpEntropyPooling`](@ref), `x` also has a non-negativity bound. The cone of step 4 implies this bound in both branches. Fix each entry of `x` at zero where the prior probability is zero, because the posterior of entropy pooling puts no mass where the prior puts none.
  3. Add the row that holds the sum of `x` at one.
  4. Add the relative entropy cone that bounds `t` below by the divergence over the observations at a positive prior probability. Under [`ExpEntropyPooling`](@ref) the cone reads the prior `w` as its reference, and under [`LogEntropyPooling`](@ref) it reads a unit reference instead.
@@ -502,7 +502,7 @@ Where:
 function ep_jump_entropy_pooling(w::VecNum, epc::AbstractDict, tvs::VecEPTV,
                                  opt::JuMPEntropyPooling{<:Any, <:Any, <:Any, <:Any,
                                                          <:ExpEntropyPooling})
-    (; sc1, sc2, so, slv) = opt
+    (; sc, slack_pen, so, slv) = opt
     T = length(w)
     # `collect` reads the values of a weights vector, which StatsBase cannot index when they
     # are a range. A posterior puts no mass where the prior puts none, so the entries off the
@@ -515,12 +515,12 @@ function ep_jump_entropy_pooling(w::VecNum, epc::AbstractDict, tvs::VecEPTV,
     JuMP.@variable(model, t)
     JuMP.@variable(model, x[1:T] >= 0)
     JuMP.fix.(x[.!sup], zero(eltype(q)); force = true)
-    JuMP.@constraint(model, sc1 * (sum(x) - one(eltype(w))) == 0)
+    JuMP.@constraint(model, sc * (sum(x) - one(eltype(w))) == 0)
     JuMP.@constraint(model,
-                     [sc1 * t; sc1 * q[sup]; sc1 * x[sup]] in
+                     [sc * t; sc * q[sup]; sc * x[sup]] in
                      JuMP.MOI.RelativeEntropyCone(2 * count(sup) + 1))
     JuMP.@expression(model, obj_expr, so * t)
-    ep_jump_views!(model, x, obj_expr, epc, tvs, sc1, sc2, so)
+    ep_jump_views!(model, x, obj_expr, epc, tvs, sc, slack_pen, so)
     JuMP.@objective(model, Min, obj_expr)
     @argcheck(optimise_JuMP_model!(model, slv).success,
               ErrorException("Entropy pooling optimisation failed. Relax the views, use different solver parameters, or use a different prior."))
@@ -534,7 +534,7 @@ end
 function ep_jump_entropy_pooling(w::VecNum, epc::AbstractDict, tvs::VecEPTV,
                                  opt::JuMPEntropyPooling{<:Any, <:Any, <:Any, <:Any,
                                                          <:LogEntropyPooling})
-    (; sc1, sc2, so, slv) = opt
+    (; sc, slack_pen, so, slv) = opt
     model = JuMP.Model()
     T = length(w)
     # The support rule of the `ExpEntropyPooling` method. Here it also keeps the `-Inf` of
@@ -546,11 +546,11 @@ function ep_jump_entropy_pooling(w::VecNum, epc::AbstractDict, tvs::VecEPTV,
     JuMP.@variable(model, t)
     JuMP.fix.(x[.!sup], zero(eltype(q)); force = true)
     JuMP.@expression(model, obj_expr, so * t)
-    JuMP.@constraint(model, sc1 * (sum(x) - one(eltype(w))) == 0)
+    JuMP.@constraint(model, sc * (sum(x) - one(eltype(w))) == 0)
     JuMP.@constraint(model,
-                     [sc1 * t; fill(sc1, count(sup)); sc1 * x[sup]] in
+                     [sc * t; fill(sc, count(sup)); sc * x[sup]] in
                      JuMP.MOI.RelativeEntropyCone(2 * count(sup) + 1))
-    ep_jump_views!(model, x, obj_expr, epc, tvs, sc1, sc2, so)
+    ep_jump_views!(model, x, obj_expr, epc, tvs, sc, slack_pen, so)
     JuMP.@objective(model, Min, obj_expr - so * LinearAlgebra.dot(x[sup], log_p))
     @argcheck(optimise_JuMP_model!(model, slv).success,
               ErrorException("Entropy pooling optimisation failed. Relax the views, use different solver parameters, or use a different prior."))

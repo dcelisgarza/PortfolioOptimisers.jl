@@ -128,7 +128,7 @@ $(DocStringExtensions.FIELDS)
     """
     ho
     """
-    `geo`: The bounds `sc`, `xlo`, `xhi`, `h`, `NG` and `send` of the grid, which [`mahalanobis_value_stencil`](@ref) and [`mahalanobis_integral_stencil`](@ref) read.
+    `geo`: The bounds `sc`, `x_lo`, `x_hi`, `h`, `NG` and `send` of the grid, which [`mahalanobis_value_stencil`](@ref) and [`mahalanobis_integral_stencil`](@ref) read.
     """
     geo
     """
@@ -177,8 +177,8 @@ by about ``1 - \\ln(\\omega) / 2``.
 
   - `decay::Number`: Decay of the weights. Its number type is the type of every weight.
   - `hf::Number`: Step of the lattice `xf` of ``\\ln \\sigma``, ``1/8`` by default.
-  - `xflo::Number`: First point of `xf`, ``-61 + \\ln(1 - \\lambda)`` by default.
-  - `xfhi::Number`: Last point of `xf`, ``50 + 8 h_{f}`` by default: the top of the output grid
+  - `xf_lo::Number`: First point of `xf`, ``-61 + \\ln(1 - \\lambda)`` by default.
+  - `xf_hi::Number`: Last point of `xf`, ``50 + 8 h_{f}`` by default: the top of the output grid
     `so`, and one stencil past it. Every shift `m hf` is at most zero, so no stencil reads past
     the lattice. A stencil that extrapolates far past it multiplies the round-off of ``g`` by the
     sum of its absolute weights, ``1.6 \\times 10^{11}`` at 64 steps, which makes ``g`` negative
@@ -196,22 +196,22 @@ by about ``1 - \\ln(\\omega) / 2``.
   - [`chebyshev_stencil`](@ref)
 """
 function mahalanobis_bias_grid(decay::Number, hf::Number = one(decay) / 8,
-                               xflo::Number = -61 * one(decay) + log1p(-decay),
-                               xfhi::Number = 50 * one(decay) + 8 * hf)
+                               xf_lo::Number = -61 * one(decay) + log1p(-decay),
+                               xf_hi::Number = 50 * one(decay) + 8 * hf)
     o = one(decay)
     h = o / 4
-    xlo = -o
-    xhi = 30 * o
-    sc = exp(xlo + 4 * h)
-    sg = exp.(range(xlo, xhi; step = h))
+    x_lo = -o
+    x_hi = 30 * o
+    sc = exp(x_lo + 4 * h)
+    sg = exp.(range(x_lo, x_hi; step = h))
     NG = length(sg)
     cheb = [sc * (1 + cos(pi * (l - o / 2) / 8)) / 2 for l in 1:8]
     nodes = vcat(cheb, view(sg, 6:NG))
     su = exp.(range(-30 * o, 40 * o; step = h))
     # The lattice serves every shift `m hf` of the normalisation, down to `log(1 - decay)`.
-    xf = range(xflo, xfhi; step = hf)
+    xf = range(xf_lo, xf_hi; step = hf)
     NF = length(xf)
-    geo = (; sc, xlo, xhi, h, NG, send = sg[end])
+    geo = (; sc, x_lo, x_hi, h, NG, send = sg[end])
     fstencil(s) = lagrange_stencil(first(xf), hf, NF, log(s))
     pairs = stencil_table(nodes .+ permutedims(su)) do s
         return (mahalanobis_value_stencil(s, geo), mahalanobis_integral_stencil(s, geo),
@@ -270,7 +270,7 @@ the removed part then has ``s \\mu \\gg 1``.
 # Arguments
 
   - `s::Number`: Point to evaluate at.
-  - `geo::NamedTuple`: `sc`, `xlo`, `xhi`, `h`, `NG` and `send` of [`mahalanobis_bias_grid`](@ref).
+  - `geo::NamedTuple`: `sc`, `x_lo`, `x_hi`, `h`, `NG` and `send` of [`mahalanobis_bias_grid`](@ref).
 
 # Returns
 
@@ -284,8 +284,8 @@ the removed part then has ``s \\mu \\gg 1``.
 function mahalanobis_value_stencil(s::Number, geo::NamedTuple)
     if s <= geo.sc
         return 1, chebyshev_stencil(geo.sc, s)[1]
-    elseif log(s) <= geo.xhi
-        i0, w = lagrange_stencil(geo.xlo, geo.h, geo.NG, log(s))
+    elseif log(s) <= geo.x_hi
+        i0, w = lagrange_stencil(geo.x_lo, geo.h, geo.NG, log(s))
         return 8 + i0, w
     end
     return geo.NG + 1, ntuple(a -> a == 8 ? geo.send / s : zero(s), 8)
@@ -303,7 +303,7 @@ grid, and past the grid
 # Arguments
 
   - `s::Number`: Point to evaluate at.
-  - `geo::NamedTuple`: `sc`, `xlo`, `xhi`, `h`, `NG` and `send` of [`mahalanobis_bias_grid`](@ref).
+  - `geo::NamedTuple`: `sc`, `x_lo`, `x_hi`, `h`, `NG` and `send` of [`mahalanobis_bias_grid`](@ref).
 
 # Returns
 
@@ -317,12 +317,12 @@ grid, and past the grid
 function mahalanobis_integral_stencil(s::Number, geo::NamedTuple)
     if s <= geo.sc
         return 1, chebyshev_stencil(geo.sc, s)[2]
-    elseif log(s) <= geo.xhi
-        i0, w = lagrange_stencil(geo.xlo, geo.h, geo.NG, log(s))
+    elseif log(s) <= geo.x_hi
+        i0, w = lagrange_stencil(geo.x_lo, geo.h, geo.NG, log(s))
         return 8 + i0, w
     end
-    return geo.NG + 2, ntuple(a -> a == 7 ? one(s) : a == 8 ? log(s) - geo.xhi : zero(s),
-                              8)
+    return geo.NG + 2,
+           ntuple(a -> a == 7 ? one(s) : a == 8 ? log(s) - geo.x_hi : zero(s), 8)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -400,7 +400,7 @@ Where:
 
 # Arguments
 
-  - `method::RegimeAdjustedMethod`: Regime adjustment method, which names the moment.
+  - `method::AbstractRegimeAdjustedMethod`: Regime adjustment method, which names the moment.
   - `decay::Number`: Decay of the weights.
   - `Ks::AbstractVector{<:Integer}`: Counts of observations, each above `n + 1`.
   - `n::Integer`: Count of assets that contribute to the statistic, at least two.
@@ -423,7 +423,7 @@ Where:
   - [`regime_bias_factor`](@ref)
   - [`MahalanobisTarget`](@ref)
 """
-function mahalanobis_level_bias(method::RegimeAdjustedMethod, decay::Number,
+function mahalanobis_level_bias(method::AbstractRegimeAdjustedMethod, decay::Number,
                                 Ks::AbstractVector{<:Integer}, n::Integer,
                                 ::PreCentred = PreCentred(),
                                 ::Option{<:AbstractRegimeDebias} = ExactDebias())
@@ -683,7 +683,7 @@ grid.
 function mahalanobis_q_integral!(e::VecNum, v::VecNum, grid::MahalanobisBiasGrid)
     NG, h, sg = grid.NG, grid.h, grid.sg
     gl = gauss_legendre_rule(one(h))
-    xlo = log(sg[1])
+    x_lo = log(sg[1])
     for l in 1:8
         e[l] = v[l]
     end
@@ -692,11 +692,11 @@ function mahalanobis_q_integral!(e::VecNum, v::VecNum, grid::MahalanobisBiasGrid
     end
     qg = view(v, 9:(8 + NG))
     for i in 5:(NG - 1)
-        x0 = xlo + (i - 1) * h
+        x0 = x_lo + (i - 1) * h
         e[9 + i] = e[8 + i] +
                    h / 2 * sum(gl) do (t, wt)
         x = x0 + h * (1 + t) / 2
-        return wt * exp(x) * stencil_dot(lagrange_stencil(xlo, h, NG, x), qg)
+        return wt * exp(x) * stencil_dot(lagrange_stencil(x_lo, h, NG, x), qg)
     end
     end
     e[9 + NG] = qg[end] * sg[end]
@@ -715,7 +715,7 @@ and [`mahalanobis_bias_nodes`](@ref) interpolates that ratio.
 
 # Arguments
 
-  - `method::RegimeAdjustedMethod`: Regime adjustment method, which names the moment.
+  - `method::AbstractRegimeAdjustedMethod`: Regime adjustment method, which names the moment.
   - `b::Number`: Mean of ``R``, from [`mahalanobis_bias`](@ref).
   - `n::Integer`: Count of assets that contribute to the statistic.
 
@@ -815,7 +815,7 @@ half-lives from 2 to 250 and from 5 to 30 assets. The nodes cost about 0.3 s at 
 
 # Arguments
 
-  - `method::RegimeAdjustedMethod`: Regime adjustment method, which names the moment.
+  - `method::AbstractRegimeAdjustedMethod`: Regime adjustment method, which names the moment.
   - `decay::Number`: Decay of the weights.
   - `n::Integer`: Count of assets that contribute to the statistic, at least two.
   - `centring::AbstractCentring`: The centring of the estimator, [`PreCentred`](@ref) by default.
@@ -835,8 +835,8 @@ half-lives from 2 to 250 and from 5 to 30 assets. The nodes cost about 0.3 s at 
   - [`mahalanobis_level_bias`](@ref)
   - [`inverse_wishart_bias`](@ref)
 """
-function mahalanobis_bias_nodes(method::RegimeAdjustedMethod, decay::Number, n::Integer,
-                                centring::AbstractCentring = PreCentred(),
+function mahalanobis_bias_nodes(method::AbstractRegimeAdjustedMethod, decay::Number,
+                                n::Integer, centring::AbstractCentring = PreCentred(),
                                 debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
                                 recursion::AbstractLevelRecursion = MeanLevelRecursion())
     start = n + 4
@@ -868,7 +868,7 @@ interpolation the first time the state meets a count of assets.
 # Arguments
 
   - `store::AbstractDict`: Nodes of the state, by count of assets (mutated where a count is new).
-  - `method::RegimeAdjustedMethod`: Regime adjustment method, which names the moment.
+  - `method::AbstractRegimeAdjustedMethod`: Regime adjustment method, which names the moment.
   - `decay::Number`: Decay of the weights.
   - `K::Integer`: Count of observations in the estimate, that [`regime_bias_open`](@ref) scores.
   - `n::Integer`: Count of assets that contribute to the statistic.
@@ -888,7 +888,7 @@ interpolation the first time the state meets a count of assets.
   - [`regime_target_statistic`](@ref)
   - [`MahalanobisTarget`](@ref)
 """
-function mahalanobis_regime_bias!(store::AbstractDict, method::RegimeAdjustedMethod,
+function mahalanobis_regime_bias!(store::AbstractDict, method::AbstractRegimeAdjustedMethod,
                                   decay::Number, K::Integer, n::Integer,
                                   centring::AbstractCentring = PreCentred(),
                                   debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
@@ -915,7 +915,7 @@ direction.
 
 # Arguments
 
-  - `::RegimeAdjustedTarget`: Regime-adjustment target.
+  - `::AbstractRegimeAdjustedTarget`: Regime-adjustment target.
   - `::Number`: Ignored decay.
   - `::Type{T}`: Element type of the state.
 
@@ -927,7 +927,7 @@ direction.
 
   - [`regime_bias!`](@ref)
 """
-function regime_bias_store(::RegimeAdjustedTarget, ::Number, ::Type{T}) where {T}
+function regime_bias_store(::AbstractRegimeAdjustedTarget, ::Number, ::Type{T}) where {T}
     return T[]
 end
 """

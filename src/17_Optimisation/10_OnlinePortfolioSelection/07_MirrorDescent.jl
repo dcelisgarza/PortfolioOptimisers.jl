@@ -212,7 +212,7 @@ Theorem 6 of [orseau2017](@cite) bounds the regret of the Soft-Bayes step, [`Exp
 
 Under the online form of the Soft-Bayes step, this rate caps the pull towards the Start Allocation at ``\\sqrt{t / (t + 1)}``, as Remark 8 of [orseau2017](@cite) advises ([`correction_ratio_cap`](@ref)). Without the cap, the rate stays almost constant while the mixture predicts well, and a weight can then decay exponentially.
 
-The rate is capped at `eta_max`, because the excess is zero before the first row. The theorem needs a rate in ``(0, 1)``, and [orseau2017](@cite) states no cap, so the default cap is the end of that interval.
+The rate is capped at `max_eta`, because the excess is zero before the first row. The theorem needs a rate in ``(0, 1)``, and [orseau2017](@cite) states no cap, so the default cap is the end of that interval.
 
 # Mathematical definition
 
@@ -238,7 +238,7 @@ Each term of ``C_{1, t}`` is non-negative, because the largest price relative is
 # Algorithm
 
  1. Before the first row, seed the statistic `s = [0, log(N)]`.
- 2. Read the rate of period `t` from `s`: `eta_max` while `s[1]` is not positive, and ``\\eta_t`` otherwise.
+ 2. Read the rate of period `t` from `s`: `max_eta` while `s[1]` is not positive, and ``\\eta_t`` otherwise.
  3. After the rule's step of period `t`, add `maximum(x ./ dot(w, x)) - 1` to `s[1]`, with `w` the allocation the rule played in period `t` and `x` its price relative. Set `s[2]` to the log of the length of `x`.
 
 At a row with an inactive asset, `w` and `x` are cut to the active assets, so `s[2]` is the log of their number.
@@ -249,20 +249,20 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    SelfConfidentRate(; eta_max::Real = 1) -> SelfConfidentRate
+    SelfConfidentRate(; max_eta::Real = 1) -> SelfConfidentRate
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `eta_max > 0`. A `DomainError` is thrown otherwise.
+  - `max_eta > 0`. A `DomainError` is thrown otherwise.
 
 # Examples
 
 ```jldoctest
 julia> SelfConfidentRate()
 SelfConfidentRate
-  eta_max ┴ Int64: 1
+  max_eta ┴ Int64: 1
 ```
 
 # Related
@@ -280,14 +280,14 @@ SelfConfidentRate
     """
     The cap on the rate, answered while the running excess is zero and whenever the formula exceeds it.
     """
-    eta_max
-    function SelfConfidentRate(eta_max::Real)
-        @argcheck(eta_max > zero(eta_max), DomainError(eta_max, "eta_max must be positive"))
-        return new{typeof(eta_max)}(eta_max)
+    max_eta
+    function SelfConfidentRate(max_eta::Real)
+        @argcheck(max_eta > zero(max_eta), DomainError(max_eta, "max_eta must be positive"))
+        return new{typeof(max_eta)}(max_eta)
     end
 end
-function SelfConfidentRate(; eta_max::Real = 1)::SelfConfidentRate
-    return SelfConfidentRate(eta_max)
+function SelfConfidentRate(; max_eta::Real = 1)::SelfConfidentRate
+    return SelfConfidentRate(max_eta)
 end
 function schedule_state_seed(::SelfConfidentRate, w::AbstractVector)
     # The statistic is the pair `[C₁, log N]`, so the rate reads the `s` of the state alone.
@@ -307,9 +307,9 @@ end
 function learning_rate(sched::SelfConfidentRate, ::Integer, st)
     c = st.s[1]
     if !(c > zero(c))
-        return sched.eta_max
+        return sched.max_eta
     end
-    return min(sqrt(2 * st.s[2] / c), sched.eta_max)
+    return min(sqrt(2 * st.s[2] / c), sched.max_eta)
 end
 function correction_ratio_cap(::SelfConfidentRate, t::Integer)
     return sqrt(t / (t + 1))
@@ -1077,7 +1077,7 @@ $(DocStringExtensions.FIELDS)
     RiskLoss(;
         r::BaseRM_VecBaseRM = Variance(),
         window::Integer = 20,
-        sca::Option{<:Scalariser} = nothing,
+        sca::Option{<:AbstractScalariser} = nothing,
         pe::AbstractPriorEstimator = EmpiricalPrior()
     ) -> RiskLoss
 
@@ -1096,37 +1096,37 @@ Keywords correspond to the struct's fields.
 julia> RiskLoss()
 RiskLoss
        r ┼ Variance
-         │    settings ┼ RiskMeasureSettings
-         │             │   scale ┼ Float64: 1.0
-         │             │      ub ┼ nothing
-         │             │     rke ┴ Bool: true
-         │       sigma ┼ nothing
-         │        chol ┼ nothing
-         │          rc ┼ nothing
-         │         alg ┼ SquaredSOCRiskExpression()
-         │    mtx_sqrt ┼ EigenFallbackSquareRoot()
-         │   ratio_alg ┼ SquareRootRatio()
-         │      corner ┴ nothing
+         │            settings ┼ RiskMeasureSettings
+         │                     │   scale ┼ Float64: 1.0
+         │                     │      ub ┼ nothing
+         │                     │     rke ┴ Bool: true
+         │               sigma ┼ nothing
+         │                chol ┼ nothing
+         │                  rc ┼ nothing
+         │         formulation ┼ SquaredSOCRiskExpression()
+         │            mtx_sqrt ┼ EigenFallbackSquareRoot()
+         │   ratio_formulation ┼ SquareRootRatio()
+         │              corner ┴ nothing
   window ┼ Int64: 20
      sca ┼ nothing
       pe ┼ EmpiricalPrior
          │           ce ┼ PortfolioOptimisersCovariance
          │              │   ce ┼ Covariance
-         │              │      │    me ┼ SimpleExpectedReturns
-         │              │      │       │   w ┴ nothing
-         │              │      │    ce ┼ GeneralCovariance
-         │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-         │              │      │       │    w ┴ nothing
-         │              │      │   alg ┼ FullMoment()
-         │              │      │     w ┴ nothing
+         │              │      │          me ┼ SimpleExpectedReturns
+         │              │      │             │   w ┴ nothing
+         │              │      │          ce ┼ GeneralCovariance
+         │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+         │              │      │             │    w ┴ nothing
+         │              │      │   deviation ┼ FullDeviation()
+         │              │      │           w ┴ nothing
          │              │   mp ┼ MatrixProcessing
-         │              │      │     pdm ┼ PositiveDefinite
-         │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-         │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-         │              │      │      dn ┼ nothing
-         │              │      │      dt ┼ nothing
-         │              │      │     alg ┼ nothing
-         │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+         │              │      │      pdm ┼ PositiveDefinite
+         │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+         │              │      │       dn ┼ nothing
+         │              │      │       dt ┼ nothing
+         │              │      │   custom ┼ nothing
+         │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
          │           me ┼ SimpleExpectedReturns
          │              │   w ┴ nothing
          │      horizon ┼ nothing
@@ -1161,7 +1161,7 @@ RiskLoss
     pe
     function RiskLoss(r::T1, window::T2, sca::T3,
                       pe::T4) where {T1 <: BaseRM_VecBaseRM, T2 <: Integer,
-                                     T3 <: Option{<:Scalariser},
+                                     T3 <: Option{<:AbstractScalariser},
                                      T4 <: AbstractPriorEstimator}
         @argcheck(window >= 2, DomainError(window, "window must be at least 2"))
         path = returns_tracking_path(r)
@@ -1173,7 +1173,7 @@ RiskLoss
     end
 end
 function RiskLoss(; r::BaseRM_VecBaseRM = Variance(), window::Integer = 20,
-                  sca::Option{<:Scalariser} = nothing,
+                  sca::Option{<:AbstractScalariser} = nothing,
                   pe::AbstractPriorEstimator = EmpiricalPrior())::RiskLoss
     return RiskLoss(r, window, sca, pe)
 end

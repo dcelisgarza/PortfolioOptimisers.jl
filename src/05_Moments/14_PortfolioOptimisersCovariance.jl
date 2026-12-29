@@ -29,9 +29,9 @@ Keywords correspond to the struct's fields.
 
 The composite folds by composition. The state in `cache` selects one of two routes.
 
-If `cache` holds `nothing`, [`partial_fit!`](@ref) passes the observation to `ce.ce` and keeps no state of its own. This route works because `mp` needs only a moment and a count. `pdm` and `dt` read only `sigma`, and `dn` reads the effective sample ratio `T / N`. The one-argument [`Statistics.cov`](@ref) reads the folded matrix of the inner estimator. Then it applies `mp`. When `mp` denoises, it reads the count from [`effective_observation_count`](@ref), which is the same count that the batch fit reads. For an unweighted `ce` that count is `size(X, 1)`. For a weighted `ce` it is the count of its weights. An `mp.alg` that reads the values of the sample, as [`reads_sample_values`](@ref) states, is the one step that needs the sample itself. The fold refuses it with an error that names it. An `mp.alg` that reads no value of the sample, such as the default [`LoGo`](@ref), runs on the folded matrix.
+If `cache` holds `nothing`, [`partial_fit!`](@ref) passes the observation to `ce.ce` and keeps no state of its own. This route works because `mp` needs only a moment and a count. `pdm` and `dt` read only `sigma`, and `dn` reads the effective sample ratio `T / N`. The one-argument [`Statistics.cov`](@ref) reads the folded matrix of the inner estimator. Then it applies `mp`. When `mp` denoises, it reads the count from [`effective_observation_count`](@ref), which is the same count that the batch fit reads. For an unweighted `ce` that count is `size(X, 1)`. For a weighted `ce` it is the count of its weights. An `mp.custom` that reads the values of the sample, as [`reads_sample_values`](@ref) states, is the one step that needs the sample itself. The fold refuses it with an error that names it. An `mp.custom` that reads no value of the sample, such as the default [`LoGo`](@ref), runs on the folded matrix.
 
-If `cache` holds a [`SampleBufferState`](@ref), which [`Online`](@ref) seeds, the composite takes the buffer route. Then `cov(ce)` with no data runs the batch verb over the observations that the buffer kept. An `mp.alg` that reads the values of the sample needs this route.
+If `cache` holds a [`SampleBufferState`](@ref), which [`Online`](@ref) seeds, the composite takes the buffer route. Then `cov(ce)` with no data runs the batch verb over the observations that the buffer kept. An `mp.custom` that reads the values of the sample needs this route.
 
 ## Propagated parameters
 
@@ -53,21 +53,21 @@ If `cache` holds a [`SampleBufferState`](@ref), which [`Online`](@ref) seeds, th
 julia> PortfolioOptimisersCovariance()
 PortfolioOptimisersCovariance
   ce ┼ Covariance
-     │    me ┼ SimpleExpectedReturns
-     │       │   w ┴ nothing
-     │    ce ┼ GeneralCovariance
-     │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-     │       │    w ┴ nothing
-     │   alg ┼ FullMoment()
-     │     w ┴ nothing
+     │          me ┼ SimpleExpectedReturns
+     │             │   w ┴ nothing
+     │          ce ┼ GeneralCovariance
+     │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+     │             │    w ┴ nothing
+     │   deviation ┼ FullDeviation()
+     │           w ┴ nothing
   mp ┼ MatrixProcessing
-     │     pdm ┼ PositiveDefinite
-     │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-     │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-     │      dn ┼ nothing
-     │      dt ┼ nothing
-     │     alg ┼ nothing
-     │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+     │      pdm ┼ PositiveDefinite
+     │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+     │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+     │       dn ┼ nothing
+     │       dt ┼ nothing
+     │   custom ┼ nothing
+     │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
 ```
 
 # Related
@@ -129,19 +129,19 @@ A `cache` holds the state of an incremental fit. That state is not part of the c
 show_fields(::PortfolioOptimisersCovariance) = (:ce, :mp)
 """
     Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
-                   active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                   amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
 
 Compute the covariance matrix with a [`PortfolioOptimisersCovariance`](@ref) estimator, and process the matrix.
 
 The method computes the covariance matrix of `X` with the inner estimator `ce.ce`. Then it applies the matrix processing step `ce.mp`.
 
-The composite does not change a gap. It passes `X` and `active_mask` to `ce.ce` without change, so its [`gap_fill_value`](@ref) is the [`gap_fill_value`](@ref) of `ce.ce`. A composite that wraps a gap-aware estimator does not refuse a sample that is not finite. It repairs the finite block and not the whole frame. The [`AssetPanel`](@ref) method of this file does the same.
+The composite does not change a gap. It passes `X` and `amsk` to `ce.ce` without change, so its [`gap_fill_value`](@ref) is the [`gap_fill_value`](@ref) of `ce.ce`. A composite that wraps a gap-aware estimator does not refuse a sample that is not finite. It repairs the finite block and not the whole frame. The [`AssetPanel`](@ref) method of this file does the same.
 
 # Algorithm
 
  1. Check `dims`, and orient `X` and the keywords to `observations × assets`. Transpose them when `dims == 2`.
  2. Refuse a gapped sample with [`assert_finite_sample`](@ref) when [`gap_fill_value`](@ref) on `ce` is finite, because then `ce.ce` is a plain estimator that cannot use a gapped sample.
- 3. Compute `sigma` with `Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...)`. Pass `active_mask` too if it is given.
+ 3. Compute `sigma` with `Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...)`. Pass `amsk` too if it is given.
  4. When `sigma` is immutable, copy it into a `Matrix`, because step 5 writes in place.
  5. Take the effective number of observations `T` with [`processing_observation_count`](@ref), with the keywords of step 3. A `mean` of the caller then centres the data of the count and of the fit.
  6. Apply [`sample_matrix_processing!`](@ref) with `ce.mp`, `X` and `T` to `sigma` in place. If `ce.ce` is gap-aware, or a variance of `sigma` is not finite, apply [`matrix_processing_block!`](@ref) instead. An asset with no estimate then keeps its `NaN` row and column. That function leaves a `sigma` with no finite variance, such as the covariance of one row, as it is.
@@ -158,7 +158,7 @@ A weighted `ce.ce` is worth fewer observations than `X` has rows. So the denoisi
   - `ce`: The composite covariance estimator with a processing step.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: The optional boolean matrix with the same size as `X`. The method passes it to `ce.ce` if it is given.
+  - `amsk`: The optional boolean matrix with the same size as `X`. The method passes it to `ce.ce` if it is given.
   - `kwargs...`: More keyword arguments for the inner covariance estimator and for the matrix processing step. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
@@ -177,8 +177,8 @@ A weighted `ce.ce` is worth fewer observations than `X` has rows. So the denoisi
   - [`Statistics.cov`](https://juliastats.org/StatsBase.jl/stable/cov/#Statistics.cov-Tuple%7BCovarianceEstimator,%20AbstractMatrix%7D)
 """
 function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    X, active_mask = dims_oriented(dims, X, active_mask)
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    X, amsk = dims_oriented(dims, X, amsk)
     plain = isfinite(gap_fill_value(ce))
     if plain
         assert_finite_sample(X)
@@ -186,7 +186,7 @@ function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
     # The fit and the count read one set of keywords, so a count that reads the data reads the
     # values of the fit (#1915).
     okw = dims_oriented_keywords(dims; kwargs...)
-    kw = isnothing(active_mask) ? okw : (; active_mask = active_mask, okw...)
+    kw = isnothing(amsk) ? okw : (; amsk = amsk, okw...)
     sigma = Statistics.cov(library_covariance_estimator(ce.ce), X; kw...)
     if !ismutable(sigma)
         sigma = Matrix(sigma)
@@ -212,7 +212,7 @@ Only the denoising step reads it, so the function reads `ce.ce` only when [`matr
 
   - $(arg_dict[:ce])
   - `X`: The data matrix, oriented to `observations × assets`.
-  - `kwargs...`: The keywords that the fit gives to `ce.ce`, `active_mask` too when the caller gives it. The function passes them to [`effective_observation_count`](@ref).
+  - `kwargs...`: The keywords that the fit gives to `ce.ce`, `amsk` too when the caller gives it. The function passes them to [`effective_observation_count`](@ref).
 
 # Returns
 
@@ -376,7 +376,7 @@ function covers_an_asset(ce::PortfolioOptimisersCovariance, X::MatNum,
 end
 """
     series_folds(ce::StatsBase.CovarianceEstimator) -> Bool
-    series_folds(ce::Covariance{<:Any, <:Any, <:FullMoment, <:Any, <:CoveragePolicy}) -> Bool
+    series_folds(ce::Covariance{<:Any, <:Any, <:FullDeviation, <:Any, <:CoveragePolicy}) -> Bool
     series_folds(ce::Union{ExpWeightedCovariance, RegimeAdjustedExpWeightedCovariance}) -> Bool
     series_folds(ce::PortfolioOptimisersCovariance) -> Bool
 
@@ -384,7 +384,7 @@ Answer whether a variance series of `ce` can fold the observations one at a time
 
 A variance series of a [`PortfolioOptimisersCovariance`](@ref) fits the processed covariance at each row. A refit reads the observations `1` to `t` again at each row `t`, so the series costs a time that grows as the square of the number of observations. A fold reads each observation one time, so [`fold_variance_series`](@ref) costs a time that grows with it. The fold is a route only where it gives the series of the refit.
 
-The fallback answers `false`. A mask-aware covariance estimator whose fold over the active mask is its batch fit, and that holds no state yet, answers `true` with a method in its own file. These are a [`Covariance`](@ref) with a [`FullMoment`](@ref), a [`CoveragePolicy`](@ref) and no observation weights `w`, which [`partial_fit!`](@ref) refuses, an [`ExpWeightedCovariance`](@ref) and a [`RegimeAdjustedExpWeightedCovariance`](@ref). A windowed estimator is not one: its fold keeps every observation after its first fold, and a row of its series fits the window alone. The composite answers `true` when it holds no state, when its `mp` runs from the shape of the sample, as [`supports_shape_processing`](@ref) states, and when its inner estimator answers `true`.
+The fallback answers `false`. A mask-aware covariance estimator whose fold over the active mask is its batch fit, and that holds no state yet, answers `true` with a method in its own file. These are a [`Covariance`](@ref) with a [`FullDeviation`](@ref), a [`CoveragePolicy`](@ref) and no observation weights `w`, which [`partial_fit!`](@ref) refuses, an [`ExpWeightedCovariance`](@ref) and a [`RegimeAdjustedExpWeightedCovariance`](@ref). A windowed estimator is not one: its fold keeps every observation after its first fold, and a row of its series fits the window alone. The composite answers `true` when it holds no state, when its `mp` runs from the shape of the sample, as [`supports_shape_processing`](@ref) states, and when its inner estimator answers `true`.
 
 # Arguments
 
@@ -506,7 +506,7 @@ A variance estimator of your own gets the active mask alone. If its batch fit an
   - [`cross_sectional_fold_variance`](@ref)
 """
 function fold_mask_keywords(::StatsBase.CovarianceEstimator, amsk, ::Any)
-    return (; active_mask = amsk)
+    return (; amsk = amsk)
 end
 function fold_mask_keywords(ce::PortfolioOptimisersCovariance, amsk, emsk)
     return fold_mask_keywords(ce.ce, amsk, emsk)
@@ -518,13 +518,13 @@ end
 
 Compute the point-in-time variance series of a [`PortfolioOptimisersCovariance`](@ref), the diagonal of its processed covariance over the observations `1` to `t` at each row `t`.
 
-When [`series_folds`](@ref) answers `true`, the series folds each observation one time with [`fold_variance_series`](@ref). It reads the masks from the keywords `active_mask` and `estimation_mask`, or from the Asset Panel. Otherwise the series refits the composite at each row. The matrix method takes the expanding series of [`variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})`](@ref). The panel method fits the panel method of `Statistics.var` of the composite at each row with [`panel_series_row`](@ref), so the inner estimator chooses its route: a mask-aware one reads the window, and a plain one reduces it to its Coverage Universe. A row whose window covers no asset of a plain inner estimator is `NaN`. When the inner estimator is a plain leaf, by [`reduces_each_window`](@ref), the panel method takes the reduce-and-expand series of [`coverage_variance_series`](@ref) in place of the refit, because the two give the same values and the refit costs more for each row.
+When [`series_folds`](@ref) answers `true`, the series folds each observation one time with [`fold_variance_series`](@ref). It reads the masks from the keywords `amsk` and `emsk`, or from the Asset Panel. Otherwise the series refits the composite at each row. The matrix method takes the expanding series of [`variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})`](@ref). The panel method fits the panel method of `Statistics.var` of the composite at each row with [`panel_series_row`](@ref), so the inner estimator chooses its route: a mask-aware one reads the window, and a plain one reduces it to its Coverage Universe. A row whose window covers no asset of a plain inner estimator is `NaN`. When the inner estimator is a plain leaf, by [`reduces_each_window`](@ref), the panel method takes the reduce-and-expand series of [`coverage_variance_series`](@ref) in place of the refit, because the two give the same values and the refit costs more for each row.
 
 The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref) would reduce each window whatever the inner estimator is, so the composite overrides it. The estimators that are not composites keep their own methods, and they do no work of this method.
 
 # Algorithm
 
- 1. For a series that folds, orient `X` to `observations × assets` with [`dims_oriented`](@ref). The matrix method orients the two masks with it too. The panel method turns the keywords with [`dims_oriented_keywords`](@ref). The keywords `active_mask` and `estimation_mask` take the place of the masks of `pnl` when the caller gives them, as they do in its panel method of `var`. That method also allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
+ 1. For a series that folds, orient `X` to `observations × assets` with [`dims_oriented`](@ref). The matrix method orients the two masks with it too. The panel method turns the keywords with [`dims_oriented_keywords`](@ref). The keywords `amsk` and `emsk` take the place of the masks of `pnl` when the caller gives them, as they do in its panel method of `var`. That method also allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
  2. If [`series_folds`](@ref) answers `true`, compute the series with [`fold_variance_series`](@ref).
  3. Otherwise refit. The matrix method returns the expanding windowed series. The panel method returns the series of [`coverage_variance_series`](@ref) when [`reduces_each_window`](@ref) answers `true` for the inner estimator, and the series of [`expanding_panel_series`](@ref) otherwise.
  4. Return the series, transposed when `dims == 2`.
@@ -535,12 +535,12 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for the inner estimator, which can carry `active_mask` and `estimation_mask`, and the codes `groups` of a [`BlockDiagonalCovariance`](@ref). The series accepts each keyword that `var` accepts, and it ignores each one that `var` ignores, except for the size of a mask. A mask, `iv` and a matrix `groups` have the orientation of `X`.
+  - `kwargs...`: More keyword arguments for the inner estimator, which can carry `amsk` and `emsk`, and the codes `groups` of a [`BlockDiagonalCovariance`](@ref). The series accepts each keyword that `var` accepts, and it ignores each one that `var` ignores, except for the size of a mask. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
 
   - $(val_dict[:dims])
-  - In the panel method, the active mask in use must have the size of the oriented `X`. It is the keyword `active_mask` when the caller gives it, and `pnl.amsk` otherwise.
+  - In the panel method, the active mask in use must have the size of the oriented `X`. It is the keyword `amsk` when the caller gives it, and `pnl.amsk` otherwise.
   - In a series that folds, each mask in use must have the size of the oriented `X`, the estimation mask too.
   - In a series that refits, each condition that [`assert_keyword_rows`](@ref) refuses.
   - The inner estimator refuses a `mean` that its `var` refuses.
@@ -562,11 +562,9 @@ function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum; dims::Int
         return variance_series(ce, nothing, nothing, X, nothing; dims = dims, kwargs...)
     end
     kw = values(kwargs)
-    X, amsk, emsk = dims_oriented(dims, X, get(kw, :active_mask, nothing),
-                                  get(kw, :estimation_mask, nothing))
+    X, amsk, emsk = dims_oriented(dims, X, get(kw, :amsk, nothing), get(kw, :emsk, nothing))
     val = fold_variance_series(ce, X, amsk, emsk;
-                               Base.structdiff(kw,
-                                               NamedTuple{(:active_mask, :estimation_mask)})...)
+                               Base.structdiff(kw, NamedTuple{(:amsk, :emsk)})...)
     return isone(dims) ? val : permutedims(val)
 end
 function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
@@ -581,17 +579,15 @@ function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
     X = dims_oriented(dims, X)
     kw = dims_oriented_keywords(dims; kwargs...)
     # The frame checks the size of the active mask and the element type.
-    coverage_series_frame(X, pnl, get(kw, :active_mask, nothing))
+    coverage_series_frame(X, pnl, get(kw, :amsk, nothing))
     amsk, emsk = panel_moment_masks(pnl)
-    val = fold_variance_series(ce, X, get(kw, :active_mask, amsk),
-                               get(kw, :estimation_mask, emsk);
-                               Base.structdiff(kw,
-                                               NamedTuple{(:active_mask, :estimation_mask)})...)
+    val = fold_variance_series(ce, X, get(kw, :amsk, amsk), get(kw, :emsk, emsk);
+                               Base.structdiff(kw, NamedTuple{(:amsk, :emsk)})...)
     return isone(dims) ? val : permutedims(val)
 end
 """
     Statistics.cor(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
-                   active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                   amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
 
 Compute the correlation matrix with a [`PortfolioOptimisersCovariance`](@ref) estimator, and process the matrix.
 
@@ -614,7 +610,7 @@ them takes its own `dims`.
   - `ce`: The composite covariance estimator with a processing step.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: The optional boolean matrix with the same size as `X`. The method passes it to `ce.ce` if it is given.
+  - `amsk`: The optional boolean matrix with the same size as `X`. The method passes it to `ce.ce` if it is given.
   - `kwargs...`: More keyword arguments for the inner covariance estimator and for the matrix processing step. A mask, `iv` and a matrix `groups` have the orientation of `X`.
 
 # Validation
@@ -632,14 +628,14 @@ them takes its own `dims`.
   - [`Statistics.cor`](https://juliastats.org/StatsBase.jl/stable/cov/#Statistics.cor)
 """
 function Statistics.cor(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    X, active_mask = dims_oriented(dims, X, active_mask)
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    X, amsk = dims_oriented(dims, X, amsk)
     plain = isfinite(gap_fill_value(ce))
     if plain
         assert_finite_sample(X)
     end
     okw = dims_oriented_keywords(dims; kwargs...)
-    kw = isnothing(active_mask) ? okw : (; active_mask = active_mask, okw...)
+    kw = isnothing(amsk) ? okw : (; amsk = amsk, okw...)
     rho = Statistics.cor(library_covariance_estimator(ce.ce), X; kw...)
     if !ismutable(rho)
         rho = Matrix(rho)
@@ -753,7 +749,7 @@ The composite is exact by composition and keeps no state of its own. `ce.ce` fol
 
 The step costs what the step of the inner estimator costs, which is `O(N²)`. The composite adds no cost.
 
-`ce.mp` needs only a moment and a count, with one exception. An `mp.alg` gets the whole sample, and it can read the values, as [`reads_sample_values`](@ref) states. [`assert_shape_only_matrix_processing`](@ref) refuses such a step at the fold. The default [`LoGo`](@ref) reads no value of the sample, so it folds. The refusal cannot wait until `cov(ce)` with no data, because the rows are gone at that time.
+`ce.mp` needs only a moment and a count, with one exception. An `mp.custom` gets the whole sample, and it can read the values, as [`reads_sample_values`](@ref) states. [`assert_shape_only_matrix_processing`](@ref) refuses such a step at the fold. The default [`LoGo`](@ref) reads no value of the sample, so it folds. The refusal cannot wait until `cov(ce)` with no data, because the rows are gone at that time.
 
 # Algorithm
 
@@ -881,7 +877,7 @@ end
 
 Reads the covariance or the correlation of a buffered [`PortfolioOptimisersCovariance`](@ref) from a new fit over its buffer.
 
-This method makes the estimate on the buffer route. [`Online`](@ref) seeds this route, and an `mp.alg` that reads the values of the sample needs it. The method runs the batch verb over the observations that the buffer kept, so it returns the same result as a batch fit over those rows, with `mp.alg`.
+This method makes the estimate on the buffer route. [`Online`](@ref) seeds this route, and an `mp.custom` that reads the values of the sample needs it. The method runs the batch verb over the observations that the buffer kept, so it returns the same result as a batch fit over those rows, with `mp.custom`.
 
 # Arguments
 
@@ -916,7 +912,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Answers whether [`partial_fit!`](@ref) folds a [`PortfolioOptimisersCovariance`](@ref).
 
-The composite folds by composition, so it folds exactly when the inner estimator folds and `mp` runs from the shape of the sample, as [`supports_shape_processing`](@ref) states. A [`MatrixProcessing`](@ref) passes when its `alg` reads no value of the sample, as [`reads_sample_values`](@ref) states. A matrix processing estimator of the caller never passes. A composite that a wrapper gave a buffer folds in all cases. This is the default buffer route of [`supports_partial_fit`](@ref), and it is the only route that lets an `mp.alg` that reads the values of the sample run online.
+The composite folds by composition, so it folds exactly when the inner estimator folds and `mp` runs from the shape of the sample, as [`supports_shape_processing`](@ref) states. A [`MatrixProcessing`](@ref) passes when its `custom` reads no value of the sample, as [`reads_sample_values`](@ref) states. A matrix processing estimator of the caller never passes. A composite that a wrapper gave a buffer folds in all cases. This is the default buffer route of [`supports_partial_fit`](@ref), and it is the only route that lets an `mp.custom` that reads the values of the sample run online.
 
 # Arguments
 
@@ -983,12 +979,12 @@ function observation_law(ce::PortfolioOptimisersCovariance{<:Any, <:Any, Nothing
 end
 # The repair, the denoising and the detoning of `MatrixProcessing` act on the fitted matrix and
 # drop no observation, so the variance of the composite counts the observations of `ce.ce`. An
-# `alg` step that reads no value of the sample, as `reads_sample_values` states, also acts on
-# the fitted matrix alone. An `alg` step that reads the sample itself can give a matrix that
+# `custom` step that reads no value of the sample, as `reads_sample_values` states, also acts on
+# the fitted matrix alone. An `custom` step that reads the sample itself can give a matrix that
 # does not rest on the observations that `ce.ce` counts, so a composite with one states no count.
 function variance_count(ce::PortfolioOptimisersCovariance{<:Any, <:MatrixProcessing},
                         X::MatNum, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return reads_sample_values(ce.mp.alg) ? nothing : variance_count(ce.ce, X, amsk)
+    return reads_sample_values(ce.mp.custom) ? nothing : variance_count(ce.ce, X, amsk)
 end
 
 export PortfolioOptimisersCovariance

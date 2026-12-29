@@ -88,16 +88,16 @@ Where:
   - $(math_dict[:B_tk_cs])
   - ``\\boldsymbol{y}_{t}``: Forward mean asset return of observation ``t``, over the finite returns of the ``H`` observations that follow it. [`exposure_forward_mean_return`](@ref) defines it.
   - $(math_dict[:u_t_cs])
-  - ``\\rho``: The rank correlation of [`cs_spearman_correlation`](@ref) when `rank`, which reads no weight, and the weighted correlation of [`cs_weighted_correlation`](@ref) otherwise.
+  - ``\\rho``: The rank correlation of [`cross_sectional_spearman_correlation`](@ref) when `rank`, which reads no weight, and the weighted correlation of [`cross_sectional_weighted_correlation`](@ref) otherwise.
   - ``H``: Forward window, in observations.
 
 A one-hot exposure, such as an industry, is a block of `0` and a block of `1`, so every asset of it is in a tie. Under the default `ties = :average`, its rank coefficient compares the forward returns of the two blocks. Under `ties = :ordinal`, the order of the assets inside each block sets most of it.
 
 # Algorithm
 
- 1. Resolve the weight history with [`cs_exposure_weights`](@ref).
+ 1. Resolve the weight history with [`cross_sectional_exposure_weights`](@ref).
  2. Build the forward mean return with [`exposure_forward_mean_return`](@ref).
- 3. Correlate each exposure against it, one observation at a time, with [`cs_spearman_correlation`](@ref) when `rank` and [`cs_weighted_correlation`](@ref) otherwise.
+ 3. Correlate each exposure against it, one observation at a time, with [`cross_sectional_spearman_correlation`](@ref) when `rank` and [`cross_sectional_weighted_correlation`](@ref) otherwise.
 
 # Arguments
 
@@ -109,7 +109,7 @@ A one-hot exposure, such as an industry, is a block of `0` and a block of `1`, s
   - `csfm`: A cross-sectional factor model block.
   - $(arg_dict[:cs_ic_rd]) [`exposure_ic_returns`](@ref) takes the rows of the block from it.
   - `reduced`: Map the exposures through the family re-basis of the block before the correlation.
-  - $(arg_dict[:cs_ties]) The weighted correlation reads no rank, so it ignores `ties`.
+  - $(arg_dict[:cross_sectional_ties]) The weighted correlation reads no rank, so it ignores `ties`.
 
 # Validation
 
@@ -118,25 +118,25 @@ A one-hot exposure, such as an industry, is a block of `0` and a block of `1`, s
   - `horizon >= 1` and `size(B, 3) > horizon`.
   - `csfm.Ms` is not `nothing`, and without `rd` neither is `csfm.csr`. Otherwise the verb raises an `IsNothingError` that names the field.
   - With `rd`, the rules of [`exposure_ic_returns`](@ref).
-  - The rules of [`cs_ranks`](@ref), when `rank`.
+  - The rules of [`cross_sectional_ranks`](@ref), when `rank`.
 
 # Returns
 
   - `ic::Matrix{<:Real}`: `(observations - horizon) × factors`, on the method over histories. Row `t` scores the exposures of observation `t` against the returns that follow it.
-  - `r::FactorDiagnosticResult`: On the block method, the same matrix in `X`, with the names and the family labels of its factor axis: the raw axis, or under `reduced` the whole reduced axis that [`cs_diagnostic_factor_names`](@ref) maps with two arguments. With `rd`, its rows are the rows of the block. Without it, they start at row ``\\max(1, \\ell)`` of the block, as [`exposure_ic_data`](@ref) states. The block method returned the bare matrix in earlier releases, so a caller that indexed it now reads `r.X`.
+  - `r::FactorDiagnosticResult`: On the block method, the same matrix in `X`, with the names and the family labels of its factor axis: the raw axis, or under `reduced` the whole reduced axis that [`cross_sectional_diagnostic_factor_names`](@ref) maps with two arguments. With `rd`, its rows are the rows of the block. Without it, they start at row ``\\max(1, \\ell)`` of the block, as [`exposure_ic_data`](@ref) states. The block method returned the bare matrix in earlier releases, so a caller that indexed it now reads `r.X`.
 
 # Related
 
   - [`exposure_ic_summary`](@ref)
   - [`exposure_forward_mean_return`](@ref)
-  - [`cs_spearman_correlation`](@ref)
-  - [`cs_weighted_correlation`](@ref)
+  - [`cross_sectional_spearman_correlation`](@ref)
+  - [`cross_sectional_weighted_correlation`](@ref)
   - [`exposure_stability`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
 function exposure_ic(B::Arr3Num, R::MatNum, w::Option{<:MatNum} = nothing;
                      horizon::Integer = 1, rank::Bool = true, ties::Symbol = :average)
-    u = cs_exposure_weights(B, w)
+    u = cross_sectional_exposure_weights(B, w)
     N, K, T = size(B)
     @argcheck(size(R, 1) == T && size(R, 2) == N,
               DimensionMismatch("R ($(size(R, 1))×$(size(R, 2))) must match B ($N assets, $T observations)"))
@@ -149,9 +149,9 @@ function exposure_ic(B::Arr3Num, R::MatNum, w::Option{<:MatNum} = nothing;
         a = view(B, :, k, t)
         b = view(y, t, :)
         ic[t, k] = if rank
-            Tf(cs_spearman_correlation(a, b; ties = ties))
+            Tf(cross_sectional_spearman_correlation(a, b; ties = ties))
         else
-            Tf(cs_weighted_correlation(a, b, view(u, t, :)))
+            Tf(cross_sectional_weighted_correlation(a, b, view(u, t, :)))
         end
     end
     return ic
@@ -162,8 +162,12 @@ function exposure_ic(csfm::CrossSectionalFactorModel, rd::Option{<:ReturnsResult
     B, R, w = exposure_ic_data(csfm, rd, reduced)
     ic = exposure_ic(B, R, w; horizon = horizon, rank = rank, ties = ties)
     if reduced
-        return FactorDiagnosticResult(ic, cs_diagnostic_factor_names(csfm.fcb, csfm.nf),
-                                      cs_diagnostic_factor_names(csfm.fcb, csfm.fam), (2,))
+        return FactorDiagnosticResult(ic,
+                                      cross_sectional_diagnostic_factor_names(csfm.fcb,
+                                                                              csfm.nf),
+                                      cross_sectional_diagnostic_factor_names(csfm.fcb,
+                                                                              csfm.fam),
+                                      (2,))
     end
     return FactorDiagnosticResult(ic, csfm.nf, csfm.fam, (2,))
 end
@@ -181,12 +185,12 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ExposureInformationCoefficientSummaryResult(mean_ic::VecNum, std_ic::VecNum, ic_ir::VecNum,
-                            t_stat::VecNum, p_value::VecNum, mean_ci_lower::VecNum,
-                            mean_ci_upper::VecNum, hit_rate::VecNum,
+                            t_stat::VecNum, p_value::VecNum, mean_ci_lb::VecNum,
+                            mean_ci_ub::VecNum, hit_rate::VecNum,
                             nf::Option{<:VecStr}, fam::Option{<:VecStr})
     ExposureInformationCoefficientSummaryResult(; mean_ic::VecNum, std_ic::VecNum, ic_ir::VecNum,
-                            t_stat::VecNum, p_value::VecNum, mean_ci_lower::VecNum,
-                            mean_ci_upper::VecNum, hit_rate::VecNum,
+                            t_stat::VecNum, p_value::VecNum, mean_ci_lb::VecNum,
+                            mean_ci_ub::VecNum, hit_rate::VecNum,
                             nf::Option{<:VecStr} = nothing,
                             fam::Option{<:VecStr} = nothing)
 
@@ -243,11 +247,11 @@ julia> (s.mean_ic, s.hit_rate, s.nf)
     """
     Lower bound of the confidence interval of the mean at the level of the Mean Test, one entry per factor.
     """
-    mean_ci_lower
+    mean_ci_lb
     """
     Upper bound of the confidence interval of the mean at the level of the Mean Test, one entry per factor.
     """
-    mean_ci_upper
+    mean_ci_ub
     """
     Fraction of the same observations at which the information coefficient is positive, one entry per factor.
     """
@@ -263,37 +267,34 @@ julia> (s.mean_ic, s.hit_rate, s.nf)
     function ExposureInformationCoefficientSummaryResult(mean_ic::VecNum, std_ic::VecNum,
                                                          ic_ir::VecNum, t_stat::VecNum,
                                                          p_value::VecNum,
-                                                         mean_ci_lower::VecNum,
-                                                         mean_ci_upper::VecNum,
+                                                         mean_ci_lb::VecNum,
+                                                         mean_ci_ub::VecNum,
                                                          hit_rate::VecNum,
                                                          nf::Option{<:VecStr},
                                                          fam::Option{<:VecStr})
         K = length(mean_ic)
         @argcheck(all(v -> length(v) == K,
-                      (std_ic, ic_ir, t_stat, p_value, mean_ci_lower, mean_ci_upper,
-                       hit_rate)),
+                      (std_ic, ic_ir, t_stat, p_value, mean_ci_lb, mean_ci_ub, hit_rate)),
                   DimensionMismatch("the eight figures must each hold one entry per factor, $K entries like mean_ic"))
         @argcheck(all(v -> isnothing(v) || length(v) == K, (nf, fam)),
                   DimensionMismatch("nf and fam must each be nothing or hold one entry per factor, $K entries like mean_ic"))
-        assert_ic_summary_values(std_ic, p_value, mean_ci_lower, mean_ci_upper, hit_rate)
+        assert_ic_summary_values(std_ic, p_value, mean_ci_lb, mean_ci_ub, hit_rate)
         return new{typeof(mean_ic), typeof(std_ic), typeof(ic_ir), typeof(t_stat),
-                   typeof(p_value), typeof(mean_ci_lower), typeof(mean_ci_upper),
+                   typeof(p_value), typeof(mean_ci_lb), typeof(mean_ci_ub),
                    typeof(hit_rate), typeof(nf), typeof(fam)}(mean_ic, std_ic, ic_ir,
-                                                              t_stat, p_value,
-                                                              mean_ci_lower, mean_ci_upper,
-                                                              hit_rate, nf, fam)
+                                                              t_stat, p_value, mean_ci_lb,
+                                                              mean_ci_ub, hit_rate, nf, fam)
     end
 end
 function ExposureInformationCoefficientSummaryResult(; mean_ic::VecNum, std_ic::VecNum,
                                                      ic_ir::VecNum, t_stat::VecNum,
-                                                     p_value::VecNum, mean_ci_lower::VecNum,
-                                                     mean_ci_upper::VecNum,
-                                                     hit_rate::VecNum,
+                                                     p_value::VecNum, mean_ci_lb::VecNum,
+                                                     mean_ci_ub::VecNum, hit_rate::VecNum,
                                                      nf::Option{<:VecStr} = nothing,
                                                      fam::Option{<:VecStr} = nothing)::ExposureInformationCoefficientSummaryResult
     return ExposureInformationCoefficientSummaryResult(mean_ic, std_ic, ic_ir, t_stat,
-                                                       p_value, mean_ci_lower,
-                                                       mean_ci_upper, hit_rate, nf, fam)
+                                                       p_value, mean_ci_lb, mean_ci_ub,
+                                                       hit_rate, nf, fam)
 end
 """
     port_opt_view(s::ExposureInformationCoefficientSummaryResult, i, args...)
@@ -381,7 +382,7 @@ Where:
   - `horizon`: Forward window, in observations.
   - `rank`: Take the rank correlation when `true`, and the weighted correlation otherwise.
   - `reduced`: Map the exposures through the family re-basis of the block before the correlation.
-  - $(arg_dict[:cs_ties]) The weighted correlation reads no rank, so it ignores `ties`.
+  - $(arg_dict[:cross_sectional_ties]) The weighted correlation reads no rank, so it ignores `ties`.
 
 # Validation
 
@@ -414,8 +415,8 @@ function exposure_ic_summary(ic::MatNum; lags::Integer = 0, window::Real = lags 
     ic_ir = Vector{Ts}(undef, K)
     t_stat = Vector{Ts}(undef, K)
     p_value = Vector{Ts}(undef, K)
-    mean_ci_lower = Vector{Ts}(undef, K)
-    mean_ci_upper = Vector{Ts}(undef, K)
+    mean_ci_lb = Vector{Ts}(undef, K)
+    mean_ci_ub = Vector{Ts}(undef, K)
     hit_rate = Vector{Tm}(undef, K)
     rng = mean_test_rng(mt)
     for k in 1:K
@@ -426,14 +427,13 @@ function exposure_ic_summary(ic::MatNum; lags::Integer = 0, window::Real = lags 
         ic_ir[k] = m.ic_ir
         t_stat[k] = m.t_stat
         p_value[k] = m.p_value
-        mean_ci_lower[k] = m.mean_ci_lower
-        mean_ci_upper[k] = m.mean_ci_upper
+        mean_ci_lb[k] = m.mean_ci_lb
+        mean_ci_ub[k] = m.mean_ci_ub
         hit_rate[k] = m.hit_rate
     end
     return ExposureInformationCoefficientSummaryResult(mean_ic, std_ic, ic_ir, t_stat,
-                                                       p_value, mean_ci_lower,
-                                                       mean_ci_upper, hit_rate, nothing,
-                                                       nothing)
+                                                       p_value, mean_ci_lb, mean_ci_ub,
+                                                       hit_rate, nothing, nothing)
 end
 """
     exposure_ic_factor_summary(ic::MatNum, k::Integer; lags::Integer = 0,
@@ -495,7 +495,7 @@ function exposure_ic_factor_summary(ic::MatNum, k::Integer; lags::Integer = 0,
     ir = isfinite(m) && isfinite(sd) && sd > zero(Ts) ? m / sd : Ts(NaN)
     res = mean_test(mt, view(ic, :, k), w, rng)
     return InformationCoefficientSummaryResult(m, sd, ir, res.t_stat, res.p_value,
-                                               res.mean_ci_lower, res.mean_ci_upper,
+                                               res.mean_ci_lb, res.mean_ci_ub,
                                                n > 0 ? Tm(count(>(0), x)) / Tm(n) : Tm(NaN))
 end
 function exposure_ic_summary(ic::FactorDiagnosticResult; lags::Integer = 0,
@@ -553,15 +553,15 @@ Without `rd`, the function reconstructs the asset returns from the systematic re
 
   - [`exposure_ic`](@ref)
   - [`exposure_ic_returns`](@ref)
-  - [`cs_regression_lag`](@ref)
-  - [`cs_lagged_rows`](@ref)
+  - [`cross_sectional_regression_lag`](@ref)
+  - [`cross_sectional_lagged_rows`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
 """
 function exposure_ic_data(csfm::CrossSectionalFactorModel, ::Nothing, reduced::Bool)
     return exposure_ic_data(csfm, csfm.Ms, csfm.csr, reduced)
 end
 function exposure_ic_data(csfm::CrossSectionalFactorModel, rd::ReturnsResult, reduced::Bool)
-    Ms = cs_diagnostic_exposures(csfm)
+    Ms = cross_sectional_diagnostic_exposures(csfm)
     R = exposure_ic_returns(csfm.idx, rd.X, size(Ms, 3))
     return exposure_ic_exposures(csfm.fcb, Ms, reduced), R, csfm.rw
 end
@@ -574,7 +574,7 @@ function exposure_ic_data(::CrossSectionalFactorModel, ::Arr3Num, ::Nothing, ::B
 end
 function exposure_ic_data(csfm::CrossSectionalFactorModel, Ms::Arr3Num,
                           csr::CrossSectionalRegression, reduced::Bool)
-    lag = cs_regression_lag(csfm.lag)
+    lag = cross_sectional_regression_lag(csfm.lag)
     T, N = size(Ms, 3), size(Ms, 1)
     @argcheck(T > lag,
               DimensionMismatch("Ms ($T observations) must carry more observations than lag ($lag)"))
@@ -601,7 +601,7 @@ function exposure_ic_data(csfm::CrossSectionalFactorModel, Ms::Arr3Num,
         end
     end
     Bf = exposure_ic_exposures(csfm.fcb, Ms, reduced)
-    return Bf[:, :, start:T], R, cs_lagged_rows(csfm.rw, start:T)
+    return Bf[:, :, start:T], R, cross_sectional_lagged_rows(csfm.rw, start:T)
 end
 """
     exposure_ic_returns(idx, X::Nothing, T::Integer)

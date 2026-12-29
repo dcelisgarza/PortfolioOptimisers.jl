@@ -30,7 +30,7 @@ A subtype names the transform that a distance estimator applies. Four subtypes t
 
 # Interfaces
 
-A distance algorithm of your own subtypes `AbstractDistanceAlgorithm`, goes into the field `alg` of a [`Distance`](@ref) or a [`DistanceDistance`](@ref), and adds these methods:
+A distance algorithm of your own subtypes `AbstractDistanceAlgorithm`, goes into the field `transform` of a [`Distance`](@ref) or a [`DistanceDistance`](@ref), and adds these methods:
 
   - `distance(de::Distance, rho::MatNum, args...; kwargs...) -> MatNum`: A method on `Distance{<:Any, <:MyAlgorithm}` that gives the distance matrix of the correlation or covariance matrix `rho`. A [`DistanceDistance`](@ref) calls it on its base distance, and then applies its metric.
   - `reads_sample_values(alg::AbstractDistanceAlgorithm) -> Bool`: Optional. Answers `false` when the algorithm reads no value of the data `X`. A [`Distance`](@ref) and a [`DistanceDistance`](@ref) give the answer of their algorithm, so a [`LoGo`](@ref) step over them then runs from the state of an incremental fit. The fallback answers `true`. A `false` answer for an algorithm that reads `X` raises an error, as the warning of [`reads_sample_values`](@ref) states.

@@ -66,7 +66,7 @@ end
                                                                                    window = 5)]),
                                  half_life = 10.0,
                                  cv = DateWalkForward(2, 1; period = Week(1)))
-    csfp(; k...) = CrossSectionalFactorPrior(; minra = 5, factors = observed, k...)
+    csfp(; k...) = CrossSectionalFactorPrior(; min_assets = 5, factors = observed, k...)
     dated = csfp(; rfe = dates)
     plain = csfp()
     sets = UniverseSets(; dict = Dict("nx" => rdt.nx))
@@ -99,7 +99,7 @@ end
         refits = (identity,
                   p -> EntropyPoolingPrior(; pe = p, sets = sets, mu_views = views),
                   p -> MeucciEntropyPoolingPrior(; pe = p, sets = sets, mu_views = views),
-                  p -> OpinionPoolingPrior(; pe1 = p,
+                  p -> OpinionPoolingPrior(; data_pe = p,
                                            pes = [EntropyPoolingPrior(; sets = sets,
                                                                       mu_views = views)]))
         for host in (identity, folds...)
@@ -121,7 +121,7 @@ end
         # The calibration read the dates, and the block carries them as the batch block does.
         b = prior(dated, rdt)
         q = prior(folded(Online(dated)))
-        @test isfinite(b.rr.rf.calib) && q.rr.rf.calib ≈ b.rr.rf.calib
+        @test isfinite(b.rr.forecast.calib) && q.rr.forecast.calib ≈ b.rr.forecast.calib
         @test q.rr.ts == b.rr.ts && !(q.rr.ts isa SubArray)
         # The next step does not change a result that the caller holds.
         o = folded(Online(dated), rdt; cuts = (1:100, 101:110))
@@ -306,7 +306,7 @@ end
         end
     end
     @testset "The matrix form refuses a prior that reads more than a matrix" begin
-        p = CrossSectionalFactorPrior(; minra = 5, factors = factors)
+        p = CrossSectionalFactorPrior(; min_assets = 5, factors = factors)
         for pe in (EmpiricalPrior(; me = moment(p)),
                    EmpiricalPrior(; me = moment(p), horizon = 5),
                    PO.update_online_estimator(Online(p)))

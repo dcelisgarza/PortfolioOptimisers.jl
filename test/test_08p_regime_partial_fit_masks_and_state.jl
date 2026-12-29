@@ -52,22 +52,21 @@ end
     amsk[20:29, 2] .= false
 
     for ce in RA_CONFIGS
-        for kw in ((; estimation_mask = emsk), (; active_mask = amsk),
-                   (; estimation_mask = emsk, active_mask = amsk))
+        for kw in ((; emsk = emsk), (; amsk = amsk), (; emsk = emsk, amsk = amsk))
             @test isequal(var(partial_fit!(ce, X; kw...)), var(ce, X; kw...))
         end
 
         # Sliced with the data, a mask reaches the incremental route one row at a time.
         rows = foldl(axes(X, 1); init = ce) do c, i
-            return partial_fit!(c, view(X, i, :); estimation_mask = view(emsk, i, :),
-                                active_mask = view(amsk, i, :))
+            return partial_fit!(c, view(X, i, :); emsk = view(emsk, i, :),
+                                amsk = view(amsk, i, :))
         end
-        @test isequal(var(rows), var(ce, X; estimation_mask = emsk, active_mask = amsk))
+        @test isequal(var(rows), var(ce, X; emsk = emsk, amsk = amsk))
     end
 
     ce = first(RA_CONFIGS)
-    @test_throws DimensionMismatch partial_fit!(ce, X; estimation_mask = trues(4, 4))
-    @test_throws DimensionMismatch partial_fit!(ce, X; active_mask = trues(4, 4))
+    @test_throws DimensionMismatch partial_fit!(ce, X; emsk = trues(4, 4))
+    @test_throws DimensionMismatch partial_fit!(ce, X; amsk = trues(4, 4))
     @test_throws DomainError partial_fit!(ce, X; dims = 3)
     @test_throws DomainError partial_fit!(ce, X; dims = 0)
 end

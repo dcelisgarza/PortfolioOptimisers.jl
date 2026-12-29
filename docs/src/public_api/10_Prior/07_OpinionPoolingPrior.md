@@ -1,11 +1,11 @@
 ```@meta
-Description = "Opinion pooling Prior, public API of PortfolioOptimisers.jl: OpinionPoolingAlgorithm, LinearOpinionPooling, LogarithmicOpinionPooling, OpinionPoolingPrior, …"
+Description = "Opinion pooling Prior, public API of PortfolioOptimisers.jl: AbstractOpinionPoolingAlgorithm, LinearOpinionPooling, LogarithmicOpinionPooling, …"
 ```
 
 # Opinion pooling Prior
 
 ```@docs
-OpinionPoolingAlgorithm
+AbstractOpinionPoolingAlgorithm
 LinearOpinionPooling
 LogarithmicOpinionPooling
 OpinionPoolingPrior

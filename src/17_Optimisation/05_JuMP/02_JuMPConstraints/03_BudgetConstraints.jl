@@ -5,17 +5,17 @@ Abstract supertype for all budget constraint estimators.
 
 # Related
 
-  - [`BudgetEstimator`](@ref)
-  - [`BudgetCostEstimator`](@ref)
+  - [`AbstractBudgetEstimator`](@ref)
+  - [`AbstractBudgetCostEstimator`](@ref)
   - [`BudgetRange`](@ref)
 """
-abstract type BudgetConstraintEstimator <: JuMPConstraintEstimator end
+abstract type AbstractBudgetConstraintEstimator <: AbstractJuMPConstraintEstimator end
 """
-    const Num_BgtCE = Union{Number, BudgetConstraintEstimator}
+    const Num_BgtCE = Union{Number, AbstractBudgetConstraintEstimator}
 
-Union of scalar budget values and [`BudgetConstraintEstimator`](@ref) instances.
+Union of scalar budget values and [`AbstractBudgetConstraintEstimator`](@ref) instances.
 """
-const Num_BgtCE = Union{Number, BudgetConstraintEstimator}
+const Num_BgtCE = Union{Number, AbstractBudgetConstraintEstimator}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -26,20 +26,20 @@ weights).
 
   - [`BudgetRange`](@ref)
 """
-abstract type BudgetEstimator <: BudgetConstraintEstimator end
+abstract type AbstractBudgetEstimator <: AbstractBudgetConstraintEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for estimators that specify transaction cost budgets.
 
-Each member holds a reference portfolio `w` and a `fixed` flag. [`factory`](@ref factory(bgt::BudgetCosts, w::VecNum)) and [`needs_previous_weights`](@ref needs_previous_weights(bgt::BudgetCostEstimator)) read both.
+Each member holds a reference portfolio `w` and a `fixed` flag. [`factory`](@ref factory(bgt::BudgetCosts, w::VecNum)) and [`needs_previous_weights`](@ref needs_previous_weights(bgt::AbstractBudgetCostEstimator)) read both.
 
 # Related
 
   - [`BudgetCosts`](@ref)
   - [`BudgetMarketImpact`](@ref)
 """
-abstract type BudgetCostEstimator <: BudgetConstraintEstimator end
+abstract type AbstractBudgetCostEstimator <: AbstractBudgetConstraintEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -70,7 +70,7 @@ Keywords correspond to the struct's fields.
   - [`BudgetMarketImpact`](@ref)
   - [`set_weight_constraints!`](@ref)
 """
-@concrete struct BudgetRange <: BudgetEstimator
+@concrete struct BudgetRange <: AbstractBudgetEstimator
     """
     $(field_dict[:lb])
     """
@@ -102,19 +102,19 @@ function BudgetRange(; lb::Option{<:Number} = 1.0, ub::Option{<:Number} = 1.0)
     return BudgetRange(lb, ub)
 end
 """
-    const Num_BgtRg = Union{Number, BudgetEstimator}
+    const Num_BgtRg = Union{Number, AbstractBudgetEstimator}
 
 Alias for a scalar budget value or budget range.
 
-Matches either a plain number (fixed budget, e.g. `1.0`) or a [`BudgetEstimator`](@ref), such as a [`BudgetRange`](@ref) (interval budget constraint). Used for dispatch in budget constraint generation.
+Matches either a plain number (fixed budget, e.g. `1.0`) or an [`AbstractBudgetEstimator`](@ref), such as a [`BudgetRange`](@ref) (interval budget constraint). Used for dispatch in budget constraint generation.
 
 # Related
 
-  - [`BudgetEstimator`](@ref)
+  - [`AbstractBudgetEstimator`](@ref)
   - [`BudgetRange`](@ref)
   - [`set_long_short_budget_constraints!`](@ref)
 """
-const Num_BgtRg = Union{Number, BudgetEstimator}
+const Num_BgtRg = Union{Number, AbstractBudgetEstimator}
 """
     set_budget_constraints!(model::JuMP.Model, ::Nothing, w::VecNum; prefix::Symbol = Symbol(""))
     set_budget_constraints!(model::JuMP.Model, val::Number, w::VecNum; prefix::Symbol = Symbol(""))
@@ -328,7 +328,7 @@ Keywords correspond to the struct's fields.
   - $(ref_dict[:cajas2025]) Section 9.1, Equations 9.14 and 9.15, and Listing 9.8.
   - $(ref_dict[:mosek2023c]) Section 6.1, Equation 6.2.
 """
-@propagatable @concrete struct BudgetCosts <: BudgetCostEstimator
+@propagatable @concrete struct BudgetCosts <: AbstractBudgetCostEstimator
     """
     $(field_dict[:bgt_cost_target])
     """
@@ -515,7 +515,7 @@ Keywords correspond to the struct's fields.
   - $(ref_dict[:cajas2025]) Section 9.3, Equations 9.22 and 9.23.
   - $(ref_dict[:boyd2017]) Section 4.7.
 """
-@propagatable @concrete struct BudgetMarketImpact <: BudgetCostEstimator
+@propagatable @concrete struct BudgetMarketImpact <: AbstractBudgetCostEstimator
     """
     $(field_dict[:bgt_cost_target])
     """
@@ -626,7 +626,7 @@ julia> factory(bgt, [0.1, 0.4, 0.5]).w
 
   - [`BudgetCosts`](@ref)
   - [`BudgetMarketImpact`](@ref)
-  - [`needs_previous_weights(bgt::BudgetCostEstimator)`](@ref)
+  - [`needs_previous_weights(bgt::AbstractBudgetCostEstimator)`](@ref)
   - [`factory(tn::TurnoverEstimator, w::VecNum)`](@ref): Reads the `fixed` flag in the same way.
 """
 function factory(bgt::BudgetCosts, w::VecNum)::BudgetCosts
@@ -638,7 +638,7 @@ function factory(bgt::BudgetMarketImpact, w::VecNum)::BudgetMarketImpact
     return bgt.fixed ? bgt : rebuild_struct(bgt, (; w = w))
 end
 """
-    needs_previous_weights(bgt::BudgetCostEstimator) -> Bool
+    needs_previous_weights(bgt::AbstractBudgetCostEstimator) -> Bool
     needs_previous_weights(bgt::Number) -> Bool
 
 Tell whether a net budget reads the weights of the previous fold or step.
@@ -647,7 +647,7 @@ A cost budget that is not `fixed` measures its cost from the weights that [`fact
 
 # Algorithm
 
- 1. On a [`BudgetCostEstimator`](@ref), return `!bgt.fixed`.
+ 1. On an [`AbstractBudgetCostEstimator`](@ref), return `!bgt.fixed`.
  2. On a number, return `false`.
 
 # Arguments
@@ -663,7 +663,7 @@ A cost budget that is not `fixed` measures its cost from the weights that [`fact
   - [`factory(bgt::BudgetCosts, w::VecNum)`](@ref)
   - [`needs_previous_weights(tn::TnE_Tn)`](@ref): Reads the same `fixed` flag.
 """
-function needs_previous_weights(bgt::BudgetCostEstimator)::Bool
+function needs_previous_weights(bgt::AbstractBudgetCostEstimator)::Bool
     return !bgt.fixed
 end
 function needs_previous_weights(::Number)::Bool
@@ -705,20 +705,21 @@ A [`BudgetCosts`](@ref) or a [`BudgetMarketImpact`](@ref) registers the trade va
   - [`set_budget_constraints!`](@ref)
   - [`set_block_constraints!`](@ref)
 """
-function assert_cost_budget_prefix(bgt::BudgetCostEstimator, prefix::Symbol)::Nothing
+function assert_cost_budget_prefix(bgt::AbstractBudgetCostEstimator,
+                                   prefix::Symbol)::Nothing
     @argcheck(prefix == Symbol(""),
               ArgumentError("a `$(nameof(typeof(bgt)))` net budget registers its trade variables in the shared Model State, so it goes on the first block of a model, the block of its owner. The block under the prefix `$prefix` must take `bgt = nothing`."))
     return nothing
 end
 """
     set_long_short_budget_constraints!(model::JuMP.Model, bgt::Option{<:Num_BgtRg}, sbgt::Option{<:Num_BgtRg}; prefix::Symbol = Symbol(""))
-    set_long_short_budget_constraints!(model::JuMP.Model, bgt::Option{<:BudgetCostEstimator}, ::Nothing; prefix::Symbol = Symbol(""))
+    set_long_short_budget_constraints!(model::JuMP.Model, bgt::Option{<:AbstractBudgetCostEstimator}, ::Nothing; prefix::Symbol = Symbol(""))
 
 Set budget constraints for long and short portfolio positions in the JuMP model.
 
 One method for each pair of a net budget `bgt` and a short budget `sbgt`, a number or a [`BudgetRange`](@ref), with `nothing` in at most one slot. The rows go under `prefix`, the namespace of the block, and they read the parts that [`weight_parts!`](@ref) gives the block. The net budget is the budget of the owner of the block, so the block of a set passes `nothing`.
 
-The method with no short budget and no net budget, or with a [`BudgetCostEstimator`](@ref) net budget, adds no row. A cost budget forbids a short budget, so it never meets one here. Any other type or arity is a `MethodError`.
+The method with no short budget and no net budget, or with an [`AbstractBudgetCostEstimator`](@ref) net budget, adds no row. A cost budget forbids a short budget, so it never meets one here. Any other type or arity is a `MethodError`.
 
 # Arguments
 
@@ -737,7 +738,8 @@ The method with no short budget and no net budget, or with a [`BudgetCostEstimat
   - [`set_cost_budget_constraints!`](@ref)
   - [`weight_parts!`](@ref)
 """
-function set_long_short_budget_constraints!(::JuMP.Model, ::Option{<:BudgetCostEstimator},
+function set_long_short_budget_constraints!(::JuMP.Model,
+                                            ::Option{<:AbstractBudgetCostEstimator},
                                             ::Nothing; prefix::Symbol = Symbol(""))
     return nothing
 end
@@ -795,7 +797,7 @@ Where:
   - The upper end of `gbgt` is non-negative. An `ArgumentError` is thrown otherwise.
   - The upper end of `gbgt` is at least [`net_budget_floor`](@ref) of `bgt`. An `ArgumentError` is thrown otherwise.
 
-A `gbgt` with no upper end, a `bgt` whose interval holds zero, `nothing`, a [`BudgetCostEstimator`](@ref) and a [`TimeDependent`](@ref) schedule state no static floor or ceiling, so they pass.
+A `gbgt` with no upper end, a `bgt` whose interval holds zero, `nothing`, an [`AbstractBudgetCostEstimator`](@ref) and a [`TimeDependent`](@ref) schedule state no static floor or ceiling, so they pass.
 
 # Related
 
@@ -824,7 +826,7 @@ end
 
 Returns the least magnitude `abs(sum(w))` that the net budget `bgt` admits, or `nothing` when it states no positive floor.
 
-A number admits its own magnitude. A [`BudgetRange`](@ref) admits the distance from zero to its interval: its lower bound when that is positive, the negative of its upper bound when that is negative, and no floor when the interval holds zero. `nothing`, a [`BudgetCostEstimator`](@ref) and a [`TimeDependent`](@ref) schedule are the other values that reach it, and they state no floor. Any other type is a `MethodError`.
+A number admits its own magnitude. A [`BudgetRange`](@ref) admits the distance from zero to its interval: its lower bound when that is positive, the negative of its upper bound when that is negative, and no floor when the interval holds zero. `nothing`, an [`AbstractBudgetCostEstimator`](@ref) and a [`TimeDependent`](@ref) schedule are the other values that reach it, and they state no floor. Any other type is a `MethodError`.
 
 # Related
 
@@ -854,7 +856,7 @@ end
 
 Returns the upper end of the gross budget `gbgt`, or `nothing` when it states none.
 
-A number is its own upper end, and a [`BudgetRange`](@ref) has its `ub`. `nothing`, a [`BudgetCostEstimator`](@ref) and a [`TimeDependent`](@ref) schedule are the other values that reach it, and they state none. Any other type is a `MethodError`.
+A number is its own upper end, and a [`BudgetRange`](@ref) has its `ub`. `nothing`, an [`AbstractBudgetCostEstimator`](@ref) and a [`TimeDependent`](@ref) schedule are the other values that reach it, and they state none. Any other type is a `MethodError`.
 
 # Related
 
@@ -1192,7 +1194,7 @@ end
 
 Pin a [`BudgetCosts`](@ref) budget whose `xbgt` is `true`: keep one part of the trade of each asset at zero, and add the floor that holds the cost.
 
-The budget builder [`set_budget_constraints!`](@ref) writes the ceiling of the weights and their costs. A ceiling is exact under any split of the trade, and a floor that holds the cost is exact only under a complementary split. So this builder adds one binary ``z_i`` for each asset, keeps the buy under ``z_i`` and the sale under ``1 - z_i``, and then adds the floor. A scalar `bgt` gets its floor at `bgt`, so the ceiling and the floor pin the weights and their costs. It runs in the MIP step of [`set_block_constraints!`](@ref), which holds the big-M `ss` and the weight bounds. A model that skips that step states the convex form of the budget, [`convex_budget`](@ref).
+The budget builder [`set_budget_constraints!`](@ref) writes the ceiling of the weights and their costs. A ceiling is exact under any split of the trade, and a floor that holds the cost is exact only under a complementary split. So this builder adds one binary ``z_i`` for each asset, keeps the buy under ``z_i`` and the sale under ``1 - z_i``, and then adds the floor. A scalar `bgt` gets its floor at `bgt`, so the ceiling and the floor pin the weights and their costs. It runs in the MIP step of [`set_block_constraints!`](@ref), which holds the big-M `big_m` and the weight bounds. A model that skips that step states the convex form of the budget, [`convex_budget`](@ref).
 
 The method on a number, on a [`BudgetRange`](@ref), on `nothing` and on a [`BudgetMarketImpact`](@ref) adds no row, and so does a [`BudgetCosts`](@ref) whose `xbgt` is `false`. A [`BudgetMarketImpact`](@ref) has no exact form: the cone variables can exceed ``w_p^{1/\\beta}`` and ``w_n^{1/\\beta}``, and an upper bound on a convex power is not convex.
 
@@ -1277,7 +1279,7 @@ end
 
 Return the net budget `bgt` in the form that a model with no MIP step states: a [`BudgetCosts`](@ref) with `xbgt = false`. A number, a [`BudgetRange`](@ref), a [`BudgetMarketImpact`](@ref) and `nothing` have no MIP form, so they come back as they are. Any other type is a `MethodError`.
 
-A [`BudgetCosts`](@ref) with `xbgt = true` leaves out the floor of its [`BudgetRange`](@ref) in [`set_cost_budget_constraints!`](@ref), because [`set_cost_budget_mip_constraints!`](@ref) adds the floor that holds the cost, in the MIP step of [`set_block_constraints!`](@ref). The centring model of [`UnconstrainedNearOptimalCentering`](@ref) runs no MIP step, so with that budget it would hold no floor at all. The convex form keeps the floor `sum(w) >= k lb` of the invested weights. The cost is not negative, so a portfolio on that floor also meets the floor that holds the cost. A scalar `bgt` keeps its ceiling in both forms.
+A [`BudgetCosts`](@ref) with `xbgt = true` leaves out the floor of its [`BudgetRange`](@ref) in [`set_cost_budget_constraints!`](@ref), because [`set_cost_budget_mip_constraints!`](@ref) adds the floor that holds the cost, in the MIP step of [`set_block_constraints!`](@ref). The centring model of [`UnconstrainedNearOptimalCentring`](@ref) runs no MIP step, so with that budget it would hold no floor at all. The convex form keeps the floor `sum(w) >= k lb` of the invested weights. The cost is not negative, so a portfolio on that floor also meets the floor that holds the cost. A scalar `bgt` keeps its ceiling in both forms.
 
 # Arguments
 
@@ -1292,7 +1294,7 @@ A [`BudgetCosts`](@ref) with `xbgt = true` leaves out the floor of its [`BudgetR
   - [`BudgetCosts`](@ref)
   - [`set_cost_budget_constraints!`](@ref)
   - [`set_cost_budget_mip_constraints!`](@ref)
-  - [`UnconstrainedNearOptimalCentering`](@ref)
+  - [`UnconstrainedNearOptimalCentring`](@ref)
 """
 function convex_budget(bgt::Option{<:Union{Num_BgtRg, BudgetMarketImpact}})
     return bgt

@@ -296,7 +296,7 @@ own distance matrix, and the default [`QuadraticBlend`](@ref) takes the root of 
 of their squares. The check rebuilds the blend from its parts.
 =#
 
-de_ret = Distance(; alg = CanonicalDistance())
+de_ret = Distance(; transform = CanonicalDistance())
 de_walk = WalkDistance(; ng = gu)
 de_blend = BlendDistance(; des = [de_ret, de_walk], w = [0.5, 0.5])
 D_ret = last(cor_and_dist(de_ret, ce, rd.X; rd = rd))

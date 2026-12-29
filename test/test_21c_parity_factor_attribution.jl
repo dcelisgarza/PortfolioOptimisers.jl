@@ -14,7 +14,7 @@ by label), `Assets`, `AssetFactorVol` and `AssetFactorMu`, one block of rows per
 
 The fixture is `grid_fixture(parity_small_panel())`: asset 2 lists late, 3 delists, 4 relists and
 is in the warm-up of its variance, and 5 has a holiday. The base model is a market factor and two
-passthrough styles, `minra = 5`, at the oracle's defaults (`GRID_PE`, `GRID_VE`).
+passthrough styles, `min_assets = 5`, at the oracle's defaults (`GRID_PE`, `GRID_VE`).
 
 Every output is at parity cell by cell, with the oracle's `NaN` pattern, measured 3.5e-13 at most
 on the predicted side and 6.2e-14 on the realised side, except the cells below.
@@ -164,8 +164,8 @@ end
 # and keyword, as the bare-array methods take them.
 function fa_pred_arrays(pr)
     PO = PortfolioOptimisers
-    return (pr.rr.M, pr.fpr.sigma, PO.attribution_idiosyncratic_covariance(pr.rr)),
-           (; mu_f = pr.fpr.mu, b = pr.rr.b, fam = PO.attribution_families(pr.rr))
+    return (pr.rr.M, pr.f_pr.sigma, PO.attribution_idiosyncratic_covariance(pr.rr)),
+           (; mu_f = pr.f_pr.mu, b = pr.rr.b, fam = PO.attribution_families(pr.rr))
 end
 function fa_real_arrays(pr)
     b = PortfolioOptimisers.attribution_block_arrays(pr.rr, pr)
@@ -185,15 +185,16 @@ end
            "industry" => OneHotExposure(; field = "industry", family = "industry"),
            "style1" => grid_pass("style1"), "style2" => grid_pass("style2")]
     ve1 = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(), debias = nothing,
-                                            regime_lohi_mult = (0.7, 1.6), min_val = 1e-12,
-                                            min_obs = 1)
+                                            regime_mult_bounds = (0.7, 1.6),
+                                            min_val = 1e-12, min_obs = 1)
     lz = KindwiseUnknown(; leverage = ZeroUnknown())
     # The oracle keeps an Unseen Member in the zero-sum condition of its observation, so every
     # case states the solved rule, as `grid_config` does (#1606). It hands its factor prior the
     # return that the regression states for a factor that no asset loads on, so every case
     # states the unmasked rule, as `grid_config` does (#2439).
-    fit(; kw...) = prior(CrossSectionalFactorPrior(; lambda = 1, factors = base, minra = 5,
-                                                   pe = GRID_PE, ve = GRID_VE,
+    fit(; kw...) = prior(CrossSectionalFactorPrior(; lambda = 1, factors = base,
+                                                   min_assets = 5, pe = GRID_PE,
+                                                   ve = GRID_VE,
                                                    unseen = SolvedUnseenMember(),
                                                    ufmask = UnmaskedUnfittedReturn(),
                                                    kw...), rd)
@@ -486,7 +487,7 @@ end
     end
 
     @testset "Changed (#1515): a held non-investable asset is decomposed entry by entry" begin
-        M, Fm, muf = prb.rr.M, prb.fpr.sigma, prb.fpr.mu
+        M, Fm, muf = prb.rr.M, prb.f_pr.sigma, prb.f_pr.mu
         # Asset 4 relisted and is in the warm-up of its variance: its loadings are finite, and
         # its idiosyncratic variance is unknown. Asset 3 delisted, and has no loadings.
         @test all(isfinite, M[4, :])
@@ -707,16 +708,16 @@ end
     end
 
     @testset "A Scenario Cap leaves the realised attribution of a re-based fit (#1422)" begin
-        # The cap keeps the last rows of the scenarios, of `o_X` and of `fpr.X` alone, and
+        # The cap keeps the last rows of the scenarios, of `o_X` and of `f_pr.X` alone, and
         # leaves the block whole. The attribution reads the raw-axis factor returns off the
         # block, so it pairs each factor return with the residual of its own row. It read
-        # `fpr.X` before, and the capped fit raised a `BoundsError`.
+        # `f_pr.X` before, and the capped fit raised a `BoundsError`.
         kw = (; factors = ind, families = ["industry" => nothing])
         prf = fit(; kw...)
         prc = fit(; kw...,
                   pe = EmpiricalPrior(; me = GRID_PE.me, ce = GRID_PE.ce,
                                       max_scenarios = 40))
-        @test size(prc.fpr.X, 1) == 40 < size(prc.rr.csr.f, 1)
+        @test size(prc.f_pr.X, 1) == 40 < size(prc.rr.csr.f, 1)
         @test isequal(prc.rr.fr, prf.rr.fr)
         wf = fa_clean_weights(prf, X)
         quiet() do
@@ -877,7 +878,7 @@ end
                "momentum" => sty(RollingMomentum()), "reversal" => sty(Reversal())]
     rd = PO.port_opt_view(parity_panel(; T = 1200, N = 40, seed = 1471).rd, 1:880, :)
     pe = CrossSectionalFactorPrior(; factors = factors, families = ["industry" => nothing],
-                                   minra = 5)
+                                   min_assets = 5)
     pr = prior(pe, rd)
     h1 = pr.rr.csr.h1
     @test count(h1) == 607 && all(view(h1, :, 3)) && size(h1) == (607, 40)
@@ -995,7 +996,7 @@ end
         # (#1388).
         ve1 = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(), min_obs = 1)
         pe1 = CrossSectionalFactorPrior(; factors = factors,
-                                        families = ["industry" => nothing], minra = 5,
+                                        families = ["industry" => nothing], min_assets = 5,
                                         ve = ve1)
         pr1 = prior(pe1, rd)
         blk = PO.attribution_block_arrays(pr1.rr, pr1)

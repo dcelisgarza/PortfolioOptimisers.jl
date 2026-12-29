@@ -11,7 +11,7 @@ alone, and it is [`DiagonalTarget`](@ref). The Short-Term Volatility Updating of
 
 # Interfaces
 
-To implement a new regime-adjustment target, subtype `RegimeAdjustedTarget` and implement
+To implement a new regime-adjustment target, subtype `AbstractRegimeAdjustedTarget` and implement
 `regime_statistic`. Implement `min_active_assets` where the statistic needs more than one
 scored asset. Implement `regime_denom` to use the target with
 [`FirstMomentRegimeAdjusted`](@ref), and `regime_kappa` to use it with
@@ -43,7 +43,7 @@ scored asset. Implement `regime_denom` to use the target with
 ### Examples
 
 ```jldoctest
-julia> struct MyTarget <: PortfolioOptimisers.RegimeAdjustedTarget end
+julia> struct MyTarget <: PortfolioOptimisers.AbstractRegimeAdjustedTarget end
 
 julia> function PortfolioOptimisers.regime_statistic(::MyTarget, X::AbstractVector,
                                                      C::AbstractMatrix,
@@ -70,14 +70,14 @@ true
   - [`DiagonalTarget`](@ref)
   - [`PortfolioTarget`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
-  - [`RegimeAdjustedMethod`](@ref)
+  - [`AbstractRegimeAdjustedMethod`](@ref)
 
 # References
 
   - $(ref_dict[:menchero2011]) Section 4.3, Equation 4.3.
   - $(ref_dict[:paleologo2025]) Section 6.3.3, Model 6.8.
 """
-abstract type RegimeAdjustedTarget <: AbstractAlgorithm end
+abstract type AbstractRegimeAdjustedTarget <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -85,7 +85,7 @@ Returns the smallest count of scored assets at which a regime-adjustment target 
 
 # Arguments
 
-  - `::RegimeAdjustedTarget`: Regime-adjustment target (unused by this default method).
+  - `::AbstractRegimeAdjustedTarget`: Regime-adjustment target (unused by this default method).
 
 # Returns
 
@@ -93,10 +93,10 @@ Returns the smallest count of scored assets at which a regime-adjustment target 
 
 # Related
 
-  - [`RegimeAdjustedTarget`](@ref)
+  - [`AbstractRegimeAdjustedTarget`](@ref)
   - [`MahalanobisTarget`](@ref)
 """
-function min_active_assets(::RegimeAdjustedTarget)
+function min_active_assets(::AbstractRegimeAdjustedTarget)
     return 1
 end
 """
@@ -217,7 +217,7 @@ MahalanobisTarget
 
 # Related
 
-  - [`RegimeAdjustedTarget`](@ref)
+  - [`AbstractRegimeAdjustedTarget`](@ref)
   - [`DiagonalTarget`](@ref)
   - [`PortfolioTarget`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
@@ -229,7 +229,7 @@ MahalanobisTarget
 
   - $(ref_dict[:paleologo2025]) Section 6.3.3, pages 122 and 123, Model 6.8 and the estimate of the state.
 """
-@concrete struct MahalanobisTarget <: RegimeAdjustedTarget
+@concrete struct MahalanobisTarget <: AbstractRegimeAdjustedTarget
     """
     $(field_dict[:ra_recursion])
     """
@@ -279,7 +279,7 @@ Returns the smallest count of scored assets at which the Mahalanobis target give
 # Related
 
   - [`MahalanobisTarget`](@ref)
-  - [`RegimeAdjustedTarget`](@ref)
+  - [`AbstractRegimeAdjustedTarget`](@ref)
 """
 function min_active_assets(::MahalanobisTarget)
     return 2
@@ -317,7 +317,7 @@ square of the bias statistic of [menchero2011](@cite).
 
 # Related
 
-  - [`RegimeAdjustedTarget`](@ref)
+  - [`AbstractRegimeAdjustedTarget`](@ref)
   - [`MahalanobisTarget`](@ref)
   - [`PortfolioTarget`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
@@ -328,7 +328,7 @@ square of the bias statistic of [menchero2011](@cite).
 
   - $(ref_dict[:menchero2011]) Section 4.3, Equation 4.3.
 """
-struct DiagonalTarget <: RegimeAdjustedTarget end
+struct DiagonalTarget <: AbstractRegimeAdjustedTarget end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -391,11 +391,11 @@ $(DocStringExtensions.FIELDS)
 
     PortfolioTarget(;
         w::Option{<:Union{VecNum, MatNum}} = nothing,
-        indefinite::AbstractIndefiniteBlockRule = RefuseIndefiniteWarmUp()
+        indefinite::AbstractIndefiniteBlockRule = RefuseIndefiniteWarmup()
     ) -> PortfolioTarget
 
 Keywords correspond to the struct's fields. The bound is the pair of shapes the fit can honour,
-because [`Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref) reads a bare matrix and carries no asset names. The count of assets, the sign of each weight and the sum of each row are checked at the fit, where the universe is known.
+because [`Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref) reads a bare matrix and carries no asset names. The count of assets, the sign of each weight and the sum of each row are checked at the fit, where the universe is known.
 
 ## Validation
 
@@ -407,12 +407,12 @@ because [`Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dim
 julia> PortfolioTarget()
 PortfolioTarget
            w ┼ nothing
-  indefinite ┴ RefuseIndefiniteWarmUp()
+  indefinite ┴ RefuseIndefiniteWarmup()
 ```
 
 # Related
 
-  - [`RegimeAdjustedTarget`](@ref)
+  - [`AbstractRegimeAdjustedTarget`](@ref)
   - [`MahalanobisTarget`](@ref)
   - [`DiagonalTarget`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
@@ -421,7 +421,7 @@ PortfolioTarget
 
   - $(ref_dict[:paleologo2025]) Section 6.3.3, page 123, Model 6.8.
 """
-@concrete struct PortfolioTarget <: RegimeAdjustedTarget
+@concrete struct PortfolioTarget <: AbstractRegimeAdjustedTarget
     """
     $(field_dict[:ra_w])
     """
@@ -439,7 +439,7 @@ PortfolioTarget
     end
 end
 function PortfolioTarget(; w::Option{<:Union{VecNum, MatNum}} = nothing,
-                         indefinite::AbstractIndefiniteBlockRule = RefuseIndefiniteWarmUp())::PortfolioTarget
+                         indefinite::AbstractIndefiniteBlockRule = RefuseIndefiniteWarmup())::PortfolioTarget
     return PortfolioTarget(w, indefinite)
 end
 """
@@ -453,8 +453,8 @@ that the state predicted before it. `regime_decay` smooths the statistic into a 
 state, and the estimator multiplies the covariance by the square of the multiplier of that state.
 
 The estimator is the covariance twin of [`RegimeAdjustedExpWeightedVariance`](@ref). It shares
-the [`RegimeAdjustedMethod`](@ref) family of that type, and it adds a
-[`RegimeAdjustedTarget`](@ref). The target states what the statistic measures: one portfolio
+the [`AbstractRegimeAdjustedMethod`](@ref) family of that type, and it adds an
+[`AbstractRegimeAdjustedTarget`](@ref). The target states what the statistic measures: one portfolio
 direction, the volatilities alone, or the whole covariance structure.
 
 The regime adjustment is the Volatility Regime Adjustment of factor risk of
@@ -571,8 +571,8 @@ Where:
     [`ExactDebias`](@ref) and [`LawDebias`](@ref) an estimate too young for a finite variance of
     its statistic is not scored, as each target states.
   - ``d_{k,t}^{2}``, ``D_{t}``: The statistic of direction ``k``, and the count of the
-    directions, which the [`RegimeAdjustedTarget`](@ref) states.
-  - ``\\phi``: Transform of the [`RegimeAdjustedMethod`](@ref): ``d^{2} / n_{t}`` for
+    directions, which the [`AbstractRegimeAdjustedTarget`](@ref) states.
+  - ``\\phi``: Transform of the [`AbstractRegimeAdjustedMethod`](@ref): ``d^{2} / n_{t}`` for
     [`RootMeanSquaredAdjusted`](@ref), ``\\sqrt{d^{2}} / c_{n}`` for
     [`FirstMomentRegimeAdjusted`](@ref), and ``\\ln \\max(d^{2}, \\varepsilon) - \\kappa_{n}``
     for [`LogRegimeAdjusted`](@ref). ``c_{n}`` and ``\\kappa_{n}`` are the expectations of the root
@@ -602,7 +602,7 @@ Where:
   - ``\\mathrm{mult}(s_T)^{2}\\, S_{ij,T} r_{ij} / W_{ij,T}``: The entry where `cor_decay` is
     `nothing`. On the separate path it is ``\\mathrm{mult}(s_T)^{2}\\, \\rho_{ij,T} \\sqrt{\\hat{v}_{i} \\hat{v}_{j}}``, with ``\\hat{v}_{i} = v_{i,T} / (1 - \\lambda^{K_i})`` and ``K_i`` the count of the terms of asset ``i``.
   - ``\\mathrm{mult}(s_T)``: Regime multiplier of the smoothed regime state ``s_T``, clamped to
-    `regime_lohi_mult` where that field is not `nothing`. It is one while fewer than
+    `regime_mult_bounds` where that field is not `nothing`. It is one while fewer than
     `regime_min_obs` observations have been scored, and where `regime_method` is `nothing`.
   - $(math_dict[:mult_regime])
 
@@ -636,11 +636,11 @@ $(DocStringExtensions.FIELDS)
         hac_lags::Option{<:Integer}                           = nothing,
         hac_vol::AbstractHacVolatility                        = OwnVolatility(),
         cor_vol::Option{<:AbstractCorrelationVolatility}      = BiasCorrectedVolatility(),
-        regime_method::Option{<:RegimeAdjustedMethod}         = FirstMomentRegimeAdjusted(),
+        regime_method::Option{<:AbstractRegimeAdjustedMethod}         = FirstMomentRegimeAdjusted(),
         regime_decay::Number                                  = exp2(-2 / decay_half_life(decay)),
         regime_min_obs::Option{<:Integer}                     = nothing,
-        regime_target::RegimeAdjustedTarget                   = PortfolioTarget(),
-        regime_lohi_mult::Option{<:Tuple{Number, Number}}     = (0.7, 1.6),
+        regime_target::AbstractRegimeAdjustedTarget                   = PortfolioTarget(),
+        regime_mult_bounds::Option{<:Tuple{Number, Number}}     = (0.7, 1.6),
         min_val::Number                                       = 1e-12,
         centring::AbstractCentring                            = EstimatedCentring(),
         debias::Option{<:AbstractRegimeDebias}                = ExactDebias(),
@@ -652,7 +652,7 @@ $(DocStringExtensions.FIELDS)
 
     RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags, hac_vol,
                                         cor_vol, regime_method, regime_decay,
-                                        regime_min_obs, regime_target, regime_lohi_mult,
+                                        regime_min_obs, regime_target, regime_mult_bounds,
                                         min_val, centring, debias, holiday, pair_variance,
                                         cache, rounding::RoundingMode = RoundNearestTiesUp)
 
@@ -669,7 +669,7 @@ The default `min_obs` is the half-life of `decay`. Where `cor_decay` is not `not
   - $(val_dict[:hac_lags])
   - $(val_dict[:regime_decay])
   - $(val_dict[:regime_min_obs])
-  - $(val_dict[:regime_lohi_mult])
+  - $(val_dict[:regime_mult_bounds])
 
 # Examples
 
@@ -685,8 +685,8 @@ true
 
 # Related
 
-  - [`RegimeAdjustedTarget`](@ref)
-  - [`RegimeAdjustedMethod`](@ref)
+  - [`AbstractRegimeAdjustedTarget`](@ref)
+  - [`AbstractRegimeAdjustedMethod`](@ref)
   - [`AbstractCovarianceEstimator`](@ref)
   - [`RegimeAdjustedExpWeightedVariance`](@ref)
   - [`RegimeAdjustedCovarianceState`](@ref)
@@ -743,9 +743,9 @@ true
     """
     regime_target
     """
-    $(field_dict[:regime_lohi_mult])
+    $(field_dict[:regime_mult_bounds])
     """
-    regime_lohi_mult
+    regime_mult_bounds
     """
     $(field_dict[:min_val])
     """
@@ -775,12 +775,12 @@ true
                                                  hac_lags::Option{<:Integer},
                                                  hac_vol::AbstractHacVolatility,
                                                  cor_vol::Option{<:AbstractCorrelationVolatility},
-                                                 regime_method::Option{<:RegimeAdjustedMethod},
+                                                 regime_method::Option{<:AbstractRegimeAdjustedMethod},
                                                  regime_decay::Number,
                                                  regime_min_obs::Option{<:Integer},
-                                                 regime_target::RegimeAdjustedTarget,
-                                                 regime_lohi_mult::Option{<:Tuple{Number,
-                                                                                  Number}},
+                                                 regime_target::AbstractRegimeAdjustedTarget,
+                                                 regime_mult_bounds::Option{<:Tuple{Number,
+                                                                                    Number}},
                                                  min_val::Number,
                                                  centring::AbstractCentring,
                                                  debias::Option{<:AbstractRegimeDebias},
@@ -804,10 +804,12 @@ true
         end
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
         assert_nonempty_gt0_finite_val(regime_min_obs, :regime_min_obs)
-        if !isnothing(regime_lohi_mult)
-            @argcheck(zero(regime_lohi_mult[1]) < regime_lohi_mult[1] < regime_lohi_mult[2],
-                      DomainError(regime_lohi_mult,
-                                  "`RegimeAdjustedExpWeightedCovariance.regime_lohi_mult` is $regime_lohi_mult, and it clamps the regime multiplier to `(lo, hi)`, so the pair must satisfy `0 < lo < hi`. State such a pair, or `nothing` for no clamp."))
+        if !isnothing(regime_mult_bounds)
+            @argcheck(zero(regime_mult_bounds[1]) <
+                      regime_mult_bounds[1] <
+                      regime_mult_bounds[2],
+                      DomainError(regime_mult_bounds,
+                                  "`RegimeAdjustedExpWeightedCovariance.regime_mult_bounds` is $regime_mult_bounds, and it clamps the regime multiplier to `(lo, hi)`, so the pair must satisfy `0 < lo < hi`. State such a pair, or `nothing` for no clamp."))
         end
         if !isnothing(hac_lags)
             assert_nonempty_gt0_finite_val(hac_lags, :hac_lags)
@@ -815,7 +817,7 @@ true
         return new{typeof(decay), typeof(cor_decay), typeof(min_obs), typeof(hac_lags),
                    typeof(hac_vol), typeof(cor_vol), typeof(regime_method),
                    typeof(regime_decay), typeof(regime_min_obs), typeof(regime_target),
-                   typeof(regime_lohi_mult), typeof(min_val), typeof(centring),
+                   typeof(regime_mult_bounds), typeof(min_val), typeof(centring),
                    typeof(debias), typeof(holiday), typeof(pair_variance), typeof(cache)}(decay,
                                                                                           cor_decay,
                                                                                           min_obs,
@@ -826,7 +828,7 @@ true
                                                                                           regime_decay,
                                                                                           regime_min_obs,
                                                                                           regime_target,
-                                                                                          regime_lohi_mult,
+                                                                                          regime_mult_bounds,
                                                                                           min_val,
                                                                                           centring,
                                                                                           debias,
@@ -843,14 +845,14 @@ function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                              hac_lags::Option{<:Integer} = nothing,
                                              hac_vol::AbstractHacVolatility = OwnVolatility(),
                                              cor_vol::Option{<:AbstractCorrelationVolatility} = BiasCorrectedVolatility(),
-                                             regime_method::Option{<:RegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
+                                             regime_method::Option{<:AbstractRegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
                                              regime_decay::Number = exp2(-2 /
                                                                          decay_half_life(decay)),
                                              regime_min_obs::Option{<:Integer} = nothing,
-                                             regime_target::RegimeAdjustedTarget = PortfolioTarget(),
-                                             regime_lohi_mult::Option{<:Tuple{Number,
-                                                                              Number}} = (0.7,
-                                                                                          1.6),
+                                             regime_target::AbstractRegimeAdjustedTarget = PortfolioTarget(),
+                                             regime_mult_bounds::Option{<:Tuple{Number,
+                                                                                Number}} = (0.7,
+                                                                                            1.6),
                                              min_val::Number = 1e-12,
                                              centring::AbstractCentring = EstimatedCentring(),
                                              debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
@@ -861,8 +863,9 @@ function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
     return RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags, hac_vol,
                                                cor_vol, regime_method, regime_decay,
                                                regime_min_obs, regime_target,
-                                               regime_lohi_mult, min_val, centring, debias,
-                                               holiday, pair_variance, cache, rounding)
+                                               regime_mult_bounds, min_val, centring,
+                                               debias, holiday, pair_variance, cache,
+                                               rounding)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -990,7 +993,7 @@ the noise of each estimate, to the second order in that noise.
 
 # Returns
 
-  - `kappa::Number`: `digamma(method.x * n) + log(method.y)`.
+  - `kappa::Number`: `digamma(method.gamma_shape * n) + log(method.gamma_scale)`.
 
 # Related
 
@@ -1000,7 +1003,7 @@ the noise of each estimate, to the second order in that noise.
 """
 function regime_kappa(method::LogRegimeAdjusted, ::Union{MahalanobisTarget, DiagonalTarget},
                       n::Integer)
-    return SpecialFunctions.digamma(method.x * n) + log(method.y)
+    return SpecialFunctions.digamma(method.gamma_shape * n) + log(method.gamma_scale)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1018,7 +1021,7 @@ times a ``\\chi^2(1)`` variate and the log has expectation ``\\ln n + \\psi(x) +
 
 # Returns
 
-  - `kappa::Number`: `log(n) + digamma(method.x) + log(method.y)`.
+  - `kappa::Number`: `log(n) + digamma(method.gamma_shape) + log(method.gamma_scale)`.
 
 # Related
 
@@ -1027,7 +1030,7 @@ times a ``\\chi^2(1)`` variate and the log has expectation ``\\ln n + \\psi(x) +
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
 """
 function regime_kappa(method::LogRegimeAdjusted, ::PortfolioTarget, n::Integer)
-    return log(n) + SpecialFunctions.digamma(method.x) + log(method.y)
+    return log(n) + SpecialFunctions.digamma(method.gamma_shape) + log(method.gamma_scale)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1045,7 +1048,7 @@ The statistic is `n` times a squared standard normal, so the root has expectatio
 
 # Returns
 
-  - `denom::Number`: `sqrt(n) * method.x`.
+  - `denom::Number`: `sqrt(n) * method.kappa`.
 
 # Related
 
@@ -1054,7 +1057,7 @@ The statistic is `n` times a squared standard normal, so the root has expectatio
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
 """
 function regime_denom(method::FirstMomentRegimeAdjusted, ::PortfolioTarget, n::Integer)
-    return sqrt(n) * method.x
+    return sqrt(n) * method.kappa
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1079,7 +1082,7 @@ the constant, so the debiased statistic does not depend on it.
 # Arguments
 
   - `method::FirstMomentRegimeAdjusted`: First-moment regime adjustment method. The type of its
-    field `x` is the type of the constant.
+    field `kappa` is the type of the constant.
   - `::Union{MahalanobisTarget, DiagonalTarget}`: Regime-adjustment target.
   - `n::Integer`: Count of assets that contribute to the statistic.
 
@@ -1095,7 +1098,7 @@ the constant, so the debiased statistic does not depend on it.
 """
 function regime_denom(method::FirstMomentRegimeAdjusted,
                       ::Union{MahalanobisTarget, DiagonalTarget}, n::Integer)
-    o = one(method.x)
+    o = one(method.kappa)
     return sqrt(2 * o) * exp(SpecialFunctions.loggamma((n + 1) * o / 2) -
                              SpecialFunctions.loggamma(n * o / 2))
 end
@@ -1107,7 +1110,7 @@ Transforms the root-mean-squared regime statistics into the values the regime st
 # Arguments
 
   - `::RootMeanSquaredAdjusted`: Root-mean-squared regime adjustment method (unused).
-  - `::RegimeAdjustedTarget`: Regime-adjustment target (unused).
+  - `::AbstractRegimeAdjustedTarget`: Regime-adjustment target (unused).
   - `stats::VecNum`: One statistic per calibration direction.
   - `n::Integer`: Count of assets that contribute to the statistic.
   - `::Any`: Ignored minimum value argument.
@@ -1122,8 +1125,8 @@ Transforms the root-mean-squared regime statistics into the values the regime st
   - [`regime_statistic`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
 """
-function get_regime_state(::RootMeanSquaredAdjusted, ::RegimeAdjustedTarget, stats::VecNum,
-                          n::Integer, ::Any)
+function get_regime_state(::RootMeanSquaredAdjusted, ::AbstractRegimeAdjustedTarget,
+                          stats::VecNum, n::Integer, ::Any)
     return stats ./ n
 end
 """
@@ -1134,7 +1137,7 @@ Transforms the first-moment regime statistics into the values the regime state s
 # Arguments
 
   - `method::FirstMomentRegimeAdjusted`: First-moment regime adjustment method.
-  - `target::RegimeAdjustedTarget`: Regime-adjustment target, which names the normalisation.
+  - `target::AbstractRegimeAdjustedTarget`: Regime-adjustment target, which names the normalisation.
   - `stats::VecNum`: One statistic per calibration direction.
   - `n::Integer`: Count of assets that contribute to the statistic.
   - `::Any`: Ignored minimum value argument.
@@ -1149,8 +1152,9 @@ Transforms the first-moment regime statistics into the values the regime state s
   - [`regime_denom`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
 """
-function get_regime_state(method::FirstMomentRegimeAdjusted, target::RegimeAdjustedTarget,
-                          stats::VecNum, n::Integer, ::Any)
+function get_regime_state(method::FirstMomentRegimeAdjusted,
+                          target::AbstractRegimeAdjustedTarget, stats::VecNum, n::Integer,
+                          ::Any)
     return sqrt.(max.(stats, zero(eltype(stats)))) ./ regime_denom(method, target, n)
 end
 """
@@ -1161,7 +1165,7 @@ Transforms the log regime statistics into the values the regime state smooths.
 # Arguments
 
   - `method::LogRegimeAdjusted`: Log regime adjustment method.
-  - `target::RegimeAdjustedTarget`: Regime-adjustment target, which names the expectation.
+  - `target::AbstractRegimeAdjustedTarget`: Regime-adjustment target, which names the expectation.
   - `stats::VecNum`: One statistic per calibration direction.
   - `n::Integer`: Count of assets that contribute to the statistic.
   - `min_val::Number`: Floor applied before the logarithm.
@@ -1176,7 +1180,7 @@ Transforms the log regime statistics into the values the regime state smooths.
   - [`regime_kappa`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
 """
-function get_regime_state(method::LogRegimeAdjusted, target::RegimeAdjustedTarget,
+function get_regime_state(method::LogRegimeAdjusted, target::AbstractRegimeAdjustedTarget,
                           stats::VecNum, n::Integer, min_val::Number)
     return log.(max.(stats, min_val)) .- regime_kappa(method, target, n)
 end
@@ -1507,7 +1511,7 @@ singular block. A `regime_method` of `nothing` advances nothing.
 
  1. Find the scored assets: the assets with a deviation that are active, that are ready under
     `min_obs`, that [`regime_bias_open`](@ref) accepts at their count of terms, that are built,
-    whose raw variance is not below `min_val`, and that are in `estimation_mask` where it is not
+    whose raw variance is not below `min_val`, and that are in `emsk` where it is not
     `nothing`. The raw variance is the variance state on the separate path, and the diagonal of
     the covariance state on the path with one decay.
  2. Return the cache unchanged where the count ``n`` of the scored assets is below
@@ -1525,7 +1529,7 @@ singular block. A `regime_method` of `nothing` advances nothing.
   - `ce::RegimeAdjustedExpWeightedCovariance`: Covariance estimator configuration.
   - `X::VecNum`: Current centred returns vector, zeroed where the asset is not valid.
   - `valid::AbstractVector{<:Bool}`: Assets with a finite return that are active.
-  - `estimation_mask::Option{<:AbstractVector{<:Bool}}`: Optional mask restricting which assets
+  - `emsk::Option{<:AbstractVector{<:Bool}}`: Optional mask restricting which assets
     contribute to the statistic.
 
 # Returns
@@ -1544,7 +1548,7 @@ singular block. A `regime_method` of `nothing` advances nothing.
 function update_regime!(cache::RegimeAdjustedCovarianceState,
                         ce::RegimeAdjustedExpWeightedCovariance, X::VecNum,
                         valid::AbstractVector{<:Bool},
-                        estimation_mask::Option{<:AbstractVector{<:Bool}})
+                        emsk::Option{<:AbstractVector{<:Bool}})
     # The raw state before this row, as in `RegimeAdjustedExpWeightedVariance`: an asset with
     # no variance has no scale to score against.
     dg = LinearAlgebra.diagind(cache.covariance)
@@ -1554,8 +1558,8 @@ function update_regime!(cache::RegimeAdjustedCovarianceState,
                   regime_bias_open.(Ref(ce.debias), 1,
                                     centring_terms.(Ref(ce.centring), cache.obs_count)) .&
                   regime_block_built(cache, ce) .& (raw_var .>= ce.min_val)
-    if !isnothing(estimation_mask)
-        regime_mask .&= estimation_mask
+    if !isnothing(emsk)
+        regime_mask .&= emsk
     end
     n = count(regime_mask)
     if n < min_active_assets(ce.regime_target)
@@ -1595,7 +1599,7 @@ state, so a later listing starts from zero.
 
 # Algorithm
 
- 1. Add one to `cache.rows`, because every row counts. Find the valid assets: a finite return, and active where `active_mask` is not `nothing`.
+ 1. Add one to `cache.rows`, because every row counts. Find the valid assets: a finite return, and active where `amsk` is not `nothing`.
     Find the assets with a deviation: under [`EstimatedCentring`](@ref), a valid asset with a
     valid return before; under [`PreCentred`](@ref), every valid asset.
  2. Advance the location, and store the deviations ``u_{t}`` in `cache.Xi`, with zero for an asset
@@ -1621,9 +1625,9 @@ state, so a later listing starts from zero.
   - `cache::RegimeAdjustedCovarianceState`: Online covariance computation cache (mutated).
   - `ce::RegimeAdjustedExpWeightedCovariance`: Covariance estimator configuration.
   - `X::VecNum`: Returns vector for the current observation.
-  - `estimation_mask::Option{<:AbstractVector{<:Bool}}`: Optional mask restricting which assets
+  - `emsk::Option{<:AbstractVector{<:Bool}}`: Optional mask restricting which assets
     contribute to the regime state update.
-  - `active_mask::Option{<:AbstractVector{<:Bool}}`: Optional mask of currently active assets.
+  - `amsk::Option{<:AbstractVector{<:Bool}}`: Optional mask of currently active assets.
 
 # Returns
 
@@ -1639,13 +1643,13 @@ state, so a later listing starts from zero.
 """
 function process_observation!(cache::RegimeAdjustedCovarianceState,
                               ce::RegimeAdjustedExpWeightedCovariance, X::VecNum,
-                              estimation_mask::Option{<:AbstractVector{<:Bool}},
-                              active_mask::Option{<:AbstractVector{<:Bool}})
+                              emsk::Option{<:AbstractVector{<:Bool}},
+                              amsk::Option{<:AbstractVector{<:Bool}})
     # Every row counts, the rows with no valid asset too, as `size(X, 1)` counts them.
     cache.rows[] += 1
     T = eltype(cache.covariance)
     finite_mask = isfinite.(X)
-    valid = isnothing(active_mask) ? finite_mask : (finite_mask .& active_mask)
+    valid = isnothing(amsk) ? finite_mask : (finite_mask .& amsk)
     dvalid = centring_deviation_mask(ce.centring, valid, cache.obs_count)
     f = ifelse.(dvalid, centring_factor.(Ref(ce.centring), ce.decay, cache.obs_count),
                 one(ce.decay))
@@ -1656,7 +1660,7 @@ function process_observation!(cache::RegimeAdjustedCovarianceState,
     # The statistic reads each deviation over the root of its own factor.
     Xs = similar(cache.Xi)
     Xs .= cache.Xi ./ sqrt.(f)
-    cache = update_regime!(cache, ce, Xs, dvalid, estimation_mask)
+    cache = update_regime!(cache, ce, Xs, dvalid, emsk)
 
     # The factor reads the overlap and the counts before this row.
     F = centring_pair_factor(cache.overlap, cache.obs_count, ce.decay, axes(cache.XXt, 1))
@@ -1684,27 +1688,27 @@ function process_observation!(cache::RegimeAdjustedCovarianceState,
     centring_overlap!(cache.overlap, valid, ce.decay)
     cache.obs_count[valid] .+= 1
 
-    return apply_active_mask!(cache, ce, active_mask)
+    return apply_active_mask!(cache, ce, amsk)
 end
 """
-    apply_active_mask!(cache, ce, active_mask::Nothing)
-    apply_active_mask!(cache, ce, active_mask::AbstractVector{<:Bool})
+    apply_active_mask!(cache, ce, amsk::Nothing)
+    apply_active_mask!(cache, ce, amsk::AbstractVector{<:Bool})
 
 Applies the active mask of one observation to the online state of a [`RegimeAdjustedExpWeightedCovariance`](@ref), as the last step of [`process_observation!`](@ref).
 
-The type of `active_mask` selects the method. Without a mask every asset is active. With a mask, an asset that leaves the universe at this observation loses its state, so it starts again from zero when it comes back.
+The type of `amsk` selects the method. Without a mask every asset is active. With a mask, an asset that leaves the universe at this observation loses its state, so it starts again from zero when it comes back.
 
 # Algorithm
 
- 1. `active_mask` is `nothing`: mark every asset active, and return `cache`.
+ 1. `amsk` is `nothing`: mark every asset active, and return `cache`.
  2. Otherwise find the assets that were active and are now inactive. For each one, set its rows and columns of the covariance to zero, and of the weights, the squares over the shared observations and the correlation state when the state holds them. Set its count to zero and its location to `NaN`, and reset its overlap, its HAC states and its lag records.
- 3. Store `active_mask` as the active assets, and return `cache`.
+ 3. Store `amsk` as the active assets, and return `cache`.
 
 # Arguments
 
   - `cache`: The online covariance state.
   - `ce`: The covariance estimator.
-  - `active_mask`: The assets in the universe at this observation, or `nothing`.
+  - `amsk`: The assets in the universe at this observation, or `nothing`.
 
 # Returns
 
@@ -1716,9 +1720,9 @@ The type of `active_mask` selects the method. Without a mask every asset is acti
   - [`RegimeAdjustedCovarianceState`](@ref)
 """
 apply_active_mask!(cache, ::Any, ::Nothing) = (cache.active .= true; cache)
-function apply_active_mask!(cache, ce, active_mask::AbstractVector{<:Bool})
+function apply_active_mask!(cache, ce, amsk::AbstractVector{<:Bool})
     T = eltype(cache.covariance)
-    newly_inactive = cache.active .& .!active_mask
+    newly_inactive = cache.active .& .!amsk
     if any(newly_inactive)
         # The squares can start from the state of the pairs, so they reset before it.
         shared_row_reset!(cache.shared,
@@ -1744,7 +1748,7 @@ function apply_active_mask!(cache, ce, active_mask::AbstractVector{<:Bool})
         hac_reset!(cache.hac_variance, newly_inactive)
         centring_lag_reset!(cache.lag_records, newly_inactive)
     end
-    cache.active .= active_mask
+    cache.active .= amsk
 
     return cache
 end
@@ -1755,7 +1759,7 @@ Accepts every regime-adjustment target that names no weights.
 
 # Arguments
 
-  - `::RegimeAdjustedTarget`: Regime-adjustment target (unused).
+  - `::AbstractRegimeAdjustedTarget`: Regime-adjustment target (unused).
   - `::Integer`: Ignored count of assets.
 
 # Returns
@@ -1764,10 +1768,10 @@ Accepts every regime-adjustment target that names no weights.
 
 # Related
 
-  - [`RegimeAdjustedTarget`](@ref)
+  - [`AbstractRegimeAdjustedTarget`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
 """
-function assert_regime_target(::RegimeAdjustedTarget, ::Integer)
+function assert_regime_target(::AbstractRegimeAdjustedTarget, ::Integer)
     return nothing
 end
 """
@@ -1839,9 +1843,9 @@ it states the recursion once.
   - `ce::RegimeAdjustedExpWeightedCovariance`: Covariance estimator configuration.
   - `X::MatNum`: Observation matrix.
   - `dims::Int`: Dimension along which the observations lie.
-  - `estimation_mask::Option{<:AbstractMatrix{<:Bool}}`: Optional mask restricting which assets
+  - `emsk::Option{<:AbstractMatrix{<:Bool}}`: Optional mask restricting which assets
     contribute to the regime state update.
-  - `active_mask::Option{<:AbstractMatrix{<:Bool}}`: Optional mask of active assets.
+  - `amsk::Option{<:AbstractMatrix{<:Bool}}`: Optional mask of active assets.
   - `state::Option{<:RegimeAdjustedCovarianceState}`: Optional state to continue. A `nothing`
     starts a cold cache, which is what a fit over a whole sample needs. [`partial_fit!`](@ref)
     passes the estimator's own state.
@@ -1849,8 +1853,8 @@ it states the recursion once.
 # Validation
 
   - $(val_dict[:dims])
-  - If `estimation_mask` is not `nothing`, `size(X) == size(estimation_mask)`.
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `emsk` is not `nothing`, `size(X) == size(emsk)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
   - The portfolio weights of `ce.regime_target`, where it names any.
   - If `state` is not `nothing`, it holds as many assets as `X`.
 
@@ -1866,22 +1870,21 @@ it states the recursion once.
 """
 function regime_adjusted_covariance_pass!(f, ce::RegimeAdjustedExpWeightedCovariance,
                                           X::MatNum, dims::Int,
-                                          estimation_mask::Option{<:AbstractMatrix{<:Bool}},
-                                          active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                          emsk::Option{<:AbstractMatrix{<:Bool}},
+                                          amsk::Option{<:AbstractMatrix{<:Bool}},
                                           state::Option{<:RegimeAdjustedCovarianceState} = nothing)
     assert_dims(dims)
     itr, v = ifelse(isone(dims), (eachrow, (x, y) -> view(x, y, :)),
                     (eachcol, (x, y) -> view(x, :, y)))
-    if !isnothing(estimation_mask)
-        @argcheck(size(X) == size(estimation_mask),
-                  DimensionMismatch("size(X) ($(size(X))) must match size(estimation_mask) ($(size(estimation_mask)))"))
+    if !isnothing(emsk)
+        @argcheck(size(X) == size(emsk),
+                  DimensionMismatch("size(X) ($(size(X))) must match size(emsk) ($(size(emsk)))"))
     end
-    if !isnothing(active_mask)
-        @argcheck(size(X) == size(active_mask),
-                  DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
+    if !isnothing(amsk)
+        @argcheck(size(X) == size(amsk),
+                  DimensionMismatch("size(X) ($(size(X))) must match size(amsk) ($(size(amsk)))"))
     end
-    estimation_mask, active_mask = excluding_mask(estimation_mask),
-                                   excluding_mask(active_mask)
+    emsk, amsk = excluding_mask(emsk), excluding_mask(amsk)
     N = size(X, setdiff((1, 2), (dims,))[1])
     assert_regime_target(ce.regime_target, N)
 
@@ -1911,8 +1914,8 @@ function regime_adjusted_covariance_pass!(f, ce::RegimeAdjustedExpWeightedCovari
         state
     end
     for (i, Xi) in enumerate(itr(X))
-        emi = isnothing(estimation_mask) ? nothing : v(estimation_mask, i)
-        ami = isnothing(active_mask) ? nothing : v(active_mask, i)
+        emi = isnothing(emsk) ? nothing : v(emsk, i)
+        ami = isnothing(amsk) ? nothing : v(amsk, i)
         cache = process_observation!(cache, ce, Xi, emi, ami)
         f(i, cache)
     end
@@ -1920,6 +1923,6 @@ function regime_adjusted_covariance_pass!(f, ce::RegimeAdjustedExpWeightedCovari
     return cache
 end
 
-export RegimeAdjustedTarget, MahalanobisTarget, DiagonalTarget, PortfolioTarget,
+export AbstractRegimeAdjustedTarget, MahalanobisTarget, DiagonalTarget, PortfolioTarget,
        RegimeAdjustedExpWeightedCovariance
 public min_active_assets, regime_statistic, regime_denom, regime_kappa

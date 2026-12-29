@@ -1,5 +1,5 @@
 ```@meta
-Description = "Time-dependent, public API of PortfolioOptimisers.jl: TimeDependentContext, TimeDependentDefaultError, factory, TimeDependentConstraintCallable, …"
+Description = "Time-dependent, public API of PortfolioOptimisers.jl: TimeDependentContext, TimeDependentDefaultError, factory, AbstractTimeDependentConstraintCallable, …"
 ```
 
 # Time-dependent
@@ -8,8 +8,8 @@ Description = "Time-dependent, public API of PortfolioOptimisers.jl: TimeDepende
 TimeDependentContext
 TimeDependentDefaultError
 factory(td::TimeDependent, args...)
-TimeDependentConstraintCallable
-TimeDependentOptimiserCallable
+AbstractTimeDependentConstraintCallable
+AbstractTimeDependentOptimiserCallable
 needs_previous_weights(opt::VecOptE_Opt)
 needs_previous_weights(td::TimeDependent)
 needs_previous_weights(opt::VecOptE_Opt_TD)

@@ -3,11 +3,11 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the mean of the portfolio returns, or the mean of their logarithmic returns.
 
-The measure is a [`NonOptimisationRiskMeasure`](@ref). It is a return and not a risk, so the type bound of every optimiser refuses it. An optimiser reads the expected return through its objective function, such as [`MaximumReturn`](@ref). A larger mean is better, so [`bigger_is_better`](@ref) returns `true`, and an asset selection or a parameter search keeps the largest mean. The measure is the numerator of [`MeanReturnRiskRatio`](@ref).
+The measure is an [`AbstractNonOptimisationRiskMeasure`](@ref). It is a return and not a risk, so the type bound of every optimiser refuses it. An optimiser reads the expected return through its objective function, such as [`MaximumReturn`](@ref). A larger mean is better, so [`bigger_is_better`](@ref) returns `true`, and an asset selection or a parameter search keeps the largest mean. The measure is the numerator of [`MeanReturnRiskRatio`](@ref).
 
 # Mathematical definition
 
-For `flag = false`, the arithmetic mean:
+For `log_returns = false`, the arithmetic mean:
 
 ```math
 \\begin{align}
@@ -21,7 +21,7 @@ Where:
   - $(math_dict[:xret])
   - $(math_dict[:T])
 
-For `flag = true`, the mean of the logarithmic returns:
+For `log_returns = true`, the mean of the logarithmic returns:
 
 ```math
 \\begin{align}
@@ -46,7 +46,7 @@ $(DocStringExtensions.FIELDS)
     MeanReturn(;
         settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
         w::Option{<:ObsWeights} = nothing,
-        flag::Bool = false
+        log_returns::Bool = false
     ) -> MeanReturn
 
 Keywords correspond to the struct's fields.
@@ -82,21 +82,21 @@ Computes the mean return of the net portfolio returns `x`. [`expected_risk`](@re
 ```jldoctest
 julia> MeanReturn()
 MeanReturn
-  settings ┼ HierarchicalRiskMeasureSettings
-           │   scale ┴ Float64: 1.0
-         w ┼ nothing
-      flag ┴ Bool: false
+     settings ┼ HierarchicalRiskMeasureSettings
+              │   scale ┴ Float64: 1.0
+            w ┼ nothing
+  log_returns ┴ Bool: false
 ```
 
 # Related
 
-  - [`NonOptimisationRiskMeasure`](@ref)
+  - [`AbstractNonOptimisationRiskMeasure`](@ref)
   - [`MeanReturnRiskRatio`](@ref)
   - [`ExpectedReturn`](@ref): the expected return of a prior, which a `JuMP` optimiser reads.
   - [`factory`](@ref)
   - [`obs_weights_view`](@ref)
 """
-@propagatable @concrete struct MeanReturn <: NonOptimisationRiskMeasure
+@propagatable @concrete struct MeanReturn <: AbstractNonOptimisationRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -108,20 +108,22 @@ MeanReturn
     """
     If `true`, the measure takes the mean of `log1p.(x)`, the logarithmic returns. If `false`, it takes the mean of `x`.
     """
-    flag
+    log_returns
     function MeanReturn(settings::HierarchicalRiskMeasureSettings, w::Option{<:ObsWeights},
-                        flag::Bool)
+                        log_returns::Bool)
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(w), typeof(flag)}(settings, w, flag)
+        return new{typeof(settings), typeof(w), typeof(log_returns)}(settings, w,
+                                                                     log_returns)
     end
 end
 function MeanReturn(;
                     settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-                    w::Option{<:ObsWeights} = nothing, flag::Bool = false)::MeanReturn
-    return MeanReturn(settings, w, flag)
+                    w::Option{<:ObsWeights} = nothing,
+                    log_returns::Bool = false)::MeanReturn
+    return MeanReturn(settings, w, log_returns)
 end
 function (r::MeanReturn)(x::VecNum)
-    if r.flag
+    if r.log_returns
         x = log1p.(x)
     end
     return sample_mean(x, checked_observation_weights(r.w, x))
@@ -131,9 +133,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the mean portfolio return in excess of a risk-free rate, per unit of risk.
 
-The numerator is the mean of [`MeanReturn`](@ref) `rt` less the risk-free rate `rf`, and the denominator is the risk of `rk`. With a [`StandardDeviation`](@ref) in `rk` and the arithmetic mean in `rt`, the ratio is the reward-to-variability ratio of [sharpe1966](@cite), the Sharpe ratio. Another risk measure in `rk` gives a generalisation of that ratio.
+The numerator is the mean of [`MeanReturn`](@ref) `ret` less the risk-free rate `rf`, and the denominator is the risk of `r`. With a [`StandardDeviation`](@ref) in `r` and the arithmetic mean in `ret`, the ratio is the reward-to-variability ratio of [sharpe1966](@cite), the Sharpe ratio. Another risk measure in `r` gives a generalisation of that ratio.
 
-A larger ratio is better, so [`bigger_is_better`](@ref) returns `true`. The ratio is a [`NonOptimisationRiskMeasure`](@ref), because it is not a risk, and the type bound of every optimiser refuses it. The objective [`MaximumRatio`](@ref) of a `JuMP` optimiser maximises a ratio of this kind. The quotient follows IEEE division. A zero risk gives `Inf` for a positive numerator, `NaN` for a zero numerator and `-Inf` for a negative numerator. [`needs_previous_weights`](@ref) answers as `rk` does.
+A larger ratio is better, so [`bigger_is_better`](@ref) returns `true`. The ratio is an [`AbstractNonOptimisationRiskMeasure`](@ref), because it is not a risk, and the type bound of every optimiser refuses it. The objective [`MaximumRatio`](@ref) of a `JuMP` optimiser maximises a ratio of this kind. The quotient follows IEEE division. A zero risk gives `Inf` for a positive numerator, `NaN` for a zero numerator and `-Inf` for a negative numerator. [`needs_previous_weights`](@ref) answers as `r` does.
 
 # Mathematical definition
 
@@ -147,9 +149,9 @@ Where:
 
   - ``\\mathrm{MRRR}(\\boldsymbol{x})``: Mean return to risk ratio.
   - $(math_dict[:xret])
-  - ``\\bar{x}``: Mean portfolio return of `rt`.
+  - ``\\bar{x}``: Mean portfolio return of `ret`.
   - ``r_f``: Risk-free rate `rf`.
-  - ``\\rho(\\boldsymbol{x})``: Risk of `rk`. A vector `rk` gives one number through `sca`.
+  - ``\\rho(\\boldsymbol{x})``: Risk of `r`. A vector `r` gives one number through `sca`.
 
 # Fields
 
@@ -159,9 +161,9 @@ $(DocStringExtensions.FIELDS)
 
     MeanReturnRiskRatio(;
         settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-        rt::MeanReturn = MeanReturn(),
-        rk::BaseRM_VecBaseRM = ConditionalValueatRisk(),
-        sca::Option{<:Scalariser} = nothing,
+        ret::MeanReturn = MeanReturn(),
+        r::BaseRM_VecBaseRM = ConditionalValueatRisk(),
+        sca::Option{<:AbstractScalariser} = nothing,
         rf::Number = 0.0
     ) -> MeanReturnRiskRatio
 
@@ -169,29 +171,29 @@ Keywords correspond to the struct's fields.
 
 ## Multiplicity
 
-`rk` takes one risk measure or a vector of them. `sca` scalarises a vector into **one** number, and weights each element by its own `settings.scale`. The field beats the `sca` keyword of a caller, so a value that this type reports always uses the scalariser that the type names.
+`r` takes one risk measure or a vector of them. `sca` scalarises a vector into **one** number, and weights each element by its own `settings.scale`. The field beats the `sca` keyword of a caller, so a value that this type reports always uses the scalariser that the type names.
 
 !!! warning
 
-    A vector `rk` of one measure type whose elements differ in a type parameter has a `UnionAll` element type. When the elements differ in the type of a part that the bind of a data benchmark reads, the bind cannot find from the type whether the vector holds a data benchmark. Such a part is a slot that takes a Deferred Quantity, such as `sigma` in `[Variance(), Variance(; sigma = S)]`, the `tr` of a [`TrackingRiskMeasure`](@ref), or a side of a nested ratio. Then each bind of a data benchmark allocates, also when the vector holds none, and Julia cannot infer the type of the bound ratio. A vector whose elements differ in another part only, such as two [`ConditionalValueatRisk`](@ref) with different `w`, costs nothing. To get the compiled path, narrow the vector yourself with [`concrete_typed_array`](@ref), such as `rk = concrete_typed_array([Variance(), Variance(; sigma = S)])`. The ratio keeps the vector that you give, and does not narrow it, because each [`factory`](@ref) and each [`port_opt_view`](@ref) of the ratio rebuilds `rk` and would pay the copy again. A [`port_opt_view`](@ref) can give a narrowed `rk` back with the `UnionAll` element type. A head takes that view before the bind when an asset is not investable, so there the narrowing gives no gain.
+    A vector `r` of one measure type whose elements differ in a type parameter has a `UnionAll` element type. When the elements differ in the type of a part that the bind of a data benchmark reads, the bind cannot find from the type whether the vector holds a data benchmark. Such a part is a slot that takes a Deferred Quantity, such as `sigma` in `[Variance(), Variance(; sigma = S)]`, the `tr` of a [`TrackingRiskMeasure`](@ref), or a side of a nested ratio. Then each bind of a data benchmark allocates, also when the vector holds none, and Julia cannot infer the type of the bound ratio. A vector whose elements differ in another part only, such as two [`ConditionalValueatRisk`](@ref) with different `w`, costs nothing. To get the compiled path, narrow the vector yourself with [`concrete_typed_array`](@ref), such as `r = concrete_typed_array([Variance(), Variance(; sigma = S)])`. The ratio keeps the vector that you give, and does not narrow it, because each [`factory`](@ref) and each [`port_opt_view`](@ref) of the ratio rebuilds `r` and would pay the copy again. A [`port_opt_view`](@ref) can give a narrowed `r` back with the `UnionAll` element type. A head takes that view before the bind when an asset is not investable, so there the narrowing gives no gain.
 
 ## Validation
 
-  - If `rk` is a vector: `!isempty(rk)`.
+  - If `r` is a vector: `!isempty(r)`.
   - $(val_dict[:rf])
 
 ## Propagated parameters
 
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
-  - `rt`: Recursively updated through [`factory`](@ref).
-  - `rk`: Recursively updated through [`factory`](@ref).
+  - `ret`: Recursively updated through [`factory`](@ref).
+  - `r`: Recursively updated through [`factory`](@ref).
 
 ## View parameters
 
 [`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
 
-  - `rk`: Recursively viewed through [`port_opt_view`](@ref).
+  - `r`: Recursively viewed through [`port_opt_view`](@ref).
 
 # Examples
 
@@ -200,12 +202,12 @@ julia> MeanReturnRiskRatio()
 MeanReturnRiskRatio
   settings ┼ HierarchicalRiskMeasureSettings
            │   scale ┴ Float64: 1.0
-        rt ┼ MeanReturn
-           │   settings ┼ HierarchicalRiskMeasureSettings
-           │            │   scale ┴ Float64: 1.0
-           │          w ┼ nothing
-           │       flag ┴ Bool: false
-        rk ┼ ConditionalValueatRisk
+       ret ┼ MeanReturn
+           │      settings ┼ HierarchicalRiskMeasureSettings
+           │               │   scale ┴ Float64: 1.0
+           │             w ┼ nothing
+           │   log_returns ┴ Bool: false
+         r ┼ ConditionalValueatRisk
            │   settings ┼ RiskMeasureSettings
            │            │   scale ┼ Float64: 1.0
            │            │      ub ┼ nothing
@@ -218,7 +220,7 @@ MeanReturnRiskRatio
 
 # Related
 
-  - [`NonOptimisationRiskMeasure`](@ref)
+  - [`AbstractNonOptimisationRiskMeasure`](@ref)
   - [`MeanReturn`](@ref)
   - [`AbstractBaseRiskMeasure`](@ref)
   - [`NonOptimisationRiskRatio`](@ref): a ratio of any two measures.
@@ -228,7 +230,7 @@ MeanReturnRiskRatio
 
   - $(ref_dict[:sharpe1966]) Pages 122–123.
 """
-@propagatable @concrete struct MeanReturnRiskRatio <: NonOptimisationRiskMeasure
+@propagatable @concrete struct MeanReturnRiskRatio <: AbstractNonOptimisationRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -236,11 +238,11 @@ MeanReturnRiskRatio
     """
     $(field_dict[:rt_mean])
     """
-    @fprop rt
+    @fprop ret
     """
     $(field_dict[:rk])
     """
-    @fprop @vprop rk
+    @fprop @vprop r
     """
     $(field_dict[:sca_rk])
     """
@@ -249,38 +251,38 @@ MeanReturnRiskRatio
     $(field_dict[:rf])
     """
     rf
-    function MeanReturnRiskRatio(settings::HierarchicalRiskMeasureSettings, rt::MeanReturn,
-                                 rk::BaseRM_VecBaseRM, sca::Option{<:Scalariser},
+    function MeanReturnRiskRatio(settings::HierarchicalRiskMeasureSettings, ret::MeanReturn,
+                                 r::BaseRM_VecBaseRM, sca::Option{<:AbstractScalariser},
                                  rf::Number)
-        if isa(rk, VecBaseRM)
-            @argcheck(!isempty(rk), IsEmptyError("rk cannot be empty"))
+        if isa(r, VecBaseRM)
+            @argcheck(!isempty(r), IsEmptyError("r cannot be empty"))
         end
         @argcheck(isfinite(rf), IsNonFiniteError("rf must be finite, got $rf"))
-        return new{typeof(settings), typeof(rt), typeof(rk), typeof(sca), typeof(rf)}(settings,
-                                                                                      rt,
-                                                                                      rk,
+        return new{typeof(settings), typeof(ret), typeof(r), typeof(sca), typeof(rf)}(settings,
+                                                                                      ret,
+                                                                                      r,
                                                                                       sca,
                                                                                       rf)
     end
 end
 function MeanReturnRiskRatio(;
                              settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-                             rt::MeanReturn = MeanReturn(),
-                             rk::BaseRM_VecBaseRM = ConditionalValueatRisk(),
-                             sca::Option{<:Scalariser} = nothing,
+                             ret::MeanReturn = MeanReturn(),
+                             r::BaseRM_VecBaseRM = ConditionalValueatRisk(),
+                             sca::Option{<:AbstractScalariser} = nothing,
                              rf::Number = 0.0)::MeanReturnRiskRatio
-    return MeanReturnRiskRatio(settings, rt, rk, sca, rf)
+    return MeanReturnRiskRatio(settings, ret, r, sca, rf)
 end
-# Deferrable slots — see `deferred_slots`. `rt` is bounded to `MeanReturn`, which defers
+# Deferrable slots — see `deferred_slots`. `ret` is bounded to `MeanReturn`, which defers
 # nothing, so only the risk side is declared.
-deferred_slots(r::MeanReturnRiskRatio) = (; rk = r.rk)
+deferred_slots(r::MeanReturnRiskRatio) = (; r = r.r)
 """
     reader_frames(r::MeanReturnRiskRatio, path::AbstractString,
                   refit::Bool) -> ReturnsFrames
 
 Return the frames of the readers inside the risk side of a [`MeanReturnRiskRatio`](@ref), for the frame walk of a head.
 
-The risk side `rk` can hold a risk measure with a reader, such as an [`UncertaintySetVariance`](@ref). Each of those readers belongs to the group of the head that holds the measure, so the method walks every field of `r` with [`composite_frames`](@ref). A field that holds no reader adds nothing, and a measure with no reader builds no path.
+The risk side `r` can hold a risk measure with a reader, such as an [`UncertaintySetVariance`](@ref). Each of those readers belongs to the group of the head that holds the measure, so the method walks every field of `r` with [`composite_frames`](@ref). A field that holds no reader adds nothing, and a measure with no reader builds no path.
 
 # Arguments
 
@@ -306,7 +308,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return whether [`MeanReturnRiskRatio`](@ref) `r` reads the previous portfolio weights.
 
-The method returns `needs_previous_weights(r.rk)`. The return side `rt` is a [`MeanReturn`](@ref), which never reads them. A vector `rk` reads them when one of its measures does, such as a [`TurnoverRiskMeasure`](@ref) whose `fixed` is `false`.
+The method returns `needs_previous_weights(r.r)`. The return side `ret` is a [`MeanReturn`](@ref), which never reads them. A vector `r` reads them when one of its measures does, such as a [`TurnoverRiskMeasure`](@ref) whose `fixed` is `false`.
 
 # Related
 
@@ -314,14 +316,14 @@ The method returns `needs_previous_weights(r.rk)`. The return side `rt` is a [`M
   - [`needs_previous_weights`](@ref)
 """
 function needs_previous_weights(r::MeanReturnRiskRatio)
-    return needs_previous_weights(r.rk)
+    return needs_previous_weights(r.r)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return whether [`MeanReturnRiskRatio`](@ref) `r` supports evaluation on a precomputed return series.
 
-Returns `true` only when both the return measure `rt` and the risk measure `rk` support precomputed returns.
+Returns `true` only when both the return measure `ret` and the risk measure `r` support precomputed returns.
 
 # Related
 
@@ -330,14 +332,14 @@ Returns `true` only when both the return measure `rt` and the risk measure `rk` 
   - [`expected_risk_from_returns`](@ref)
 """
 function supports_precomputed_returns(r::MeanReturnRiskRatio)
-    return supports_precomputed_returns(r.rt) && supports_precomputed_returns(r.rk)
+    return supports_precomputed_returns(r.ret) && supports_precomputed_returns(r.r)
 end
 # Precomputed-returns contract: decompose onto the series, as the `(w, X, fees)` method of
-# `expected_risk` does. `rk` routes through `expected_risk_from_returns`, because the field may
+# `expected_risk` does. `r` routes through `expected_risk_from_returns`, because the field may
 # hold a vector of measures, which is not callable.
 function (r::MeanReturnRiskRatio)(x::VecNum)
-    return (expected_risk_from_returns(r.rt, x) - r.rf) /
-           expected_risk_from_returns(r.sca, r.rk, x)
+    return (expected_risk_from_returns(r.ret, x) - r.rf) /
+           expected_risk_from_returns(r.sca, r.r, x)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -346,7 +348,7 @@ Measures the third central moment of the portfolio returns, or the standardised 
 
 The moment has the divisor ``T``. When `ve` is `nothing`, the measure reports the moment as it is. When `ve` is a variance estimator, the measure divides the moment by the cube of the standard deviation of the same deviations, so it reports the skewness coefficient, which has no units. The field `ve` of [`HighOrderMoment`](@ref) makes the same choice for the moments of order three and four. Both values measure the asymmetry of the returns, and a larger value is better, so [`bigger_is_better`](@ref) returns `true`.
 
-The measure is a [`NonOptimisationRiskMeasure`](@ref). The library has no `JuMP` model of it, so the type bound of every optimiser refuses it. Each value can be negative, so neither value is a risk that a hierarchical optimiser can allocate by. It serves reports, and the scores of an asset selection or a parameter search. [`Skewness`](@ref) reads the third moment from a coskewness matrix instead, which is the term that [`VarianceSkewKurtosis`](@ref) bounds.
+The measure is an [`AbstractNonOptimisationRiskMeasure`](@ref). The library has no `JuMP` model of it, so the type bound of every optimiser refuses it. Each value can be negative, so neither value is a risk that a hierarchical optimiser can allocate by. It serves reports, and the scores of an asset selection or a parameter search. [`Skewness`](@ref) reads the third moment from a coskewness matrix instead, which is the term that [`VarianceSkewKurtosis`](@ref) bounds.
 
 # Mathematical definition
 
@@ -453,7 +455,7 @@ The second value is the first divided by the cube of the standard deviation of `
 
 # Related
 
-  - [`NonOptimisationRiskMeasure`](@ref)
+  - [`AbstractNonOptimisationRiskMeasure`](@ref)
   - [`AbstractVarianceEstimator`](@ref)
   - [`HighOrderMoment`](@ref): the same choice for the moments of order three and four, through its `ve`.
   - [`Skewness`](@ref): the third moment read from a coskewness matrix.
@@ -462,7 +464,7 @@ The second value is the first divided by the cube of the standard deviation of `
   - [`factory`](@ref)
   - [`obs_weights_view`](@ref)
 """
-@propagatable @concrete struct ThirdCentralMoment <: NonOptimisationRiskMeasure
+@propagatable @concrete struct ThirdCentralMoment <: AbstractNonOptimisationRiskMeasure
     """
     $(field_dict[:settings_rm])
     """

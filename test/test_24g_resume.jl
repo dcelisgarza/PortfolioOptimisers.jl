@@ -46,7 +46,7 @@ assets is what keeps the JuMP families cheap.
     w, t, p = 60, 20, 3
     rows(r, i) = po.port_opt_view(r, i, :)
     weights(res) = [pr.res.w for pr in res.pred]
-    weight_tol(opt) = isa(opt, po.JuMPOptimisationEstimator) ? 1e-5 : 1e-10
+    weight_tol(opt) = isa(opt, po.AbstractJuMPOptimisationEstimator) ? 1e-5 : 1e-10
     online_cv = OnlineIndexWalkForward(w, t; purged_size = p)
     batch_cv = IndexWalkForward(w, t; purged_size = p, expand_train = true)
     # The old history ends at a fold boundary, so its last fold is full.
@@ -336,7 +336,7 @@ assets is what keeps the JuMP families cheap.
         # A head whose fee reads the previous weights needs a Previous-Weights Source on
         # the resume too, as the one-shot online arm refuses it without one.
         tnfees = Fees(; tn = Turnover(; w = zeros(N), val = 0.02), l = 0.001)
-        ops = OnlinePortfolioSelection(; alg = ExponentiatedGradient(), fees = tnfees,
+        ops = OnlinePortfolioSelection(; rule = ExponentiatedGradient(), fees = tnfees,
                                        w0 = fill(inv(N), N))
         online_pws = OnlineIndexWalkForward(w, t; purged_size = p, pws = DriftedWeights())
         old_ops = cross_val_predict(ops, rd_T, online_pws)
@@ -439,7 +439,7 @@ assets is what keeps the JuMP families cheap.
         # enumeration's `n`, and the identity is over the folds, not over `n`.
         seen = Tuple{Int, Int}[]
         sched = TimeDependent(ctx -> begin
-                                  push!(seen, (ctx.i, ctx.n))
+                                  push!(seen, (ctx.i, ctx.n_folds))
                                   return WeightBounds(; lb = 0.0, ub = 0.3 + 0.02 * ctx.i)
                               end)
         ts_mr = MeanRisk(;

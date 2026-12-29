@@ -410,20 +410,20 @@ function closure_graph(sep::AbstractSeparationAlgorithm, nte::AbstractNetworkEst
                       separation_budget(sep, nte, separation_matrix(sep, ag)))
 end
 """
-    ball_graph(sep::AbstractSeparationAlgorithm, g::Graphs.AbstractGraph, dmax::Number) -> Graphs.AbstractGraph
+    ball_graph(sep::AbstractSeparationAlgorithm, g::Graphs.AbstractGraph, max_d::Number) -> Graphs.AbstractGraph
 
 Build the plain graph with an edge from each vertex to each other vertex within a separation budget.
 
 # Algorithm
 
  1. Start from a graph with the vertices of `g` and no edge, directed when `g` is.
- 2. Measure the separations from each vertex with [`vertex_separations`](@ref), and add an edge to each other vertex that [`is_related`](@ref) admits at `dmax`.
+ 2. Measure the separations from each vertex with [`vertex_separations`](@ref), and add an edge to each other vertex that [`is_related`](@ref) admits at `max_d`.
 
 # Arguments
 
   - `sep`: Separation algorithm.
   - `g`: The graph to measure over.
-  - `dmax`: Separation budget.
+  - `max_d`: Separation budget.
 
 # Returns
 
@@ -434,12 +434,13 @@ Build the plain graph with an edge from each vertex to each other vertex within 
   - [`closure_graph`](@ref)
   - [`is_related`](@ref)
 """
-function ball_graph(sep::AbstractSeparationAlgorithm, g::Graphs.AbstractGraph, dmax::Number)
+function ball_graph(sep::AbstractSeparationAlgorithm, g::Graphs.AbstractGraph,
+                    max_d::Number)
     n = Graphs.nv(g)
     b = Graphs.is_directed(g) ? Graphs.SimpleDiGraph(n) : Graphs.SimpleGraph(n)
     for v in Graphs.vertices(g)
         for (u, d) in enumerate(vertex_separations(sep, g, v))
-            if u != v && is_related(sep, d, dmax)
+            if u != v && is_related(sep, d, max_d)
                 Graphs.add_edge!(b, v, u)
             end
         end

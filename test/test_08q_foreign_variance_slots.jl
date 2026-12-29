@@ -62,20 +62,21 @@ end
                                       X, F).M,
                            regression(DimensionReductionRegression(; ve = sv, proj = proj),
                                       X, F).M; rtol = 1e-12)
-            # The intercept is the one of the fit under weights of `retgt`, because the
+            # The intercept is the one of the fit under weights of `target`, because the
             # factors are centred under the same weights.
             w = pweights(range(0.5, 1.5; length = T))
             re = DimensionReductionRegression(; ve = fc,
-                                              retgt = LinearModel(;
-                                                                  kwargs = (; weights = w)))
+                                              target = LinearModel(;
+                                                                   kwargs = (; weights = w)))
             x1, Vp, mu, sigma = FVS.prep_dim_red_reg(re, F)
             @test isapprox(mu, vec(mean(F, w; dims = 1)))
             y = X[:, 1]
             b = FVS._regression(re, y, mu, sigma, x1, Vp, 1).beta
-            m = FVS.StatsAPI.fit(re.retgt, x1, y)
+            m = FVS.StatsAPI.fit(re.target, x1, y)
             @test isapprox(b[1] .+ F * b[2:end], FVS.StatsAPI.predict(m); rtol = 1e-10)
             D = [ones(T) F]
-            coefs(ve) = FVS.StatsAPI.coef(FVS.StatsAPI.fit(ElasticNet(; ve = ve, ic = 1), D,
+            coefs(ve) = FVS.StatsAPI.coef(FVS.StatsAPI.fit(ElasticNet(; ve = ve,
+                                                                      intercept_col = 1), D,
                                                            y))
             @test isapprox(coefs(fc), coefs(sv); rtol = 1e-10)
             @test ElasticNet(; ve = fc).ve === fc
@@ -86,8 +87,9 @@ end
                            rtol = 1e-12)
             iv = abs.(randn(StableRNG(7), T, N)) .+ 0.1
             ivc(ve) = cov(ImpliedVolatility(;
-                                            alg = ImpliedVolatilityRegression(; ve = ve,
-                                                                              ws = 10),
+                                            predictor = ImpliedVolatilityRegression(;
+                                                                                    ve = ve,
+                                                                                    window = 10),
                                             ppy = 252), X; iv = iv)
             @test isapprox(ivc(fc), ivc(sv); rtol = 1e-10)
         end
@@ -177,7 +179,7 @@ end
         @test isapprox(rr.M, ref.M; rtol = 1e-8)
     end
     @testset "A covariance estimator that states a mean keeps it in the standardisation" begin
-        # The fit took the mean under the weights of `retgt`, and ignored the `me` of a
+        # The fit took the mean under the weights of `target`, and ignored the `me` of a
         # `Covariance`, where it reads the `me` of a `SimpleVariance`.
         md = MedianExpectedReturns()
         cv = Covariance(; me = md)
@@ -218,11 +220,12 @@ end
                    Covariance(; ce = StatsBase.SimpleCovariance()))
             @test PortfolioOptimisers.supports_partial_fit(ce)
         end
-        @test !PortfolioOptimisers.supports_partial_fit(Covariance(; alg = SemiMoment()))
+        @test !PortfolioOptimisers.supports_partial_fit(Covariance(;
+                                                                   deviation = DownsideDeviation()))
         # A seeded window over such an estimator gets the refusal of the fold, which names it.
         wc = WindowedCovariance(; ce = fc, rule = SeedWindow())
         msk = trues(T, N)
-        @test FVS.fold_mask_keywords(wc, msk, msk) === (; active_mask = msk)
+        @test FVS.fold_mask_keywords(wc, msk, msk) === (; amsk = msk)
         @test_throws r"does not fold" FVS.cross_sectional_fold_variance(nothing, wc, X, msk,
                                                                         msk, 40)
     end

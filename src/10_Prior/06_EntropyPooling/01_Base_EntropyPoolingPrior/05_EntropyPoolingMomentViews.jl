@@ -1373,7 +1373,7 @@ Read the prior kurtosis of asset `i`.
 """
 function get_pr_value(pr::AbstractPriorResult, i::Integer, ::Val{:kurtosis},
                       ::Nothing = nothing, w::Option{<:ObsWeights} = nothing)
-    return HighOrderMoment(; w = w, alg = FourthMoment(),
+    return HighOrderMoment(; w = w, moment = FourthMoment(),
                            ve = SimpleVariance(; me = nothing))(view(pr.X, :, i))
 end
 """

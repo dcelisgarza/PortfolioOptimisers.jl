@@ -15,7 +15,7 @@ $(DocStringExtensions.FIELDS)
 
     LogWealthRegretResult(
         regret, regret_per_period, difference, cumulative, t_stat, p_value,
-        mean_ci_lower, mean_ci_upper, n_periods, wealth_a, wealth_b, path_length
+        mean_ci_lb, mean_ci_ub, n_periods, wealth_a, wealth_b, path_length
     ) -> LogWealthRegretResult
 
 Arguments correspond to the struct's fields, in the order they are declared. The type is a Result: [`log_wealth_regret`](@ref) builds it and a caller reads it. It has no keyword constructor and validates nothing of its own.
@@ -56,11 +56,11 @@ Arguments correspond to the struct's fields, in the order they are declared. The
     """
     Lower bound of the confidence interval of the regret per period, at the level that the Mean Test sets.
     """
-    mean_ci_lower
+    mean_ci_lb
     """
     Upper bound of the confidence interval of the regret per period, at the level that the Mean Test sets.
     """
-    mean_ci_upper
+    mean_ci_ub
     """
     Number of periods compared.
     """
@@ -385,9 +385,9 @@ The benchmark comparator is the series that [`regret_benchmark`](@ref) reads off
 The comparator is any prediction result over the rows. It can be the same estimator run causally through `cross_val_predict` with the strategy's `cv`. It can also be a Hindsight Comparator, an estimator fit on the rows it is scored on and predicted over them, `predict(optimise(est, rd_test), rd_test)`. Two Hindsight Comparators are common:
 
   - The best constant rebalanced portfolio in hindsight: [`BestConstantRebalancedPortfolio`](@ref) with no solver, or [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref) and [`MaximumReturn`](@ref) with a solver, which is exact under any bound.
-  - The best stock in hindsight: a [`ScoreSelector`](@ref) under [`RankRule`](@ref)`(; best = 1)` and [`MeanReturn`](@ref)`(; flag = true)`, composed with [`EqualWeighted`](@ref) in a [`Pipeline`](@ref).
+  - The best stock in hindsight: a [`ScoreSelector`](@ref) under [`RankRule`](@ref)`(; best = 1)` and [`MeanReturn`](@ref)`(; log_returns = true)`, composed with [`EqualWeighted`](@ref) in a [`Pipeline`](@ref).
 
-No scorer and no summary column ship for regret. A hyperparameter search ranks on [`MeanReturn`](@ref)`(; flag = true)`, the log wealth per period, which orders candidates as the regret against any fixed comparator orders them. The performance summary reads one series and holds no comparator.
+No scorer and no summary column ship for regret. A hyperparameter search ranks on [`MeanReturn`](@ref)`(; log_returns = true)`, the log wealth per period, which orders candidates as the regret against any fixed comparator orders them. The performance summary reads one series and holds no comparator.
 
 # Mathematical definition
 
@@ -412,7 +412,7 @@ Where:
   - $(math_dict[:P_T_path])
   - ``\\boldsymbol{u}_t``: Comparator's target on fold ``t``, embedded by asset name on the union of the folds' universes.
 
-``R`` is the logarithm of the ratio of the two wealths. Against the best constant rebalanced portfolio in hindsight, ``-\\bar{\\delta}`` is the quantity of Equation 1.7 of [cover1991](@cite), and that equation states that it tends to zero for the universal portfolio. Equation 2 of [lihoi2014](@cite) names ``R`` the regret. ``t_{\\delta}`` is the statistic of the test of equal expected loss of Section 1.1 of [dieboldmariano1995](@cite), on the loss ``-\\log(1 + r_t)``. [`covariance_forecast_compare`](@ref) states why the default [`WildBootstrapMeanTest`](@ref) reads it, and not a fixed number of lags: the log growths of two strategies cluster with the volatility, so their difference can be correlated over many rows. Each row is one entry of the series, so the test reads a window of one, as [`loss_difference_test`](@ref) states. [`OverlapMeanTest`](@ref) gives the statistic of the rule of zero lags.
+``R`` is the logarithm of the ratio of the two wealths. Against the best constant rebalanced portfolio in hindsight, ``-\\bar{\\delta}`` is the quantity of Equation 1.7 of [cover1991](@cite), and that equation states that it tends to zero for the universal portfolio. Equation 2 of [lihoi2014](@cite) names ``R`` the regret. ``t_{\\delta}`` is the statistic of the test of equal expected loss of Section 1.1 of [dieboldmariano1995](@cite), on the loss ``-\\log(1 + r_t)``. [`covariance_forecast_comparison`](@ref) states why the default [`WildBootstrapMeanTest`](@ref) reads it, and not a fixed number of lags: the log growths of two strategies cluster with the volatility, so their difference can be correlated over many rows. Each row is one entry of the series, so the test reads a window of one, as [`loss_difference_test`](@ref) states. [`OverlapMeanTest`](@ref) gives the statistic of the rule of zero lags.
 
 Under equal expected log growth, the law that `mt` reads is the null law of ``t_{\\delta}`` when the estimates that the strategy reads do not move its variance. Theorem 4.1(a) of [west1996](@cite) states two such cases: the periods are few next to the rows of the first training window, or the expected gradient of the difference in the estimates is zero. Otherwise Theorem 4.1(b) of [west1996](@cite) adds terms to the variance, and ``s_{\\delta}`` omits them. The test is valid only for a comparator that did not read the rows it is scored on. Against a Hindsight Comparator it is optimistic by construction: the comparator was chosen on the sequence that the difference is tested over, so `p_value` overstates the evidence that the comparator is better.
 
@@ -427,7 +427,7 @@ Dynamic regret is regret against a comparator that moves. Definition 7 of [zinke
 
   - **Static**: the best constant rebalanced portfolio over all three rows, `predict(optimise(est, rd), rd)`, is all-in on the first asset. Its wealth is ``1.2 \\cdot 0.9 \\cdot 1.3 = 1.404``, and ``P_T = 0``. `est` is [`BestConstantRebalancedPortfolio`](@ref), or [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref) and [`MaximumReturn`](@ref).
   - **Be-the-leader**: `cross_val_predict(est, rd, HindsightSplit())` plays on row ``t`` the best constant rebalanced portfolio over the rows through ``t``. The targets are ``\\boldsymbol{u}_1 = (1, 0)``, ``\\boldsymbol{u}_2 = (23/44, 21/44) \\approx (0.523, 0.477)`` and ``\\boldsymbol{u}_3 = (1, 0)``. The wealth is ``1.2 \\cdot 0.995 \\cdot 1.3 \\approx 1.553``, and ``P_T = 2 \\sqrt{2} \\cdot 21/44 \\approx 1.350``. The first fold trains on one row, so [`MeanRisk`](@ref) needs a prior that fits one row, which [`HindsightSplit`](@ref) states.
-  - **Per-period minimiser**: the top-1 [`ScoreSelector`](@ref) under [`MeanReturn`](@ref)`(; flag = true)`, composed with [`EqualWeighted`](@ref) through `HindsightSplit(; prefix = false)`, is one-hot on each row's best asset. Its wealth is ``1.2 \\cdot 1.1 \\cdot 1.3 = 1.716``, and ``P_T = 2 \\sqrt{2}``.
+  - **Per-period minimiser**: the top-1 [`ScoreSelector`](@ref) under [`MeanReturn`](@ref)`(; log_returns = true)`, composed with [`EqualWeighted`](@ref) through `HindsightSplit(; expand_train = false)`, is one-hot on each row's best asset. Its wealth is ``1.2 \\cdot 1.1 \\cdot 1.3 = 1.716``, and ``P_T = 2 \\sqrt{2}``.
 
 The bound also reads the other way. The regret at a given budget ``L`` is the gap to the best sequence whose path length is at most ``L``. Neither be-the-leader nor the per-period minimiser is that sequence. [`BudgetedHindsightPath`](@ref) fits it, and its prediction result has one fold per row for this verb to read.
 
@@ -463,7 +463,7 @@ The bound also reads the other way. The regret at a given budget ``L`` is the ga
   - [`HindsightSplit`](@ref)
   - [`BudgetedHindsightPath`](@ref)
   - [`BestConstantRebalancedPortfolio`](@ref)
-  - [`covariance_forecast_compare`](@ref)
+  - [`covariance_forecast_comparison`](@ref)
   - [`loss_difference_test`](@ref)
   - [`WildBootstrapMeanTest`](@ref)
   - [`performance_summary`](@ref)
@@ -594,7 +594,7 @@ function member_regret(ra::VecNum, rb::VecNum, mt::AbstractMeanTestEstimator,
     md = regret / T
     res = loss_difference_test(mt, d, trues(T), mean_test_rng(mt))
     return LogWealthRegretResult(regret, md, d, cumulative, res.t_stat, res.p_value,
-                                 res.mean_ci_lower, res.mean_ci_upper, T, exp(sum(la)),
+                                 res.mean_ci_lb, res.mean_ci_ub, T, exp(sum(la)),
                                  exp(sum(lb)), comparator_path_length(b, j, typeof(regret)))
 end
 
@@ -772,7 +772,7 @@ Dynamic regret at a budget is the gap to this path. At `p = 2` this path is the 
 
 The estimator follows the Hindsight Comparator rule of [`log_wealth_regret`](@ref), as every other comparator does. [`optimise`](@ref) returns a [`BudgetedHindsightPathResult`](@ref), which holds the path. [`predict`](@ref) over the same rows returns one fold per row, and it refuses any other rows. So `predict(optimise(est, rd_test), rd_test)` is a prediction result that the regret verb reads unchanged, and the verb reports its Euclidean path length beside the regret.
 
-Each row's universe is the Coverage Universe of its one-row window, as [`coverage_mask`](@ref) derives it: an asset is in the row when its return is finite and the Asset Panel's active mask is `true` there. A static panel, or no panel, reads finiteness alone. A [`HindsightSplit`](@ref)`(; prefix = false)` fold fits on the same universe, so the two per-row comparators agree on what a row can hold. The result carries the masks, so `predict` views each row at its own mask and names no Held Gap. A row with no asset in its universe is refused, because its budget of one cannot be met.
+Each row's universe is the Coverage Universe of its one-row window, as [`coverage_mask`](@ref) derives it: an asset is in the row when its return is finite and the Asset Panel's active mask is `true` there. A static panel, or no panel, reads finiteness alone. A [`HindsightSplit`](@ref)`(; expand_train = false)` fold fits on the same universe, so the two per-row comparators agree on what a row can hold. The result carries the masks, so `predict` views each row at its own mask and names no Held Gap. A row with no asset in its universe is refused, because its budget of one cannot be met.
 
 The budget is stated in the norm of order `p`, but [`LogWealthRegretResult`](@ref) reports the path length in the Euclidean norm. The two numbers agree at `p = 2` alone. A tight budget on a long panel puts most step cones at their apex, where an interior-point solver can stall short of its tolerance and report insufficient progress. A first-order solver solves such a programme, so on a panel of many rows the robust `slv` is a solver vector with a first-order solver as the fallback. The fit reads the rows it is scored on, so the test of [`log_wealth_regret`](@ref) against it is optimistic by construction.
 
@@ -871,7 +871,7 @@ BudgetedHindsightPath
 
   - $(ref_dict[:zinkevich2003]) Definitions 6 and 7.
 """
-@propagatable @concrete struct BudgetedHindsightPath <: OptimisationEstimator
+@propagatable @concrete struct BudgetedHindsightPath <: AbstractPortfolioOptimiser
     """
     The path-length budget, `0 <= L`.
     """
@@ -938,7 +938,7 @@ $(DocStringExtensions.FIELDS)
     BudgetedHindsightPathResult(;
         w::MatNum,
         wb::WeightBounds,
-        retcode::OptimisationReturnCode,
+        retcode::AbstractOptimisationReturnCode,
         imsk::Option{<:BitMatrix} = nothing,
         nx::Option{<:AbstractVector} = nothing,
         ts::Option{<:AbstractVector} = nothing,
@@ -954,7 +954,7 @@ Keywords correspond to the struct's fields. The type is a Result: [`optimise`](@
   - [`MultiPeriodPredictionResult`](@ref)
   - [`log_wealth_regret`](@ref)
 """
-@concrete struct BudgetedHindsightPathResult <: OptimisationResult
+@concrete struct BudgetedHindsightPathResult <: AbstractOptimisationResult
     """
     The path, `rows × assets`, one allocation per row on the full universe, with an exact zero at every non-investable entry and `NaN` on a failed fit.
     """
@@ -984,7 +984,7 @@ Keywords correspond to the struct's fields. The type is a Result: [`optimise`](@
     """
     fb
     function BudgetedHindsightPathResult(w::MatNum, wb::WeightBounds,
-                                         retcode::OptimisationReturnCode,
+                                         retcode::AbstractOptimisationReturnCode,
                                          imsk::Option{<:BitMatrix},
                                          nx::Option{<:AbstractVector},
                                          ts::Option{<:AbstractVector},
@@ -994,7 +994,7 @@ Keywords correspond to the struct's fields. The type is a Result: [`optimise`](@
     end
 end
 function BudgetedHindsightPathResult(; w::MatNum, wb::WeightBounds,
-                                     retcode::OptimisationReturnCode,
+                                     retcode::AbstractOptimisationReturnCode,
                                      imsk::Option{<:BitMatrix} = nothing,
                                      nx::Option{<:AbstractVector} = nothing,
                                      ts::Option{<:AbstractVector} = nothing,
@@ -1075,7 +1075,7 @@ row_universe_error(err::Exception, ::Integer) = err
 
 The Investable Mask of every row of a budgeted path.
 
-Row `t` is the Coverage Universe of the one-row window `t`: `true` at every asset whose return is finite and whose Asset Panel active mask is `true` on that row. A delisted or unlisted asset is therefore out of the row, as it is out of the fit of a `HindsightSplit(; prefix = false)` fold.
+Row `t` is the Coverage Universe of the one-row window `t`: `true` at every asset whose return is finite and whose Asset Panel active mask is `true` on that row. A delisted or unlisted asset is therefore out of the row, as it is out of the fit of a `HindsightSplit(; expand_train = false)` fold.
 
 # Algorithm
 
@@ -1114,8 +1114,8 @@ function path_row_masks(rd::ReturnsResult)
 end
 
 """
-    _optimise(est::BudgetedHindsightPath, rd::ReturnsResult; kwargs...) -> BudgetedHindsightPathResult
-    _optimise(est::BudgetedHindsightPath, rd::Nothing; kwargs...)
+    optimise_once(est::BudgetedHindsightPath, rd::ReturnsResult; kwargs...) -> BudgetedHindsightPathResult
+    optimise_once(est::BudgetedHindsightPath, rd::Nothing; kwargs...)
 
 Solves the budgeted path programme of [`BudgetedHindsightPath`](@ref) over the rows of `rd`.
 
@@ -1181,7 +1181,7 @@ Where:
   - [`path_budget_constraint!`](@ref)
   - [`optimise_JuMP_model!`](@ref)
 """
-function _optimise(est::BudgetedHindsightPath, rd::ReturnsResult; kwargs...)
+function optimise_once(est::BudgetedHindsightPath, rd::ReturnsResult; kwargs...)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     assert_universe_axis_order(est, rd)
     X = one(eltype(rd.X)) .+ rd.X
@@ -1209,7 +1209,7 @@ function _optimise(est::BudgetedHindsightPath, rd::ReturnsResult; kwargs...)
                                        nx = rd.nx, ts = rd.ts)
 end
 # The docstring of the method on `ReturnsResult` states this one.
-function _optimise(est::BudgetedHindsightPath, ::Nothing; kwargs...)
+function optimise_once(est::BudgetedHindsightPath, ::Nothing; kwargs...)
     return throw(no_returns_data_refusal(est))
 end
 """

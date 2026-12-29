@@ -1,14 +1,14 @@
-# TimeDependentCallable subtypes must be defined at top level. `TDPipeOpt` declares that
+# AbstractTimeDependentCallable subtypes must be defined at top level. `TDPipeOpt` declares that
 # its per-fold value is an optimiser and records the raw fold data its context carries;
 # `TDPipePrevW` additionally declares its previous-weights requirement.
-struct TDPipeOpt <: PortfolioOptimisers.TimeDependentOptimiserCallable
+struct TDPipeOpt <: PortfolioOptimisers.AbstractTimeDependentOptimiserCallable
     seen::Vector{Any}
 end
 function (c::TDPipeOpt)(ctx::TimeDependentContext)
     c.seen[ctx.i] = ctx.rd
     return isodd(ctx.i) ? EqualWeighted() : InverseVolatility()
 end
-struct TDPipePrevW <: PortfolioOptimisers.TimeDependentOptimiserCallable
+struct TDPipePrevW <: PortfolioOptimisers.AbstractTimeDependentOptimiserCallable
     seen::Vector{Any}
 end
 function (c::TDPipePrevW)(ctx::TimeDependentContext)
@@ -21,7 +21,7 @@ end
 # `TDPipeKFoldSwitch` turns the previous weights into an observable difference in the fold's
 # weights: a fold that receives none optimises equal weights, a fold that receives some
 # optimises inverse volatility. Every fold of a non-sequential scheme takes the first branch.
-struct TDPipeKFoldSwitch <: PortfolioOptimisers.TimeDependentOptimiserCallable end
+struct TDPipeKFoldSwitch <: PortfolioOptimisers.AbstractTimeDependentOptimiserCallable end
 function (::TDPipeKFoldSwitch)(ctx::TimeDependentContext)
     return isnothing(ctx.w_prev) ? EqualWeighted() : InverseVolatility()
 end
@@ -54,10 +54,11 @@ end
         pr = PricesResult(; X = X)
         rd = ReturnsResult(; nx = string.("A", 1:5), X = values(X), ts = timestamp(X))
 
-        for cv in (KFold(; n = 5), KFold(; n = 4, purged_size = 2, embargo_size = 1),
-                   IndexWalkForward(60, 20), IndexWalkForward(60, 20; purged_size = 3),
-                   DateWalkForward(60, 20),
-                   DateWalkForward(8, 2; period = Week(1), previous = true))
+        for cv in
+            (KFold(; n_folds = 5), KFold(; n_folds = 4, purged_size = 2, embargo_size = 1),
+             IndexWalkForward(60, 20), IndexWalkForward(60, 20; purged_size = 3),
+             DateWalkForward(60, 20),
+             DateWalkForward(8, 2; period = Week(1), previous = true))
             res_pr = split(cv, pr)
             res_rd = split(cv, rd)
             @test res_pr.train_idx == res_rd.train_idx
@@ -317,7 +318,7 @@ end
             end
             # returns-level input splits at its own level
             p2 = cross_val_predict(Pipeline(; steps = (EmpiricalPrior(), ew)), rd_flat,
-                                   KFold(; n = 4))
+                                   KFold(; n_folds = 4))
             @test length(p2.pred) == 4
         end
 
@@ -408,7 +409,7 @@ end
             # This is the behaviour the optimiser-level `KFold` path already had. The scheme
             # states the answer once, through `folds_are_time_ordered`, and every call site
             # that holds a scheme reads it.
-            kf = KFold(; n = 3)
+            kf = KFold(; n_folds = 3)
             @test !PortfolioOptimisers.folds_are_time_ordered(kf)
             @test !PortfolioOptimisers.folds_are_time_ordered(CombinatorialCrossValidation())
             @test PortfolioOptimisers.folds_are_time_ordered(cvw)

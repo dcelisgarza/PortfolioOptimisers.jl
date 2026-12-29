@@ -63,7 +63,7 @@ Where:
   - [`ArithmeticReturn`](@ref)
   - [`LogarithmicReturn`](@ref)
   - [`NoReturn`](@ref)
-  - [`JuMPReturnsEstimator`](@ref)
+  - [`AbstractJuMPReturnsEstimator`](@ref)
   - [`JRE_VecJRE`](@ref)
   - [`AbstractPriorResult`](@ref)
   - [`VecNum`](@ref)
@@ -148,7 +148,7 @@ This method is the scalar twin of the `ret` expression of the model, which is th
 weighted sum over the same terms. The method skips a term whose `settings.rte` is `false`, and
 the model skips it too.
 
-The barrier of [`NearOptimalCentering`](@ref) reads the aggregate return of all the terms as
+The barrier of [`NearOptimalCentring`](@ref) reads the aggregate return of all the terms as
 one number, and this method gives that number. [`expected_ratio`](@ref) and the other
 value-level functions of this file call this method when `ret` is a vector.
 
@@ -191,7 +191,7 @@ Where:
 
   - [`expected_return`](@ref)
   - [`JRE_VecJRE`](@ref)
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
 """
 function expected_return(ret::VecJRE, w::VecNum, pr::AbstractPriorResult,
                          fees::Option{<:Fees} = nothing; strict::Bool = false, kwargs...)
@@ -208,7 +208,7 @@ function expected_return(ret::JRE_VecJRE, w::VecVecNum, pr::AbstractPriorResult,
     return resolved_expected_return(factory(ret, pr), w, w, pr.X, fees)
 end
 """
-    reduced_risk_ret_ratio(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, ret::JRE_VecJRE,
+    reduced_risk_ret_ratio(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, ret::JRE_VecJRE,
                            w::VecNum, pr::AbstractPriorResult, fees::Option{<:Fees},
                            rf::Number; kwargs...) -> Tuple{Number, Number, Number}
 
@@ -224,7 +224,7 @@ Compute the risk, the return and their ratio on a prior that is reduced already.
 
 # Arguments
 
-  - `sca`: Scalariser that reduces a vector `r` to one number, or `nothing`.
+  - `sca`: AbstractScalariser that reduces a vector `r` to one number, or `nothing`.
   - `r`: Risk measure, or a vector of them.
   - `ret`: Return estimator, or a vector of them.
   - `w`: Portfolio weights, on the reduced universe.
@@ -243,7 +243,7 @@ Compute the risk, the return and their ratio on a prior that is reduced already.
   - [`expected_risk_ret_ratio`](@ref)
   - [`investable_reduction`](@ref)
 """
-function reduced_risk_ret_ratio(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
+function reduced_risk_ret_ratio(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM,
                                 ret::JRE_VecJRE, w::VecNum, pr::AbstractPriorResult,
                                 fees::Option{<:Fees}, rf::Number; kwargs...)
     # Both axes read the prior itself, so a Deferred Quantity is fitted and an unstated slot
@@ -256,7 +256,7 @@ end
 """
     expected_ratio(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                    pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
-                   rf::Number = 0, sca::Option{<:Scalariser} = nothing,
+                   rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
                    strict::Bool = false, kwargs...)
 
 Compute the ratio of the expected return of a portfolio to its expected risk.
@@ -279,7 +279,7 @@ Where:
   - ``r_{f}``: Risk-free rate, the `rf` keyword.
   - ``\\rho_{i}``: The ``i``-th risk measure in `r`.
   - ``c_{i}``: `settings.scale` of the ``i``-th risk measure.
-  - ``\\mathrm{sca}``: Scalariser held in `sca`, which reduces the risk axis to one number.
+  - ``\\mathrm{sca}``: AbstractScalariser held in `sca`, which reduces the risk axis to one number.
 
 # Multiplicity
 
@@ -299,7 +299,7 @@ The function reduces the prior, the weights and the fees once, through [`investa
   - `pr`: Prior result.
   - `fees`: Optional transaction fees.
   - `rf`: Risk-free rate.
-  - `sca`: Scalariser that reduces a vector `r` to one number. It has no effect on a single measure.
+  - `sca`: AbstractScalariser that reduces a vector `r` to one number. It has no effect on a single measure.
   - $(arg_dict[:strict_inv])
   - `kwargs...`: Keyword arguments that go to [`expected_risk`](@ref) and to [`expected_return`](@ref).
 
@@ -310,7 +310,7 @@ The function reduces the prior, the weights and the fees once, through [`investa
 # Related
 
   - [`AbstractBaseRiskMeasure`](@ref)
-  - [`JuMPReturnsEstimator`](@ref)
+  - [`AbstractJuMPReturnsEstimator`](@ref)
   - [`VecNum`](@ref)
   - [`AbstractPriorResult`](@ref)
   - [`Option`](@ref)
@@ -323,7 +323,7 @@ The function reduces the prior, the weights and the fees once, through [`investa
 """
 function expected_ratio(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                         pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
-                        rf::Number = 0, sca::Option{<:Scalariser} = nothing,
+                        rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
                         strict::Bool = false, kwargs...)
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
     return last(reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf; kwargs...))
@@ -331,7 +331,7 @@ end
 """
     expected_risk_ret_ratio(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                             pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
-                            rf::Number = 0, sca::Option{<:Scalariser} = nothing,
+                            rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
                             strict::Bool = false, kwargs...)
 
 Compute the expected risk, the expected return and the risk-adjusted return ratio of a portfolio.
@@ -356,7 +356,7 @@ Where:
   - ``r_{f}``: Risk-free rate, the `rf` keyword.
   - ``\\rho_{i}``: The ``i``-th risk measure in `r`.
   - ``c_{i}``: `settings.scale` of the ``i``-th risk measure.
-  - ``\\mathrm{sca}``: Scalariser held in `sca`, which reduces the risk axis to one number.
+  - ``\\mathrm{sca}``: AbstractScalariser held in `sca`, which reduces the risk axis to one number.
 
 # Multiplicity
 
@@ -376,7 +376,7 @@ A result stores `res.r` and `res.ret` **resolved**. So this call gives the aggre
 
 A measure whose `settings.rke` is `false` is an exception. The objective does not read it, and [`expected_risk`](@ref) counts it. Filter such a measure out of the vector first.
 
-A [`NonRiskJuMPOptimisationResult`](@ref) has no `r`, because its solve resolved no measure. With such a result, the caller must name a measure.
+An [`AbstractNonRiskJuMPOptimisationResult`](@ref) has no `r`, because its solve resolved no measure. With such a result, the caller must name a measure.
 
 # Arguments
 
@@ -386,7 +386,7 @@ A [`NonRiskJuMPOptimisationResult`](@ref) has no `r`, because its solve resolved
   - `pr`: Prior result.
   - `fees`: Optional transaction fees.
   - `rf`: Risk-free rate.
-  - `sca`: Scalariser that reduces a vector `r` to one number. It has no effect on a single measure.
+  - `sca`: AbstractScalariser that reduces a vector `r` to one number. It has no effect on a single measure.
   - $(arg_dict[:strict_inv])
   - `kwargs...`: Keyword arguments that go to [`expected_risk`](@ref) and to [`expected_return`](@ref).
 
@@ -399,7 +399,7 @@ A [`NonRiskJuMPOptimisationResult`](@ref) has no `r`, because its solve resolved
 # Related
 
   - [`AbstractBaseRiskMeasure`](@ref)
-  - [`JuMPReturnsEstimator`](@ref)
+  - [`AbstractJuMPReturnsEstimator`](@ref)
   - [`VecNum`](@ref)
   - [`AbstractPriorResult`](@ref)
   - [`Option`](@ref)
@@ -410,7 +410,8 @@ A [`NonRiskJuMPOptimisationResult`](@ref) has no `r`, because its solve resolved
 """
 function expected_risk_ret_ratio(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                                  pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
-                                 rf::Number = 0, sca::Option{<:Scalariser} = nothing,
+                                 rf::Number = 0,
+                                 sca::Option{<:AbstractScalariser} = nothing,
                                  strict::Bool = false, kwargs...)
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
     return reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf; kwargs...)
@@ -463,7 +464,7 @@ end
 """
     expected_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                   pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
-                  rf::Number = 0, sca::Option{<:Scalariser} = nothing,
+                  rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
                   strict::Bool = false, kwargs...)
 
 Compute the Sharpe ratio information criterion (SRIC) of a portfolio.
@@ -497,7 +498,7 @@ The function penalises the ratio of [`expected_ratio`](@ref), so the rule is the
   - `pr`: Prior result.
   - `fees`: Optional transaction fees.
   - `rf`: Risk-free rate.
-  - `sca`: Scalariser that reduces a vector `r` to one number. It has no effect on a single measure.
+  - `sca`: AbstractScalariser that reduces a vector `r` to one number. It has no effect on a single measure.
   - $(arg_dict[:strict_inv]) The reduction also sets the number of assets of the penalty to the number of assets that the prior can estimate.
   - `kwargs...`: Keyword arguments that go to [`expected_ratio`](@ref).
 
@@ -508,7 +509,7 @@ The function penalises the ratio of [`expected_ratio`](@ref), so the rule is the
 # Related
 
   - [`AbstractBaseRiskMeasure`](@ref)
-  - [`JuMPReturnsEstimator`](@ref)
+  - [`AbstractJuMPReturnsEstimator`](@ref)
   - [`VecNum`](@ref)
   - [`AbstractPriorResult`](@ref)
   - [`Option`](@ref)
@@ -519,7 +520,7 @@ The function penalises the ratio of [`expected_ratio`](@ref), so the rule is the
 """
 function expected_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                        pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
-                       rf::Number = 0, sca::Option{<:Scalariser} = nothing,
+                       rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
                        strict::Bool = false, kwargs...)
     # The penalty reads the reduced prior, so its asset count is the count of the assets that
     # the prior could estimate.
@@ -530,7 +531,7 @@ end
 """
     expected_risk_ret_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                            pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
-                           rf::Number = 0, sca::Option{<:Scalariser} = nothing,
+                           rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
                            strict::Bool = false, kwargs...)
 
 Compute the expected risk, the expected return and the SRIC of a portfolio.
@@ -564,7 +565,7 @@ The tuple is the tuple of [`expected_risk_ret_ratio`](@ref), with the penalty su
   - `pr`: Prior result. Its returns matrix `X` gives the two counts of the penalty.
   - `fees`: Optional transaction fees.
   - `rf`: Risk-free rate. It defaults to `0`.
-  - `sca`: Scalariser that reduces a vector `r` to one number. It has no effect on a single measure.
+  - `sca`: AbstractScalariser that reduces a vector `r` to one number. It has no effect on a single measure.
   - $(arg_dict[:strict_inv])
   - `kwargs...`: Keyword arguments that go to [`expected_risk_ret_ratio`](@ref).
 
@@ -577,7 +578,7 @@ The tuple is the tuple of [`expected_risk_ret_ratio`](@ref), with the penalty su
 # Related
 
   - [`AbstractBaseRiskMeasure`](@ref)
-  - [`JuMPReturnsEstimator`](@ref)
+  - [`AbstractJuMPReturnsEstimator`](@ref)
   - [`VecNum`](@ref)
   - [`AbstractPriorResult`](@ref)
   - [`Option`](@ref)
@@ -588,7 +589,7 @@ The tuple is the tuple of [`expected_risk_ret_ratio`](@ref), with the penalty su
 """
 function expected_risk_ret_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                                 pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
-                                rf::Number = 0, sca::Option{<:Scalariser} = nothing,
+                                rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
                                 strict::Bool = false, kwargs...)
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
     rk, rt, sr = reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf; kwargs...)
@@ -599,7 +600,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Risk measure whose value is the expected portfolio return of a prior result.
 
-`ExpectedReturn` is a [`NonOptimisationRiskMeasure`](@ref), so an optimiser cannot use it as an objective or as a constraint. Use it where a function takes a risk measure and the figure must be the expected return. For example, it is the default `y` axis of [`plot_measures`](@ref) and of [`plot_efficient_frontier`](@ref). A larger value is a better value, as [`PerfRM`](@ref) states.
+`ExpectedReturn` is an [`AbstractNonOptimisationRiskMeasure`](@ref), so an optimiser cannot use it as an objective or as a constraint. Use it where a function takes a risk measure and the figure must be the expected return. For example, it is the default `y` axis of [`plot_measures`](@ref) and of [`plot_efficient_frontier`](@ref). A larger value is a better value, as [`PerfRM`](@ref) states.
 
 # Mathematical definition
 
@@ -613,8 +614,8 @@ Where:
 
   - ``\\mathrm{ER}(\\boldsymbol{w})``: Expected portfolio return, the value of the measure.
   - $(math_dict[:w_port])
-  - ``R_j``: Expected return of the ``j``-th term in `rt`, net of `fees`.
-  - ``s_j``: `settings.scale` of the ``j``-th term. A single `rt` has one term.
+  - ``R_j``: Expected return of the ``j``-th term in `ret`, net of `fees`.
+  - ``s_j``: `settings.scale` of the ``j``-th term. A single `ret` has one term.
   - ``e_j``: `settings.rte` of the ``j``-th term. The sum runs over the terms whose flag is `true`.
 
 # Fields
@@ -625,32 +626,32 @@ $(DocStringExtensions.FIELDS)
 
     ExpectedReturn(;
         settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-        rt::JRE_VecJRE = ArithmeticReturn()
+        ret::JRE_VecJRE = ArithmeticReturn()
     ) -> ExpectedReturn
 
 Keywords correspond to the struct's fields.
 
 ## Multiplicity
 
-`rt` takes one return term or a vector of them, so `ExpectedReturn(; rt = res.ret)` works after a solve with many terms. The measure sums a vector at the `settings.scale` weights of its terms, and it skips a term whose `settings.rte` is `false`.
+`ret` takes one return term or a vector of them, so `ExpectedReturn(; ret = res.ret)` works after a solve with many terms. The measure sums a vector at the `settings.scale` weights of its terms, and it skips a term whose `settings.rte` is `false`.
 
 The type has **no** scalariser. The return axis sums and never scalarises.
 
 ## Validation
 
-  - If `rt` is a vector: `!isempty(rt)`.
+  - If `ret` is a vector: `!isempty(ret)`.
 
 ## Propagated parameters
 
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
-  - `rt`: Recursively updated through [`factory`](@ref).
+  - `ret`: Recursively updated through [`factory`](@ref).
 
 ## View parameters
 
 [`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
 
-  - `rt`: Recursively viewed through [`port_opt_view`](@ref).
+  - `ret`: Recursively viewed through [`port_opt_view`](@ref).
 
 # Examples
 
@@ -659,7 +660,7 @@ julia> ExpectedReturn()
 ExpectedReturn
   settings ┼ HierarchicalRiskMeasureSettings
            │   scale ┴ Float64: 1.0
-        rt ┼ ArithmeticReturn
+       ret ┼ ArithmeticReturn
            │   settings ┼ JuMPReturnsSettings
            │            │   scale ┼ Float64: 1.0
            │            │      lb ┼ nothing
@@ -673,13 +674,13 @@ ExpectedReturn
 
 # Related
 
-  - [`JuMPReturnsEstimator`](@ref)
+  - [`AbstractJuMPReturnsEstimator`](@ref)
   - [`ExpectedReturnRiskRatio`](@ref)
   - [`expected_return`](@ref)
   - [`expected_risk`](@ref)
   - [`factory`](@ref)
 """
-@propagatable @concrete struct ExpectedReturn <: NonOptimisationRiskMeasure
+@propagatable @concrete struct ExpectedReturn <: AbstractNonOptimisationRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -687,32 +688,32 @@ ExpectedReturn
     """
     $(field_dict[:rt])
     """
-    @fprop @vprop rt
-    function ExpectedReturn(settings::HierarchicalRiskMeasureSettings, rt::JRE_VecJRE)
-        if isa(rt, VecJRE)
-            @argcheck(!isempty(rt), IsEmptyError("rt cannot be empty"))
+    @fprop @vprop ret
+    function ExpectedReturn(settings::HierarchicalRiskMeasureSettings, ret::JRE_VecJRE)
+        if isa(ret, VecJRE)
+            @argcheck(!isempty(ret), IsEmptyError("ret cannot be empty"))
         end
-        return new{typeof(settings), typeof(rt)}(settings, rt)
+        return new{typeof(settings), typeof(ret)}(settings, ret)
     end
 end
 function ExpectedReturn(;
                         settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-                        rt::JRE_VecJRE = ArithmeticReturn())::ExpectedReturn
-    return ExpectedReturn(settings, rt)
+                        ret::JRE_VecJRE = ArithmeticReturn())::ExpectedReturn
+    return ExpectedReturn(settings, ret)
 end
 # Deferrable slots — see `deferred_slots`. The return term carries its own `mu`, so both the
-# check and the derived recursion in `resolve_deferred_quantities` reach it through `rt`.
-deferred_slots(r::ExpectedReturn) = (; rt = r.rt)
+# check and the derived recursion in `resolve_deferred_quantities` reach it through `ret`.
+deferred_slots(r::ExpectedReturn) = (; ret = r.ret)
 # Expected-risk input kind — see `risk_input_kind`. The `factory` of the risk path fills the
 # moments of the return term from the prior, so the resolved measure reads the weights, the
 # returns matrix and the fees alone, and every composite of that path reaches it.
 risk_input_kind(::ExpectedReturn) = WeightsReturnsFeesInput()
 function (r::ExpectedReturn)(w::VecNum, X::MatNum, fees::Option{<:Fees} = nothing)
-    return resolved_expected_return(r.rt, w, w, X, fees)
+    return resolved_expected_return(r.ret, w, w, X, fees)
 end
 function difference_risk(r::ExpectedReturn, wd::VecNum, w::VecNum, X::MatNum, fees::Fees;
                          kwargs...)
-    return resolved_expected_return(r.rt, wd, w, X, fees)
+    return resolved_expected_return(r.ret, wd, w, X, fees)
 end
 """
     expected_risk(r::ExpectedReturn, w::VecNum, pr::AbstractPriorResult,
@@ -720,9 +721,9 @@ end
 
 Compute the value of an [`ExpectedReturn`](@ref), the expected return of a portfolio.
 
-The method calls [`expected_return`](@ref) on the `rt` field of the measure. [`ExpectedReturn`](@ref) states the closed form.
+The method calls [`expected_return`](@ref) on the `ret` field of the measure. [`ExpectedReturn`](@ref) states the closed form.
 
-The measure also has a route on a returns matrix. It declares [`WeightsReturnsFeesInput`](@ref), and its functor `r(w, X, fees)` calls [`resolved_expected_return`](@ref) on `rt`. That route needs the `mu` of an `rt` that [`factory`](@ref) resolved, and the prior route of [`risk_contribution`](@ref), [`risk_gradient`](@ref) and of each composite measure gives it. Both routes read one ladder, so they give the same value.
+The measure also has a route on a returns matrix. It declares [`WeightsReturnsFeesInput`](@ref), and its functor `r(w, X, fees)` calls [`resolved_expected_return`](@ref) on `ret`. That route needs the `mu` of an `ret` that [`factory`](@ref) resolved, and the prior route of [`risk_contribution`](@ref), [`risk_gradient`](@ref) and of each composite measure gives it. Both routes read one ladder, so they give the same value.
 
 # Arguments
 
@@ -744,14 +745,14 @@ The measure also has a route on a returns matrix. It declares [`WeightsReturnsFe
 """
 function expected_risk(r::ExpectedReturn, w::VecNum, pr::AbstractPriorResult,
                        fees::Option{<:Fees} = nothing; kwargs...)
-    return expected_return(r.rt, w, pr, fees; kwargs...)
+    return expected_return(r.ret, w, pr, fees; kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Risk measure whose value is the ratio of the expected return of a portfolio to its expected risk.
 
-`ExpectedReturnRiskRatio` holds a return estimator, a risk measure and a risk-free rate. Its value is the risk-adjusted return ratio of [`expected_ratio`](@ref), for example the Sharpe ratio when `rk` is a [`StandardDeviation`](@ref). It is a [`NonOptimisationRiskMeasure`](@ref), so an optimiser cannot use it as an objective or as a constraint. A larger value is a better value, as [`PerfRM`](@ref) states.
+`ExpectedReturnRiskRatio` holds a return estimator, a risk measure and a risk-free rate. Its value is the risk-adjusted return ratio of [`expected_ratio`](@ref), for example the Sharpe ratio when `r` is a [`StandardDeviation`](@ref). It is an [`AbstractNonOptimisationRiskMeasure`](@ref), so an optimiser cannot use it as an objective or as a constraint. A larger value is a better value, as [`PerfRM`](@ref) states.
 
 # Mathematical definition
 
@@ -765,13 +766,13 @@ Where:
 
   - ``\\mathrm{ERRR}(\\boldsymbol{w})``: Expected return to risk ratio.
   - $(math_dict[:w_port])
-  - ``R_j``: Expected return of the ``j``-th term in `rt`, net of `fees`.
-  - ``s_j``: `settings.scale` of the ``j``-th term of `rt`.
-  - ``e_j``: `settings.rte` of the ``j``-th term of `rt`. The sum runs over the terms whose flag is `true`.
+  - ``R_j``: Expected return of the ``j``-th term in `ret`, net of `fees`.
+  - ``s_j``: `settings.scale` of the ``j``-th term of `ret`.
+  - ``e_j``: `settings.rte` of the ``j``-th term of `ret`. The sum runs over the terms whose flag is `true`.
   - ``r_f``: Risk-free rate, the `rf` field.
-  - ``\\rho_i``: The ``i``-th risk measure in `rk`.
+  - ``\\rho_i``: The ``i``-th risk measure in `r`.
   - ``c_i``: `settings.scale` of the ``i``-th risk measure.
-  - ``\\mathrm{sca}``: Scalariser held in `sca`, which reduces the risk axis to one number.
+  - ``\\mathrm{sca}``: AbstractScalariser held in `sca`, which reduces the risk axis to one number.
 
 # Fields
 
@@ -781,9 +782,9 @@ $(DocStringExtensions.FIELDS)
 
     ExpectedReturnRiskRatio(;
         settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-        rt::JRE_VecJRE = ArithmeticReturn(),
-        rk::BaseRM_VecBaseRM = Variance(),
-        sca::Option{<:Scalariser} = nothing,
+        ret::JRE_VecJRE = ArithmeticReturn(),
+        r::BaseRM_VecBaseRM = Variance(),
+        sca::Option{<:AbstractScalariser} = nothing,
         rf::Number = 0.0,
     ) -> ExpectedReturnRiskRatio
 
@@ -791,33 +792,33 @@ Keywords correspond to the struct's fields.
 
 ## Multiplicity
 
-Each axis takes one item or a vector of items, and only the **risk** axis has a scalariser. `rt` sums its terms at their `settings.scale` weights, and it skips a term whose `settings.rte` is `false`. `sca` scalarises `rk` into one number. Then the ratio divides one aggregate by the other. The return axis sums and never scalarises.
+Each axis takes one item or a vector of items, and only the **risk** axis has a scalariser. `ret` sums its terms at their `settings.scale` weights, and it skips a term whose `settings.rte` is `false`. `sca` scalarises `r` into one number. Then the ratio divides one aggregate by the other. The return axis sums and never scalarises.
 
 !!! warning
 
-    A vector `rk` of one measure type whose elements differ in a type parameter has a `UnionAll` element type. When the elements differ in the type of a part that the bind of a data benchmark reads, the bind cannot find from the type whether the vector holds a data benchmark. Such a part is a slot that takes a Deferred Quantity, such as `sigma` in `[Variance(), Variance(; sigma = S)]`, the `tr` of a [`TrackingRiskMeasure`](@ref), or a side of a nested ratio. Then each bind of a data benchmark allocates, also when the vector holds none, and Julia cannot infer the type of the bound ratio. A vector whose elements differ in another part only, such as two [`ConditionalValueatRisk`](@ref) with different `w`, costs nothing. To get the compiled path, narrow the vector yourself with [`concrete_typed_array`](@ref), such as `rk = concrete_typed_array([Variance(), Variance(; sigma = S)])`. The ratio keeps the vector that you give, and does not narrow it, because each [`factory`](@ref) and each [`port_opt_view`](@ref) of the ratio rebuilds `rk` and would pay the copy again. A [`port_opt_view`](@ref) can give a narrowed `rk` back with the `UnionAll` element type. A head takes that view before the bind when an asset is not investable, so there the narrowing gives no gain.
+    A vector `r` of one measure type whose elements differ in a type parameter has a `UnionAll` element type. When the elements differ in the type of a part that the bind of a data benchmark reads, the bind cannot find from the type whether the vector holds a data benchmark. Such a part is a slot that takes a Deferred Quantity, such as `sigma` in `[Variance(), Variance(; sigma = S)]`, the `tr` of a [`TrackingRiskMeasure`](@ref), or a side of a nested ratio. Then each bind of a data benchmark allocates, also when the vector holds none, and Julia cannot infer the type of the bound ratio. A vector whose elements differ in another part only, such as two [`ConditionalValueatRisk`](@ref) with different `w`, costs nothing. To get the compiled path, narrow the vector yourself with [`concrete_typed_array`](@ref), such as `r = concrete_typed_array([Variance(), Variance(; sigma = S)])`. The ratio keeps the vector that you give, and does not narrow it, because each [`factory`](@ref) and each [`port_opt_view`](@ref) of the ratio rebuilds `r` and would pay the copy again. A [`port_opt_view`](@ref) can give a narrowed `r` back with the `UnionAll` element type. A head takes that view before the bind when an asset is not investable, so there the narrowing gives no gain.
 
 The field takes precedence over a `sca` keyword of the caller. A `sca` that the caller gives at the call site goes no further than this type. So the figure of an `ExpectedReturnRiskRatio` is always the figure that the type names.
 
 ## Validation
 
-  - If `rt` is a vector: `!isempty(rt)`.
-  - If `rk` is a vector: `!isempty(rk)`.
+  - If `ret` is a vector: `!isempty(ret)`.
+  - If `r` is a vector: `!isempty(r)`.
   - $(val_dict[:rf])
 
 ## Propagated parameters
 
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
-  - `rt`: Recursively updated through [`factory`](@ref).
-  - `rk`: Recursively updated through [`factory`](@ref).
+  - `ret`: Recursively updated through [`factory`](@ref).
+  - `r`: Recursively updated through [`factory`](@ref).
 
 ## View parameters
 
 [`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
 
-  - `rt`: Recursively viewed through [`port_opt_view`](@ref).
-  - `rk`: Recursively viewed through [`port_opt_view`](@ref).
+  - `ret`: Recursively viewed through [`port_opt_view`](@ref).
+  - `r`: Recursively viewed through [`port_opt_view`](@ref).
 
 # Examples
 
@@ -826,7 +827,7 @@ julia> ExpectedReturnRiskRatio()
 ExpectedReturnRiskRatio
   settings ┼ HierarchicalRiskMeasureSettings
            │   scale ┴ Float64: 1.0
-        rt ┼ ArithmeticReturn
+       ret ┼ ArithmeticReturn
            │   settings ┼ JuMPReturnsSettings
            │            │   scale ┼ Float64: 1.0
            │            │      lb ┼ nothing
@@ -836,31 +837,31 @@ ExpectedReturnRiskRatio
            │        ucs ┼ nothing
            │         mu ┼ nothing
            │   mtx_sqrt ┴ EigenFallbackSquareRoot()
-        rk ┼ Variance
-           │    settings ┼ RiskMeasureSettings
-           │             │   scale ┼ Float64: 1.0
-           │             │      ub ┼ nothing
-           │             │     rke ┴ Bool: true
-           │       sigma ┼ nothing
-           │        chol ┼ nothing
-           │          rc ┼ nothing
-           │         alg ┼ SquaredSOCRiskExpression()
-           │    mtx_sqrt ┼ EigenFallbackSquareRoot()
-           │   ratio_alg ┼ SquareRootRatio()
-           │      corner ┴ nothing
+         r ┼ Variance
+           │            settings ┼ RiskMeasureSettings
+           │                     │   scale ┼ Float64: 1.0
+           │                     │      ub ┼ nothing
+           │                     │     rke ┴ Bool: true
+           │               sigma ┼ nothing
+           │                chol ┼ nothing
+           │                  rc ┼ nothing
+           │         formulation ┼ SquaredSOCRiskExpression()
+           │            mtx_sqrt ┼ EigenFallbackSquareRoot()
+           │   ratio_formulation ┼ SquareRootRatio()
+           │              corner ┴ nothing
        sca ┼ nothing
         rf ┴ Float64: 0.0
 ```
 
 # Related
 
-  - [`JuMPReturnsEstimator`](@ref)
+  - [`AbstractJuMPReturnsEstimator`](@ref)
   - [`AbstractBaseRiskMeasure`](@ref)
   - [`expected_ratio`](@ref)
   - [`expected_risk`](@ref)
   - [`factory`](@ref)
 """
-@propagatable @concrete struct ExpectedReturnRiskRatio <: NonOptimisationRiskMeasure
+@propagatable @concrete struct ExpectedReturnRiskRatio <: AbstractNonOptimisationRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -868,11 +869,11 @@ ExpectedReturnRiskRatio
     """
     $(field_dict[:rt])
     """
-    @fprop @vprop rt
+    @fprop @vprop ret
     """
     $(field_dict[:rk])
     """
-    @fprop @vprop rk
+    @fprop @vprop r
     """
     $(field_dict[:sca_rk])
     """
@@ -882,40 +883,40 @@ ExpectedReturnRiskRatio
     """
     rf
     function ExpectedReturnRiskRatio(settings::HierarchicalRiskMeasureSettings,
-                                     rt::JRE_VecJRE, rk::BaseRM_VecBaseRM,
-                                     sca::Option{<:Scalariser}, rf::Number)
-        if isa(rt, VecJRE)
-            @argcheck(!isempty(rt), IsEmptyError("rt cannot be empty"))
+                                     ret::JRE_VecJRE, r::BaseRM_VecBaseRM,
+                                     sca::Option{<:AbstractScalariser}, rf::Number)
+        if isa(ret, VecJRE)
+            @argcheck(!isempty(ret), IsEmptyError("ret cannot be empty"))
         end
-        if isa(rk, VecBaseRM)
-            @argcheck(!isempty(rk), IsEmptyError("rk cannot be empty"))
+        if isa(r, VecBaseRM)
+            @argcheck(!isempty(r), IsEmptyError("r cannot be empty"))
         end
         @argcheck(isfinite(rf), IsNonFiniteError("rf must be finite, got $rf"))
-        return new{typeof(settings), typeof(rt), typeof(rk), typeof(sca), typeof(rf)}(settings,
-                                                                                      rt,
-                                                                                      rk,
+        return new{typeof(settings), typeof(ret), typeof(r), typeof(sca), typeof(rf)}(settings,
+                                                                                      ret,
+                                                                                      r,
                                                                                       sca,
                                                                                       rf)
     end
 end
 function ExpectedReturnRiskRatio(;
                                  settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
-                                 rt::JRE_VecJRE = ArithmeticReturn(),
-                                 rk::BaseRM_VecBaseRM = Variance(),
-                                 sca::Option{<:Scalariser} = nothing,
+                                 ret::JRE_VecJRE = ArithmeticReturn(),
+                                 r::BaseRM_VecBaseRM = Variance(),
+                                 sca::Option{<:AbstractScalariser} = nothing,
                                  rf::Number = 0.0)::ExpectedReturnRiskRatio
-    return ExpectedReturnRiskRatio(settings, rt, rk, sca, rf)
+    return ExpectedReturnRiskRatio(settings, ret, r, sca, rf)
 end
 # Deferrable slots — see `deferred_slots`. Each axis is one item or a vector of them, and the
 # derived recursion resolves a vector element by element.
-deferred_slots(r::ExpectedReturnRiskRatio) = (; rt = r.rt, rk = r.rk)
+deferred_slots(r::ExpectedReturnRiskRatio) = (; ret = r.ret, r = r.r)
 """
     reader_frames(r::Union{ExpectedReturn, ExpectedReturnRiskRatio}, path::AbstractString,
                   refit::Bool) -> ReturnsFrames
 
 Return the frames of the readers in a risk measure that holds a return term, for the frame walk of a head.
 
-The return term `rt` can hold an uncertainty set with a prior of its own, as [`ArithmeticReturn`](@ref) states. The risk side `rk` of an [`ExpectedReturnRiskRatio`](@ref) can hold a risk measure with a reader. Each of those readers belongs to the group of the head that holds the measure. So the method reads every field of `r` with [`composite_frames`](@ref). A field that holds no reader adds no frame, and a measure with no reader builds no path.
+The return term `ret` can hold an uncertainty set with a prior of its own, as [`ArithmeticReturn`](@ref) states. The risk side `r` of an [`ExpectedReturnRiskRatio`](@ref) can hold a risk measure with a reader. Each of those readers belongs to the group of the head that holds the measure. So the method reads every field of `r` with [`composite_frames`](@ref). A field that holds no reader adds no frame, and a measure with no reader builds no path.
 
 # Arguments
 
@@ -948,7 +949,7 @@ The method calls [`expected_ratio`](@ref) with the fields of the measure. [`Expe
 
 The call puts `kwargs...` first and the `sca` and `rf` fields of the measure after it. So the fields take precedence over a `sca` or an `rf` that the caller gives at the call site. The figure of an [`ExpectedReturnRiskRatio`](@ref) is always the figure that the type names.
 
-The measure is also a composite on a returns matrix, as [`MeanReturnRiskRatio`](@ref) is. Its methods of [`expected_risk`](@ref), [`worst_case_distribution`](@ref) and [`linearised_risk`](@ref) on `X::MatNum` divide [`resolved_expected_return`](@ref) of `rt`, minus `rf`, by the risk of `rk`. They need an `rt` that [`factory`](@ref) resolved, and the prior route of [`risk_contribution`](@ref), [`risk_gradient`](@ref) and of each composite measure gives it. A weight path, `w::MatNum`, throws an `ArgumentError`.
+The measure is also a composite on a returns matrix, as [`MeanReturnRiskRatio`](@ref) is. Its methods of [`expected_risk`](@ref), [`worst_case_distribution`](@ref) and [`linearised_risk`](@ref) on `X::MatNum` divide [`resolved_expected_return`](@ref) of `ret`, minus `rf`, by the risk of `r`. They need an `ret` that [`factory`](@ref) resolved, and the prior route of [`risk_contribution`](@ref), [`risk_gradient`](@ref) and of each composite measure gives it. A weight path, `w::MatNum`, throws an `ArgumentError`.
 
 # Arguments
 
@@ -977,12 +978,12 @@ function expected_risk(r::ExpectedReturnRiskRatio, w::VecNum, pr::AbstractPriorR
     # `kwargs...` is splatted **first** and the fields pinned last, so a `sca` supplied at the
     # call site loses to the one this wrapper holds. Without the order a caller's keyword would
     # flow through `expected_ratio` into the inner vector call and silently win.
-    return expected_ratio(r.rk, r.rt, w, pr, fees; kwargs..., rf = r.rf, sca = r.sca)
+    return expected_ratio(r.r, r.ret, w, pr, fees; kwargs..., rf = r.rf, sca = r.sca)
 end
 function expected_risk(r::ExpectedReturnRiskRatio, w::VecNum, X::MatNum,
                        fees::Option{<:Fees} = nothing; kwargs...)
-    return (resolved_expected_return(r.rt, w, w, X, fees) - r.rf) /
-           expected_risk(r.sca, r.rk, w, X, fees; kwargs...)
+    return (resolved_expected_return(r.ret, w, w, X, fees) - r.rf) /
+           expected_risk(r.sca, r.r, w, X, fees; kwargs...)
 end
 function expected_risk(r::ExpectedReturnRiskRatio, w::MatNum, ::MatNum,
                        ::Option{<:Fees} = nothing; kwargs...)
@@ -991,34 +992,34 @@ end
 # The composite carries the distribution of its risk measure, as `MeanReturnRiskRatio` does.
 function worst_case_distribution(r::ExpectedReturnRiskRatio, w::VecNum, X::MatNum,
                                  fees::Option{<:Fees})
-    return (worst_case_distribution(r.rk, w, X, fees),)
+    return (worst_case_distribution(r.r, w, X, fees),)
 end
 function linearised_risk(q::Tuple, r::ExpectedReturnRiskRatio, w::VecNum, X::MatNum,
                          fees::Option{<:Fees}; kwargs...)
-    return (resolved_expected_return(r.rt, w, w, X, fees) - r.rf) /
-           linearised_risk(r.sca, q[1], r.rk, w, X, fees; kwargs...)
+    return (resolved_expected_return(r.ret, w, w, X, fees) - r.rf) /
+           linearised_risk(r.sca, q[1], r.r, w, X, fees; kwargs...)
 end
 # The active weights of an independent tracking measure read the expected return of `wd` minus
 # the fee of `w`, as `difference_risk` of `ExpectedReturn` does.
 function difference_risk(r::ExpectedReturnRiskRatio, wd::VecNum, w::VecNum, X::MatNum,
                          fees::Fees; kwargs...)
-    return (resolved_expected_return(r.rt, wd, w, X, fees) - r.rf) /
-           difference_risk(r.sca, r.rk, wd, w, X, fees)
+    return (resolved_expected_return(r.ret, wd, w, X, fees) - r.rf) /
+           difference_risk(r.sca, r.r, wd, w, X, fees)
 end
 function difference_worst_case(r::ExpectedReturnRiskRatio, wd::VecNum, w::VecNum, X::MatNum,
                                fees::Fees)
-    return (difference_worst_case(r.rk, wd, w, X, fees),)
+    return (difference_worst_case(r.r, wd, w, X, fees),)
 end
 function difference_linearised_risk(q::Tuple, r::ExpectedReturnRiskRatio, wd::VecNum,
                                     w::VecNum, X::MatNum, fees::Fees; kwargs...)
-    return (resolved_expected_return(r.rt, wd, w, X, fees) - r.rf) /
-           difference_linearised_risk(r.sca, q[1], r.rk, wd, w, X, fees)
+    return (resolved_expected_return(r.ret, wd, w, X, fees) - r.rf) /
+           difference_linearised_risk(r.sca, q[1], r.r, wd, w, X, fees)
 end
 function needs_previous_weights(r::ExpectedReturnRiskRatio)
-    return needs_previous_weights(r.rk)
+    return needs_previous_weights(r.r)
 end
 """
-    homogeneity_degree(rt::JuMPReturnsEstimator, fees::Option{<:Fees} = nothing) -> Option{<:Integer}
+    homogeneity_degree(rt::AbstractJuMPReturnsEstimator, fees::Option{<:Fees} = nothing) -> Option{<:Integer}
     homogeneity_degree(rt::VecJRE, fees::Option{<:Fees} = nothing) -> Option{<:Integer}
     homogeneity_degree(r::ExpectedReturn, fees::Option{<:Fees} = nothing,
                        T::Option{<:Integer} = nothing) -> Option{<:Integer}
@@ -1036,15 +1037,15 @@ A term whose `settings.fee` is `true` subtracts the fees, through [`term_fees`](
  1. Return `nothing` for [`LogarithmicReturn`](@ref), and `1` for [`NoReturn`](@ref).
  2. For every other return estimator, return `nothing` when `settings.fee` is `true` and [`has_fixed_fee`](@ref) finds a fee. Otherwise return `1`.
  3. For a vector, return `nothing` when a term whose `settings.rte` is `true` has no degree. Otherwise return `1`.
- 4. For [`ExpectedReturn`](@ref), return the degree of `rt`.
- 5. For [`ExpectedReturnRiskRatio`](@ref), return `nothing` when `rf` is not zero. Otherwise subtract the degree of `rk`, from [`scalarised_degree`](@ref), from the degree of `rt` with [`degree_difference`](@ref).
+ 4. For [`ExpectedReturn`](@ref), return the degree of `ret`.
+ 5. For [`ExpectedReturnRiskRatio`](@ref), return `nothing` when `rf` is not zero. Otherwise subtract the degree of `r`, from [`scalarised_degree`](@ref), from the degree of `ret` with [`degree_difference`](@ref).
 
 # Arguments
 
   - `rt`: Return estimator, or a vector of them.
   - $(arg_dict[:r])
   - `fees`: The fees that the return pays, or `nothing`.
-  - `T`: The number of observations of the net returns, or `nothing` when it is not known. A return estimator does not read it, and the risk measure `rk` of a ratio does.
+  - `T`: The number of observations of the net returns, or `nothing` when it is not known. A return estimator does not read it, and the risk measure `r` of a ratio does.
 
 # Returns
 
@@ -1053,14 +1054,14 @@ A term whose `settings.fee` is `true` subtracts the fees, through [`term_fees`](
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.homogeneity_degree(ExpectedReturn(; rt = LogarithmicReturn()))
+julia> PortfolioOptimisers.homogeneity_degree(ExpectedReturn(; ret = LogarithmicReturn()))
 
 julia> PortfolioOptimisers.homogeneity_degree(ExpectedReturn(), Fees(; fl = 0.001))
 
 julia> PortfolioOptimisers.homogeneity_degree(ExpectedReturnRiskRatio())
 -1
 
-julia> PortfolioOptimisers.homogeneity_degree(ExpectedReturnRiskRatio(; rk = StandardDeviation()))
+julia> PortfolioOptimisers.homogeneity_degree(ExpectedReturnRiskRatio(; r = StandardDeviation()))
 0
 ```
 
@@ -1072,7 +1073,8 @@ julia> PortfolioOptimisers.homogeneity_degree(ExpectedReturnRiskRatio(; rk = Sta
   - [`ExpectedReturn`](@ref)
   - [`ExpectedReturnRiskRatio`](@ref)
 """
-function homogeneity_degree(rt::JuMPReturnsEstimator, fees::Option{<:Fees} = nothing)
+function homogeneity_degree(rt::AbstractJuMPReturnsEstimator,
+                            fees::Option{<:Fees} = nothing)
     return rt.settings.fee && has_fixed_fee(fees, false) ? nothing : 1
 end
 function homogeneity_degree(::NoReturn, ::Option{<:Fees} = nothing)
@@ -1087,15 +1089,15 @@ function homogeneity_degree(rt::VecJRE, fees::Option{<:Fees} = nothing)
 end
 function homogeneity_degree(r::ExpectedReturn, fees::Option{<:Fees} = nothing,
                             ::Option{<:Integer} = nothing)
-    return homogeneity_degree(r.rt, fees)
+    return homogeneity_degree(r.ret, fees)
 end
 function homogeneity_degree(r::ExpectedReturnRiskRatio, fees::Option{<:Fees} = nothing,
                             T::Option{<:Integer} = nothing)
     if !iszero(r.rf)
         return nothing
     end
-    return degree_difference(homogeneity_degree(r.rt, fees),
-                             scalarised_degree(r.rk, r.sca, fees, T))
+    return degree_difference(homogeneity_degree(r.ret, fees),
+                             scalarised_degree(r.r, r.sca, fees, T))
 end
 """
     const PerfRM = Union{MeanReturn, MeanReturnRiskRatio, ExpectedReturn,
@@ -1162,13 +1164,13 @@ Build the message of the error that a [`PrRM`](@ref) raises on a prediction resu
 
 The refusal is about **prior returns and realised returns**, and the number of return terms does not change it. A [`PrRM`](@ref) reads a prior result, and a prediction result holds a realised series.
 
-The replacement that the message names does change with the number of terms. [`MeanReturn`](@ref) holds **no** return estimator, so it cannot hold the many terms of a vector `rt`. When `rt` is a vector, the message says so. It does not tell the caller that the replacement gives the same figure, because the replacement loses the terms.
+The replacement that the message names does change with the number of terms. [`MeanReturn`](@ref) holds **no** return estimator, so it cannot hold the many terms of a vector `ret`. When `ret` is a vector, the message says so. It does not tell the caller that the replacement gives the same figure, because the replacement loses the terms.
 
 # Algorithm
 
  1. Choose the replacement measure `alt` from the type of `r`. It is [`MeanReturn`](@ref) for an [`ExpectedReturn`](@ref), and [`MeanReturnRiskRatio`](@ref) for an [`ExpectedReturnRiskRatio`](@ref).
  2. Write the first sentence of `msg`. It names `r`, the wrapper type of `pred` and `alt`.
- 3. When the `rt` of `r` is a vector, add the second sentence. It names the number of terms in `rt` and the two routes that keep them.
+ 3. When the `ret` of `r` is a vector, add the second sentence. It names the number of terms in `ret` and the two routes that keep them.
 
 # Arguments
 
@@ -1189,20 +1191,20 @@ The replacement that the message names does change with the number of terms. [`M
 function prrm_prediction_message(r::PrRM, pred)
     alt = isa(r, ExpectedReturn) ? MeanReturn : MeanReturnRiskRatio
     msg = "risk measure $r is incompatible for computing the `expected_risk` of a $(Base.typename(typeof(pred)).wrapper), please use $(alt) instead"
-    if isa(r.rt, VecJRE)
-        msg *= "\n`rt` holds $(length(r.rt)) return terms, and `$(alt)` carries no return estimator at all, so the swap would collapse them to one. Scalarise the terms yourself, or evaluate this measure against a prior result rather than a prediction result."
+    if isa(r.ret, VecJRE)
+        msg *= "\n`ret` holds $(length(r.ret)) return terms, and `$(alt)` carries no return estimator at all, so the swap would collapse them to one. Scalarise the terms yourself, or evaluate this measure against a prior result rather than a prediction result."
     end
     return msg
 end
 """
-    expected_risk(::Option{<:Scalariser}, r::PrRM,
+    expected_risk(::Option{<:AbstractScalariser}, r::PrRM,
                   pred::PredictionResult{<:PredictionReturnsResult{<:Any, <:VecNum}};
                   kwargs...)
-    expected_risk(::Option{<:Scalariser}, r::PrRM,
+    expected_risk(::Option{<:AbstractScalariser}, r::PrRM,
                   pred::PredictionResult{<:PredictionReturnsResult{<:Any, <:VecVecNum}};
                   kwargs...)
-    expected_risk(::Option{<:Scalariser}, r::PrRM, pred::MultiPeriodPredictionResult; kwargs...)
-    expected_risk(::Option{<:Scalariser}, r::PrRM, pred::PopulationPredictionResult; kwargs...)
+    expected_risk(::Option{<:AbstractScalariser}, r::PrRM, pred::MultiPeriodPredictionResult; kwargs...)
+    expected_risk(::Option{<:AbstractScalariser}, r::PrRM, pred::PopulationPredictionResult; kwargs...)
 
 Refuse to compute a risk measure that reads a prior on a prediction result.
 
@@ -1217,7 +1219,7 @@ The caller has two routes:
 
 # Arguments
 
-  - `::Option{<:Scalariser}`: The scalariser of the call, which none of the four methods reads.
+  - `::Option{<:AbstractScalariser}`: The scalariser of the call, which none of the four methods reads.
   - `r`: [`ExpectedReturn`](@ref) or [`ExpectedReturnRiskRatio`](@ref).
   - `pred`: The prediction result that the caller gave.
   - `kwargs...`: Keyword arguments that none of the four methods reads.
@@ -1236,22 +1238,22 @@ The caller has two routes:
   - [`MultiPeriodPredictionResult`](@ref)
   - [`PopulationPredictionResult`](@ref)
 """
-function expected_risk(::Option{<:Scalariser}, r::PrRM,
+function expected_risk(::Option{<:AbstractScalariser}, r::PrRM,
                        pred::PredictionResult{<:PredictionReturnsResult{<:Any, <:VecNum}};
                        kwargs...)
     return throw(ArgumentError(prrm_prediction_message(r, pred)))
 end
-function expected_risk(::Option{<:Scalariser}, r::PrRM,
+function expected_risk(::Option{<:AbstractScalariser}, r::PrRM,
                        pred::PredictionResult{<:PredictionReturnsResult{<:Any, <:VecVecNum}};
                        kwargs...)
     return throw(ArgumentError(prrm_prediction_message(r, pred)))
 end
-function expected_risk(::Option{<:Scalariser}, r::PrRM, pred::MultiPeriodPredictionResult;
-                       kwargs...)
+function expected_risk(::Option{<:AbstractScalariser}, r::PrRM,
+                       pred::MultiPeriodPredictionResult; kwargs...)
     return throw(ArgumentError(prrm_prediction_message(r, pred)))
 end
-function expected_risk(::Option{<:Scalariser}, r::PrRM, pred::PopulationPredictionResult;
-                       kwargs...)
+function expected_risk(::Option{<:AbstractScalariser}, r::PrRM,
+                       pred::PopulationPredictionResult; kwargs...)
     return throw(ArgumentError(prrm_prediction_message(r, pred)))
 end
 

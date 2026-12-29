@@ -135,7 +135,7 @@ end
 
 Register the big-M constant of the space `sp` as a model expression and return it.
 
-The constant belongs to the space that [`mip_ss_space`](@ref) gives, under its key `mip_key(mip_ss_space(sp), :ss)`. The first caller of a key registers the constant with [`get_mip_ss`](@ref), and every later caller of that key reads the registered expression. Each call of the asset space has its own key under its `prefix`, and a later block or a custom gate keeps its stated `ss`. The default constant of each block reads the bounds of every block, [`get_mip_ss`](@ref). The head keeps the bare key `:ss`, which the bits of the weights read too ([`mip_bit_space`](@ref)).
+The constant belongs to the space that [`mip_ss_space`](@ref) gives, under its key `mip_key(mip_ss_space(sp), :big_m)`. The first caller of a key registers the constant with [`get_mip_ss`](@ref), and every later caller of that key reads the registered expression. Each call of the asset space has its own key under its `prefix`, and a later block or a custom gate keeps its stated `ss`. The default constant of each block reads the bounds of every block, [`get_mip_ss`](@ref). The head keeps the bare key `:big_m`, which the bits of the weights read too ([`mip_bit_space`](@ref)).
 
 # Arguments
 
@@ -159,7 +159,7 @@ function set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace,
                           ss::Option{<:Num_BoundBigM}, wb::WeightBounds)
     ssp = mip_ss_space(sp)
     # `mip_key` composes the whole key, so the interface registers it under the empty prefix.
-    return state_build!(model, Symbol(""), mip_key(ssp, :ss)) do
+    return state_build!(model, Symbol(""), mip_key(ssp, :big_m)) do
         return JuMP.@expression(model, get_mip_ss(ss, wb, model, ssp))
     end
 end
@@ -185,7 +185,7 @@ The rows of one call that read the big-M constant of a space, kept until the las
 struct BigMRows
     sp::AbstractMIPSpace
     wb::WeightBounds
-    ss::Option{<:Num_BoundBigM}
+    big_m::Option{<:Num_BoundBigM}
     f::Function
 end
 """
@@ -239,7 +239,7 @@ end
 
 Return the space whose big-M constant the rows of the space `sp` read.
 
-[`set_mip_ss_expr!`](@ref) registers the constant under `mip_key(mip_ss_space(sp), :ss)`, and [`get_mip_ss`](@ref) sizes it from the bounds of that space. The asset space and a [`SubsetMIPSpace`](@ref) own their constant, so the general method returns `sp`. The key of the asset space takes its `prefix`, so each block and each custom gate keeps its own constant. A sub-group keeps the constant of the bound of its largest group sum.
+[`set_mip_ss_expr!`](@ref) registers the constant under `mip_key(mip_ss_space(sp), :big_m)`, and [`get_mip_ss`](@ref) sizes it from the bounds of that space. The asset space and a [`SubsetMIPSpace`](@ref) own their constant, so the general method returns `sp`. The key of the asset space takes its `prefix`, so each block and each custom gate keeps its own constant. A sub-group keeps the constant of the bound of its largest group sum.
 
 The rows of a [`FactorMIPSpace`](@ref) and of a [`ConcentrationMIPSpace`](@ref) read the constant in their gates alone, and they read the constant of the asset space of their call. For the factor space, that is the head. For the concentration space, it is the `prefix` of the rule.
 
@@ -271,7 +271,7 @@ end
 
 Return `true` when a row of `rows` registers the default big-M constant, which reads the ceiling of ``k``.
 
-[`set_big_m_rows!`](@ref) writes the rows in order, and the first row of a key registers the constant of that key ([`set_mip_ss_expr!`](@ref)). A row whose `ss` is not a number, `nothing` or a [`BoundBigM`](@ref), reads the ceiling when no constant of its key exists. The model holds none, and no earlier row of `rows` registers one. A model whose rows all state `ss`, or whose default rows read a constant that a stated row registers, then computes no ceiling.
+[`set_big_m_rows!`](@ref) writes the rows in order, and the first row of a key registers the constant of that key ([`set_mip_ss_expr!`](@ref)). A row whose `big_m` is not a number, `nothing` or a [`BoundBigM`](@ref), reads the ceiling when no constant of its key exists. The model holds none, and no earlier row of `rows` registers one. A model whose rows all state `big_m`, or whose default rows read a constant that a stated row registers, then computes no ceiling.
 
 # Arguments
 
@@ -290,8 +290,8 @@ Return `true` when a row of `rows` registers the default big-M constant, which r
 function reads_scale_ceiling(model::JuMP.Model, rows::AbstractVector{BigMRows})::Bool
     keys = Set{Symbol}()
     for r in rows
-        key = mip_key(mip_ss_space(r.sp), :ss)
-        if !isa(r.ss, Number) && !state_has(model, Symbol(""), key) && !in(key, keys)
+        key = mip_key(mip_ss_space(r.sp), :big_m)
+        if !isa(r.big_m, Number) && !state_has(model, Symbol(""), key) && !in(key, keys)
             return true
         end
         push!(keys, key)
@@ -303,7 +303,7 @@ end
 
 Write the rows that [`big_m_rows!`](@ref) kept, after every other row of the model.
 
-A head whose ``k`` is a variable calls it after its last row and before its objective. A row can register the default constant ([`reads_scale_ceiling`](@ref)). The function then first computes the ceiling ``\\bar{k}`` of ``k`` from `kc` with [`scale_ceiling`](@ref), and registers it under `:k_ceil`. It then calls the writer of each [`BigMRows`](@ref), in the order of the calls, with the constant of [`set_mip_ss_expr!`](@ref) for the `ss` of the row. A model with no gate, or with a number ``k``, keeps no row and pays nothing. A stated `ss` computes no ceiling.
+A head whose ``k`` is a variable calls it after its last row and before its objective. A row can register the default constant ([`reads_scale_ceiling`](@ref)). The function then first computes the ceiling ``\\bar{k}`` of ``k`` from `kc` with [`scale_ceiling`](@ref), and registers it under `:k_ceil`. It then calls the writer of each [`BigMRows`](@ref), in the order of the calls, with the constant of [`set_mip_ss_expr!`](@ref) for the `big_m` of the row. A model with no gate, or with a number ``k``, keeps no row and pays nothing. A stated `big_m` computes no ceiling.
 
 # Arguments
 
@@ -330,7 +330,7 @@ function set_big_m_rows!(model::JuMP.Model, kc::ScaleCeiling)
         model_scale_ceiling!(model, kc)
     end
     for r in rows
-        r.f(set_mip_ss_expr!(model, r.sp, r.ss, r.wb))
+        r.f(set_mip_ss_expr!(model, r.sp, r.big_m, r.wb))
     end
     empty!(rows)
     return nothing
@@ -425,15 +425,15 @@ A [`MaximumRatio`](@ref) in the return form whose linear rows hold a book with n
   - [`RefuseScaleCeiling`](@ref): return an [`OptimisationFailure`](@ref), so the fallback of the optimiser runs.
   - [`RaiseScaleCeiling`](@ref): build and solve the model again with the ceiling times the factor, until the certificate holds or a count of solves runs out.
 
-A model whose ceiling is exact, a solve with a stated `ss`, and a [`RiskBudgeting`](@ref) register no certificate, so no action runs. A ceiling that is an estimate with no floor is unchecked ([`check_scale_ceiling!`](@ref)). The solve then warns once, writes the reason into the entry `:scale_ceiling`, and takes no action.
+A model whose ceiling is exact, a solve with a stated `big_m`, and a [`RiskBudgeting`](@ref) register no certificate, so no action runs. A ceiling that is an estimate with no floor is unchecked ([`check_scale_ceiling!`](@ref)). The solve then warns once, writes the reason into the entry `:scale_ceiling`, and takes no action.
 
 # Interfaces
 
-To add an action, subtype `ScaleCeilingAction` and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.take_scale_ceiling_action!`.
+To add an action, subtype `AbstractScaleCeilingAction` and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.take_scale_ceiling_action!`.
 
 ## `take_scale_ceiling_action!`
 
-  - `take_scale_ceiling_action!(act::MyAction, retcode::OptimisationSuccess) -> OptimisationReturnCode`: Deal with a solve whose certificate failed. The `res` of `retcode` holds the entry `:scale_ceiling`, a `NamedTuple` with the keys `:objective`, `:floor`, `:factor` and `:solver`. The last is the solver of the model that the certificate read. Return the return code of the solve.
+  - `take_scale_ceiling_action!(act::MyAction, retcode::OptimisationSuccess) -> AbstractOptimisationReturnCode`: Deal with a solve whose certificate failed. The `res` of `retcode` holds the entry `:scale_ceiling`, a `NamedTuple` with the keys `:objective`, `:floor`, `:factor` and `:solver`. The last is the solver of the model that the certificate read. Return the return code of the solve.
 
 # Related
 
@@ -442,7 +442,7 @@ To add an action, subtype `ScaleCeilingAction` and implement the method below. T
   - [`scale_ceiling_certificate!`](@ref)
   - [`scale_ceiling`](@ref)
 """
-abstract type ScaleCeilingAction <: AbstractAlgorithm end
+abstract type AbstractScaleCeilingAction <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -456,10 +456,10 @@ The return code is an [`OptimisationFailure`](@ref) whose `res` holds the entry 
 
 # Related
 
-  - [`ScaleCeilingAction`](@ref)
+  - [`AbstractScaleCeilingAction`](@ref)
   - [`RaiseScaleCeiling`](@ref)
 """
-struct RefuseScaleCeiling <: ScaleCeilingAction end
+struct RefuseScaleCeiling <: AbstractScaleCeilingAction end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -467,7 +467,7 @@ Build and solve the model again with a larger ceiling of ``k``, until the certif
 
 A failed certificate gives the factor ``\\mathrm{obj}^{*} / (\\bar{k} F_{\\min})``. The floor ``\\bar{k} F_{\\min}`` of a cut book grows with the ceiling. The ceiling times the factor then puts the floor at the value of the solve. A larger ceiling only adds books, so the value of the next solve is at or below the old one. The certificate then holds, up to the tolerance of the solver.
 
-[`scale_ceiling_solve`](@ref) builds and solves the model again with the product of the factors, at most `maxiter` more times. When the certificate still fails, the solve keeps its book, warns, and holds the entry `:scale_ceiling`, as with `nothing`. The book meets every row of the model.
+[`scale_ceiling_solve`](@ref) builds and solves the model again with the product of the factors, at most `max_iters` more times. When the certificate still fails, the solve keeps its book, warns, and holds the entry `:scale_ceiling`, as with `nothing`. The book meets every row of the model.
 
 A larger ceiling loosens the big-M rows, and a mixed-integer solver can fail on them. A new solve that fails, or that fails at more points of a frontier, ends the loop. The action then keeps the last book before it, with its entry, and warns. The certificate is sufficient and not necessary, so a failed certificate does not prove that a better book exists.
 
@@ -475,33 +475,33 @@ Each solve again pays the build of the model, its relaxations and its solve.
 
 # Fields
 
-  - `maxiter::Integer`: The largest number of solves after the first.
+  - `max_iters::Integer`: The largest number of solves after the first.
 
 # Constructors
 
-    RaiseScaleCeiling(; maxiter::Integer = 3) -> RaiseScaleCeiling
+    RaiseScaleCeiling(; max_iters::Integer = 3) -> RaiseScaleCeiling
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `maxiter` is positive.
+  - `max_iters` is positive.
 
 # Related
 
-  - [`ScaleCeilingAction`](@ref)
+  - [`AbstractScaleCeilingAction`](@ref)
   - [`RefuseScaleCeiling`](@ref)
   - [`scale_ceiling_solve`](@ref)
 """
-@concrete struct RaiseScaleCeiling <: ScaleCeilingAction
-    maxiter
-    function RaiseScaleCeiling(maxiter::Integer)
-        assert_nonempty_gt0_finite_val(maxiter, :maxiter)
-        return new{typeof(maxiter)}(maxiter)
+@concrete struct RaiseScaleCeiling <: AbstractScaleCeilingAction
+    max_iters
+    function RaiseScaleCeiling(max_iters::Integer)
+        assert_nonempty_gt0_finite_val(max_iters, :max_iters)
+        return new{typeof(max_iters)}(max_iters)
     end
 end
-function RaiseScaleCeiling(; maxiter::Integer = 3)
-    return RaiseScaleCeiling(maxiter)
+function RaiseScaleCeiling(; max_iters::Integer = 3)
+    return RaiseScaleCeiling(max_iters)
 end
 """
     scale_ceiling_certificate!(model::JuMP.Model, solved::JuMP.Model, act, retcode::OptimisationSuccess, solver)
@@ -523,11 +523,11 @@ The function then adds the entry `:scale_ceiling` to the `res` of the return cod
 
 # Returns
 
-  - `retcode::OptimisationReturnCode`: The return code of the solve after the action.
+  - `retcode::AbstractOptimisationReturnCode`: The return code of the solve after the action.
 
 # Related
 
-  - [`ScaleCeilingAction`](@ref)
+  - [`AbstractScaleCeilingAction`](@ref)
   - [`set_scale_ceiling_certificate!`](@ref)
   - [`check_solved_model!`](@ref)
   - [`get_mip_ss`](@ref)
@@ -563,7 +563,7 @@ A reason is a text that states why no floor bounds a book that the ceiling cuts.
 
 # Returns
 
-  - `retcode::OptimisationReturnCode`: The return code of the solve after the action.
+  - `retcode::AbstractOptimisationReturnCode`: The return code of the solve after the action.
 
 # Related
 
@@ -585,7 +585,7 @@ end
 function check_scale_ceiling!(reason::AbstractString, ::JuMP.Model, ::Any,
                               retcode::OptimisationSuccess, solver)
     retcode.res[:scale_ceiling] = (; floor = nothing, reason = reason, solver = solver)
-    @warn("The ceiling of the scale `k` is an estimate that no certificate checks: $(reason). A book that the ceiling cuts can be better. State a big-M constant `ss` to set the ceiling yourself.\nCheck `result.retcode.res[:scale_ceiling]` on the returned result.",
+    @warn("The ceiling of the scale `k` is an estimate that no certificate checks: $(reason). A book that the ceiling cuts can be better. State a big-M constant `big_m` to set the ceiling yourself.\nCheck `result.retcode.res[:scale_ceiling]` on the returned result.",
           maxlog = log_limit(:warn, 1), _id = @log_id(:scale_ceiling_unchecked))
     return retcode
 end
@@ -605,11 +605,11 @@ Take the action `act` on a solve whose certificate of the ceiling of ``k`` faile
 
 # Returns
 
-  - `retcode::OptimisationReturnCode`: The return code of the solve after the action.
+  - `retcode::AbstractOptimisationReturnCode`: The return code of the solve after the action.
 
 # Related
 
-  - [`ScaleCeilingAction`](@ref)
+  - [`AbstractScaleCeilingAction`](@ref)
   - [`scale_ceiling_certificate!`](@ref)
 """
 function take_scale_ceiling_action!(::Nothing, retcode::OptimisationSuccess)
@@ -645,7 +645,7 @@ Warn that the ceiling of ``k`` can cut a better book, with the values of the ent
   - [`scale_ceiling_solve`](@ref)
 """
 function warn_scale_ceiling(entry::NamedTuple, tail::AbstractString)::Nothing
-    @warn("The ceiling of the scale `k` can cut a better book. The objective of the solve, $(entry[:objective]), is above the floor of the objective of a book that the ceiling cuts, $(entry[:floor]). State a big-M constant `ss` at least $(entry[:factor]) times the default. Or set the field `kceil` of the `JuMPOptimiser` to `RaiseScaleCeiling()`.$(tail)\nCheck `result.retcode.res[:scale_ceiling]` on the returned result.",
+    @warn("The ceiling of the scale `k` can cut a better book. The objective of the solve, $(entry[:objective]), is above the floor of the objective of a book that the ceiling cuts, $(entry[:floor]). State a big-M constant `big_m` at least $(entry[:factor]) times the default. Or set the field `kceil` of the `JuMPOptimiser` to `RaiseScaleCeiling()`.$(tail)\nCheck `result.retcode.res[:scale_ceiling]` on the returned result.",
           maxlog = log_limit(:warn), _id = @log_id(:scale_ceiling))
     return nothing
 end
@@ -662,7 +662,7 @@ Build and solve a model with `f`. Build and solve it again with a larger ceiling
 `RaiseScaleCeiling` runs these steps.
 
  1. Call `f(fac)`.
- 2. While [`scale_ceiling_entry`](@ref) finds a failed certificate, and fewer than `maxiter` solves followed the first, do these steps:
+ 2. While [`scale_ceiling_entry`](@ref) finds a failed certificate, and fewer than `max_iters` solves followed the first, do these steps:
      1. Multiply the factor of the ceiling by the factor of the entry, converted to the type of `fac`.
      2. Call `f` again.
      3. When the new solve holds more failures than the last one, [`solve_failures`](@ref), warn, and return the last one. Its book met every row.
@@ -689,7 +689,7 @@ function scale_ceiling_solve(f, ::Any, fac::Number)
 end
 function scale_ceiling_solve(f, act::RaiseScaleCeiling, fac::Number)
     out = f(fac)
-    for _ in 1:(act.maxiter)
+    for _ in 1:(act.max_iters)
         entry = scale_ceiling_entry(out[2])
         if isnothing(entry)
             return out
@@ -706,7 +706,7 @@ function scale_ceiling_solve(f, act::RaiseScaleCeiling, fac::Number)
     entry = scale_ceiling_entry(out[2])
     if !isnothing(entry)
         warn_scale_ceiling(entry,
-                           " The action RaiseScaleCeiling solved $(act.maxiter) more times, and the certificate still fails.")
+                           " The action RaiseScaleCeiling solved $(act.max_iters) more times, and the certificate still fails.")
     end
     return out
 end
@@ -775,4 +775,4 @@ function scale_ceiling_entry(retcode::VecOptRetCode)
 end
 
 export RefuseScaleCeiling, RaiseScaleCeiling
-public ScaleCeilingAction, take_scale_ceiling_action!
+public AbstractScaleCeilingAction, take_scale_ceiling_action!

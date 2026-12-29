@@ -443,7 +443,7 @@ A block with no re-basis has ``\\pi_{k} = k``.
 
 # Related
 
-  - [`cs_diagnostic_factor_names`](@ref)
+  - [`cross_sectional_diagnostic_factor_names`](@ref)
   - [`reduce_factor_names`](@ref)
   - [`factor_summary_mapped`](@ref)
 """
@@ -530,8 +530,8 @@ A block with no exposure history has no regression design either, so all three c
 # Algorithm
 
  1. Take the position of each raw factor on the reduced axis with [`factor_summary_positions`](@ref), giving `pos`.
- 2. Take the t-statistic history with [`cs_regression_t_stats`](@ref), giving `t`, and the variance inflation factor history with [`exposure_vif`](@ref), giving `vif`.
- 3. Take the exceedance rate at `threshold` with [`cs_regression_t_stat_exceedance_rate`](@ref), giving `rate`.
+ 2. Take the t-statistic history with [`cross_sectional_regression_t_stats`](@ref), giving `t`, and the variance inflation factor history with [`exposure_vif`](@ref), giving `vif`.
+ 3. Take the exceedance rate at `threshold` with [`cross_sectional_regression_t_stat_exceedance_rate`](@ref), giving `rate`.
  4. For each reduced factor, take the mean of the present entries of `abs.(t)` and of `vif` with [`factor_summary_column_mean`](@ref), giving `abs_t` and `mvif`.
  5. Write `abs_t`, `rate` and `mvif` onto the raw axis with [`factor_summary_mapped`](@ref).
 
@@ -549,8 +549,8 @@ A block with no exposure history has no regression design either, so all three c
 
 # Related
 
-  - [`cs_regression_t_stats`](@ref)
-  - [`cs_regression_t_stat_exceedance_rate`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_t_stat_exceedance_rate`](@ref)
   - [`exposure_vif`](@ref)
   - [`factor_summary_positions`](@ref)
 """
@@ -562,10 +562,10 @@ function factor_summary_gram(::Nothing, ::CrossSectionalFactorModel, ::Number)
 end
 function factor_summary_gram(::Arr3Num, csfm::CrossSectionalFactorModel, threshold::Number)
     pos = factor_summary_positions(csfm)
-    tr = cs_regression_t_stats(csfm)
+    tr = cross_sectional_regression_t_stats(csfm)
     t = tr.X
     vif = exposure_vif(csfm).X
-    rate = cs_regression_t_stat_exceedance_rate(tr; threshold = threshold).X
+    rate = cross_sectional_regression_t_stat_exceedance_rate(tr; threshold = threshold).X
     Kr = size(t, 2)
     Tf = promote_type(real(eltype(t)), real(eltype(vif)))
     at = abs.(t)
@@ -1058,7 +1058,7 @@ The answer is on the **raw** factor axis. The regression group answers on the re
 
   - [`FactorSummaryResult`](@ref)
   - [`plot_factor_model_summary`](@ref)
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
   - [`exposure_stability`](@ref)
   - [`exposure_coverage`](@ref)
 """

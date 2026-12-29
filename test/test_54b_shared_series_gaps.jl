@@ -301,8 +301,8 @@ end
         Mg[3, 2] = false
         Mg[7, 1] = false
         Mg[12, 3] = false
-        a = prior(partial_fit!(EmpiricalPrior(), Xg; gaps = gp, active_mask = Mg))
-        b = prior(partial_fit!(EmpiricalPrior(), Xg[rk, :]; active_mask = Mg[rk, :]))
+        a = prior(partial_fit!(EmpiricalPrior(), Xg; gaps = gp, amsk = Mg))
+        b = prior(partial_fit!(EmpiricalPrior(), Xg[rk, :]; amsk = Mg[rk, :]))
         # The asset whose only hole sits on the dropped row stays in the Coverage Universe,
         # and the two with a hole on a kept row leave it.
         @test isequal(isnan.(a.mu), [false, true, true])
@@ -401,11 +401,11 @@ end
 end
 
 # An estimator whose solve refuses for a reason that is not the window, for the testset below.
-struct EmptyRefusal2503 <: PO.OptimisationEstimator end
-function PO._optimise(::EmptyRefusal2503, ::ReturnsResult; kwargs...)
+struct EmptyRefusal2503 <: PO.AbstractPortfolioOptimiser end
+function PO.optimise_once(::EmptyRefusal2503, ::ReturnsResult; kwargs...)
     return throw(PO.IsEmptyError("a refusal that is not the window"))
 end
-PO._optimise(::EmptyRefusal2503, x::Symbol; kwargs...) = x
+PO.optimise_once(::EmptyRefusal2503, x::Symbol; kwargs...) = x
 
 @testset "A batch solve over a window with no covered asset fails, and the fold holds (#2503)" begin
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
@@ -552,10 +552,11 @@ PO._optimise(::EmptyRefusal2503, x::Symbol; kwargs...) = x
     @test all(isfinite, gsp.test_scores)
     # A split offers the assets that every candidate can price, so an asset with a gap of
     # the benchmark in the Excess Frame is not scored as a weight of zero.
-    wms = PO.asset_scores(WeightMassScorer(; opt = mrx, cv = KFold(; n = 3), ex = ex), rds)
+    wms = PO.asset_scores(WeightMassScorer(; opt = mrx, cv = KFold(; n_folds = 3), ex = ex),
+                          rds)
     @test isnan(wms[1]) && isnan(wms[2]) && wms[3] ≈ 1
-    @test PO.asset_scores(WeightMassScorer(; opt = mrr, cv = KFold(; n = 3), ex = ex), rds)[1] >=
-          0
+    @test PO.asset_scores(WeightMassScorer(; opt = mrr, cv = KFold(; n_folds = 3), ex = ex),
+                          rds)[1] >= 0
 end
 
 @testset "A gap that cuts the weights of a risk measure to zeros fails the solve (#2708)" begin
@@ -746,12 +747,12 @@ end
     @test cm(stream(EmpiricalPrior(), Xg)) == PO.coverage_flags(Xg, nothing)
     am = trues(T, N)
     am[7, 2] = false
-    @test cm(PO.partial_fit!(EmpiricalPrior(), X0; active_mask = am)) ==
+    @test cm(PO.partial_fit!(EmpiricalPrior(), X0; amsk = am)) ==
           PO.coverage_flags(X0, am) ==
           [true, false, true]
     pv = EmpiricalPrior()
     for t in 1:T
-        pv = PO.partial_fit!(pv, X0[t, :]; active_mask = am[t, :])
+        pv = PO.partial_fit!(pv, X0[t, :]; amsk = am[t, :])
     end
     @test cm(pv) == PO.coverage_flags(X0, am)
     pnl = AssetPanel(; amsk = am, emsk = copy(am))
@@ -772,7 +773,7 @@ end
     @test cm(PO.partial_fit!(EmpiricalPrior(), Xg; gaps = sg)) == trues(N)
     @test cm(PO.partial_fit!(EmpiricalPrior(; horizon = 1), Xg; gaps = sg)) == trues(N)
     # A state built from a buffer records the coverage of the rows that the buffer keeps.
-    buf = PO.partial_fit!(PO.SampleBufferState(), Xg; active_mask = am)
+    buf = PO.partial_fit!(PO.SampleBufferState(), Xg; amsk = am)
     @test PO.PriorCarryState(; buf = buf).cmsk ==
           PO.coverage_flags(Xg, am) ==
           [false, false, true]
@@ -781,16 +782,15 @@ end
     @test isempty(PO.PriorCarryState().cmsk)
     # A merge joins two records, a copy shares none, and a view slices the record.
     a = PO.partial_fit!(PO.PriorCarryState(), Xg[1:30, :])
-    b = PO.partial_fit!(PO.PriorCarryState(), X0[31:end, :]; active_mask = am[31:end, :])
+    b = PO.partial_fit!(PO.PriorCarryState(), X0[31:end, :]; amsk = am[31:end, :])
     @test a.cmsk == [false, true, true]
     @test b.cmsk == trues(N)
-    b = PO.partial_fit!(b, X0[1:2, :];
-                        active_mask = BitMatrix([true true false; true true true]))
+    b = PO.partial_fit!(b, X0[1:2, :]; amsk = BitMatrix([true true false; true true true]))
     @test b.cmsk == [true, true, false]
     m = PO.merge_states(a, b)
     @test m.cmsk == [false, true, false]
     @test PO.partial_fit!(PO.PriorCarryState(), permutedims(X0); dims = 2,
-                          active_mask = permutedims(am)).cmsk == PO.coverage_flags(X0, am)
+                          amsk = permutedims(am)).cmsk == PO.coverage_flags(X0, am)
     @test PO.merge_states(PO.PriorCarryState(), a).cmsk == a.cmsk
     @test PO.merge_states(PO.PriorCarryState(), a).cmsk !== a.cmsk
     @test PO.merge_states(a, PO.PriorCarryState()).cmsk == a.cmsk
@@ -837,7 +837,7 @@ end
     ewc = ExpWeightedCovariance(; min_obs = 2)
     aware = EmpiricalPrior(; me = ewm, ce = ewc)
     cvg = CoveragePolicy()
-    price = PriceLevelExpectedReturns(; alg = ExponentialMovingAverage())
+    price = PriceLevelExpectedReturns(; stat = ExponentialMovingAverage())
     @testset "$name" for (name, pe) in ("exponentially weighted" => aware,
                                         "under a horizon" =>
                                             EmpiricalPrior(; me = ewm, ce = ewc, horizon = 5),
@@ -856,7 +856,7 @@ end
                                                            ce = ewc),
                                         "a prior that folds" => EmpiricalPrior(;
                                                                                me = PriorExpectedReturns(; pe = aware,
-                                                                                                         rule = FoldOnStep()),
+                                                                                                         step_rule = FoldOnStep()),
                                                                                ce = ewc))
         @test agrees(pe, k - 1, true)
         @test agrees(pe, k, false)
@@ -885,13 +885,13 @@ end
         @test PO.refuses_empty_coverage(Cokurtosis())
         @test !PO.refuses_empty_coverage(nothing)
         # The batch verb of a member that did not fold refuses the rows itself.
-        @test !PO.refuses_empty_coverage(Covariance(; alg = SemiMoment()))
+        @test !PO.refuses_empty_coverage(Covariance(; deviation = DownsideDeviation()))
         @test !PO.reads_active_mask(Coskewness()) &&
               PO.reads_active_mask(Coskewness(; cvg = cvg))
         @test PO.reads_active_mask(WindowedExpectedReturns(; me = ewm)) &&
               !PO.reads_active_mask(WindowedExpectedReturns())
         @test PO.reads_active_mask(price) &&
-              !PO.reads_active_mask(PriceLevelExpectedReturns(; alg = MovingAverage()))
+              !PO.reads_active_mask(PriceLevelExpectedReturns(; stat = MovingAverage()))
     end
 end
 
@@ -901,7 +901,7 @@ end
     wme = ShrunkExpectedReturns(;
                                 ce = RegimeAdjustedExpWeightedCovariance(;
                                                                          centring = PreCentred()))
-    bop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+    bop = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya())
     for (me, X, cause) in
         ((wme, X0[1:10, :], r"no finite co-moment"), (bop, X0[1:3, :], r"prices no asset"))
         pe = HighOrderPriorEstimator(; kte = Cokurtosis(; me = me),
@@ -919,7 +919,7 @@ end
 @testset "The `NaN` estimate of a high order prior keeps the marks of a Shared Series cut (#3074)" begin
     # The cut leaves 3 rows of 3 assets, so the mean of the cokurtosis prices no asset. A
     # reader pairs the rows of the estimate with the data through the marks.
-    me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+    me = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya())
     pe = HighOrderPriorEstimator(; pe = EmpiricalPrior(), kte = Cokurtosis(; me = me),
                                  ske = nothing, x_src = ExcessSource())
     Bg = Bv0[1:4]
@@ -962,7 +962,7 @@ end
     # whose panel method reduces the two together.
     ce = CorrelationCovariance(;
                                ce = ImpliedVolatility(; ppy = 252,
-                                                      alg = ImpliedVolatilityPremium()))
+                                                      predictor = ImpliedVolatilityPremium()))
     pe = EmpiricalPrior(; ce = ce)
     # A gap in X: the fit reduces `iv` with `X`. Before #1672 the wrapped estimator
     # read three columns of `iv` against two of `X`, and threw a DimensionMismatch.
@@ -1073,7 +1073,7 @@ end
                                  outlier = nothing, scoring = nothing, family = "style")
     factors = ["market" => ConstantExposure(), "style1" => mpass("style1"),
                "style2" => mpass("style2")]
-    est() = CrossSectionalFactorPrior(; lambda = 1, factors = factors, minra = 5,
+    est() = CrossSectionalFactorPrior(; lambda = 1, factors = factors, min_assets = 5,
                                       x_src = ExcessSource())
     Bp = randn(StableRNG(16750001), 120) ./ 200
     # One gap inside a block and one at the first row of a block.
@@ -1158,7 +1158,8 @@ end
     @testset "A graph reader pairs iv by the marks" begin
         # The window is short enough that the regression of the 59 kept rows has more than
         # four windows.
-        ive = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityRegression(; ws = 10))
+        ive = ImpliedVolatility(; ppy = 252,
+                                predictor = ImpliedVolatilityRegression(; window = 10))
         clp = ClustersEstimator(; ce = ive, x_src = PriorSource())
         ref = clusterise(clp, pr; iv = ivg[keep, :], ivpa = 1.1)
         # Before #1744 the last rows of iv paired row `gap` of iv with row `gap - 1` of
@@ -1226,7 +1227,7 @@ end
     end
 end
 
-struct DynamicWeights1960 <: PO.DynamicAbstractWeights end
+struct DynamicWeights1960 <: PO.AbstractDynamicWeights end
 
 @testset "Fixed observation weights lose the observations of a Shared Series gap (#1960)" begin
     # Before #1960 the drop cut the returns data and left the weights of the estimators at
@@ -1268,9 +1269,9 @@ struct DynamicWeights1960 <: PO.DynamicAbstractWeights end
                                     w -> FactorPrior(; pe = emp(w),
                                                      ve = SimpleVariance(; w = w),
                                                      re = StepwiseRegression(;
-                                                                             tgt = PO.LinearModel(;
-                                                                                                  kwargs = (;
-                                                                                                            weights = w)))),
+                                                                             target = PO.LinearModel(;
+                                                                                                     kwargs = (;
+                                                                                                               weights = w)))),
                                     rdF, rdFk))
         p1 = prior(f(w), rd)
         p2 = prior(f(w[keep]), rdk)
@@ -1279,7 +1280,7 @@ struct DynamicWeights1960 <: PO.DynamicAbstractWeights end
     end
 
     @testset "A regression and an uncertainty set" begin
-        re(w) = StepwiseRegression(; tgt = PO.LinearModel(; kwargs = (; weights = w)))
+        re(w) = StepwiseRegression(; target = PO.LinearModel(; kwargs = (; weights = w)))
         @test regression(re(w), rdF).L ≈ regression(re(w[keep]), rdFk).L
         uc(w) = NormalUncertaintySet(; pe = emp_x(w), seed = 1)
         @test mu_ucs(uc(w), rdB).ub ≈ mu_ucs(uc(w[keep]), rdBk).ub
@@ -1423,16 +1424,17 @@ end
     rdFk = ReturnsResult(; nx = nx, X = X0[keep, :], nf = nf, F = F0[keep, :])
     w = aweights(rand(StableRNG(19640001), T) .+ 0.1)
     online(est) = PO.update_online_estimator(PO.Online(est))
-    sw(w) = StepwiseRegression(; tgt = PO.LinearModel(; kwargs = (; weights = w)),
+    sw(w) = StepwiseRegression(; target = PO.LinearModel(; kwargs = (; weights = w)),
                                choice = PinnedChoice())
-    dr(w) = DimensionReductionRegression(; drtgt = PCA(; kwargs = (; maxoutdim = 1)),
+    dr(w) = DimensionReductionRegression(; dr_target = PCA(; kwargs = (; maxoutdim = 1)),
                                          ve = SimpleVariance(; w = w),
-                                         retgt = PO.LinearModel(; kwargs = (; weights = w)),
+                                         target = PO.LinearModel(;
+                                                                 kwargs = (; weights = w)),
                                          choice = PinnedChoice())
     oracle = [PO._regression(sw(w[keep]), X0[keep, i], F0[keep, :]) for i in 1:N]
 
     @testset "A regression: $name" for (name, re, get_w) in (("StepwiseRegression", sw,
-                                                              x -> x.tgt.kwargs.weights),
+                                                              x -> x.target.kwargs.weights),
                                                              ("DimensionReductionRegression", dr, x -> x.ve.w))
         e = partial_fit!(online(FactorPrior(; re = re(w))), rdF)
         p1 = prior(e)
@@ -1454,7 +1456,7 @@ end
                                                          e -> e.pes[1].pe.re))
         re = read(partial_fit!(online(host(w)), rdF))
         @test re.included == oracle
-        @test re.tgt.kwargs.weights === w
+        @test re.target.kwargs.weights === w
     end
 
     # A buffer that keeps one observation pins nothing yet, and the step keeps `proj` empty.
@@ -1478,21 +1480,21 @@ end
     b = randn(StableRNG(19640002), T) ./ 100
     jo(; kwargs...) = JuMPOptimiser(; pe = EmpiricalPrior(; x_src = ExcessSource()),
                                     slv = slv, kwargs...)
-    trm(b) = MeanRisk(; r = TrackingRiskMeasure(; tr = ReturnsTracking(; w = b)),
+    trm(b) = MeanRisk(; r = TrackingRiskMeasure(; tr = ReturnsTracking(; B = b)),
                       opt = jo())
     te(b) = MeanRisk(;
                      opt = jo(;
-                              tr = TrackingError(; tr = ReturnsTracking(; w = b),
+                              tr = TrackingError(; tr = ReturnsTracking(; B = b),
                                                  err = 0.05)))
     @testset "$name" for (name, f) in (("TrackingRiskMeasure", trm), ("TrackingError", te))
         @test isapprox(optimise(f(b), rdB).w, optimise(f(b[keep]), rdBk).w; rtol = 1e-6)
     end
     obs = trues(T)
     obs[gap] = false
-    @test PO.obs_weights_view(ReturnsTracking(; w = b), obs).w == b[keep]
-    @test PO.obs_weights_view(ReturnsTracking(; w = b), 1:5).w == b[1:5]
+    @test PO.obs_weights_view(ReturnsTracking(; B = b), obs).B == b[keep]
+    @test PO.obs_weights_view(ReturnsTracking(; B = b), 1:5).B == b[1:5]
     # A series of the wrong length raises, and is not cut short with no message.
-    @test_throws DimensionMismatch PO.obs_weights_view(ReturnsTracking(; w = b[keep]), obs)
+    @test_throws DimensionMismatch PO.obs_weights_view(ReturnsTracking(; B = b[keep]), obs)
 end
 
 @testset "The cut reaches a phylogeny, a centrality constraint and a prior mean adapter (#1960, R35 of #1817)" begin

@@ -54,7 +54,7 @@ const SHARED_STATE = Set{Symbol}([# Pure functions of the prior `pr`: identical 
                                   # falls on. A nested build charges the same fee as its
                                   # parent, so all three are shared rather than prefixed.
                                   :one_time_fees, :fee_fa, :decomposition_contract,
-                                  # The big-M constant `ss` is not here: each call of a MIP
+                                  # The big-M constant `big_m` is not here: each call of a MIP
                                   # builder reads the constant of its own prefix
                                   # (`mip_ss_space`). The bundle of MIP bits is not here
                                   # either: it belongs to the weights, so it goes under

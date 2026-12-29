@@ -48,9 +48,10 @@ end
                  ufmask = MaskedUnfittedReturn(), factors = [dlf; beta],
                  families = ["industry" => nothing], lambda = PrecisionBlend())
         return CrossSectionalFactorPrior(; factors = factors, families = families,
-                                         minra = 5, unseen = unseen, pe = GRID_PE,
+                                         min_assets = 5, unseen = unseen, pe = GRID_PE,
                                          ufmask = ufmask, lambda = lambda,
-                                         cre = CrossSectionalLinearRegression(; alg = alg))
+                                         cre = CrossSectionalLinearRegression(;
+                                                                              solve = alg))
     end
     fit(pe, r = rd) = prior(pe, r)
 
@@ -79,7 +80,7 @@ end
         pu = fit(csp(; ufmask = UnmaskedUnfittedReturn()))
         @test pz.rr.csr.f == pu.rr.csr.f
         @test pz.rr.fr == pu.rr.fr
-        @test pz.fpr.X == pu.fpr.X
+        @test pz.f_pr.X == pu.f_pr.X
         @test pz.rr.csr.uf == pu.rr.csr.uf
     end
 
@@ -91,7 +92,7 @@ end
             return all(((a, b),) -> isequal(isnan.(a), isnan.(b)) &&
                                     isapprox(filter(isfinite, a), filter(isfinite, b);
                                              rtol = 1e-12),
-                       ((p.fpr.mu, q.mu), (p.fpr.sigma, q.sigma)))
+                       ((p.f_pr.mu, q.mu), (p.f_pr.sigma, q.sigma)))
         end
         for alg in (DependentColumnDrop(), PseudoInverseFallback())
             pm = fit(csp(; alg = alg, factors = dlf, families = nothing, lambda = 1.0))
@@ -106,16 +107,17 @@ end
             @test same_moments(pu, fit(GRID_PE, f))
             # The structural zeros pull the variance of the delisted level down.
             k = findfirst(==("industry=Utilities"), pm.rr.nf)
-            @test pm.fpr.sigma[k, k] > pu.fpr.sigma[k, k]
-            @test pm.fpr.X == pu.fpr.X
+            @test pm.f_pr.sigma[k, k] > pu.f_pr.sigma[k, k]
+            @test pm.f_pr.X == pu.f_pr.X
         end
         # A plain factor prior states no variance for a factor with a gap, as for a gap of an
         # observed factor. No asset loads on Utilities at the latest observation, so the fit
         # still determines the other assets.
-        pe = CrossSectionalFactorPrior(; factors = dlf, minra = 5, pe = EmpiricalPrior())
+        pe = CrossSectionalFactorPrior(; factors = dlf, min_assets = 5,
+                                       pe = EmpiricalPrior())
         pp = fit(pe)
         k = findfirst(==("industry=Utilities"), pp.rr.nf)
-        d = LinearAlgebra.diag(pp.fpr.sigma)
+        d = LinearAlgebra.diag(pp.f_pr.sigma)
         @test isnan(d[k])
         @test all(isfinite, d[setdiff(eachindex(d), k)])
     end
@@ -124,10 +126,10 @@ end
         # Each route of the fit gives `f_mp` the factor returns with the gaps of the mark,
         # which `pe` reads. Before #2467, `f_mp` read the stated values.
         seen = SeenFactorSample(Ref(zeros(0, 0)))
-        pe = CrossSectionalFactorPrior(; factors = dlf, minra = 5, pe = GRID_PE,
-                                       f_mp = MatrixProcessing(; alg = seen),
+        pe = CrossSectionalFactorPrior(; factors = dlf, min_assets = 5, pe = GRID_PE,
+                                       f_mp = MatrixProcessing(; custom = seen),
                                        cre = CrossSectionalLinearRegression(;
-                                                                            alg = DependentColumnDrop()))
+                                                                            solve = DependentColumnDrop()))
         function masked(pr)
             g = copy(pr.rr.csr.f)
             g[pr.rr.csr.uf] .= NaN
@@ -163,9 +165,9 @@ end
         moments. The PMFG of `LoGo` needs nine factors or more, so this part reads ten.
         =#
         vmp = MatrixProcessing(;
-                               alg = LoGo(;
-                                          de = Distance(;
-                                                        alg = VariationOfInformationDistance())))
+                               custom = LoGo(;
+                                             de = Distance(;
+                                                           transform = VariationOfInformationDistance())))
         fz = randn(StableRNG(2467), 240, 10) .* 0.01
         lv = trues(10)
         fg = copy(fz)
@@ -201,9 +203,9 @@ end
                 b = fit(pe, rows(dl, 1:de[k + 1]))
                 a = prior(p)
                 @test a.rr.csr.uf == b.rr.csr.uf
-                @test isequal(isnan.(a.fpr.sigma), isnan.(b.fpr.sigma))
-                @test isapprox(filter(isfinite, a.fpr.sigma), filter(isfinite, b.fpr.sigma);
-                               rtol = 1e-10)
+                @test isequal(isnan.(a.f_pr.sigma), isnan.(b.f_pr.sigma))
+                @test isapprox(filter(isfinite, a.f_pr.sigma),
+                               filter(isfinite, b.f_pr.sigma); rtol = 1e-10)
                 @test isapprox(filter(isfinite, a.sigma), filter(isfinite, b.sigma);
                                rtol = 1e-10)
             end
@@ -238,7 +240,7 @@ end
         # the mask-aware factor prior reads a gap there, and fills it with zero in the scenarios.
         # The notice names the factor, not an asset, and `strict = true` refuses the fill, as for
         # an asset that lists late.
-        pe = CrossSectionalFactorPrior(; factors = dlf, minra = 5, pe = GRID_PE)
+        pe = CrossSectionalFactorPrior(; factors = dlf, min_assets = 5, pe = GRID_PE)
         @test_logs (:warn,
                     r"The factors \[\"industry=Utilities\"\] carry a non-finite return at 75") match_mode = :any fit(pe)
         for phrase in ("The factors [\"industry=Utilities\"]", "At 75 of them",

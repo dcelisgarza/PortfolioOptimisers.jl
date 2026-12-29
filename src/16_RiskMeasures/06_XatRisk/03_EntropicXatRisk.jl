@@ -426,7 +426,7 @@ EntropicValueatRisk
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`RelativisticValueatRisk`](@ref)
   - [`EntropicValueatRiskRange`](@ref)
@@ -440,7 +440,7 @@ EntropicValueatRisk
   - $(ref_dict[:evar])
   - $(ref_dict[:cajas2025]) Section 7.2.2.6, Equations 7.61 to 7.64. $(ref_dict[:no_original_source])
 """
-@propagatable @concrete struct EntropicValueatRisk <: RiskMeasure
+@propagatable @concrete struct EntropicValueatRisk <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -556,7 +556,7 @@ EntropicValueatRiskRange
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`EntropicValueatRisk`](@ref)
   - [`RelativisticValueatRiskRange`](@ref)
@@ -571,7 +571,7 @@ EntropicValueatRiskRange
   - $(ref_dict[:cajas2025]) Section 7.2.3.4, Equations 7.81 to 7.83. $(ref_dict[:no_original_source])
   - $(ref_dict[:owa1])
 """
-@propagatable @concrete struct EntropicValueatRiskRange <: RangeRiskMeasure
+@propagatable @concrete struct EntropicValueatRiskRange <: AbstractRangeRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -723,7 +723,7 @@ EntropicDrawdownatRisk
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`EntropicValueatRisk`](@ref)
   - [`RelativisticDrawdownatRisk`](@ref)
@@ -739,7 +739,7 @@ EntropicDrawdownatRisk
   - $(ref_dict[:evar])
   - $(ref_dict[:cajas2025]) Section 7.2.4.5, Equations 7.95 and 7.96. $(ref_dict[:no_original_source])
 """
-@propagatable @concrete struct EntropicDrawdownatRisk <: RiskMeasure
+@propagatable @concrete struct EntropicDrawdownatRisk <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -864,7 +864,7 @@ RelativeEntropicDrawdownatRisk
 
 # Related
 
-  - [`HierarchicalRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
   - [`EntropicDrawdownatRisk`](@ref)
   - [`RelativeRelativisticDrawdownatRisk`](@ref)
@@ -879,7 +879,8 @@ RelativeEntropicDrawdownatRisk
   - $(ref_dict[:evar])
   - $(ref_dict[:cajas2025]) Section 7.2.4.5, Equation 7.95. $(ref_dict[:no_original_source])
 """
-@propagatable @concrete struct RelativeEntropicDrawdownatRisk <: HierarchicalRiskMeasure
+@propagatable @concrete struct RelativeEntropicDrawdownatRisk <:
+                               AbstractHierarchicalRiskMeasure
     """
     $(field_dict[:settings_rm])
     """

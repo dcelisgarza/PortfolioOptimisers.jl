@@ -13,9 +13,9 @@ trust it. This page is the last of three on priors built from views. Each opinio
 [`EntropyPoolingPrior`](@ref), and the pool blends them.
 
 [`OpinionPoolingPrior`](@ref) takes a vector of entropy pooling priors in `pes`, optional
-credibility weights in `w`, a pooling algorithm in `alg`, which is
+credibility weights in `w`, a pooling algorithm in `pool`, which is
 [`LinearOpinionPooling`](@ref) or [`LogarithmicOpinionPooling`](@ref), and an optional penalty
-`p` for robust pooling. We build three opinions and pool them. Sections 5 to 7 then go through
+`pen` for robust pooling. We build three opinions and pool them. Sections 5 to 7 then go through
 the parameters of the pool. Section 5 compares the two pooling algorithms. Section 6 shows the
 credibility weights and the uniform prior that takes the weight they leave. Section 7 shows
 robust pooling, which lowers the weight of an opinion far from the others.
@@ -120,7 +120,7 @@ plot_mu(pr_op, rd.nx)
 #=
 ## 5. Linear and logarithmic pooling
 
-The pooling `alg` sets how the pool combines the distributions of the opinions.
+The pooling `pool` sets how the pool combines the distributions of the opinions.
 
   - [`LinearOpinionPooling`](@ref), the default, takes a weighted arithmetic average of the
     probabilities of the opinions. It is the mixture of experts rule. The consensus is a
@@ -134,9 +134,9 @@ opinions conflict. The table prints the pooled mean of every asset under each.
 =#
 
 pr_lin = prior(OpinionPoolingPrior(; pes = [opinion_a, opinion_b, opinion_c],
-                                   w = [0.5, 0.3, 0.2], alg = LinearOpinionPooling()), rd)
+                                   w = [0.5, 0.3, 0.2], pool = LinearOpinionPooling()), rd)
 pr_log = prior(OpinionPoolingPrior(; pes = [opinion_a, opinion_b, opinion_c],
-                                   w = [0.5, 0.3, 0.2], alg = LogarithmicOpinionPooling()),
+                                   w = [0.5, 0.3, 0.2], pool = LogarithmicOpinionPooling()),
                rd)
 
 pretty_table(DataFrame(["Assets" => rd.nx, "Linear pool" => pr_lin.mu,
@@ -184,9 +184,9 @@ weights we gave.
 =#
 
 pr_robust = prior(OpinionPoolingPrior(; pes = [opinion_a, opinion_b, opinion_c],
-                                      w = [0.5, 0.3, 0.2], p = 0.1), rd)
+                                      w = [0.5, 0.3, 0.2], pen = 0.1), rd)
 pr_robust_100 = prior(OpinionPoolingPrior(; pes = [opinion_a, opinion_b, opinion_c],
-                                          w = [0.5, 0.3, 0.2], p = 100), rd)
+                                          w = [0.5, 0.3, 0.2], pen = 100), rd)
 
 pretty_table(DataFrame(["Opinion" => ["A", "B", "C"], "Given" => pr_op.ow,
                         "p = 0.1" => pr_robust.ow, "p = 100" => pr_robust_100.ow]);

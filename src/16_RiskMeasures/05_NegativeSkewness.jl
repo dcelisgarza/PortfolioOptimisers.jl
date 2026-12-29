@@ -51,7 +51,7 @@ $(DocStringExtensions.FIELDS)
         mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
         sk::Option{<:SkSlot} = nothing,
         V::Option{<:MatNum} = nothing,
-        alg::NSkeFormulations = SOCRiskExpression(),
+        formulation::NSkeFormulations = SOCRiskExpression(),
         window::Option{<:Int_VecInt} = nothing,
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot()
     ) -> NegativeSkewness
@@ -70,7 +70,7 @@ Keywords correspond to the struct's fields.
 
 !!! info
 
-    `sk` also admits a [`CoskewnessEstimator`](@ref) or an [`AbstractPriorEstimator`](@ref), which [`resolve_deferred_quantities`](@ref) resolves against the prior of the optimisation. `V` never defers. It comes from `sk`, so it comes out of that same fit. The processor that built it travels with it and **replaces** `mp`, so a later rebuild uses the same one. The measure carries one deferrable slot, so it takes no `pe`.
+    `sk` also admits an [`AbstractCoskewnessEstimator`](@ref) or an [`AbstractPriorEstimator`](@ref), which [`resolve_deferred_quantities`](@ref) resolves against the prior of the optimisation. `V` never defers. It comes from `sk`, so it comes out of that same fit. The processor that built it travels with it and **replaces** `mp`, so a later rebuild uses the same one. The measure carries one deferrable slot, so it takes no `pe`.
 
 # Functor
 
@@ -87,28 +87,28 @@ Computes the Negative Skewness risk of a portfolio weight vector `w`.
 ```jldoctest
 julia> NegativeSkewness()
 NegativeSkewness
-  settings ┼ RiskMeasureSettings
-           │   scale ┼ Float64: 1.0
-           │      ub ┼ nothing
-           │     rke ┴ Bool: true
-        mp ┼ MatrixProcessing
-           │     pdm ┼ PositiveDefinite
-           │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-           │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-           │      dn ┼ nothing
-           │      dt ┼ nothing
-           │     alg ┼ nothing
-           │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-        sk ┼ nothing
-         V ┼ nothing
-       alg ┼ SOCRiskExpression()
-    window ┼ nothing
-  mtx_sqrt ┴ EigenFallbackSquareRoot()
+     settings ┼ RiskMeasureSettings
+              │   scale ┼ Float64: 1.0
+              │      ub ┼ nothing
+              │     rke ┴ Bool: true
+           mp ┼ MatrixProcessing
+              │      pdm ┼ PositiveDefinite
+              │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+              │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+              │       dn ┼ nothing
+              │       dt ┼ nothing
+              │   custom ┼ nothing
+              │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+           sk ┼ nothing
+            V ┼ nothing
+  formulation ┼ SOCRiskExpression()
+       window ┼ nothing
+     mtx_sqrt ┴ EigenFallbackSquareRoot()
 ```
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`Kurtosis`](@ref)
   - [`HighOrderMoment`](@ref)
@@ -122,7 +122,7 @@ NegativeSkewness
 
   - $(ref_dict[:nskew]) Section 2, and Section 3, Equations 1 and 2.
 """
-@concrete struct NegativeSkewness <: RiskMeasure
+@concrete struct NegativeSkewness <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -142,7 +142,7 @@ NegativeSkewness
     """
     $(field_dict[:alg])
     """
-    alg
+    formulation
     """
     $(field_dict[:window])
     """
@@ -153,7 +153,7 @@ NegativeSkewness
     mtx_sqrt
     function NegativeSkewness(settings::RiskMeasureSettings,
                               mp::AbstractMatrixProcessingEstimator, sk::Option{<:SkSlot},
-                              V::Option{<:MatNum}, alg::NSkeFormulations,
+                              V::Option{<:MatNum}, formulation::NSkeFormulations,
                               window::Option{<:Int_VecInt},
                               mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm})
         if isa(sk, DeferredQuantity)
@@ -174,18 +174,18 @@ NegativeSkewness
             end
         end
         assert_nonempty_nonneg_finite_val(window, :window)
-        return new{typeof(settings), typeof(mp), typeof(sk), typeof(V), typeof(alg),
-                   typeof(window), typeof(mtx_sqrt)}(settings, mp, sk, V, alg, window,
-                                                     mtx_sqrt)
+        return new{typeof(settings), typeof(mp), typeof(sk), typeof(V), typeof(formulation),
+                   typeof(window), typeof(mtx_sqrt)}(settings, mp, sk, V, formulation,
+                                                     window, mtx_sqrt)
     end
 end
 function NegativeSkewness(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                           mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                           sk::Option{<:SkSlot} = nothing, V::Option{<:MatNum} = nothing,
-                          alg::NSkeFormulations = SOCRiskExpression(),
+                          formulation::NSkeFormulations = SOCRiskExpression(),
                           window::Option{<:Int_VecInt} = nothing,
                           mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())::NegativeSkewness
-    return NegativeSkewness(settings, mp, sk, V, alg, window, mtx_sqrt)
+    return NegativeSkewness(settings, mp, sk, V, formulation, window, mtx_sqrt)
 end
 function (r::NegativeSkewness{<:Any, <:Any, <:Any, <:Any, <:SOCRiskExpression})(w::VecNum)
     return sqrt(checked_quadratic_form(w, r.V))
@@ -198,7 +198,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Resolve a **Deferred Quantity** in [`NegativeSkewness`](@ref)'s `sk` slot against prior result `pr`.
 
-`sk` and `V` come from the same fit. `V` depends on the matrix processing as well as on `sk`, so the method also takes the processor of the fit and writes it to `mp`, in place of the one that the measure held. A [`CoskewnessEstimator`](@ref) gives the processor through [`coskewness_processor`](@ref). An [`AbstractPriorEstimator`](@ref) gives it as the field `skmp` of its [`HighOrderPrior`](@ref).
+`sk` and `V` come from the same fit. `V` depends on the matrix processing as well as on `sk`, so the method also takes the processor of the fit and writes it to `mp`, in place of the one that the measure held. An [`AbstractCoskewnessEstimator`](@ref) gives the processor through [`coskewness_processor`](@ref). An [`AbstractPriorEstimator`](@ref) gives it as the field `skmp` of its [`HighOrderPrior`](@ref).
 
 The method takes `V` from the fit, and does not compute it again from the resolved `sk`. A factor prior computes `V` with the returns that its factor model implies, so a new computation with the observed returns would give a different matrix. A later view in [`port_opt_view`](@ref) rebuilds `V` from a slice of `sk`, and it then uses the same processor, because the method wrote it to `mp`.
 
@@ -243,7 +243,7 @@ The method selects the two field by field and not as a pair, because the constru
 
  1. Resolve a **Deferred Quantity** in `sk` with [`resolve_deferred_quantities`](@ref), giving `r`.
  2. Select `sk` and `V` with [`nothing_scalar_array_selector`](@ref), from `r` or else from `pr.sk` and `pr.V`.
- 3. Rebuild `r` with `sk` and `V`, with [`rebuild_struct`](@ref). The `settings`, `mp`, `alg`, `window` and `mtx_sqrt` of `r` do not change.
+ 3. Rebuild `r` with `sk` and `V`, with [`rebuild_struct`](@ref). The `settings`, `mp`, `formulation`, `window` and `mtx_sqrt` of `r` do not change.
 
 # Related
 

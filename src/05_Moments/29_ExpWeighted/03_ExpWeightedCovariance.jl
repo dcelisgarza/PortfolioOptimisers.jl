@@ -607,8 +607,8 @@ An asset is valid when its return is finite and the active mask admits it. An ac
 
 # Algorithm
 
- 1. Add one to `cache.rows`, because every row counts. Mark as `valid` each asset whose return in `X` is finite and that `active_mask` admits.
- 2. When `active_mask` is not `nothing`, take `newly_inactive` as the assets that the mask excludes and that `cache.active` admits. Set their rows and columns of `cache.covariance`, `cache.weight`, `cache.shared` and `cache.overlap`, and their counts in `cache.obs_count`, to zero, and their entries of `cache.location` to `NaN`.
+ 1. Add one to `cache.rows`, because every row counts. Mark as `valid` each asset whose return in `X` is finite and that `amsk` admits.
+ 2. When `amsk` is not `nothing`, take `newly_inactive` as the assets that the mask excludes and that `cache.active` admits. Set their rows and columns of `cache.covariance`, `cache.weight`, `cache.shared` and `cache.overlap`, and their counts in `cache.obs_count`, to zero, and their entries of `cache.location` to `NaN`.
  3. Copy the mask into `cache.active`, or set every entry to `true` when the mask is `nothing`.
  4. Return `cache` when no asset is valid.
  5. Take the factor of each pair from the overlap and the counts before the observation with [`centring_pair_factor`](@ref). Take the deviations and the mask `dvalid` of the assets that give a deviation with [`centring_location!`](@ref), which also moves the location of each valid asset.
@@ -622,7 +622,7 @@ An asset is valid when its return is finite and the active mask admits it. An ac
   - `cache::ExpWeightedCovarianceState`: State of the fit. The method writes it in place.
   - `ce::ExpWeightedCovariance`: Exponentially weighted covariance estimator.
   - `X::VecNum`: Returns of one observation, one entry per asset.
-  - `active_mask::Option{<:AbstractVector{<:Bool}}`: Mask of the active assets at this observation. With `nothing` every asset is active, so a non-finite return is a holiday.
+  - `amsk::Option{<:AbstractVector{<:Bool}}`: Mask of the active assets at this observation. With `nothing` every asset is active, so a non-finite return is a holiday.
 
 # Returns
 
@@ -634,14 +634,14 @@ An asset is valid when its return is finite and the active mask admits it. An ac
   - [`ExpWeightedCovariance`](@ref)
 """
 function process_observation!(cache::ExpWeightedCovarianceState, ce::ExpWeightedCovariance,
-                              X::VecNum, active_mask::Option{<:AbstractVector{<:Bool}})
+                              X::VecNum, amsk::Option{<:AbstractVector{<:Bool}})
     # Every row counts, the rows with no valid asset too, as `size(X, 1)` counts them.
     cache.rows[] += 1
     finite_mask = isfinite.(X)
-    valid = isnothing(active_mask) ? finite_mask : (finite_mask .& active_mask)
+    valid = isnothing(amsk) ? finite_mask : (finite_mask .& amsk)
 
-    if !isnothing(active_mask)
-        newly_inactive = .!active_mask .& cache.active
+    if !isnothing(amsk)
+        newly_inactive = .!amsk .& cache.active
         if any(newly_inactive)
             shared_row_reset!(cache.shared, cache.covariance, newly_inactive)
             cache.covariance[newly_inactive, :] .= zero(eltype(cache.covariance))
@@ -652,7 +652,7 @@ function process_observation!(cache::ExpWeightedCovarianceState, ce::ExpWeighted
             cache.location[newly_inactive] .= NaN
             centring_reset!(cache.overlap, newly_inactive)
         end
-        cache.active .= active_mask
+        cache.active .= amsk
     else
         cache.active .= true
     end
@@ -691,10 +691,10 @@ Covariance method of [`exp_weighted_pass!`](@ref). Runs one forward pass of the 
 
 # Algorithm
 
- 1. Check `dims`, and check that `active_mask` has the size of `X` when it is not `nothing`.
+ 1. Check `dims`, and check that `amsk` has the size of `X` when it is not `nothing`.
  2. Take `N` as the number of assets.
  3. When `state` is `nothing`, make a zero state of `N` assets in the type `T` of `X`. Its `covariance`, `weight` and `obs_count` are zero, its `shared` is [`shared_row_squares`](@ref) of `est.pair_variance`, its `active` entries are `true`, its `location` is `NaN`, its `rows` is a `Ref` of zero, and its `overlap` is [`centring_overlap`](@ref) of `est.centring`. When `state` is given, check that it holds `N` assets and take it as it is.
- 4. For each observation `i`, fold the observation and its row of `active_mask` into the state with [`process_observation!`](@ref), then call `f(i, cache)`.
+ 4. For each observation `i`, fold the observation and its row of `amsk` into the state with [`process_observation!`](@ref), then call `f(i, cache)`.
  5. Return the state.
 
 # Arguments
@@ -703,13 +703,13 @@ Covariance method of [`exp_weighted_pass!`](@ref). Runs one forward pass of the 
   - `est::ExpWeightedCovariance`: Exponentially weighted covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask::Option{<:AbstractMatrix{<:Bool}}`: Mask of the active assets, with the size of `X`. With `nothing` every asset is active.
+  - `amsk::Option{<:AbstractMatrix{<:Bool}}`: Mask of the active assets, with the size of `X`. With `nothing` every asset is active.
   - `state::Option{<:ExpWeightedCovarianceState}`: State to continue. With `nothing` the pass starts from the zero state.
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`. A `DimensionMismatch` is thrown otherwise.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`. A `DimensionMismatch` is thrown otherwise.
   - If `state` is not `nothing`, it holds as many assets as `X`. A `DimensionMismatch` is thrown otherwise.
 
 # Returns
@@ -723,16 +723,16 @@ Covariance method of [`exp_weighted_pass!`](@ref). Runs one forward pass of the 
   - [`exp_weighted_pass!`](@ref)
 """
 function exp_weighted_pass!(f, est::ExpWeightedCovariance, X::MatNum, dims::Int,
-                            active_mask::Option{<:AbstractMatrix{<:Bool}},
+                            amsk::Option{<:AbstractMatrix{<:Bool}},
                             state::Option{<:ExpWeightedCovarianceState} = nothing)
     assert_dims(dims)
     itr, v = ifelse(isone(dims), (eachrow, (x, y) -> view(x, y, :)),
                     (eachcol, (x, y) -> view(x, :, y)))
-    if !isnothing(active_mask)
-        @argcheck(size(X) == size(active_mask),
-                  DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
+    if !isnothing(amsk)
+        @argcheck(size(X) == size(amsk),
+                  DimensionMismatch("size(X) ($(size(X))) must match size(amsk) ($(size(amsk)))"))
     end
-    active_mask = excluding_mask(active_mask)
+    amsk = excluding_mask(amsk)
     N = size(X, setdiff((1, 2), (dims,))[1])
 
     # The state takes the type of the returns, so a `Float32` panel keeps a `Float32` state.
@@ -750,7 +750,7 @@ function exp_weighted_pass!(f, est::ExpWeightedCovariance, X::MatNum, dims::Int,
         state
     end
     for (i, Xi) in enumerate(itr(X))
-        ami = isnothing(active_mask) ? nothing : v(active_mask, i)
+        ami = isnothing(amsk) ? nothing : v(amsk, i)
         cache = process_observation!(cache, est, Xi, ami)
         f(i, cache)
     end
@@ -1057,7 +1057,7 @@ end
         ce::ExpWeightedCovariance,
         X::MatNum;
         dims::Int = 1,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> MatNum
 
@@ -1075,17 +1075,17 @@ The struct docstring of [`ExpWeightedCovariance`](@ref) states the estimate.
   - `ce`: Exponentially weighted covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: Optional boolean matrix with the size of `X`. An asset whose entry is `false` is inactive at that observation. Its row and column return to the zero state, and its answer is `NaN` while it stays inactive. With `nothing` every asset is active, so a non-finite return is a holiday, and every entry of that asset keeps its value.
+  - `amsk`: Optional boolean matrix with the size of `X`. An asset whose entry is `false` is inactive at that observation. Its row and column return to the zero state, and its answer is `NaN` while it stays inactive. With `nothing` every asset is active, so a non-finite return is a holiday, and every entry of that asset keeps its value.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`. A `DimensionMismatch` is thrown otherwise.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`. A `DimensionMismatch` is thrown otherwise.
 
 # Returns
 
-  - `sigma::MatNum`: Covariance matrix of size `assets × assets`. The row and the column of an asset are `NaN` when the asset has fewer than `ce.min_obs` valid observations, or when `active_mask` excludes it at the last observation.
+  - `sigma::MatNum`: Covariance matrix of size `assets × assets`. The row and the column of an asset are `NaN` when the asset has fewer than `ce.min_obs` valid observations, or when `amsk` excludes it at the last observation.
 
 # Examples
 
@@ -1102,11 +1102,11 @@ julia> size(cov(ce, X))
 
   - [`ExpWeightedCovariance`](@ref)
   - [`ExpWeightedCovarianceState`](@ref)
-  - [`Statistics.cor(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`Statistics.cor(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
 """
 function Statistics.cov(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cache = exp_weighted_pass!(Returns(nothing), ce, X, dims, active_mask)
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cache = exp_weighted_pass!(Returns(nothing), ce, X, dims, amsk)
     return exp_weighted_moment(cache, ce)
 end
 """
@@ -1128,7 +1128,7 @@ The recursion moves only the entries of the assets that are valid at an observat
 
   - [`ExpWeightedCovariance`](@ref)
   - [`gap_fill_value`](@ref)
-  - [`Statistics.cov(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`Statistics.cov(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
 """
 function gap_fill_value(::ExpWeightedCovariance)
     return NaN
@@ -1144,7 +1144,7 @@ end
         ce::ExpWeightedCovariance,
         X::MatNum;
         dims::Int = 1,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> MatNum
 
@@ -1173,7 +1173,7 @@ The repaired covariance is positive semidefinite, so every ratio lies in ``[-1, 
   - `ce`: Exponentially weighted covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: Optional boolean matrix with the same size as `X`.
+  - `amsk`: Optional boolean matrix with the same size as `X`.
   - $(arg_dict[:ignkwargs])
 
 # Validation
@@ -1187,20 +1187,19 @@ The repaired covariance is positive semidefinite, so every ratio lies in ``[-1, 
 # Related
 
   - [`ExpWeightedCovariance`](@ref)
-  - [`Statistics.cov(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`Statistics.cov(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`regime_adjusted_correlation`](@ref): the shared rescale, which keeps a blanked asset `NaN` on the diagonal.
 """
 function Statistics.cor(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    return regime_adjusted_correlation(cov(ce, X; dims = dims, active_mask = active_mask,
-                                           kwargs...))
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    return regime_adjusted_correlation(cov(ce, X; dims = dims, amsk = amsk, kwargs...))
 end
 """
     variance_series(
         ce::ExpWeightedCovariance,
         X::MatNum;
         dims::Int = 1,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> Matrix{<:Number}
 
@@ -1221,18 +1220,18 @@ The fallback cannot serve this estimator. It slices `X` once per row and passes 
   - `ce`: Exponentially weighted covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: Optional boolean matrix with the same size as `X`.
+  - `amsk`: Optional boolean matrix with the same size as `X`.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`. A `DimensionMismatch` is thrown otherwise.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`. A `DimensionMismatch` is thrown otherwise.
 
 # Returns
 
   - `val::Matrix{<:Number}`: Variance series, shaped as `(T, N)` if `dims == 1` or `(N, T)` if
-    `dims == 2`. An asset is `NaN` at row `t` when it has fewer than `ce.min_obs` valid observations up to `t`, or when `active_mask` excludes it at `t`.
+    `dims == 2`. An asset is `NaN` at row `t` when it has fewer than `ce.min_obs` valid observations up to `t`, or when `amsk` excludes it at `t`.
 
 # Related
 
@@ -1241,12 +1240,12 @@ The fallback cannot serve this estimator. It slices `X` once per row and passes 
   - [`variance_series(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 """
 function variance_series(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1,
-                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
     val = Matrix{eltype(X)}(undef, size(X, dims), size(X, setdiff((1, 2), (dims,))[1]))
     # The diagonal reads no rule of the pairs, so the pass takes the one that holds no squares.
     own = rebuild_struct(ce, (; pair_variance = OwnRowVariance(), cache = nothing))
-    exp_weighted_pass!(own, X, dims, active_mask) do i, cache
+    exp_weighted_pass!(own, X, dims, amsk) do i, cache
         val[i, :] = LinearAlgebra.diag(exp_weighted_moment(cache, own; repair = false))
         return nothing
     end
@@ -1292,7 +1291,7 @@ This estimator reads an active mask, so it replaces the reduce-and-expand root o
 function Statistics.cov(ce::ExpWeightedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
     amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.cov(ce, X; dims = dims, active_mask = amsk, kwargs...)
+    return Statistics.cov(ce, X; dims = dims, amsk = amsk, kwargs...)
 end
 """
     Statistics.cor(
@@ -1332,7 +1331,7 @@ This is the covariance of the same call, rescaled to a unit diagonal, and it rea
 function Statistics.cor(ce::ExpWeightedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
     amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.cor(ce, X; dims = dims, active_mask = amsk, kwargs...)
+    return Statistics.cor(ce, X; dims = dims, amsk = amsk, kwargs...)
 end
 """
     Statistics.var(
@@ -1372,7 +1371,7 @@ This is the diagonal of the covariance of the same call, and it reads the active
 function Statistics.var(ce::ExpWeightedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
     amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.var(ce, X; dims = dims, active_mask = amsk, kwargs...)
+    return Statistics.var(ce, X; dims = dims, amsk = amsk, kwargs...)
 end
 """
     Statistics.std(
@@ -1412,7 +1411,7 @@ This is the square root of the diagonal of the covariance of the same call, and 
 function Statistics.std(ce::ExpWeightedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
     amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.std(ce, X; dims = dims, active_mask = amsk, kwargs...)
+    return Statistics.std(ce, X; dims = dims, amsk = amsk, kwargs...)
 end
 """
     variance_series(
@@ -1448,20 +1447,20 @@ This is the diagonal of the covariance of the same call, read after each observa
 # Related
 
   - [`ExpWeightedCovariance`](@ref)
-  - [`variance_series(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`variance_series(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`variance_series(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref)
 """
 function variance_series(ce::ExpWeightedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
     amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return variance_series(ce, X; dims = dims, active_mask = amsk, kwargs...)
+    return variance_series(ce, X; dims = dims, amsk = amsk, kwargs...)
 end
 """
     partial_fit!(
         ce::ExpWeightedCovariance,
         X::MatNum;
         dims::Int = 1,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> ExpWeightedCovariance
 
@@ -1479,13 +1478,13 @@ The estimator keeps the state in its `cache` field, so a second call continues t
   - `ce`: Exponentially weighted covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: Optional boolean matrix with the same size as `X`.
+  - `amsk`: Optional boolean matrix with the same size as `X`.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`. A `DimensionMismatch` is thrown otherwise.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`. A `DimensionMismatch` is thrown otherwise.
   - If `ce.cache` is not `nothing`, it holds as many assets as `X`. A `DimensionMismatch` is thrown otherwise.
 
 # Returns
@@ -1501,15 +1500,15 @@ The estimator keeps the state in its `cache` field, so a second call continues t
 function partial_fit!(ce::ExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any, <:Any,
                                                 <:Option{<:ExpWeightedCovarianceState}},
                       X::MatNum; dims::Int = 1,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cache = exp_weighted_pass!(Returns(nothing), ce, X, dims, active_mask, ce.cache)
+                      amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cache = exp_weighted_pass!(Returns(nothing), ce, X, dims, amsk, ce.cache)
     return cache === ce.cache ? ce : rebuild_struct(ce, (; cache = cache))
 end
 """
     partial_fit!(
         ce::ExpWeightedCovariance,
         x::VecNum;
-        active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+        amsk::Option{<:AbstractVector{<:Bool}} = nothing,
         kwargs...
     ) -> ExpWeightedCovariance
 
@@ -1521,12 +1520,12 @@ The entries of `x` are the assets of one observation, which is one row of the ma
 
   - `ce`: Exponentially weighted covariance estimator.
   - `x::VecNum`: One observation, with one entry per asset.
-  - `active_mask`: Optional boolean vector with the same length as `x`.
+  - `amsk`: Optional boolean vector with the same length as `x`.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
-  - If `active_mask` is not `nothing`, `length(x) == length(active_mask)`.
+  - If `amsk` is not `nothing`, `length(x) == length(amsk)`.
   - If `ce.cache` is not `nothing`, it holds as many assets as `x`.
 
 # Returns
@@ -1548,18 +1547,17 @@ true
 
 # Related
 
-  - [`partial_fit!(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`partial_fit!(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`ExpWeightedCovariance`](@ref)
 """
 function partial_fit!(ce::ExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any, <:Any,
                                                 <:Option{<:ExpWeightedCovarianceState}},
-                      x::VecNum; active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+                      x::VecNum; amsk::Option{<:AbstractVector{<:Bool}} = nothing,
                       kwargs...)
-    return partial_fit!(ce, permutedims(x); dims = 1,
-                        active_mask = if isnothing(active_mask)
+    return partial_fit!(ce, permutedims(x); dims = 1, amsk = if isnothing(amsk)
                             nothing
                         else
-                            permutedims(active_mask)
+                            permutedims(amsk)
                         end)
 end
 """
@@ -1623,7 +1621,7 @@ ERROR: ArgumentError: `ce` holds no partial-fit state, so there is nothing to re
 
 # Related
 
-  - [`partial_fit!(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`partial_fit!(ce::ExpWeightedCovariance, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`Statistics.cov(ce::ExpWeightedCovariance, state::ExpWeightedCovarianceState; kwargs...)`](@ref)
 """
 function Statistics.cov(ce::ExpWeightedCovariance; kwargs...)

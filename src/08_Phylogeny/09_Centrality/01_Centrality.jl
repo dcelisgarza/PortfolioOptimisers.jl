@@ -82,7 +82,7 @@ Only the five algorithms that declare a polarity have an `ov` field. [`DegreeCen
 
 # It is a choice, not a simplification, and it moves no default
 
-A centrality over the topology alone can be more stable across folds, for the same reason that a fixed `dmax` is stable across folds under [`PathLength`](@ref). That is not a reason to make it the default.
+A centrality over the topology alone can be more stable across folds, for the same reason that a fixed `max_d` is stable across folds under [`PathLength`](@ref). That is not a reason to make it the default.
 
 **The shipped default is already unweighted.** The default `ct` of [`CentralityEstimator`](@ref) is [`DegreeCentrality`](@ref), which declares no polarity. A caller who names no algorithm already gets this answer. A default of `ov = TopologyOnly()` changes the answer only for a caller who selected one of the five. For those five, the weights of the source give the correct answer, and [`AbstractCentralityPolarity`](@ref) states why.
 
