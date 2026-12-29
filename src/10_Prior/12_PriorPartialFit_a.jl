@@ -309,11 +309,10 @@ The method slices the buffer as usual. The entries of the named-asset set are as
 
 # Algorithm
 
- 1. Read one integer `i` as the range `i:i`, so that the slice keeps its asset axis, giving `idx`.
- 2. Index the asset axis `1:N` with `idx`, giving `sel`, the old index of each asset that the slice keeps.
- 3. Keep each new index `j` whose old index `sel[j]` is in `x.named`, giving `named`.
- 4. Index the coverage record at `idx`.
- 5. Slice the buffer with [`port_opt_view`](@ref), and return the new state.
+ 1. Index the asset axis `1:N` with `i`, giving `sel`, the old index of each asset that the slice keeps. One integer reads as the range `i:i`, so that the slice keeps its asset axis.
+ 2. Keep each new index `j` whose old index `sel[j]` is in `x.named`, giving `named`.
+ 3. Index the coverage record at `sel`.
+ 4. Slice the buffer at `sel` with [`port_opt_view`](@ref), and return the new state.
 
 # Arguments
 
@@ -331,10 +330,9 @@ The method slices the buffer as usual. The entries of the named-asset set are as
   - [`port_opt_view`](@ref)
 """
 function port_opt_view(x::PriorCarryState, i, args...)
-    idx = isa(i, Integer) ? (i:i) : i
-    sel = (1:size(x.buf.X, 2))[idx]
+    sel = (1:size(x.buf.X, 2))[isa(i, Integer) ? (i:i) : i]
     named = Set{Int}(j for (j, k) in enumerate(sel) if k in x.named)
-    return PriorCarryState(port_opt_view(x.buf, idx, args...), named, x.cmsk[idx])
+    return PriorCarryState(port_opt_view(x.buf, sel, args...), named, x.cmsk[sel])
 end
 """
     prior(pe::AbstractPriorEstimator; kwargs...)
