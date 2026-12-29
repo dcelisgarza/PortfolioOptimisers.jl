@@ -292,7 +292,7 @@ To add a rule, subtype `AbstractHeldSideFormulation` and implement the method be
   - `model`: The JuMP model, with every row of every block.
   - `slv`: The solvers of the head.
   - `wbs`: The weight bounds of each block.
-  - `alg`: The concrete subtype instance, the field `alg` of the contract of the head.
+  - `alg`: The concrete subtype instance, the field `held_side` of the contract of the head.
 
 ### Returns
 

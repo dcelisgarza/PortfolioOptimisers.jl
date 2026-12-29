@@ -458,7 +458,7 @@ fields, so the shape of the input is not the only difference between the two row
 
   - [`asset_panel`](@ref) is where the panel is built. It takes the raw table, blanks and all,
     and returns the [`AssetPanel`](@ref) a [`ReturnsResult`](@ref) holds.
-  - A fill policy is compulsory. The default `alg = nothing` refuses a blank rather than let it
+  - A fill policy is compulsory. The default `fill = nothing` refuses a blank rather than let it
     become a zero in the matrix. A static input takes [`ConstantPanelFill`](@ref), and the two
     directional policies need an observation axis and are refused without one.
   - You standardise the table, before the panel is built. The default [`ChordDistance`](@ref)

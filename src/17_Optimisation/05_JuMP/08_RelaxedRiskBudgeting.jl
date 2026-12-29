@@ -508,7 +508,7 @@ Where:
   - ``n``: Number of entries of the budget.
   - ``\\mathbf{G} \\boldsymbol{w}``: The vector `Gw`, whose norm is the standard deviation of the portfolio.
   - ``\\boldsymbol{z}``, ``\\mathbf{\\Sigma}_{z}``: The decision vector `z` and its covariance matrix `sigma_z`.
-  - ``\\lambda``: Penalty `alg.p`.
+  - ``\\lambda``: Penalty `alg.pen`.
 
 # Arguments
 

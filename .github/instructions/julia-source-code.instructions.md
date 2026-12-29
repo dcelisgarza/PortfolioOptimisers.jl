@@ -154,7 +154,33 @@ member, as `Num_VecNum_VectorScalar` does.
 
 `test/test_92_type_name_census.jl` gates the rule. It refuses a type name, or the name of an
 exported function that starts with a capital letter, that holds a word of its `SHORT_FORMS` list
-outside its keep list.
+outside its keep list. It also refuses an abstract type whose name does not start with `Abstract`.
+
+## A field name says the role of its value
+
+A field takes the name of the role that its value plays in the struct, and two fields with the
+same role have the same name. The type of the value already says that it is an algorithm, so the
+name says what the algorithm decides: `deviation`, `norm`, `formulation`, `rule`, `stat`
+(#2882, #2948). A keyword of a constructor or of a function follows the same rule.
+
+- **A slot of a number or of a rule** takes the name of the quantity that the rule computes:
+  `radius`, `intensity`, `max_k`, `strength`.
+- **A rule for a case** takes the name of the case: `exact_fit`, `joint_fit`, `relist`.
+- **`alg` stays** where the members compute the same quantity by another procedure, as `alg` of
+  `sort` does, and for a clustering algorithm.
+- **`val` or `vals` stays** where the struct holds one payload and its type names it, such as
+  `Threshold(; val)`.
+- **`args` and `kwargs` stay** where the struct forwards them to one external function.
+- **A symbol of a formula stays** where the docstring states the formula: `r` and `l` of the
+  robust measures, `c1` to `c3` of `SmythBrobyCovariance`.
+- **`flag`, `kind` and `method` are not field names.** A choice between two rules is a type and
+  not a `Bool`, and its field takes the name of the role.
+- **A pair `x1`, `x2` of an exported struct** needs a reason of the same form: a symbol of a
+  source, a norm or an order. In every other case each field takes the name of its own role.
+- **A limit** takes the prefix `min_` or `max_`, and a pair of bounds takes `lb` and `ub`. A
+  value that is equal to the limit is inside it.
+
+`test/test_94_field_name_census.jl` gates the rule, with a keep list for each generic name.
 
 ## Capability Catalogue (required for every new public-facing addition)
 

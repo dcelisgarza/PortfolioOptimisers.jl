@@ -106,3 +106,14 @@ their covariance with the deviation of `ve`, so a constant asset has a variance 
 The bound stays, because a cash account needs it under every inner estimator. Its returns come from
 rounded prices and differ in their last digits alone. Their standard deviation is then near `eps`, and
 `iszero` misses it.
+
+## Amendment (2026-12-29): the scaler, and the grid of the estimator (#2882, #2923)
+
+The field `scale` of `GraphicalLassoCovariance` is `scaler`, and `CorrelationScale` is
+`CorrelationScaler`. The field holds the rule that computes a scale, and in every other struct `scale`
+is a number.
+
+The field `grid` of `CrossValidatedStrength` no longer takes `nothing`. Its default is
+`EstimatorStrengthGrid()`, which takes the grid of the estimator that is fitted, so the value states what
+it does. An estimator with no grid of its own raises an `ArgumentError` that names it, before the first
+fold is fitted.

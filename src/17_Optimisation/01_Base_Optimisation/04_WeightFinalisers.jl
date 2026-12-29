@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the deviations that a JuMP weight finaliser can minimise.
 
-A subtype is the field `alg` of a [`JuMPWeightFinaliser`](@ref), and the field `wf` of a [`DiscreteAllocation`](@ref). It selects the deviation from the target weights that the programme minimises. [`ErrorWeightFinaliser`](@ref) is the library's subtype.
+A subtype is the field `obj` of a [`JuMPWeightFinaliser`](@ref), and the field `wf` of a [`DiscreteAllocation`](@ref). It selects the deviation from the target weights that the programme minimises. [`ErrorWeightFinaliser`](@ref) is the library's subtype.
 
 # Interfaces
 

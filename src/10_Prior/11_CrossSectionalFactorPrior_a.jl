@@ -906,9 +906,9 @@ $(DocStringExtensions.FIELDS)
 """
 @concrete struct SplitReturnForecast
     """
-    `rf`: The Return Forecast Result, or `nothing`.
+    `forecast`: The Return Forecast Result, or `nothing`.
     """
-    rf
+    forecast
     """
     `g`: The spanned coefficients, or `nothing`.
     """
@@ -1148,7 +1148,7 @@ Where:
 # Algorithm
 
  1. Take `b = c * sp.ap`, or the zero `b` of `csfm` when the prior states no Return Forecast Estimator.
- 2. Rebuild the block with `b`, with `sp.rf` in its field `forecast`, and with `lambda` and `c` in its fields of the same names, through [`rebuild_struct`](@ref). It reads every field with `getfield`. The property `L` of [`CrossSectionalFactorModel`](@ref) gives `M` when `L` is unset, and the rebuilt block would then hold `M` as a set `L`. Every other field passes through, so the refit of an entropy pooling prior keeps the cache of the block.
+ 2. Rebuild the block with `b`, with `sp.forecast` in its field `forecast`, and with `lambda` and `c` in its fields of the same names, through [`rebuild_struct`](@ref). It reads every field with `getfield`. The property `L` of [`CrossSectionalFactorModel`](@ref) gives `M` when `L` is unset, and the rebuilt block would then hold `M` as a set `L`. Every other field passes through, so the refit of an entropy pooling prior keeps the cache of the block.
 
 # Arguments
 
@@ -1174,7 +1174,7 @@ Where:
 function cross_sectional_forecast_block(csfm::CrossSectionalFactorModel,
                                         sp::SplitReturnForecast, lambda::Number, c::Number)
     b = isnothing(sp.ap) ? csfm.b : c * sp.ap
-    return rebuild_struct(csfm, (; b = b, forecast = sp.rf, lambda = lambda, c = c))
+    return rebuild_struct(csfm, (; b = b, forecast = sp.forecast, lambda = lambda, c = c))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

@@ -148,7 +148,7 @@ The Preprocessing Estimator subfamily that restricts the asset universe from ret
 *Avoid*: Filter, Screen. These words belong to `MissingDataFilter` and `PriceJumpFilter`, which drop and never select.
 
 **Selection Rule**
-The Algorithm that a `ScoreSelector` uses to turn per-asset scores into a keep-mask. The scores come from a risk measure on each asset column, or from an **Asset Scorer** (below). *Literal* rules compare raw scores against absolute bounds. *Ordinal* rules read the orientation and take a **Count or Fraction** (below) from each end. `RankRule` is the one ordinal rule (#2013).
+The Algorithm that a `ScoreSelector` uses to turn per-asset scores into a keep-mask. The scores come from a risk measure on each asset column, or from an **Asset Scorer** (below). *Literal* rules compare raw scores against absolute bounds, and `ThresholdRule` keeps a score that is equal to a bound (#3221). *Ordinal* rules read the orientation and take a **Count or Fraction** (below) from each end. `RankRule` is the one ordinal rule (#2013).
 
 **Asset Scorer**
 An Estimator that gives one score to each asset from the whole returns data, and that states the orientation of its scores. `ScoreSelector` and `RedundancySelector` take it in their `score` field in the place of a risk measure. `FoldRiskScorer` scores a risk measure, or a vector of them reduced through its `sca`, over the test windows of a cross-validation scheme. `WeightMassScorer` scores the weight that an optimiser gives each asset over the splits of a scheme. `PanelFieldScorer` scores a statistic over the window of a Panel Field, of a sum or a product of Panel Fields, or of a Descriptor, such as the median traded amount, and its statistic states its orientation. Each fold scores only the assets of its own Coverage Universe. An asset that fewer than `min_folds` folds scored has the score `NaN`, and every selection rule and every redundancy algorithm drops it. See ADR 0225, ADR 0236 and ADR 0029.
@@ -174,6 +174,7 @@ The norm forms used as constraints, as risk-measure targets, and in entropy pool
 
 **FullDeviation vs DownsideDeviation**
 The Algorithm distinction that runs through all of moment estimation. `FullDeviation` includes all deviations, and `DownsideDeviation` includes only those below a target. It is the basis of the split between symmetric and downside measures. `AbstractDeviationForm` holds these two forms alone. A Gerber algorithm or a shrinkage target is not a form of the deviations, so it subtypes `AbstractAlgorithm` directly (#1929).
+*Avoid*: reading `DownsideDeviation` as the number of that name, the square root of a second lower moment. The type selects the deviations that a moment reads, at every order.
 
 **Moment Target**
 The value from which a moment risk measure measures the deviations of the net portfolio returns. `calc_moment_target` selects it from the `mu` slot of the measure: the mean of the returns, weighted by the observation weights when the measure holds them, when `mu` is `nothing`. It is the expected portfolio return net of the mean fee per period when `mu` holds expected asset returns, and the number itself when `mu` is a number. A number is a minimum acceptable return, so it takes no fee.
@@ -333,7 +334,7 @@ A folding statistic is mask-aware, so its batch arm and its online arm read a ga
 A folding statistic can carry a memory beside its vector, the last `memory_rows` relatives on the same state. A recursion that also reads a window (`KernelTrendPattern`) then folds like any other, and the head holds no rows for it. Its batch form is the recursion from the first row. #1191.
 - **Composite price-level statistics**: `TruncatedExponentialMovingAverage`, `GaussianWeightedDoubleEstimate`, `TrendSwitch` over a trend test (`PairwiseSlopeSum`, `RegressionSlope`) and `CompositeTrend`. The later papers of the forecast-reading arm read these statistics. Each one truncates every window it holds over the first rows, and one that holds a folding member reads every row. ADR 0158, ADR 0165.
 - **PriorExpectedReturns**: the adapter that reads the mean of a Prior as an expected-returns vector, so any `me` slot can hold a Prior. It refuses a Prior that needs factor returns, because the expected-returns interface carries none. ADR 0158.
-  Its **Prior Step Rule**, the field `rule`, states what the online step of an `EmpiricalPrior` does with the Prior in its `me`. `RefitOnRead()`, the default, fits it again over the carried rows at each call with no data. `FoldOnStep()` folds each new observation into it, so it keeps a state and a copy of the rows of its own. Both equal the batch fit. ADR 0200, amendment of 2026-12-24, #3074.
+  Its **Prior Step Rule**, the field `step_rule`, states what the online step of an `EmpiricalPrior` does with the Prior in its `me`. `RefitOnRead()`, the default, fits it again over the carried rows at each call with no data. `FoldOnStep()` folds each new observation into it, so it keeps a state and a copy of the rows of its own. Both equal the batch fit. ADR 0200, amendment of 2026-12-24, #3074.
   *Avoid*: Carry Rule, which states what the Carry Fold of a `CrossSectionalFactorPrior` accepts.
 
 **Return Forecast**
@@ -532,7 +533,7 @@ In code it subtypes `AbstractPenalisedRegressionTarget`, and `ElasticNet` is the
 **Penalty Strength**
 The weight of the penalty of a Penalised Regression Target. A rule chooses it: the middle of the regularisation path, or a value that the user gives. ADR 0223.
 In code the rule subtypes `AbstractPenaltyStrength`: `MiddleOfPath` reads the strength off the data, and `FixedStrength` takes it from the user.
-The Graphical Lasso reads the same rules. `CrossValidatedStrength` picks the strength by a cross validation over a `StrengthGrid`, and an `AbstractStrengthSelection` names the pick: `LowestError`, or `StandardErrorRule`, the largest strength within some standard errors of the lowest loss. ADR 0258.
+The Graphical Lasso reads the same rules. `CrossValidatedStrength` picks the strength by a cross validation over a grid. `EstimatorStrengthGrid()`, the default, takes the grid of the estimator that is fitted, and `StrengthGrid` states one. An `AbstractStrengthSelection` names the pick: `LowestError`, or `StandardErrorRule`, the largest strength within some standard errors of the lowest loss. ADR 0258.
 
 **Graphical Lasso**
 The estimate of a covariance matrix whose inverse, the Precision Matrix, minimises the Gaussian loss plus a penalty on the absolute values of its entries. A zero of the Precision Matrix states that two assets have no partial correlation given the others. ADR 0258.

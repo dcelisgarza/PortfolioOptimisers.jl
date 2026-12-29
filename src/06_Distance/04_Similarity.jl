@@ -297,7 +297,7 @@ It recovers the named similarity of each distance that is one minus a similarity
 
     This member is the inverse of the metrics listed above, and of no other metric. With a different distance it returns a number that is in the domain, non-negative and wrong, and no path detects the error.
 
-    [`SimpleDistance`](@ref) is ``\\sqrt{(1 - \\rho) / 2}``. A correlation of `0.003` gives `D = 0.706`, which is a legal bounded distance, and this member reports a similarity of `0.29`. No check can detect that error. On the [`FeatureDistance`](@ref) path, [`default_similarity`](@ref) pairs a metric with its inverse. The fields `alg` of [`NetworkEstimator`](@ref), `sim` of [`DBHT`](@ref) and `sim` of [`LoGo`](@ref) take a member without a reference to the distance estimator of ``\\mathbf{D}``. On those paths, the caller must pair the two correctly.
+    [`SimpleDistance`](@ref) is ``\\sqrt{(1 - \\rho) / 2}``. A correlation of `0.003` gives `D = 0.706`, which is a legal bounded distance, and this member reports a similarity of `0.29`. No check can detect that error. On the [`FeatureDistance`](@ref) path, [`default_similarity`](@ref) pairs a metric with its inverse. The fields `graph` of [`NetworkEstimator`](@ref), `sim` of [`DBHT`](@ref) and `sim` of [`LoGo`](@ref) take a member without a reference to the distance estimator of ``\\mathbf{D}``. On those paths, the caller must pair the two correctly.
 
 # Algorithm
 

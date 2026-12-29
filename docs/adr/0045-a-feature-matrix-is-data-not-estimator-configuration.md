@@ -1255,3 +1255,10 @@ constructor refuses an empty string. Where this record names the field `"loading
 `RegressionPanel` is no longer a singleton. The decision table of #2209 records the choice. The
 selector, `feature_labels` and the refusal of a duplicate name read the resolved name, so they do
 not change.
+
+## Amendment (2026-12-29): the field of the collapse is `collapse` (#2882)
+
+Section 7 names the field `alg`, because `prices_to_returns(; collapse_args)` already used the word. The
+two never meet in one signature, and a field takes the name of its role, so the field of `FeatureDistance`
+is `collapse`. The aggregation that a member holds is its field `agg`, and the family is
+`AbstractCollapseAlgorithm`.

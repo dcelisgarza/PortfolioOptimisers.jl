@@ -1104,8 +1104,9 @@ asset.
 function ZeroVarianceFilter(; tol::Number = 1e-12)::ScoreSelector
     @argcheck(tol >= zero(tol),
               DomainError(tol, "the tolerance of a ZeroVarianceFilter must be >= 0"))
-    return ScoreSelector(; score = SCM(),
-                         rule = ThresholdRule(; lb = nextfloat(float(tol))))
+    # An integer has no next float, so an integer `tol` such as `0` converts first.
+    tol = convert(float_if_integer(typeof(tol)), tol)
+    return ScoreSelector(; score = SCM(), rule = ThresholdRule(; lb = nextfloat(tol)))
 end
 
 # ── Distances ──────────────────────────────────────

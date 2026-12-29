@@ -73,3 +73,20 @@ beside the `Bool` `flag` does not need new exports.
   `set_factor_risk_contribution_constraints!`, which returns three since ADR 0182. It unpacks three.
 
 Issue #1351.
+
+## Amendment (2026-12-29): the rule of the off-factor weights is a type (#2948)
+
+The two switches `flag` and `hedge` of `FactorRiskBudgeting` stated three books and one state that did
+nothing: `hedge = true` under `flag = false`. One field `off_factor` takes their place, and it holds
+`nothing` or a member of `AbstractOffFactorAlgorithm`.
+
+| Before | Now |
+| --- | --- |
+| `flag = false` | `off_factor = nothing` |
+| `flag = true, hedge = false` | `off_factor = FreeOffFactor()` |
+| `flag = true, hedge = true` | `off_factor = HedgedOffFactor()` |
+
+`FactorRiskContribution` takes the same field in place of its `flag`. Decisions 1 to 4 hold, with these
+names, and each default stays what it was. The refusal of tag types in § *Why not one formulation* no
+longer holds: the choice has three states and not two, and a later rule for the off-factor weights is a
+new type and not a third switch.

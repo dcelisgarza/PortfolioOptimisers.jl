@@ -345,9 +345,9 @@ combinatorial folds.
 # Related
 
   - [`AbstractNonOptimisationCrossValidationEstimator`](@ref)
-  - [`NonOptimisationNonSequentialCrossValidationResult`](@ref)
+  - [`AbstractNonOptimisationNonSequentialCrossValidationResult`](@ref)
 """
-abstract type NonOptimisationNonSequentialCrossValidationEstimator <:
+abstract type AbstractNonOptimisationNonSequentialCrossValidationEstimator <:
               AbstractNonOptimisationCrossValidationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -357,9 +357,9 @@ Abstract supertype for non-sequential non-optimisation cross-validation result t
 # Related
 
   - [`AbstractNonOptimisationCrossValidationResult`](@ref)
-  - [`NonOptimisationNonSequentialCrossValidationEstimator`](@ref)
+  - [`AbstractNonOptimisationNonSequentialCrossValidationEstimator`](@ref)
 """
-abstract type NonOptimisationNonSequentialCrossValidationResult <:
+abstract type AbstractNonOptimisationNonSequentialCrossValidationResult <:
               AbstractNonOptimisationCrossValidationResult end
 =#
 """

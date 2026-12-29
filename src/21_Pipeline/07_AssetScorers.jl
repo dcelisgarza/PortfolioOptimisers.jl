@@ -191,11 +191,11 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the rules that reduce the statistics of one asset over the test windows to one score.
 
-A [`FoldRiskScorer`](@ref) gives each asset one statistic for each test window that covers it. The aggregation reduces those statistics to the score of the asset. Each aggregation holds an [`AbstractFoldStatistic`](@ref) in its `alg` field, so one rule can reduce the raw values with [`Value`](@ref) or the ranks with [`Rank`](@ref). An aggregation keeps the orientation of its statistic. A bigger score is better exactly when a bigger statistic is better.
+A [`FoldRiskScorer`](@ref) gives each asset one statistic for each test window that covers it. The aggregation reduces those statistics to the score of the asset. Each aggregation holds an [`AbstractFoldStatistic`](@ref) in its `stat` field, so one rule can reduce the raw values with [`Value`](@ref) or the ranks with [`Rank`](@ref). An aggregation keeps the orientation of its statistic. A bigger score is better exactly when a bigger statistic is better.
 
 # Interfaces
 
-To add an aggregation, subtype `AbstractFoldAggregation`, give it an `alg` field that holds an [`AbstractFoldStatistic`](@ref), and add the method below.
+To add an aggregation, subtype `AbstractFoldAggregation`, give it a `stat` field that holds an [`AbstractFoldStatistic`](@ref), and add the method below.
 
 ## `fold_aggregate`
 

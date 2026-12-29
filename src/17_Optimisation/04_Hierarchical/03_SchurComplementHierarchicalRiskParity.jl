@@ -163,7 +163,7 @@ To implement a new way to choose ``\\gamma``, subtype `AbstractSchurComplementAl
   - `pr`: Prior result.
   - `items`: The leaf orders to split, one entry that holds the whole leaf order of the dendrogram.
   - `wb`: Resolved weight bounds.
-  - `params`: The bundle, whose `alg` field holds the new algorithm.
+  - `params`: The bundle, whose `gamma_rule` field holds the new algorithm.
 
 ### Returns
 

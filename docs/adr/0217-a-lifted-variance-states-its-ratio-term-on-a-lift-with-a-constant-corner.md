@@ -91,3 +91,9 @@ one, and a corner near the expected `k` does not.
 - `SquareRootRatio`, `LinearRatio`, `set_sdp_objective_lift!`, `set_sdp_lift_corner!`.
 - The `# Mathematical definition` of `MaximumRatio`, from "The degree belongs to the expression
   that the model builds".
+
+## Amendment (2026-12-29): the field is `ratio_formulation` (#2882)
+
+Decision 2 names the field `ratio_alg`, after the `alg` fields of the risk measures. Those fields are now
+`formulation`, because each one selects how the model states the measure, so this field is
+`ratio_formulation`. The rules and their defaults do not change.

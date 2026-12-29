@@ -757,13 +757,13 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the forms of the deviations of a moment from its target.
 
-The family holds two forms. [`FullDeviation`](@ref) keeps every deviation, and [`DownsideDeviation`](@ref) keeps the deviations below the target. A moment estimator or a moment risk measure bounds its `alg` field to this type, and it implements each form. So the bound refuses in the constructor an algorithm that the verbs do not implement.
+The family holds two forms. [`FullDeviation`](@ref) keeps every deviation, and [`DownsideDeviation`](@ref) keeps the deviations below the target. A moment estimator or a moment risk measure bounds its `deviation` field to this type, and it implements each form. So the bound refuses in the constructor an algorithm that the verbs do not implement.
 
 An algorithm that selects something other than a form of the deviations is not a member. The Gerber, Smyth-Broby and Gerber IQ algorithms and the shrinkage targets are orthogonal to the two forms, so they subtype [`AbstractAlgorithm`](@ref) directly.
 
 # Interfaces
 
-A form holds no data, and no verb takes it alone. A moment estimator holds the form in its `alg` field, and each verb of the estimator dispatches on the type of that field. So a new form needs a method of each verb of every type that bounds `alg` to `AbstractDeviationForm`, and a method of `coverage_comoment_deviations`.
+A form holds no data, and no verb takes it alone. A moment estimator holds the form in its `deviation` field, and each verb of the estimator dispatches on the type of that field. So a new form needs a method of each verb of every type that bounds `deviation` to `AbstractDeviationForm`, and a method of `coverage_comoment_deviations`.
 
 # Related
 
@@ -812,6 +812,8 @@ struct FullDeviation <: AbstractDeviationForm end
 $(DocStringExtensions.TYPEDEF)
 
 Clips every deviation above the target to zero, so the moment measures only the downside.
+
+The type selects the deviations that a moment reads, at every order. It is not the number that is also named the downside deviation, the square root of the second lower moment.
 
 # Mathematical definition
 

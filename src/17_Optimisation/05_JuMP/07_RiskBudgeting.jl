@@ -1336,7 +1336,7 @@ The weights are an expression of the parts, so the function records the [`Weight
 
   - `model::JuMP.Model`: The model.
   - `X::MatNum`: Returns matrix. The function reads its number of columns.
-  - `alg::AbstractHeldSideFormulation`: The rule of the formulation, its field `alg`.
+  - `alg::AbstractHeldSideFormulation`: The rule of the formulation, its field `held_side`.
 
 # Returns
 

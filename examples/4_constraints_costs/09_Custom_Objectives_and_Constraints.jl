@@ -1,6 +1,6 @@
 #=
 ```@meta
-Description = "Custom objectives and constraints in PortfolioOptimisers.jl: write your own terms into the JuMP model with AbstractCustomJuMPObjective and AbstractCustomJuMPConstraint."
+Description = "Custom objectives and constraints in PortfolioOptimisers.jl: write terms into the JuMP model with AbstractCustomJuMPObjective and AbstractCustomJuMPConstraint."
 ```
 
 # [Custom objectives and constraints](@id example-custom-objectives-and-constraints)

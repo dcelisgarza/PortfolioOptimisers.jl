@@ -103,7 +103,7 @@ A tail view constrains a quantile risk measure of the posterior distribution. A 
 
 # Interfaces
 
-To add a formulation of one measure, subtype the family of that measure: `AbstractConditionalValueatRiskViewFormulation`, `AbstractEntropicValueatRiskViewFormulation` or `AbstractRelativisticValueatRiskViewFormulation`. Then add the lowering method of that measure. A formulation that more than one measure shares subtypes this type directly and adds the method of each measure that it serves. The alias of each such measure, `CVaRVF`, `EVaRVF` or `RLVaRVF`, must also name it, because the `alg` field of a view group is bounded by that alias.
+To add a formulation of one measure, subtype the family of that measure: `AbstractConditionalValueatRiskViewFormulation`, `AbstractEntropicValueatRiskViewFormulation` or `AbstractRelativisticValueatRiskViewFormulation`. Then add the lowering method of that measure. A formulation that more than one measure shares subtypes this type directly and adds the method of each measure that it serves. The alias of each such measure, `CVaRVF`, `EVaRVF` or `RLVaRVF`, must also name it, because the `formulation` field of a view group is bounded by that alias.
 
   - `ep_add_cvar_view!(tvs, alg::MyFormulation, x, coef, op, rhs, alpha, w, pv, eqn) -> Nothing`: Lower one conditional value-at-risk view.
   - `ep_add_evar_view!(epc, tvs, alg::MyFormulation, x, coef, alpha, op, rhs, w, zstar, pv, eqn; args, kwargs, z_lb_frac) -> Nothing`: Lower one entropic value-at-risk view.

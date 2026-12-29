@@ -156,6 +156,7 @@
                  "src/06_Distance/05_FeatureDistance.jl" => 1,
                  "src/06_Distance/06_FeatureDistanceActiveRows.jl" => 2,
                  "src/08_Phylogeny/06_DBHT/03_GraphTraversal.jl" => 1,
+                 "src/23_Aliases.jl" => 1,
                  "src/24_Report/08_DependencyExposureMethods.jl" => 2)
     repairs = Dict{String, Vector{String}}()
 

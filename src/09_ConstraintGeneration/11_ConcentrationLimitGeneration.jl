@@ -607,7 +607,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the margins of a weight vector against one concentration rule.
 
-[`concentration_margins`](@ref) makes it. A margin `<= 0` passes, so a book meets the rule when every entry of `cap` is `<= 0` and `total <= 0`. A positive margin is the excess over the rule. A position counts towards the sum only when it is over the threshold by more than the keyword `tol` of that function. The check reads the rule itself, the form of [`ExactConcentration`](@ref), whatever the field `alg` of the rule holds.
+[`concentration_margins`](@ref) makes it. A margin `<= 0` passes, so a book meets the rule when every entry of `cap` is `<= 0` and `total <= 0`. A positive margin is the excess over the rule. A position counts towards the sum only when it is over the threshold by more than the keyword `tol` of that function. The check reads the rule itself, the form of [`ExactConcentration`](@ref), whatever the field `formulation` of the rule holds.
 
 # Fields
 

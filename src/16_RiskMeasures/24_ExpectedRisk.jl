@@ -1745,7 +1745,7 @@ Where:
 
   - `1 <= window <= size(X, 1)`, else a `DomainError` naming `window`.
 
-The function checks the window itself. Without the check, a window that is not positive indexes `X` out of bounds and raises a `BoundsError` from inside the measure, and a window longer than the sample gives an empty vector that looks like a valid result. [`plot_rolling_measure`](@ref) checks its `rolling` keyword by the same rule.
+The function checks the window itself. Without the check, a window that is not positive indexes `X` out of bounds and raises a `BoundsError` from inside the measure, and a window longer than the sample gives an empty vector that looks like a valid result. [`plot_rolling_measure`](@ref) checks its `window` keyword by the same rule.
 
 # Returns
 

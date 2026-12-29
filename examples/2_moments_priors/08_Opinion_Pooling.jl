@@ -169,16 +169,16 @@ pretty_table(DataFrame("weight total" => ["empirical (0.0)"; string.(scales)],
              title = "AAPL and MSFT pooled expected returns by total credibility weight")
 
 #=
-## 7. Robust pooling with `p`
+## 7. Robust pooling with `pen`
 
-By default the pool uses the weight of each opinion as given. Set `p`, a penalty above zero, to
+By default the pool uses the weight of each opinion as given. Set `pen`, a penalty above zero, to
 turn on robust opinion pooling. The pool then multiplies the weight of opinion ``k`` by
 ``\exp(-p D_k)``, where ``D_k`` is the Kullback-Leibler divergence between the distribution of
-that opinion and the linear consensus, and scales the weights to sum to one. A larger `p` moves
+that opinion and the linear consensus, and scales the weights to sum to one. A larger `pen` moves
 more weight to the opinions nearest the consensus. The adjustment runs before either pooling
 algorithm.
 
-We pool the three opinions again with `p = 0.1` and with `p = 100`. The `ow` field of a pooled
+We pool the three opinions again with `pen = 0.1` and with `pen = 100`. The `ow` field of a pooled
 prior holds the opinion weights after the adjustment, and the table prints them next to the
 weights we gave.
 =#
@@ -194,7 +194,7 @@ pretty_table(DataFrame(["Opinion" => ["A", "B", "C"], "Given" => pr_op.ow,
 
 #=
 On this data every opinion is close to the consensus in Kullback-Leibler divergence, so
-`p = 0.1` barely moves the weights. At `p = 100` weight moves from opinion C, the one farthest
+`pen = 0.1` barely moves the weights. At `pen = 100` weight moves from opinion C, the one farthest
 from the consensus, to the other two. To move the consensus mean on one short window, change the
 total of the credibility weights, as section 6 does.
 
@@ -238,7 +238,7 @@ plot_stacked_bar_composition([res_emp, res_op], rd; xticks = (1:2, ["Empirical",
 #src   sum(w)<1, so a second prior() call threw `length(w) == length(pes)`. Fixed in
 #src   src/10_Prior/07_OpinionPoolingPrior.jl by `ow = vcat(ow, rw)` (also fixes the uniform
 #src   `range` branch, which was immutable). Regression test added in test_12b_prior_core.jl.
-#src - CORRECTED by #1227 (2026-09-23): the ~1e-14 effect of `p` that an earlier note recorded
+#src - CORRECTED by #1227 (2026-09-23): the ~1e-14 effect of `pen` that an earlier note recorded
 #src   was wrong. Measured on this slice: p = 0.1 moves the opinion weights by ~3e-5 and mu by
 #src   ~1e-7, p = 1 by ~3e-4 and ~1e-6, and p = 100 moves ow to [0.533, 0.304, 0.163]. Each
 #src   opinion sits within KL 0.006 of the consensus, so exp(-p D) stays near 1 until p nears
