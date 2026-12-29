@@ -587,7 +587,7 @@ When one is false, the constant is `1000`, the value that footnote 26 of [cajas2
 function mip_big_m(::JuMP.Model, b::Number, s::Number, args...; kwargs...)
     @argcheck(b > s,
               DomainError((b, s),
-                          "`b` is $b and `s` is $s. The big-M constant `b` must be larger than the slack `s`."))
+                          "`big_m` is $b and `s` is $s. The big-M constant `big_m` must be larger than the slack `s`."))
     return b
 end
 function mip_big_m(model::JuMP.Model, ::Nothing, ::Number, alg::AbstractRiskSeriesAlgorithm,

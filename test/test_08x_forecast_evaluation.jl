@@ -1090,6 +1090,8 @@ end
         @test o.law isa NullMomentLaw
         @test OverlapMeanTest(; law = BandCountLaw()).law isa BandCountLaw
         @test_throws DomainError OverlapMeanTest(; alpha = 1.5)
+        @test_throws "alpha" OverlapMeanTest(; alpha = 1.5)
+        @test_throws "alpha" WildBootstrapMeanTest(; alpha = 1)
         @test_throws DomainError OverlapMeanTest(; min_obs = 0)
         @test isnothing(PO.mean_test_rng(OverlapMeanTest()))
         # The draws follow the kernel by default, and a kernel with no quadrature features
@@ -2159,6 +2161,8 @@ end
 
     @testset "`book` takes two values and refuses every other" begin
         @test_throws PO.ConflictingArgumentError forecast_portfolio(fe; book = :equal)
+        @test_throws "book must be :rank or :zscore, got :equal" forecast_portfolio(fe;
+                                                                                    book = :equal)
         @test_throws PO.ConflictingArgumentError PO.forecast_portfolio_weights(fe.alpha,
                                                                                fe.y, fe.idx,
                                                                                :inverse_vol,
@@ -3084,6 +3088,7 @@ const WINDOW_ALPHA = [1.0 2.0 3.0 4.0; 3.0 1.0 2.0 4.0; 2.0 3.0 1.0 4.0; 1.0 3.0
 
     @testset "A depth below one and an unknown kind are refused" begin
         @test_throws DomainError PO.forecast_window_grid(1, 1, 0, :cumulative)
+        @test_throws "n_periods must be >= 1" PO.forecast_window_grid(1, 1, 0, :cumulative)
         @test_throws PO.ConflictingArgumentError PO.forecast_window_grid(1, 1, 2, :rolling)
     end
 end

@@ -545,7 +545,7 @@ function forecast_portfolio_weights(alpha::AbstractMatrix{<:Real},
                                     dates::AbstractVector{<:Integer}, kind::Symbol,
                                     ties::Symbol)
     @argcheck(kind in (:rank, :zscore),
-              ConflictingArgumentError("kind must be :rank or :zscore, got :$(kind)"))
+              ConflictingArgumentError("book must be :rank or :zscore, got :$(kind)"))
     Tf = promote_type(eltype(alpha), eltype(y))
     N = size(alpha, 2)
     w = zeros(Tf, length(dates), N)

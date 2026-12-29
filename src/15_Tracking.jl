@@ -638,7 +638,7 @@ end
 function tracking_benchmark(tr::ReturnsTracking, X::VecNum_MatNum)
     T = size(X, 1)
     @argcheck(length(tr.B) == T,
-              ArgumentError("a `ReturnsTracking` series holds one benchmark return per row of the returns it is compared with, but `w` has $(length(tr.B)) entries and the returns have $(T) rows. The series is fixed at construction, so give it the benchmark returns of exactly these rows, track the benchmark that the returns data carries with `DataBenchmarkTracking`, or track a benchmark portfolio with `WeightsTracking`, which reads the rows themselves."))
+              ArgumentError("a `ReturnsTracking` series holds one benchmark return per row of the returns it is compared with, but `B` has $(length(tr.B)) entries and the returns have $(T) rows. The series is fixed at construction, so give it the benchmark returns of exactly these rows, track the benchmark that the returns data carries with `DataBenchmarkTracking`, or track a benchmark portfolio with `WeightsTracking`, which reads the rows themselves."))
     return tr.B
 end
 """

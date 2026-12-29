@@ -276,7 +276,7 @@ function PortfolioOptimisers.plot_rolling_measure(r::PortfolioOptimisers.BaseRM_
                                                   sca::Option{<:AbstractScalariser} = nothing,
                                                   kwargs...)
     if !(window >= 0)
-        throw(DomainError(window, "rolling must be >= 0"))
+        throw(DomainError(window, "window must be >= 0"))
     end
     T = length(ret)
     width = window == 0 ? ceil(Int, sqrt(T)) : window

@@ -343,13 +343,13 @@ function PortfolioOptimisers.plot_rolling_drawdowns(ret::VecNum; ts::AbstractVec
                                                     window::Integer = 0,
                                                     compound::Bool = false, kwargs...)
     if !(window >= 0)
-        throw(DomainError(window, "rolling must be >= 0"))
+        throw(DomainError(window, "window must be >= 0"))
     end
     T = length(ret)
     width = window == 0 ? ceil(Int, sqrt(T)) : window
     if width > T
         throw(DomainError(window,
-                          "rolling must be no longer than the return series, which has $T observations"))
+                          "window must be no longer than the return series, which has $T observations"))
     end
     # Each window is drawn down from its own entry value, so hand `drawdowns` the window's
     # returns rather than a slice of the whole-history cumulative series -- the running peak

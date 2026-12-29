@@ -215,8 +215,8 @@ function assert_norm_ball_val(::MuUncertaintySetClass, ::ArrNum)::Nothing
 end
 function assert_norm_ball_val(::SigmaUncertaintySetClass, val::ArrNum)::Nothing
     @argcheck(isa(val, AbstractMatrix),
-              DimensionMismatch("val must be a square matrix on the covariance axis, got a $(ndims(val))-dimensional array"))
-    assert_matrix_issquare(val, :val)
+              DimensionMismatch("centre must be a square matrix on the covariance axis, got a $(ndims(val))-dimensional array"))
+    assert_matrix_issquare(val, :centre)
     return nothing
 end
 """

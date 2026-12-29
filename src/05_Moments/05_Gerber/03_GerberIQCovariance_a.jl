@@ -56,12 +56,12 @@ To add a squeezing template, subtype `AbstractGerberIQCovarianceAlgorithm` with 
 
 ## `gerber_iq_assert_c_d`
 
-  - `gerber_iq_assert_c_d(c::Number, kind::MyGerberIQ) -> Nothing`: Compares the noise threshold `c` with each boundary of the template. It raises a `DomainError` when `c` is above a boundary.
+  - `gerber_iq_assert_c_d(c::Number, template::MyGerberIQ) -> Nothing`: Compares the noise threshold `c` with each boundary of the template. It raises a `DomainError` when `c` is above a boundary.
 
 ### Arguments
 
   - `c`: Noise threshold.
-  - `kind`: The instance of the subtype.
+  - `template`: The instance of the subtype.
 
 ### Returns
 
@@ -991,18 +991,18 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Checks that `c <= kind.d`, where `c` is the noise threshold and `d` is the significance threshold of a [`BasicGerberIQ`](@ref).
+Checks that `c <= template.d`, where `c` is the noise threshold and `d` is the significance threshold of a [`BasicGerberIQ`](@ref).
 
 The two parameters are on the same axis, in the same scaled units. `c` is the upper limit of the noise zone, and `d` is the lower limit of the significant zone. So the body of the template is the band `c <= |x| < d`. Section 3.3.2 of [gerber2025squeezing](@cite) defines the body of a quadrant by `c < r* ≤ δ`, which is the same band. When `d` is less than `c`, the band is empty. Each return outside the noise zone is then beyond `d`, and the template never selects the weight `n`.
 
 # Arguments
 
   - `c`: Noise threshold.
-  - `kind`: The [`BasicGerberIQ`](@ref) template.
+  - `template`: The [`BasicGerberIQ`](@ref) template.
 
 # Validation
 
-  - `c <= kind.d`, else a `DomainError` that names both values.
+  - `c <= template.d`, else a `DomainError` that names both values.
 
 # Returns
 
@@ -1018,10 +1018,10 @@ The two parameters are on the same axis, in the same scaled units. `c` is the up
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.3.2.
 """
-function gerber_iq_assert_c_d(c::Number, kind::BasicGerberIQ)
-    @argcheck(c <= kind.d,
+function gerber_iq_assert_c_d(c::Number, template::BasicGerberIQ)
+    @argcheck(c <= template.d,
               DomainError(c,
-                          "`c` is $c, and `kind.d` is $(kind.d). The centre band is inside the boundary, so `c <= kind.d` must hold."))
+                          "`c` is $c, and `template.d` is $(template.d). The centre band is inside the boundary, so `c <= template.d` must hold."))
     return nothing
 end
 """
@@ -1746,7 +1746,7 @@ function FullGerberIQ(; dp1::Number = 2.0, dp2::Number = dp1, dn1::Number = dp1,
                         n12, n13, n14, n15, n16, n17, n18, n19, n20, n21)
 end
 """
-    gerber_iq_assert_c_d(c::Number, kind::Union{PartialGerberIQ, FullGerberIQ}) -> Nothing
+    gerber_iq_assert_c_d(c::Number, template::Union{PartialGerberIQ, FullGerberIQ}) -> Nothing
 
 Checks that the noise threshold `c` is at most each boundary of a [`PartialGerberIQ`](@ref) or a [`FullGerberIQ`](@ref).
 
@@ -1755,7 +1755,7 @@ Checks that the noise threshold `c` is at most each boundary of a [`PartialGerbe
 # Arguments
 
   - `c`: Noise threshold.
-  - `kind`: The [`PartialGerberIQ`](@ref) or [`FullGerberIQ`](@ref) template.
+  - `template`: The [`PartialGerberIQ`](@ref) or [`FullGerberIQ`](@ref) template.
 
 # Validation
 
@@ -1777,34 +1777,34 @@ Checks that the noise threshold `c` is at most each boundary of a [`PartialGerbe
 
   - $(ref_dict[:gerber2025squeezing]) Section 3.3.2.
 """
-function gerber_iq_assert_c_d(c::Number, kind::PartialGerberIQ)
-    @argcheck(c <= kind.dcp,
+function gerber_iq_assert_c_d(c::Number, template::PartialGerberIQ)
+    @argcheck(c <= template.dcp,
               DomainError(c,
-                          "`c` is $c, and `kind.dcp` is $(kind.dcp). The centre band is inside the boundary, so `c <= kind.dcp` must hold."))
-    @argcheck(c <= kind.dcn,
+                          "`c` is $c, and `template.dcp` is $(template.dcp). The centre band is inside the boundary, so `c <= template.dcp` must hold."))
+    @argcheck(c <= template.dcn,
               DomainError(c,
-                          "`c` is $c, and `kind.dcn` is $(kind.dcn). The centre band is inside the boundary, so `c <= kind.dcn` must hold."))
-    @argcheck(c <= kind.ddp,
+                          "`c` is $c, and `template.dcn` is $(template.dcn). The centre band is inside the boundary, so `c <= template.dcn` must hold."))
+    @argcheck(c <= template.ddp,
               DomainError(c,
-                          "`c` is $c, and `kind.ddp` is $(kind.ddp). The centre band is inside the boundary, so `c <= kind.ddp` must hold."))
-    @argcheck(c <= kind.ddn,
+                          "`c` is $c, and `template.ddp` is $(template.ddp). The centre band is inside the boundary, so `c <= template.ddp` must hold."))
+    @argcheck(c <= template.ddn,
               DomainError(c,
-                          "`c` is $c, and `kind.ddn` is $(kind.ddn). The centre band is inside the boundary, so `c <= kind.ddn` must hold."))
+                          "`c` is $c, and `template.ddn` is $(template.ddn). The centre band is inside the boundary, so `c <= template.ddn` must hold."))
     return nothing
 end
-function gerber_iq_assert_c_d(c::Number, kind::FullGerberIQ)
-    @argcheck(c <= kind.dp1,
+function gerber_iq_assert_c_d(c::Number, template::FullGerberIQ)
+    @argcheck(c <= template.dp1,
               DomainError(c,
-                          "`c` is $c, and `kind.dp1` is $(kind.dp1). The centre band is inside the boundary, so `c <= kind.dp1` must hold."))
-    @argcheck(c <= kind.dp2,
+                          "`c` is $c, and `template.dp1` is $(template.dp1). The centre band is inside the boundary, so `c <= template.dp1` must hold."))
+    @argcheck(c <= template.dp2,
               DomainError(c,
-                          "`c` is $c, and `kind.dp2` is $(kind.dp2). The centre band is inside the boundary, so `c <= kind.dp2` must hold."))
-    @argcheck(c <= kind.dn1,
+                          "`c` is $c, and `template.dp2` is $(template.dp2). The centre band is inside the boundary, so `c <= template.dp2` must hold."))
+    @argcheck(c <= template.dn1,
               DomainError(c,
-                          "`c` is $c, and `kind.dn1` is $(kind.dn1). The centre band is inside the boundary, so `c <= kind.dn1` must hold."))
-    @argcheck(c <= kind.dn2,
+                          "`c` is $c, and `template.dn1` is $(template.dn1). The centre band is inside the boundary, so `c <= template.dn1` must hold."))
+    @argcheck(c <= template.dn2,
               DomainError(c,
-                          "`c` is $c, and `kind.dn2` is $(kind.dn2). The centre band is inside the boundary, so `c <= kind.dn2` must hold."))
+                          "`c` is $c, and `template.dn2` is $(template.dn2). The centre band is inside the boundary, so `c <= template.dn2` must hold."))
     return nothing
 end
 """

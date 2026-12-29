@@ -135,7 +135,7 @@ function PortfolioOptimisers.plot_forecast_rolling_ic(fe::PortfolioOptimisers.Fo
     T = size(ic, 1)
     width = iszero(window) ? ceil(Int, sqrt(T)) : window
     if !(1 <= width <= T)
-        throw(DomainError(window, "rolling must be in 1:$(T), or 0 for √T"))
+        throw(DomainError(window, "window must be in 1:$(T), or 0 for √T"))
     end
     # The same derivation `forecast_rolling_mean` makes, over the same values, so the matrix
     # it fills and the vectors it answers agree on their element type.

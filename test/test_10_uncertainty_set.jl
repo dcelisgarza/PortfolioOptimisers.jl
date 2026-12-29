@@ -1884,6 +1884,16 @@ end
                                                                   L = zeros(Nn^2, 1),
                                                                   class = sg_tag,
                                                                   centre = ones(Nn^2))
+            # The messages name the keyword (#2882).
+            @test_throws "centre must be a square matrix" NormBallUncertaintySet(;
+                                                                                 kappa = 1.0,
+                                                                                 L = zeros(Nn^2,
+                                                                                           1),
+                                                                                 class = sg_tag,
+                                                                                 centre = ones(Nn^2))
+            @test_throws "centre" NormBallUncertaintySet(; kappa = 1.0, L = zeros(Nn^2, 1),
+                                                         class = sg_tag,
+                                                         centre = ones(1, Nn^2))
             @test NormBallUncertaintySet(; kappa = 1.0, L = zeros(Nn^2, 1), class = sg_tag,
                                          centre = sigman).centre === sigman
             @test NormBallUncertaintySet(; kappa = 1.0, L = Ln, class = mu_tag,

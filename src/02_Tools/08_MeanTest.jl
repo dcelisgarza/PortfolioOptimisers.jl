@@ -1176,19 +1176,19 @@ function WildBootstrapMeanTest(; kernel::AbstractLongRunKernel = BartlettKernel(
                                  min_periods, rng, seed)
 end
 """
-    assert_mean_test_rules(q::Real, min_obs::Option{<:Integer}, min_periods::Option{<:Integer})
+    assert_mean_test_rules(alpha::Real, min_obs::Option{<:Integer}, min_periods::Option{<:Integer})
 
 Refuse a significance level or a minimum-data rule that no series can meet.
 
 # Arguments
 
-  - `q`: Significance level.
+  - `alpha`: Significance level.
   - `min_obs`: Least number of finite entries, or `nothing`.
   - `min_periods`: Least number of windows in the span, or `nothing`.
 
 # Validation
 
-  - `0 < q < 1`. Raises a `DomainError`.
+  - `0 < alpha < 1`. Raises a `DomainError`.
   - `min_obs >= 2` and `min_periods > 0`, when given. Raise a `DomainError`.
 
 # Returns
@@ -1200,9 +1200,9 @@ Refuse a significance level or a minimum-data rule that no series can meet.
   - [`OverlapMeanTest`](@ref)
   - [`WildBootstrapMeanTest`](@ref)
 """
-function assert_mean_test_rules(q::Real, min_obs::Option{<:Integer},
+function assert_mean_test_rules(alpha::Real, min_obs::Option{<:Integer},
                                 min_periods::Option{<:Integer})::Nothing
-    assert_unit_interval(q, :q)
+    assert_unit_interval(alpha, :alpha)
     if !isnothing(min_obs)
         @argcheck(min_obs >= 2, DomainError(min_obs, "min_obs must be >= 2"))
     end

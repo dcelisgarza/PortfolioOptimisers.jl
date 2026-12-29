@@ -3295,6 +3295,7 @@ end
         @test PO.tracking_benchmark(rt) === rt.B
         @test PO.tracking_benchmark(rt, zeros(3, 2)) === rt.B
         @test PO.tracking_benchmark(rt, zeros(3)) === rt.B
+        @test_throws "but `B` has 3 entries" PO.tracking_benchmark(rt, zeros(7, 2))
         # A series of the wrong length is refused with both lengths, not subtracted from
         # the rows deep inside a reader.
         err = try

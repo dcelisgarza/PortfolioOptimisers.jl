@@ -2874,7 +2874,7 @@ end
         # Past it the raise carries `c` in `.val`, and names the boundary that failed and
         # both values in `.msg`.
         @test raised_message(() -> PO.gerber_iq_assert_c_d(0.6, BasicGerberIQ(; d = 0.5))) ==
-              "DomainError with 0.6:\n`c` is 0.6, and `kind.d` is 0.5. The centre band is inside the boundary, so `c <= kind.d` must hold."
+              "DomainError with 0.6:\n`c` is 0.6, and `template.d` is 0.5. The centre band is inside the boundary, so `c <= template.d` must hold."
         # Each boundary of the two multi-boundary templates is checked on its own, so raise
         # each one in turn by keeping the others clear of `c`.
         for (f, kind) in
@@ -2883,7 +2883,7 @@ end
              ("ddp", PartialGerberIQ(; dcp = 3.0, dcn = 3.0, ddp = 1.0, ddn = 3.0)),
              ("ddn", PartialGerberIQ(; dcp = 3.0, dcn = 3.0, ddp = 3.0, ddn = 1.0)))
             @test raised_message(() -> PO.gerber_iq_assert_c_d(2.0, kind)) ==
-                  "DomainError with 2.0:\n`c` is 2.0, and `kind.$f` is 1.0. The centre band is inside the boundary, so `c <= kind.$f` must hold."
+                  "DomainError with 2.0:\n`c` is 2.0, and `template.$f` is 1.0. The centre band is inside the boundary, so `c <= template.$f` must hold."
         end
         # `FullGerberIQ` sorts each pair of boundaries, so `dp2 <= dp1` and `dn2 <= dn1`
         # always hold and only the inner one of each pair can raise.
@@ -2891,7 +2891,7 @@ end
             (("dp2", FullGerberIQ(; dp1 = 3.0, dp2 = 1.0, dn1 = 3.0, dn2 = 3.0)),
              ("dn2", FullGerberIQ(; dp1 = 3.0, dp2 = 3.0, dn1 = 3.0, dn2 = 1.0)))
             @test raised_message(() -> PO.gerber_iq_assert_c_d(2.0, kind)) ==
-                  "DomainError with 2.0:\n`c` is 2.0, and `kind.$f` is 1.0. The centre band is inside the boundary, so `c <= kind.$f` must hold."
+                  "DomainError with 2.0:\n`c` is 2.0, and `template.$f` is 1.0. The centre band is inside the boundary, so `c <= template.$f` must hold."
         end
         # The estimator runs the guard, so a wrong pair never reaches the kernel.
         @test_throws DomainError GerberIQCovariance(; c = 3.0,

@@ -86,9 +86,15 @@ end
         @test_throws DomainError plot_risk_contribution(r_cvr, w, X; delta = 0.0)
         # points validated in plot_histogram
         @test_throws DomainError plot_histogram(w, X; points = -1)
-        # rolling validated in plot_rolling_measure, plot_rolling_drawdowns
+        # window validated in plot_rolling_measure, plot_rolling_drawdowns, and each message
+        # names the keyword (#2882)
         @test_throws DomainError plot_rolling_measure(r_cvr, w, X; window = -1)
         @test_throws DomainError plot_rolling_drawdowns(w, X; window = -1)
+        @test_throws "window must be >= 0" plot_rolling_measure(r_cvr, w, X; window = -1)
+        @test_throws "window must be >= 0" plot_rolling_drawdowns(w, X; window = -1)
+        @test_throws "window must be no longer" plot_rolling_drawdowns(w, X;
+                                                                       window = size(X, 1) +
+                                                                                1)
     end
 
     @testset "A plot function with no extension names its trigger packages (#1952)" begin
@@ -1473,6 +1479,7 @@ end
               "Rolling Forecast IC (window=$(w0_fp))"
         @test_throws DomainError plot_forecast_rolling_ic(fe_fp;
                                                           window = length(fe_fp.idx) + 1)
+        @test_throws "window must be in 1:" plot_forecast_rolling_ic(fe_fp; window = -1)
         @test is_plot(plot_forecast_rolling_ic(fe_fp, csfm_fp; window = 5))
 
         # ── the two book figures ──────────────────────────────────────────────

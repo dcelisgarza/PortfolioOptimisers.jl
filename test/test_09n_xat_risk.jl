@@ -284,6 +284,7 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
         # A stated constant is kept, and it must exceed the slack.
         @test bm(m, ret, 0.5) == 0.5
         @test_throws DomainError bm(m, ret, 1e-6)
+        @test_throws "The big-M constant `big_m` must" bm(m, ret, 1e-6)
         # A free scale of the weights has no bound, so the constant is Cajas's 1000.
         m = mr(JuMPOptimiser(; pe = pr, slv = slv); obj = MaximumRatio())
         @test bm(m, ret) == 1e3

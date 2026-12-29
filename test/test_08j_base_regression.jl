@@ -3215,6 +3215,10 @@ using Dates
         @test_throws DimensionMismatch CrossSectionalFactorModel(; M = M[1:2, :],
                                                                  b = b[1:2],
                                                                  forecast = fitted)
+        @test_throws "forecast.mu (2) must match the asset count (3)" PortfolioOptimisers.assert_return_forecast_assets(CustomValueReturnForecastResult(;
+                                                                                                                                                        mu = [0.1,
+                                                                                                                                                              0.2]),
+                                                                                                                        3)
     end
 
     @testset "A view keeps an unset L unset" begin

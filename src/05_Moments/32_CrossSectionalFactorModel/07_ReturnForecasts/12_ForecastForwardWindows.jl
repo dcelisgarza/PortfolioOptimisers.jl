@@ -65,7 +65,7 @@ julia> PortfolioOptimisers.forecast_window_grid(2, 1, 3, :disjoint)
   - [`forward_mean_returns`](@ref)
 """
 function forecast_window_grid(horizon::Integer, lag::Integer, n::Integer, kind::Symbol)
-    @argcheck(n >= one(n), DomainError(n, "n must be >= 1"))
+    @argcheck(n >= one(n), DomainError(n, "n_periods must be >= 1"))
     @argcheck(kind in (:cumulative, :disjoint),
               ConflictingArgumentError("kind must be :cumulative or :disjoint, got :$(kind)"))
     h = Int(horizon)
@@ -539,7 +539,7 @@ function assert_forecast_window_columns(t::ForecastWindowResult)::Nothing
     P = length(t.period)
     @argcheck(all(f -> f === :idx || length(getfield(t, f)) == P,
                   fieldnames(ForecastWindowResult)),
-              DimensionMismatch("every column of the table but dates must hold one entry per period, $P entries like period"))
+              DimensionMismatch("every column of the table but idx must hold one entry per period, $P entries like period"))
     assert_nan_or_closed_unit_interval(t.spearman_p_value, :spearman_p_value)
     assert_nan_or_closed_unit_interval(t.pearson_p_value, :pearson_p_value)
     assert_nan_or_closed_unit_interval(t.mean_coverage, :mean_coverage)

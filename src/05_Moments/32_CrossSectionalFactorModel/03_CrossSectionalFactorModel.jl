@@ -354,7 +354,7 @@ end
 function assert_return_forecast_assets(rf::AbstractReturnForecastResult,
                                        N::Integer)::Nothing
     @argcheck(length(rf.mu) == N,
-              DimensionMismatch("rf.mu ($(length(rf.mu))) must match the asset count ($N)"))
+              DimensionMismatch("forecast.mu ($(length(rf.mu))) must match the asset count ($N)"))
     cross_sectional_history_assets(rf.hist, N, Symbol("forecast.hist"))
     return nothing
 end

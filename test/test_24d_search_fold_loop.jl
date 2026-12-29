@@ -807,6 +807,7 @@ The fixture is the online fold loop's, because the identities are structural.
                     end)
             @test isa(err, ConflictingArgumentError)
             @test occursin("r_sca", sprint(showerror, err))
+            @test occursin("`r_kwargs` must not contain `sca`", sprint(showerror, err))
         end
         # The form of `oriented_score` for a fitted result: through its prior result, or
         # over a matrix of training returns, for one measure and for a vector.

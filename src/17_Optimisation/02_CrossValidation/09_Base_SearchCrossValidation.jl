@@ -57,19 +57,19 @@ function assert_search_scorer(scorer, n_best::Integer)::Nothing
     return nothing
 end
 """
-    assert_search_reduction(kwargs::NamedTuple)
+    assert_search_reduction(r_kwargs::NamedTuple)
 
 Refuse a `sca` in the keyword arguments of a search estimator, when the estimator is built.
 
-The constructors of [`GridSearchCrossValidation`](@ref) and [`RandomisedSearchCrossValidation`](@ref) call this check. The search forwards `kwargs` to [`oriented_score`](@ref), and the reduction of a vector of risk measures is the field `r_sca`. A reader of a risk takes every keyword that it does not declare, so it would ignore a `sca` in `kwargs` without an error. The keys of a `NamedTuple` are part of its type, so the check costs nothing at run time.
+The constructors of [`GridSearchCrossValidation`](@ref) and [`RandomisedSearchCrossValidation`](@ref) call this check. The search forwards `r_kwargs` to [`oriented_score`](@ref), and the reduction of a vector of risk measures is the field `r_sca`. A reader of a risk takes every keyword that it does not declare, so it would ignore a `sca` in `r_kwargs` without an error. The keys of a `NamedTuple` are part of its type, so the check costs nothing at run time.
 
 # Arguments
 
-  - `kwargs`: The keyword arguments of the search.
+  - `r_kwargs`: The keyword arguments of the search.
 
 # Validation
 
-  - `kwargs` must not contain `sca`. The error is a [`ConflictingArgumentError`](@ref) that names `r_sca`.
+  - `r_kwargs` must not contain `sca`. The error is a [`ConflictingArgumentError`](@ref) that names `r_sca`.
 
 # Returns
 
@@ -80,9 +80,9 @@ The constructors of [`GridSearchCrossValidation`](@ref) and [`RandomisedSearchCr
   - [`assert_path_reduction`](@ref): the same check for a reader of a population.
   - [`oriented_score`](@ref)
 """
-function assert_search_reduction(kwargs::NamedTuple)::Nothing
-    @argcheck(!haskey(kwargs, :sca),
-              ConflictingArgumentError("`kwargs` must not contain `sca`: the reduction of a vector of risk measures of a search is the field `r_sca`. A reader of a risk ignores a `sca` in `kwargs`. Got\nkwargs.sca => $(get(kwargs, :sca, nothing))"))
+function assert_search_reduction(r_kwargs::NamedTuple)::Nothing
+    @argcheck(!haskey(r_kwargs, :sca),
+              ConflictingArgumentError("`r_kwargs` must not contain `sca`: the reduction of a vector of risk measures of a search is the field `r_sca`. A reader of a risk ignores a `sca` in `r_kwargs`. Got\nr_kwargs.sca => $(get(r_kwargs, :sca, nothing))"))
     return nothing
 end
 """
