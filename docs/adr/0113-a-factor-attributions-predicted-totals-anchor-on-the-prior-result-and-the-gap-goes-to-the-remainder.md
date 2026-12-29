@@ -234,3 +234,27 @@ Without it the Gram matrix is singular in the direction of the level, and the ps
 a minimum-norm number that is not an error: the oracle's drop gives Utilities 2.4e-6 where the
 plug-in sandwich gives 5.0e-4. `ZeroUnknown` for the `leverage` kind reads the plug-in variance,
 which is the oracle's, so a holder of the pair reports a systematic error of zero.
+
+## Amendment (2026-12-26, #3141)
+
+**The standard errors of a realised attribution read the return map of the fit, not the sandwich.**
+The factor returns of an observation are `L_t r_t`, with one column of `L_t` for each asset of the
+regression, and the sandwich is `V_t = L_t Omega_t L_t'`. Each error applies the portfolio exposure
+to `L_t`, which gives its coefficient on each asset. It then sums the squared coefficients times the
+variances. No root of a variance is taken before the sum, because a root has no derivative at a
+variance of zero, and `ZeroUnknown` states such a variance. The form `g' V_t g` cancels terms of the
+order of the inverse square of the smallest singular value. On exposures that are collinear up to
+their storage precision, such as a market column beside shares rounded to 8 decimals, it lost every
+digit of the systematic error and of the error of a family that holds the collinear factors, and a
+negative sum read as zero. The error of a single factor was right. The new form has a relative error
+of 2e-9 on the same panels. The error pass takes up to about a tenth more time on small panels,
+which the rule that the exact form wins accepts.
+
+**A negative idiosyncratic variance that a standard error reads is refused.** The old form summed
+it, and read a negative total as zero. The refusal names the observation and the asset. A pair that
+is not in the regression, or whose variance the model does not state, is not refused.
+
+**The test of a Leverage-One Pair keeps its rule and its threshold.** Its scale for the systematic
+error had the same defect. A scale that cancelled to zero gave `NaN` to a portfolio that holds no
+marked pair. With the return map, a coefficient of round-off gives a ratio of 2.3e-28 at most on the
+panels of #3141, in place of the 2.2e-19 of the amendment of 2026-10-08.

@@ -542,7 +542,7 @@ $(DocStringExtensions.FIELDS)
     scl
 end
 """
-    mcd_standardise(X::MatNum, centre::Option{<:VecNum}) -> Tuple{MatNum, VecNum, VecNum, MatNum}
+    mcd_standardise(X::MatNum, centre::Option{<:VecNum}, origin::Num_VecNum = zero(eltype(X))) -> Tuple{MatNum, VecNum, VecNum, MatNum}
 
 Centres each column of the data and divides it by its robust scale.
 
@@ -554,13 +554,14 @@ A value that is further than `eps^(-1/4)` scales from the median of its column, 
 
  1. Refuse a constant column.
  2. Take the centre `c` of each column: the median `m` when `centre` is `nothing`, and `centre` otherwise.
- 3. Take the scale `s` of each centred column with [`robust_column_scale`](@ref).
+ 3. Take the scale `s` of each centred column with [`robust_column_scale`](@ref), at the size `abs(c) + origin` of its values.
  4. Subtract `c` from each column, and divide it by `s`, to give `U`. When a value is out of `m ± s * eps^(-1/4)`, clamp each column to that range first, to give `Z`.
 
 # Arguments
 
   - `X`: The data matrix, `observations × assets`.
   - `centre`: A fixed centre, or `nothing` for the median of each column.
+  - `origin`: The size of the values of each column before an earlier step centred them, in the units of `X`. The rounding of the values has that size, and `X` does not show it.
 
 # Validation
 
@@ -576,13 +577,14 @@ A value that is further than `eps^(-1/4)` scales from the median of its column, 
   - [`mcd_search`](@ref)
   - [`mcd_sample`](@ref)
 """
-function mcd_standardise(X::MatNum, centre::Option{<:VecNum})
+function mcd_standardise(X::MatNum, centre::Option{<:VecNum},
+                         origin::Num_VecNum = zero(eltype(X)))
     flat = findfirst(allequal, eachcol(X))
     @argcheck(isnothing(flat),
               SingularFitError("column $flat of the data is constant, so its robust covariance is singular. A robust covariance needs data in general position"))
     m = Statistics.median(X; dims = 1)
     c = isnothing(centre) ? m : transpose(centre)
-    s = mapslices(robust_column_scale, X .- c; dims = 1)
+    s = transpose(map(robust_column_scale, eachcol(X .- c), abs.(vec(c)) .+ origin))
     b = s ./ sqrt(sqrt(eps(real(eltype(s)))))
     U = (X .- c) ./ s
     inside = all(i -> m[i[2]] - b[i[2]] <= X[i] <= m[i[2]] + b[i[2]], CartesianIndices(X))
@@ -1324,7 +1326,7 @@ function mcd_search(alg::AbstractMinimumCovarianceDeterminantAlgorithm,
     if p == 1
         return mcd_univariate_search(smp, h, c, exact, test)
     end
-    starts = mcd_starts(alg, Z, h, fixed, smp.intensity)
+    starts = mcd_starts(alg, smp, h, fixed)
     rho, starts = pooled_intensity(smp.intensity, Z, starts, c, fixed)
     reg = subset_shrinkage(rho, c, p)
     starts = mcd_refine(alg, Z, starts, h, fixed, reg, exact, test)
@@ -1386,22 +1388,32 @@ function best_mcd_subset(Z::MatNum, starts, h::Integer, fixed::Bool,
     return best
 end
 """
+    mcd_starts(alg::AbstractMinimumCovarianceDeterminantAlgorithm,
+               smp::MinimumCovarianceDeterminantSample, h::Integer, fixed::Bool) -> Vector{Vector{Int}}
+    mcd_starts(alg::DetMCD, smp::MinimumCovarianceDeterminantSample, h::Integer, fixed::Bool) -> Vector{Vector{Int}}
+    mcd_starts(alg::DetMCD, smp::MinimumCovarianceDeterminantSample, h::Integer, fixed::Bool,
+               intensity) -> Vector{Vector{Int}}
     mcd_starts(alg::DetMCD, Z::MatNum, h::Integer, fixed::Bool, intensity::Nothing) -> Vector{Vector{Int}}
     mcd_starts(alg::DetMCD, Z::MatNum, h::Integer, fixed::Bool,
-               intensity::Union{Number, AbstractSubsetShrinkageIntensity}) -> Vector{Vector{Int}}
+               intensity::Union{Number, AbstractSubsetShrinkageIntensity},
+               origin::Num_VecNum = zero(eltype(Z))) -> Vector{Vector{Int}}
     mcd_starts(alg::FastMCD, Z::MatNum, h::Integer, fixed::Bool, intensity) -> Vector{Vector{Int}}
 
 Returns the start subsets of the search `alg`.
 
 The [`DetMCD`](@ref) method returns six starts, one for each set of directions of [`detmcd_directions`](@ref), through [`detmcd_initset`](@ref). With a shrinkage it standardises the data again with [`mcd_standardise`](@ref), because the coordinates that turn the target into the identity matrix can change the scale of a column, and the six estimates read standardised data. The [`FastMCD`](@ref) method resolves the generator from `alg.rng` and `alg.seed` with [`resolve_rng`](@ref), and draws `alg.n_starts` starts with [`fastmcd_random_start`](@ref).
 
+A search calls the methods of `smp`. The default one gives `smp.Z` and `smp.intensity` to the method of `alg`. The one of [`DetMCD`](@ref) also gives `origin` with a shrinkage. The data of the search are centred, and a column whose values were one value can hold their rounding error. The size of the values, ``\\lvert \\boldsymbol{m} \\rvert^\\intercal \\lvert \\mathbf{A}^{-1} \\rvert`` for the median ``\\boldsymbol{m}`` of each asset and the matrix `smp.scl`, tells that rounding from a scale. The median is the shared value when more than half of the values are equal, also about a fixed centre at another place.
+
 # Arguments
 
   - `alg`: The search algorithm.
+  - `smp`: The data of the fit.
   - `Z`: The standardised data.
   - `h`: The size of the subset.
   - `fixed`: Whether the centre is fixed at zero.
   - `intensity`: The shrinkage intensity or its rule, or `nothing`.
+  - `origin`: The size of the values before they were centred, in the units of `Z`, see [`mcd_standardise`](@ref).
 
 # Returns
 
@@ -1420,13 +1432,31 @@ The [`DetMCD`](@ref) method returns six starts, one for each set of directions o
   - $(ref_dict[:hubert2012]) Section 3.
   - $(ref_dict[:rousseeuw1999]) Section 3.1.
 """
+function mcd_starts(alg::AbstractMinimumCovarianceDeterminantAlgorithm,
+                    smp::MinimumCovarianceDeterminantSample, h::Integer, fixed::Bool)
+    return mcd_starts(alg, smp.Z, h, fixed, smp.intensity)
+end
+function mcd_starts(alg::DetMCD, smp::MinimumCovarianceDeterminantSample, h::Integer,
+                    fixed::Bool)
+    return mcd_starts(alg, smp, h, fixed, smp.intensity)
+end
+function mcd_starts(alg::DetMCD, smp::MinimumCovarianceDeterminantSample, h::Integer,
+                    fixed::Bool, ::Nothing)
+    return mcd_starts(alg, smp.Z, h, fixed, nothing)
+end
+function mcd_starts(alg::DetMCD, smp::MinimumCovarianceDeterminantSample, h::Integer,
+                    fixed::Bool, intensity::Union{Number, AbstractSubsetShrinkageIntensity})
+    origin = vec(abs.(Statistics.median(smp.X; dims = 1)) * abs.(inv(smp.scl)))
+    return mcd_starts(alg, smp.Z, h, fixed, intensity, origin)
+end
 function mcd_starts(::DetMCD, Z::MatNum, h::Integer, fixed::Bool, ::Nothing)
     return [detmcd_initset(Z, P, h, fixed) for P in detmcd_directions(Z)]
 end
 function mcd_starts(alg::DetMCD, W::MatNum, h::Integer, fixed::Bool,
-                    ::Union{Number, AbstractSubsetShrinkageIntensity})
+                    ::Union{Number, AbstractSubsetShrinkageIntensity},
+                    origin::Num_VecNum = zero(eltype(W)))
     centre = fixed ? zeros(eltype(W), size(W, 2)) : nothing
-    return mcd_starts(alg, first(mcd_standardise(W, centre)), h, fixed, nothing)
+    return mcd_starts(alg, first(mcd_standardise(W, centre, origin)), h, fixed, nothing)
 end
 function mcd_starts(alg::FastMCD, Z::MatNum, h::Integer, fixed::Bool, intensity)
     rng = resolve_rng(alg.rng, alg.seed)

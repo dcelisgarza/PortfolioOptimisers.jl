@@ -280,6 +280,7 @@ unique_key_dict!(math_dict, :math_dict,
                  :Q_t_att => "``\\mathbf{Q}_{t}``: Regression weight matrix of observation ``t``, diagonal, holding the cross-sectional weight of each asset.",#
                  :Omega_t_att => "``\\boldsymbol{\\Omega}_{t}``: Idiosyncratic variance matrix of observation ``t``, diagonal, holding the idiosyncratic variance of each asset.",#
                  :V_t_att => "``\\mathbf{V}_{t}``: Sandwich covariance of the factor returns the cross-sectional fit estimates at observation ``t``, ``K \\times K``.",#
+                 :L_t_att => "``\\mathbf{L}_{t}``: Return map of observation ``t``, with ``\\hat{\\boldsymbol{f}}_{t} = \\mathbf{L}_{t} \\boldsymbol{r}_{t}`` for the asset returns ``\\boldsymbol{r}_{t}`` that the fit regresses. One row per factor and one column per asset of positive regression weight.",#
                  # The regime adjustment of an exponentially weighted moment.
                  :g_t_regime => "``g_{t}``: Regime statistic of observation ``t``, which the regime state smooths.",#
                  :A_t_regime => "``\\mathcal{A}_{t}``, ``n_{t}``: Scored assets of observation ``t``, the assets whose returns the regime statistic reads, and their count.",#

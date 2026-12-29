@@ -92,7 +92,7 @@ Where:
   - ``\\mathcal{V}_{t,j}``: Descriptors with a finite score for that asset and observation.
   - ``c_{t,j}``: Composite score.
 
-The composite is `NaN` where the surviving weight ``\\sum_{i \\in \\mathcal{V}_{t,j}} w_{i}`` is zero, and where it is below `min_coverage`. The threshold is on weight and not on count: under the weights `[0.8, 0.2]` a cell carrying only the first Descriptor keeps a surviving weight of `0.8`, so `min_coverage = 0.5` admits it even though one Descriptor of two is missing.
+The composite is `NaN` where the surviving weight ``\\sum_{i \\in \\mathcal{V}_{t,j}} w_{i}`` is zero, and where its share of the total weight is below `min_coverage`. A share that misses `min_coverage` by the rounding of the sums alone passes, as [`composite_finalise!`](@ref) states. The threshold is on weight and not on count: under the weights `[0.8, 0.2]` a cell carrying only the first Descriptor keeps a surviving weight of `0.8`, so `min_coverage = 0.5` admits it even though one Descriptor of two is missing.
 
 When there is more than one Descriptor and `scoring` is not `nothing`, the composite is scored once more, so assets whose composites rest on different Descriptors are on one scale.
 
@@ -159,7 +159,7 @@ CompositeExposure
     """
     weights
     """
-    Smallest surviving descriptor weight a cell may carry. A cell below it is `NaN` rather than a composite of too few Descriptors.
+    Smallest share of the descriptor weight a cell may carry. A cell below it is `NaN` rather than a composite of too few Descriptors.
     """
     min_coverage
     """
@@ -287,21 +287,43 @@ function composite_accumulate!(num::AbstractMatrix{<:Real}, den::AbstractMatrix{
 end
 """
     composite_finalise!(num::AbstractMatrix{<:Real}, den::AbstractMatrix{<:Real},
-                        mc::Real) -> nothing
+                        wv::VecNum, mc::Real) -> nothing
 
 Divide the weighted score sum of a composite by its surviving weight, and apply the coverage threshold, in place.
 
+The threshold is on the share of the total weight. Both sums round, and weights such as `1 / 6` round before the sum. Six of them sum to a number just below one, so an exact comparison refuses a cell that carries every Descriptor.
+
+The comparison allows a relative error of [`budget_rounding`](@ref) for the number of weights. The bound is that of the less precise type of the weights and the sums. The threshold is one number and not a sum, so it adds the rounding of one number of its type alone. An exact type adds no error.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+W_{ti} > 0 \\quad \\text{and} \\quad W_{ti} &\\geq (1 - b)\\, m \\sum_{k = 1}^{K} \\lvert w_{k} \\rvert\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``W_{ti}``: Surviving weight of asset ``i`` at observation ``t``, in `den`.
+  - ``w_{k}``: Weight of Descriptor ``k``.
+  - ``K``: Number of Descriptors.
+  - ``m``: Smallest share of the total weight that a cell keeps, `mc`.
+  - ``b``: Relative error of the comparison. It is the larger of the [`budget_rounding`](@ref) of the ``K`` weights and the rounding of ``m``.
+
 # Algorithm
 
- 1. Write `NaN` into every cell whose surviving weight is zero, because no Descriptor reached it.
- 2. Write `NaN` into every cell whose surviving weight is below `mc`.
- 3. Divide every other cell by its surviving weight.
+ 1. Compute the limit, the right-hand side of the comparison.
+ 2. Write `NaN` into every cell whose surviving weight is zero, because no Descriptor reached it.
+ 3. Write `NaN` into every cell whose surviving weight is below the limit.
+ 4. Divide every other cell by its surviving weight.
 
 # Arguments
 
   - `num`: Weighted score sum, `observations × assets`, changed in place.
   - `den`: Surviving weight sum, `observations × assets`.
-  - `mc`: Smallest surviving weight a cell may carry.
+  - `wv`: The Descriptor weights, one per Descriptor. A signed weight counts with its absolute value.
+  - `mc`: Smallest share of the total weight a cell may carry.
 
 # Returns
 
@@ -311,13 +333,18 @@ Divide the weighted score sum of a composite by its surviving weight, and apply 
 
   - [`CompositeExposure`](@ref)
   - [`composite_accumulate!`](@ref)
+  - [`budget_rounding`](@ref)
 """
 function composite_finalise!(num::AbstractMatrix{<:Real}, den::AbstractMatrix{<:Real},
-                             mc::Real)::Nothing
+                             wv::VecNum, mc::Real)::Nothing
     Tf = eltype(num)
+    W = sum(abs, wv)
+    # The threshold carries one rounding, and not that of a sum of `length(wv)` numbers.
+    b = max(budget_rounding(length(wv), den, W), budget_rounding(0, mc))
+    lim = (one(b) - b) * mc * W
     for k in CartesianIndices(num)
         d = den[k]
-        num[k] = d > zero(d) && d >= mc ? num[k] / d : Tf(NaN)
+        num[k] = d > zero(d) && d >= lim ? num[k] / d : Tf(NaN)
     end
     return nothing
 end
@@ -331,7 +358,7 @@ Compute the Factor Exposure of a fixed weighted combination of Descriptors.
  1. Read the benchmark weights with [`exposure_benchmark_weights`](@ref), and the group labels, off the `ReturnsResult`.
  2. Compute each Descriptor, and apply the outlier slot and then the scoring slot to it.
  3. Accumulate the finite-aware weighted sum and the surviving weight of every cell.
- 4. Divide, and write `NaN` where the surviving weight is zero or below `min_coverage`.
+ 4. Divide, and write `NaN` where the surviving weight is zero or its share is below `min_coverage`, with [`composite_finalise!`](@ref).
  5. Score the composite once more when there is more than one Descriptor and `scoring` is not `nothing`.
 
 # Arguments
@@ -396,7 +423,7 @@ function factor_exposure(xe::CompositeExposure, rd::ReturnsResult;
                               composite_score(des[k], rd, xe.outlier, xe.scoring, w,
                                               groups), wv[k])
     end
-    composite_finalise!(num, den, xe.min_coverage)
+    composite_finalise!(num, den, wv, xe.min_coverage)
     return if length(des) > 1
         cross_sectional_transform(xe.scoring, num; w = w, groups = groups)
     else

@@ -389,9 +389,39 @@ end
         for alg in (JamesStein(), BayesStein(), BodnarOkhrinParolya())
             @test mean(ShrunkExpectedReturns(; alg = alg), R) == R[1:1, :]
         end
-        # Equal constants have equal means, which leave that algorithm no estimate.
-        @test_throws DomainError mean(ShrunkExpectedReturns(; alg = BodnarOkhrinParolya()),
-                                      fill(c, T, 3))
+    end
+    @testset "A window of equal constants gives the sample mean (#3155), $(nameof(typeof(tgt)))" for tgt in
+                                                                                                     (GrandMean(),
+                                                                                                      VolatilityWeighted(),
+                                                                                                      MeanSquaredError())
+        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(; tgt = tgt))
+        # More rows than assets, as many, fewer, and one asset.
+        for (t, n) in ((T, 3), (12, 12), (8, 12), (T, 1)), v in (c, 0.0, -c)
+            R = fill(v, t, n)
+            @test mean(me, R) == fill(v, 1, n)
+            @test mean(me, permutedims(R); dims = 2) == fill(v, n, 1)
+        end
+        # The type and the shape are those of the estimate of a window that varies.
+        c32, X32 = Float32(c), Float32.(X)
+        for R in (fill(c32, T, 3), X32)
+            @test @inferred(mean(me, R)) isa Matrix{Float32}
+        end
+        @test mean(me, fill(c32, T, 3)) == fill(c32, 1, 3)
+        # It is the limit of a sample whose variance goes to zero. The distance from the
+        # constant falls with the deviation of the returns, and not with the variance.
+        dist(d) = maximum(abs, mean(me, c .+ d .* X[:, 1:3]) .- c)
+        @test isapprox(dist(1e-2) / dist(1e-4), 100; rtol = 1e-6)
+        # One row has no more observations than the one counted asset, so the row check comes
+        # first, as it does in the prior.
+        one_row = ShrunkExpectedReturns(; alg = me.alg,
+                                        ce = ConstantColumnMatrix(zeros(3, 3)))
+        @test_throws "got T = 1, N = 1" mean(one_row, fill(c, 1, 3))
+        # Equal means of assets that move have no limit, and the error stays. The column sums
+        # of these dyadic values are exact.
+        v = ((1:40) .- 41 / 2) ./ 512 .+ 1 / 4
+        for W in (reduce(hcat, (circshift(v, k) for k in (0, 7, 19))), reshape(v, :, 1))
+            @test_throws DomainError mean(me, W)
+        end
     end
     @testset "The constant assets count as one (#3133), $(nameof(typeof(alg)))" for alg in
                                                                                     (BayesStein(;
@@ -440,14 +470,24 @@ end
                                                                     :lw)))
         me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(), ce = ce)
         @test_throws "got T = 20, N = 22" mean(me, Xt[1:20, :])
-        # Halted assets alone with one return have no estimate, and no more rows than assets.
-        R = fill(c, 8, 12)
+        prs = @test_logs((:warn, r"got T = 20, N = 22"), match_mode = :any,
+                         both(EmpiricalPrior(; me = me), Xt[1:20, :]))
+        @test all(CCM.prices_no_asset, prs)
+        # Halted assets alone with one return count as one. Their estimate is the return, with
+        # fewer rows than assets, as many, and more (#3155).
         halted = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
-        for (est, W, cause) in
-            ((me, Xt[1:20, :], "got T = 20, N = 22"), (halted, R, "got T = 8, N = 12"))
-            prs = @test_logs((:warn, Regex(cause)), match_mode = :any,
-                             both(EmpiricalPrior(; me = est), W))
-            @test all(CCM.prices_no_asset, prs)
+        for t in (8, 12, 20)
+            R = fill(c, t, 12)
+            @test isnothing(CCM.fit_rows_message(halted, R))
+            for pr1 in both(EmpiricalPrior(; me = halted), R)
+                @test pr1.mu == fill(c, 12)
+                @test iszero(pr1.sigma)
+            end
+            # An asset that the mask leaves out does not move the count of the others.
+            amsk = trues(t, 12)
+            amsk[:, end] .= false
+            @test isnothing(CCM.fit_rows_message(halted, hcat(R[:, 1:11], X[1:t, 1]);
+                                                 active_mask = amsk))
         end
         # The check does not fit a covariance with a row limit of its own, and it does not
         # raise the cause of a fit that cannot read the values. Each constant then counts.

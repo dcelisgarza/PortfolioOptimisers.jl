@@ -19,6 +19,7 @@ PortfolioOptimisers.barrier_projection
 PortfolioOptimisers.barrier_upper_bracket
 PortfolioOptimisers.assert_barrier_raw_step
 PortfolioOptimisers.assert_geometry_admits_set
+PortfolioOptimisers.geometry_weight_bounds
 PortfolioOptimisers.assert_geometry_admits_bounds
 PortfolioOptimisers.reader_frames(::ProgrammeAllocationSet, ::AbstractString, ::Bool)
 ```

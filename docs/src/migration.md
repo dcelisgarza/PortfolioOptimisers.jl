@@ -4340,3 +4340,38 @@ prior(EntropyPoolingPrior(; sets, var_views), rd)
 
 - An upper bound of zero is now an upper bound. In the example above, the posterior puts a mass of at most `alpha` on the losses of `A`, to the tolerance of the solve.
 - An upper bound now counts only the losses above the target. Before, it also counted a loss that is equal to the target. So the posterior can move when the target is exactly a loss of the asset. For example, `prior(A) >= A` now keeps the prior.
+
+## From v0.82.2 to v0.82.3
+
+### [An absent lower bound under an entropic geometry](@id migration-next-absent-lower-bound)
+
+A geometry whose potential is undefined below zero now reads an absent lower bound as zero. These geometries are [`EntropicProjection`](@ref), [`TsallisProjection`](@ref) and [`LogBarrierProjection`](@ref). They give no negative weight, so the zero removes no answer. An absent bound is a lower bound of `nothing` or `-Inf`.
+
+**Weights that move.** An optimiser resolves `lb = nothing`, or `wb = nothing`, to one `-Inf` for each asset. [`EntropicWeightFinaliser`](@ref) read that as a negative bound, and gave the Euclidean projection. It now gives the entropic projection, which keeps the ratios of the free weights, as its docstring states. With the weights `[0.9, 0.09, 0.01]` and an upper bound of `0.5`:
+
+| Lower bound | Before | Now |
+| --- | --- | --- |
+| `nothing` in an optimiser | `[0.5, 0.29, 0.21]` | `[0.5, 0.45, 0.05]` |
+| `0` | `[0.5, 0.45, 0.05]` | `[0.5, 0.45, 0.05]` |
+
+To keep the old weights, use [`EuclideanWeightFinaliser`](@ref).
+
+**Calls that no longer fail.** A [`JuMPWeightFinaliser`](@ref) and an [`OnlinePortfolioSelection`](@ref) with one of these geometries raised a `DomainError` under an absent lower bound. They now give the answer of a lower bound of zero.
+
+**Calls that still fail.** A negative lower bound that you state raises the `DomainError`. An asset with an absent lower bound and a negative upper bound raises it too. An [`OnlinePortfolioSelection`](@ref) with bounds that are values now raises it at its construction, and not at the first step.
+
+### [A negative idiosyncratic variance in a realised attribution](@id migration-next-negative-idiosyncratic-variance)
+
+`factor_attribution` with `se = true` reads the idiosyncratic variance history `vs` of the factor model. A variance is not negative, but the call took a negative entry and summed it into the standard errors. A sum below zero became a standard error of zero.
+
+**This call now throws.** A negative variance that a standard error reads gives a `DomainError`, which names the observation of the return series and the asset. A standard error reads the variance of an asset that the regression of the observation holds with a positive weight. The observation counts from the start of the return series, so it is the row of `vs` when the two start together. Correct the entry, or write `NaN` where the variance is unknown. This line does so for asset 3 at observation 7:
+
+```julia
+vs[7, 3] = NaN
+```
+
+For a method on an optimisation result, the message gives the position of the asset in `res.w`, or its entry of the keyword `nx`. The prior that the result holds keeps the investable assets alone, so its `vs` can hold that asset in an earlier column.
+
+An unknown variance makes the standard errors `NaN` under the default rule. `unknown = ZeroUnknown()` reads it as zero.
+
+A negative entry that no standard error reads, and a call without `se = true`, give the result of before.

@@ -293,3 +293,24 @@ options were to count every asset, which made the shrinkage stronger with each h
 count the other assets alone, which moves the results of a universe with one cash asset.
 `JamesStein` reads the trace and the largest eigenvalue, to which a zero variance adds nothing, so the
 rule does not apply to it.
+
+## Amendment (2026-12-27)
+
+[#3155](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3155) gives
+`BodnarOkhrinParolya` the rule of #2853 for an exactly zero covariance.
+
+**A window in which every asset is constant gives the sample mean.** `BodnarOkhrinParolya` returned
+it when the constants differ, and raised a `DomainError` when they are equal, because the residual is
+then zero at every asset. The covariance is zero in both cases, so the raise did not come from equal
+means of assets that move. Take the sample `c + sqrt(e) Z` with a covariance `S` of `Z`. Its
+covariance is `e S`, its residual is `sqrt(e)` times the residual of `Z`, and its gap `q` is the one
+of `Z` at every `e`. The correction `(N / (T - N)) r / q` thus falls with `sqrt(e)`, and the estimate
+tends to `c` from every `Z` whose gap is not zero.
+
+The raise for equal means stays when an asset has a positive variance, as at one asset that moves.
+The reason of 2026-12-22 holds there: the estimate grows without a bound near such a sample.
+
+**The row check comes first, and it counts the constant assets as one.** The row limit that a prior
+reads counted every asset of such a window, so a window of no more rows than assets gave the `NaN`
+estimate. It now uses the count of the `mean`. A window of one row has no more observations than the
+one counted asset, so it still raises.
