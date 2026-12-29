@@ -4501,7 +4501,7 @@ A prior that takes steps now keeps the arrays of its members twice. For a covari
 
 This change is for you when you wrote a pair formulation of your own for [`BrownianDistanceVariance`](@ref), call the internal functions below, or delete rows of a model by name. A call of an optimiser needs no change, and the optimum is the same.
 
-**A second measure no longer builds rows of its own.** Before, each [`OrderedWeightsArray`](@ref), [`OrderedWeightsArrayRange`](@ref) and [`BrownianDistanceVariance`](@ref) of a model built its own sorting network, so a second one doubled the model. Now they share one network when their `alg` or `alg2` is the same [`SortingNetworkOrderedWeightsArray`](@ref). A second `BrownianDistanceVariance` then adds two variables. Measures with observation weights that are positive on the same observations share the distances of the pairs in the same way.
+**A second measure no longer builds rows of its own.** Before, each [`OrderedWeightsArray`](@ref), [`OrderedWeightsArrayRange`](@ref) and [`BrownianDistanceVariance`](@ref) of a model built its own sorting network, so a second one doubled the model. Now they share one network when their `alg` or `alg2` is the same [`SortingNetworkOrderedWeightsArray`](@ref). A second `BrownianDistanceVariance` then adds two variables. Measures with the same pair formulation share the distances of the pairs in the same way, when their observation weights are positive on the same observations.
 
 **Two names can hold the same rows.** `model[:sowa_z_1]` and `model[:sowa_z_2]` were two vectors of variables. Now they can be one vector under two names. Each name still reads the right value. When you delete or change a row of one measure, the row of the other measure changes too.
 
