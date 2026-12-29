@@ -87,6 +87,8 @@ end
           StrengthGrid(; n = 20, ratio = 1e-2)
     @test GLP.resolve_strength_grid(StrengthGrid(), GraphicalLassoCovariance()) ==
           StrengthGrid()
+    # An estimator that states no default grid refuses the default.
+    @test_throws ArgumentError GLP.resolve_strength_grid(cvs.grid, Covariance())
     @test_throws TypeError CrossValidatedStrength(; grid = nothing)
     @test_throws ArgumentError CrossValidatedStrength(;
                                                       cv = DateWalkForward(10, 5;

@@ -318,12 +318,16 @@ end
 
 Return the grid of strengths that an estimator tries.
 
-A grid that states its strengths is the answer itself. An [`EstimatorStrengthGrid`](@ref) gives the default grid of `ce`. An estimator with no default grid has no method for it.
+A grid that states its strengths is the answer itself. An [`EstimatorStrengthGrid`](@ref) gives the default grid of `ce`. An estimator that holds a [`CrossValidatedStrength`](@ref) states its default grid with a method for that type.
 
 # Arguments
 
   - `grid`: The grid of the strength rule.
   - `ce`: The estimator that holds the strength rule.
+
+# Validation
+
+  - An [`EstimatorStrengthGrid`](@ref) with an estimator that states no default grid. An `ArgumentError` is thrown.
 
 # Returns
 
@@ -338,6 +342,9 @@ A grid that states its strengths is the answer itself. An [`EstimatorStrengthGri
 """
 function resolve_strength_grid(grid::AbstractStrengthGrid, ::StatsBase.CovarianceEstimator)
     return grid
+end
+function resolve_strength_grid(::EstimatorStrengthGrid, ce::StatsBase.CovarianceEstimator)
+    return throw(ArgumentError("a $(nameof(typeof(ce))) states no default grid of strengths. State the grid, for example `CrossValidatedStrength(; grid = StrengthGrid())`."))
 end
 """
 $(DocStringExtensions.TYPEDEF)
