@@ -26,12 +26,12 @@ end
     # The largest violation of the optimality conditions at the strength `a`, relative to the
     # norms of the column and of the response.
     function worst(prob, z, a)
-        (; P, Q, y, pen, nrm2) = prob
+        (; P, Q, y, penalised, nrm2) = prob
         c = transpose(Q) * (y - P * z)
         out = zero(eltype(c))
         for k in eachindex(z)
             iszero(nrm2[k]) && continue
-            v = if !pen[k]
+            v = if !penalised[k]
                 abs(c[k])
             elseif iszero(z[k])
                 max(abs(c[k]) - a, zero(a))
@@ -44,10 +44,10 @@ end
     end
     # The minimiser from a dense solve on each sign pattern.
     function dense_lasso(prob, a)
-        (; P, Q, y, pen) = prob
-        K = length(pen)
+        (; P, Q, y, penalised) = prob
+        K = length(penalised)
         best, zb = Inf, zeros(K)
-        for pat in Iterators.product(ntuple(k -> pen[k] ? (-1, 0, 1) : (2,), K)...)
+        for pat in Iterators.product(ntuple(k -> penalised[k] ? (-1, 0, 1) : (2,), K)...)
             A = findall(!iszero, collect(pat))
             s = [pat[k] == 2 ? 0 : pat[k] for k in A]
             z = zeros(K)
