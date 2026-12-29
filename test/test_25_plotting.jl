@@ -1573,7 +1573,7 @@ end
             path_fp(x) = cumsum(span_fp .* map(v -> isfinite(v) ? v : 0.0, x))
             wealth_fp(x) = cumprod(1 .+ span_fp .* map(v -> isfinite(v) ? v : 0.0, x))
             ret_fp = forecast_portfolio(feh_fp; book = :zscore).ret
-            kw_fp = (; kinds = (:zscore,))
+            kw_fp = (; books = (:zscore,))
             @test plot_forecast_cumulative_returns(feh_fp; kw_fp...).series_list[1][:y] ≈
                   path_fp(ret_fp)
             @test plot_forecast_cumulative_returns(feh_fp; compound = true, kw_fp...).series_list[1][:y] ≈
