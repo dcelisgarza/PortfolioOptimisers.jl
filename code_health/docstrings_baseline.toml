@@ -31,7 +31,7 @@ commit = "b0bd54d7d67"
 "src/01_Base/09_ObservationWeights.jl" = { long_sentence = 4, so_opener = 1, private_word = 1, bold_label = 4, no_typedef = 1, unknown_section = 3, words = 3191 }
 "src/01_Base/10_Assertions.jl" = { long_sentence = 5, so_opener = 2, section_order = 1, words = 2782 }
 "src/01_Base/13_KappaLog.jl" = { long_sentence = 1, words = 167 }
-"src/01_Base/14_PartialFit.jl" = { long_sentence = 4, so_opener = 9, rationale = 1, private_word = 1, words = 4573 }
+"src/01_Base/14_PartialFit.jl" = { long_sentence = 4, so_opener = 9, rationale = 1, private_word = 1, words = 4635 }
 "src/01_Base/15_Online_a.jl" = { long_sentence = 50, long_paragraph = 8, modal = 7, so_opener = 12, private_word = 1, notjust = 1, words = 8511 }
 "src/01_Base/15_Online_b.jl" = { long_sentence = 51, long_paragraph = 10, modal = 13, so_opener = 12, rationale = 2, private_word = 5, notjust = 2, filler = 2, summary_long = 4, words = 8261 }
 "src/01_Base/15_Online_c.jl" = { long_sentence = 8, so_opener = 6, words = 3603 }
@@ -85,7 +85,7 @@ commit = "b0bd54d7d67"
 "src/05_Moments/01_Base_Moments.jl" = { long_sentence = 15, long_paragraph = 1, so_opener = 10, notjust = 1, bold_label = 1, unknown_section = 1, words = 7698 }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { long_sentence = 4, rationale = 1, private_word = 2, notjust = 1, bold_label = 2, words = 2697 }
 "src/05_Moments/03_Covariance_a.jl" = { long_sentence = 9, long_paragraph = 1, so_opener = 1, private_word = 4, summary_long = 2, words = 5280 }
-"src/05_Moments/03_Covariance_b.jl" = { long_sentence = 3, notjust = 1, words = 4081 }
+"src/05_Moments/03_Covariance_b.jl" = { long_sentence = 3, notjust = 1, words = 4674 }
 "src/05_Moments/04_SimpleVariance.jl" = { long_sentence = 5, private_word = 3, summary_long = 2, words = 4230 }
 "src/05_Moments/05_Gerber/01_GerberCovariance.jl" = { long_sentence = 1, private_word = 1, bold_label = 1, words = 2845 }
 "src/05_Moments/05_Gerber/02_SmythBrobyCovariance.jl" = { long_sentence = 7, private_word = 1, summary_link = 2, summary_long = 7, words = 6627 }
