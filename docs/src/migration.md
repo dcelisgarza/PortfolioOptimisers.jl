@@ -4562,3 +4562,16 @@ The function of the `do` block runs one time for all the measures that share the
 - **The entries of the tail do not exist at `alpha = 1`.** `model[:tau_drcvar_1]`, `model[:gv_drcvar_1]`, `model[:e_drcvar_1]`, and the rows `cgv_drcvar_lb_`, `cgv_drcvar_ub_` and `ce_drcvar_` are not in the model. With [`AuxiliaryDifferenceRobustTail`](@ref), `gd_drcvar_` and `cgd_drcvar_` are not in it either. A read of one of them raises a `KeyError`. The drawdown measure has the same names with `drcdar`, and the gain tail of a range has the prefix `gain_`.
 - **The entries of the mean loss stay.** `gu_`, `lb_`, the rows `cgu_drcvar_lb_` and `cgu_drcvar_ub_`, and the risk expression `drcvar_risk_` or `drcdar_risk_` keep their names. With a radius of zero, `gu_` and `lb_` were not in the model before, and they are not in it now. Read the risk with `model[:drcvar_risk_1]` or `expected_risk`, as before.
 - **The weights move at the tolerance of the solver.** A solver stops at another point of the new programme when several portfolios share the optimal value.
+
+## From v0.83.1 to v0.84.0
+
+### [The bisquare step of the MCD on two assets that are almost equal](@id migration-next-mcd-raw-factor)
+
+`MinimumCovarianceDeterminant` with `rw = BisquareReweighting()` factorised the raw covariance in the units of the data. The rounding of that matrix hides a small difference between two assets. With `exact_fit_test = DeviationRankTest()`, two assets with a relative difference of about `1e-8` raised a `SingularFitError`, or gave wrong distances with no error. The step now starts from the factor of the raw fit, and reads the data in the coordinates of the search.
+
+**These calls change.**
+
+- **`PortfolioOptimisers.mcd_fit`** returns `(fit, C)`. `C` is the Cholesky factorisation of the scatter in the coordinates of `smp.Y`, or `nothing` at an exact fit. Write `first(mcd_fit(...))` for the fit alone.
+- **`PortfolioOptimisers.mcd_reweight`** takes `C` as its fifth argument. A reweighting step of your own needs it in its method: `mcd_reweight(rw::MyStep, ce, smp, raw)` becomes `mcd_reweight(rw::MyStep, ce, smp, raw, C)`.
+
+**These numbers move.** The bisquare step stops at a relative change of `sqrt(eps)`, which it now measures in the coordinates of the search. Its results can move by about that size on other data. For `Float32` data, the location and the covariance of the step are now `Float32`, as those of each other step are. They were `Float64`. `MMCovariance` and each other reweighting step keep their values.
