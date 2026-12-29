@@ -178,7 +178,8 @@ name says what the algorithm decides: `deviation`, `norm`, `formulation`, `rule`
 - **A pair `x1`, `x2` of an exported struct** needs a reason of the same form: a symbol of a
   source, a norm or an order. In every other case each field takes the name of its own role.
 - **A limit** takes the prefix `min_` or `max_`, and a pair of bounds takes `lb` and `ub`. A
-  value that is equal to the limit is inside it.
+  value that is equal to the limit is inside it, and a docstring states each exception. The suffixes "lo"
+  and "hi" name a value that clips, or the ends of a search inside the code.
 
 `test/test_94_field_name_census.jl` gates the rule, with a keep list for each generic name.
 

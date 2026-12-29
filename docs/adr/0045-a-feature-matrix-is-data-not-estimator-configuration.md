@@ -1260,5 +1260,4 @@ not change.
 
 Section 7 names the field `alg`, because `prices_to_returns(; collapse_args)` already used the word. The
 two never meet in one signature, and a field takes the name of its role, so the field of `FeatureDistance`
-is `collapse`. The aggregation that a member holds is its field `agg`, and the family is
-`AbstractCollapseAlgorithm`.
+is `collapse`. The aggregation that a member holds is its field `agg`.

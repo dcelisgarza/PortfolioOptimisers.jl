@@ -4575,3 +4575,596 @@ The function of the `do` block runs one time for all the measures that share the
 - **`PortfolioOptimisers.mcd_reweight`** takes `C` as its fifth argument. A reweighting step of your own needs it in its method: `mcd_reweight(rw::MyStep, ce, smp, raw)` becomes `mcd_reweight(rw::MyStep, ce, smp, raw, C)`.
 
 **These numbers move.** The bisquare step stops at a relative change of `sqrt(eps)`, which it now measures in the coordinates of the search. Its results can move by about that size on other data. For `Float32` data, the location and the covariance of the step are now `Float32`, as those of each other step are. They were `Float64`. `MMCovariance` and each other reweighting step keep their values.
+
+## From v0.84.0 to v0.85.0
+
+A name now says what it holds. A field that holds an algorithm takes the name of the role of that algorithm, such as `deviation`, `norm` or `rule`, and no longer the name `alg`. One quantity has one name in the whole library, and the name of each abstract type starts with `Abstract`. Some choices that a `Bool` or a number stated are now types.
+
+Most of the changes are names alone, and they move no result. The changes are these, and the first two sections are enough for most code.
+
+ 1. [Fields and their keywords](@ref migration-next-names-fields). Each field is also the keyword of the constructor of its type.
+ 2. [Types and functions](@ref migration-next-names-types).
+ 3. [Keywords of functions](@ref migration-next-names-keywords).
+ 4. [Symbols, columns and keys](@ref migration-next-names-symbols).
+ 5. [Switches that are now types](@ref migration-next-names-switches): the off-factor weights, the repair of a Schur complement, the degree centrality and the default grid of strengths.
+ 6. [A threshold rule includes its bounds](@ref migration-next-names-threshold).
+ 7. [One coefficient of determination](@ref migration-next-names-r2).
+ 8. [Names that fail with no error](@ref migration-next-names-silent): a preference, a printing setting and a file of an earlier release.
+ 9. [If you extend the library](@ref migration-next-names-extending).
+
+There is no alias for an old name. An old name of a type or of a function raises an `UndefVarError`, an old keyword raises a `MethodError` that names the keyword, and a read of an old field raises an error that names the field.
+
+### [Fields and their keywords](@id migration-next-names-fields)
+
+The tables name each type by its name in v0.85.0. Replace the name in the column *Before* where you read the field of an instance and where you pass the keyword to the constructor:
+
+```julia
+#! v0.84.0
+MeanRisk(; r = Variance(; alg = SOCRiskExpression()), wi = w0, opt = opt)
+#! v0.85.0
+MeanRisk(; r = Variance(; formulation = SOCRiskExpression()), w_ini = w0, opt = opt)
+```
+
+**The fields `alg`.** A field keeps the name `alg` where its values compute the same quantity by another procedure: `PositiveDefinite`, `MinimumCovarianceDeterminant`, `SCovariance`, `ElasticNet`, `GraphicalLassoCovariance`, `OptimEntropyPooling`, `JuMPEntropyPooling`, `WildBootstrapMeanTest` and `ShortTermSparsePortfolio`. It also stays on `ClustersEstimator` and `NetworkClustersEstimator`, where it is the clustering algorithm. Every other field `alg` has a new name.
+
+| Type | Before | Now |
+| --- | --- | --- |
+| `AggregateDistances`, `AggregateFeatures`, `FeatureFallback` | `alg` | `agg` |
+| `WeightsToShares` | `alg` | `allocator` |
+| `BlendDistance` | `alg` | `blend` |
+| `FeatureDistance` | `alg` | `collapse` |
+| `NearOptimalCentring` | `alg` | `constraints` |
+| `MatrixProcessing` | `alg` | `custom` |
+| `CoveragePolicy` | `alg` | `delist` |
+| `Cokurtosis`, `Coskewness`, `Covariance`, `EvenMoment`, `ExpWeightedResidualVolatility`, `ExpWeightedVolatility`, `FourthMoment` | `alg` | `deviation` |
+| `SecondMoment` | `alg1` | `deviation` |
+| `StepwiseRegression` | `alg` | `direction` |
+| `CategoricalPanelInput`, `NumericPanelInput`, `TensorPanelInput` | `alg` | `fill` |
+| `NonlinearShrinkage`, `TylerShrinkage` | `alg` | `form` |
+| `AssetRiskBudgeting`, `ConcentrationLimit`, `ConcentrationLimitEstimator`, `ConditionalValueatRiskView`, `DistributionallyRobustConditionalDrawdownatRisk`, `DistributionallyRobustConditionalValueatRisk`, `DistributionallyRobustConditionalValueatRiskRange`, `EntropicValueatRiskView`, `Kurtosis`, `L2Regularisation`, `MaximumEntropy`, `MinimumSquaredDistance`, `MinimumSumSquares`, `NegativeSkewness`, `OrderedWeightsArray`, `OrderedWeightsArrayRange`, `RelativisticValueatRiskView`, `ValueatRisk`, `ValueatRiskRange`, `Variance` | `alg` | `formulation` |
+| `BrownianDistanceVariance` | `alg1` | `formulation` |
+| `SecondMoment` | `alg2` | `formulation` |
+| `SchurComplementParameters` | `alg` | `gamma_rule` |
+| `PricesToReturns` | `gap_return_alg` | `gap_return` |
+| `NetworkEstimator` | `alg` | `graph` |
+| `MixedIntegerRiskBudgeting` | `alg` | `held_side` |
+| `OptimalNumberClusters` | `alg` | `k` |
+| `BrownianDistanceVariance` | `alg2` | `mean_distance` |
+| `SecondOrderDifference`, `SilhouetteScore` | `alg` | `measure` |
+| `HighOrderMoment`, `LowOrderMoment` | `alg` | `moment` |
+| `Denoise` | `alg` | `noise` |
+| `ErrorWeightFinaliser`, `TrackingError`, `TrackingRiskMeasure` | `alg` | `norm` |
+| `JuMPWeightFinaliser`, `OWAJuMP` | `alg` | `obj` |
+| `MissingDataFilter` | `alg` | `pass` |
+| `OpinionPoolingPrior` | `alg` | `pool` |
+| `ImpliedVolatility` | `alg` | `predictor` |
+| `PhylogenyPanel` | `alg` | `proximity` |
+| `UncertaintySetVariance`, `Variance` | `ratio_alg` | `ratio_formulation` |
+| `RelaxedRiskBudgeting` | `alg` | `relaxation` |
+| `FollowTheLeadingHistory`, `OnlinePortfolioSelection`, `RedundancySelector` | `alg` | `rule` |
+| `ARCHUncertaintySet`, `CharacteristicUncertaintySet`, `NormalUncertaintySet` | `alg` | `shape` |
+| `ShrunkExpectedReturns`, `SteinShrinkage` | `alg` | `shr` |
+| `CrossSectionalLinearRegression`, `CrossSectionalTargetRegression` | `alg` | `solve` |
+| `EntropyPoolingPrior`, `MeucciEntropyPoolingPrior` | `alg` | `stages` |
+| `GerberCovariance`, `GerberIQCovariance`, `MeanFoldScore`, `MedianFoldScore`, `PriceLevelExpectedReturns`, `SmythBrobyCovariance`, `WorstFoldScore` | `alg` | `stat` |
+| `RiskTrackingError`, `RiskTrackingRiskMeasure` | `alg` | `tracking` |
+| `Distance`, `DistanceDistance` | `alg` | `transform` |
+| `ExpertMixture` | `alg` | `weighting` |
+
+**The fields `flag`, `kind`, `method` and `metric`.** Two more switches, of the off-factor weights and of the degree centrality, take a value of another type. See [Switches that are now types](@ref migration-next-names-switches).
+
+| Type | Before | Now |
+| --- | --- | --- |
+| `MeanReturn` | `flag` | `log_returns` |
+| `OrthogonalUncertaintySet` | `method` | `mu_radius` |
+| `MedianAbsoluteDeviation` | `flag` | `normalise` |
+| `EllipsoidalUncertaintySetAlgorithm`, `L1UncertaintySetAlgorithm`, `NormBallUncertaintySetAlgorithm` | `method` | `radius` |
+| `GerberIQCovariance` | `kind` | `template` |
+| `LinearMoment` | `method` | `weighting` |
+| `OrthogonalUncertaintySet` | `metric` | `weighting` |
+
+**Bounds and intervals** take the suffixes `lb` and `ub`.
+
+| Type | Before | Now |
+| --- | --- | --- |
+| `CovarianceForecastSummaryResult` | `diagonal_band_lo` | `diagonal_band_lb` |
+| `CovarianceForecastSummaryResult` | `diagonal_band_hi` | `diagonal_band_ub` |
+| `ThresholdRule` | `lo` | `lb` |
+| `CrossSectionalWinsoriser` | `low` | `lb` |
+| `RelativisticValueatRiskViewBracket` | `log_zlo` | `log_z_lb` |
+| `RelativisticValueatRiskViewBracket` | `log_zhi` | `log_z_ub` |
+| `CovarianceForecastSummaryResult` | `mahalanobis_band_lo` | `mahalanobis_band_lb` |
+| `CovarianceForecastSummaryResult` | `mahalanobis_band_hi` | `mahalanobis_band_ub` |
+| `CovarianceForecastComparisonResult`, `ExposureInformationCoefficientSummaryResult`, `InformationCoefficientSummaryResult`, `LogWealthRegretResult`, `MeanTestResult` | `mean_ci_lower` | `mean_ci_lb` |
+| `CovarianceForecastComparisonResult`, `ExposureInformationCoefficientSummaryResult`, `InformationCoefficientSummaryResult`, `LogWealthRegretResult`, `MeanTestResult` | `mean_ci_upper` | `mean_ci_ub` |
+| `ForecastSummaryResult`, `ForecastWindowResult` | `pearson_mean_ci_lower` | `pearson_mean_ci_lb` |
+| `ForecastSummaryResult`, `ForecastWindowResult` | `pearson_mean_ci_upper` | `pearson_mean_ci_ub` |
+| `RegimeAdjustedExpWeightedCovariance`, `RegimeAdjustedExpWeightedVariance` | `regime_lohi_mult` | `regime_mult_bounds` |
+| `ForecastSummaryResult`, `ForecastWindowResult` | `spearman_mean_ci_lower` | `spearman_mean_ci_lb` |
+| `ForecastSummaryResult`, `ForecastWindowResult` | `spearman_mean_ci_upper` | `spearman_mean_ci_ub` |
+| `ThresholdRule` | `hi` | `ub` |
+| `CrossSectionalWinsoriser` | `high` | `ub` |
+| `EntropicValueatRiskView` | `zlo_frac` | `z_lb_frac` |
+
+**Limits** take the prefixes `min_` and `max_`.
+
+| Type | Before | Now |
+| --- | --- | --- |
+| `PathLength` | `dmax` | `max_d` |
+| `SelfConfidentRate` | `eta_max` | `max_eta` |
+| `ClippedNearestCorrelation`, `IterativeWeightFinaliser`, `MonotonicSchurComplement` | `iter` | `max_iters` |
+| `AlternatingDirectionMethod`, `BestConstantRebalancedPortfolio`, `BisquareReweighting`, `GridTailView`, `MinimumCovarianceDeterminant`, `SCovariance`, `SequentialTailView`, `SpatialMedian`, `TylerCounts`, `TylerCovariance` | `iters` | `max_iters` |
+| `RaiseScaleCeiling` | `maxiter` | `max_iters` |
+| `JointRows` | `maxrows` | `max_obs` |
+| `HintResidualRate` | `rmax` | `max_r` |
+| `SCovariance` | `scale_iters` | `max_scale_iters` |
+| `GridTailView` | `tilt_iters` | `max_tilt_iters` |
+| `CrossSectionalFactorPrior` | `minra` | `min_assets` |
+| `CrossSectionalFactorPrior` | `mincore` | `min_core` |
+| `BlockDiagonalCovariance` | `weak` | `min_group_cor` |
+| `HillTailDecay`, `MaximumRatio`, `RadialTailDecay`, `RiskBudgeting` | `kmin` | `min_k` |
+| `PairwiseCompletion` | `minobs` | `min_obs` |
+
+**The other fields.**
+
+| Type | Before | Now |
+| --- | --- | --- |
+| `ARCHUncertaintySet`, `NormalUncertaintySet`, `OrthogonalUncertaintySet`, `OverlapMeanTest`, `ResidualInflation`, `WildBootstrapMeanTest` | `q` | `alpha` |
+| `PValue` | `t` | `alpha` |
+| `ForecastQuantileSpreadResult` | `ann_mean` | `ann_return` |
+| `ForecastQuantileSpreadResult` | `ann_vol` | `ann_volatility` |
+| `ReturnsTracking` | `w` | `B` |
+| `DrawdownatRisk`, `MIPValueatRisk` | `b` | `big_m` |
+| `ConstraintBlock`, `ResolvedConstraintBlock` | `ss` | `big_m` |
+| `SecondOrderDifference` | `centre` | `central` |
+| `BoxUncertaintySet`, `CompactCovarianceUncertaintySet`, `EllipsoidalUncertaintySet`, `NormBallUncertaintySet` | `val` | `centre` |
+| `ClusterMatch` | `clusterer` | `cle` |
+| `OpinionPoolingPrior` | `pe1` | `data_pe` |
+| `NonOptimisationRiskRatio`, `RiskRatio` | `r2` | `den` |
+| `NonOptimisationRiskRatio` | `sca2` | `den_sca` |
+| `DimensionReductionRegression` | `drtgt` | `dr_target` |
+| `PerformanceSummaryResult` | `excess_ret` | `excess_return` |
+| `HindsightSplit` | `prefix` | `expand_train` |
+| `HighOrderPrior`, `LowOrderPrior` | `fpr` | `f_pr` |
+| `CrossSectionalFactorModel` | `rf` | `forecast` |
+| `LogRegimeAdjusted` | `y` | `gamma_scale` |
+| `LogRegimeAdjusted` | `x` | `gamma_shape` |
+| `GridSearchCrossValidation`, `RandomisedSearchCrossValidation`, `WeightMassScorer` | `p` | `grid` |
+| `AssetSetsMatrixEstimator` | `val` | `group` |
+| `SharedRowSample` | `grp` | `groups` |
+| `ForecastEvaluationResult`, `ForecastWindowResult` | `dates` | `idx` |
+| `ElasticNet` | `ic` | `intercept_col` |
+| `FirstMomentRegimeAdjusted` | `x` | `kappa` |
+| `SharedRowSample` | `kw` | `kwargs` |
+| `CrossSectionalFactorPrior` | `l1mask` | `leverage_one_mask` |
+| `PanelFieldRatio` | `pos` | `mask_gt0` |
+| `NearOptimalCentring` | `w_max` | `max_return_w` |
+| `NearOptimalCentring` | `w_max_ini` | `max_return_w_ini` |
+| `NearOptimalCentringResult` | `w_max_retcode` | `max_return_w_retcode` |
+| `NearOptimalCentring` | `w_min` | `min_risk_w` |
+| `NearOptimalCentring` | `w_min_ini` | `min_risk_w_ini` |
+| `NearOptimalCentringResult` | `w_min_retcode` | `min_risk_w_retcode` |
+| `KFold`, `TimeDependentContext` | `n` | `n_folds` |
+| `OptimEntropyPooling` | `err` | `norm` |
+| `NonOptimisationRiskRatio`, `RiskRatio` | `r1` | `num` |
+| `NonOptimisationRiskRatio` | `sca1` | `num_sca` |
+| `NearOptimalCentring` | `w_opt` | `opt_w` |
+| `NearOptimalCentring` | `w_opt_ini` | `opt_w_ini` |
+| `NearOptimalCentringResult` | `w_opt_retcode` | `opt_w_retcode` |
+| `RobustCovarianceResult` | `outlier` | `outliers` |
+| `PowerNormValueatRiskRange` | `pa` | `p_a` |
+| `PowerNormValueatRiskRange` | `pb` | `p_b` |
+| `OpinionPoolingPrior` | `pe2` | `pe` |
+| `OpinionPoolingPrior`, `RegularisedPenalisedRelaxedRiskBudgeting`, `SemiDefinitePhylogeny`, `SemiDefinitePhylogenyEstimator` | `p` | `pen` |
+| `ElasticNetProblem` | `pen` | `penalised` |
+| `ErrorWeightFinaliser` | `pen` | `placement` |
+| `ConcentrationMargins` | `x` | `position` |
+| `ARCHUncertaintySet`, `NormalKUncertaintyAlgorithm`, `NormalUncertaintySet` | `kwargs` | `q_kwargs` |
+| `ExpectedReturnRiskRatio`, `MeanReturnRiskRatio` | `rk` | `r` |
+| `GridSearchCrossValidation`, `RandomisedSearchCrossValidation` | `kwargs` | `r_kwargs` |
+| `SignedL1UncertaintySetAlgorithm` | `mm` | `radius_neg` |
+| `SignedL1UncertaintySetAlgorithm` | `mp` | `radius_pos` |
+| `SubsetResamplingResult` | `ress` | `res` |
+| `ExpectedReturn`, `ExpectedReturnRiskRatio`, `MeanReturnRiskRatio` | `rt` | `ret` |
+| `JuMPEntropyPooling` | `sc1` | `sc` |
+| `CrossSectionalGaussianRank` | `scale` | `scaled` |
+| `GerberIQCovariance` | `sc` | `scaler` |
+| `BlendDistance`, `GraphicalLassoCovariance` | `scale` | `scaler` |
+| `ForecastQuantileSpreadResult` | `ann_ir` | `sharpe` |
+| `JuMPEntropyPooling`, `OptimEntropyPooling` | `sc2` | `slack_pen` |
+| `ConcentrationLimit`, `ConcentrationLimitEstimator` | `set` | `smtx` |
+| `OptimEntropyPooling` | `sc1` | `so` |
+| `PriorExpectedReturns` | `rule` | `step_rule` |
+| `ImpliedVolatilityRegression` | `re` | `target` |
+| `DimensionReductionRegression` | `retgt` | `target` |
+| `BayesStein`, `BodnarOkhrinParolya`, `CrossSectionalTargetRegression`, `GeodesicShrinkageCovariance`, `JamesStein`, `KernelTrendPattern`, `MinimumCovarianceDeterminantSample`, `MinimumCovarianceDeterminantShrinkage`, `StepwiseRegression`, `TargetRegression`, `TargetReturnForecast`, `TylerShrinkage` | `tgt` | `target` |
+| `PriceJump` | `timestamp` | `ts` |
+| `PerformanceSummaryResult` | `date0` | `ts_first` |
+| `PerformanceSummaryResult` | `date1` | `ts_last` |
+| `PriceGapFillResult` | `te` | `ts_last` |
+| `PriceGapFillResult` | `v` | `vals` |
+| `CrossSectionalFactorModel`, `CrossSectionalFactorPrior` | `variance_l1mask` | `variance_leverage_one_mask` |
+| `FactorRiskContribution`, `MeanRisk`, `RelaxedRiskBudgeting`, `RiskBudgeting` | `wi` | `w_ini` |
+| `ForecastCalibrationSlope` | `wu` | `warmup` |
+| `LastRows` | `W` | `window` |
+| `ImpliedVolatilityRegression` | `ws` | `window` |
+
+### [Types and functions](@id migration-next-names-types)
+
+**Abstract types.** Subtype and annotate with the new name. The members keep their names.
+
+| Before | Now |
+| --- | --- |
+| `ARCHBootstrapSet` | `AbstractARCHBootstrapSet` |
+| `BaseGerberCovariance` | `AbstractBaseGerberCovariance` |
+| `BaseGerberIQCovariance` | `AbstractBaseGerberIQCovariance` |
+| `BaseHierarchicalOptimisationResult` | `AbstractBaseHierarchicalOptimisationResult` |
+| `BaseOptimisationEstimator` | `AbstractBaseOptimisationEstimator` |
+| `BaseSmythBrobyCovariance` | `AbstractBaseSmythBrobyCovariance` |
+| `BinWidthBins` | `AbstractBinWidthBins` |
+| `BootstrapUncertaintySetEstimator` | `AbstractBootstrapUncertaintySetEstimator` |
+| `CokurtosisEstimator` | `AbstractCokurtosisEstimator` |
+| `CoskewnessEstimator` | `AbstractCoskewnessEstimator` |
+| `CrossValidationEstimator` | `AbstractCrossValidationEstimator` |
+| `CrossValidationSearchScorer` | `AbstractCrossValidationSearchScorer` |
+| `CustomExpectedReturnsValueAlgorithm` | `AbstractCustomExpectedReturnsValueAlgorithm` |
+| `CustomJuMPConstraint` | `AbstractCustomJuMPConstraint` |
+| `CustomJuMPObjective` | `AbstractCustomJuMPObjective` |
+| `DateAdjusterEstimator` | `AbstractDateAdjusterEstimator` |
+| `DynamicAbstractWeights` | `AbstractDynamicWeights` |
+| `FiniteAllocationOptimisationEstimator` | `AbstractFiniteAllocationOptimisationEstimator` |
+| `FrontierBoundEstimator` | `AbstractFrontierBoundEstimator` |
+| `GateLeakAction` | `AbstractGateLeakAction` |
+| `GerberCovarianceAlgorithm` | `AbstractGerberCovarianceAlgorithm` |
+| `GerberIQCovarianceAlgorithm` | `AbstractGerberIQCovarianceAlgorithm` |
+| `GerberIQDecayEstimator` | `AbstractGerberIQDecayEstimator` |
+| `GerberIQEpsilonEstimator` | `AbstractGerberIQEpsilonEstimator` |
+| `GerberIQGammaEstimator` | `AbstractGerberIQGammaEstimator` |
+| `GerberIQScalerEstimator` | `AbstractGerberIQScalerEstimator` |
+| `HeldSideFormulation` | `AbstractHeldSideFormulation` |
+| `HierarchicalOptimisationResult` | `AbstractHierarchicalOptimisationResult` |
+| `HierarchicalRiskMeasure` | `AbstractHierarchicalRiskMeasure` |
+| `ImpliedVolatilityAlgorithm` | `AbstractImpliedVolatilityAlgorithm` |
+| `JuMPWeightFinaliserFormulation` | `AbstractJuMPWeightFinaliserFormulation` |
+| `LastObservation` | `AbstractLastObservation` |
+| `NonFiniteAllocationOptimisationEstimator` | `AbstractNonFiniteAllocationOptimisationEstimator` |
+| `NonFiniteAllocationOptimisationResult` | `AbstractNonFiniteAllocationOptimisationResult` |
+| `NonJuMPOptimisationResult` | `AbstractNonJuMPOptimisationResult` |
+| `NormError` | `AbstractNormError` |
+| `NumberSubsetsEstimator` | `AbstractNumberSubsetsEstimator` |
+| `OpinionPoolingAlgorithm` | `AbstractOpinionPoolingAlgorithm` |
+| `OptimisationAlgorithm` | `AbstractOptimisationAlgorithm` |
+| `OptimisationEstimator` | `AbstractPortfolioOptimiser` |
+| `OptimisationModelResult` | `AbstractOptimisationModelResult` |
+| `OptimisationResult` | `AbstractOptimisationResult` |
+| `OptimisationReturnCode` | `AbstractOptimisationReturnCode` |
+| `RangeRiskMeasure` | `AbstractRangeRiskMeasure` |
+| `RatioFormulation` | `AbstractRatioFormulation` |
+| `RegimeAdjustedMethod` | `AbstractRegimeAdjustedMethod` |
+| `RegimeAdjustedTarget` | `AbstractRegimeAdjustedTarget` |
+| `RiskMeasure` | `AbstractRiskMeasure` |
+| `RobustTailFormulation` | `AbstractRobustTailFormulation` |
+| `Scalariser` | `AbstractScalariser` |
+| `ScaleCeilingAction` | `AbstractScaleCeilingAction` |
+| `SchurComplementAlgorithm` | `AbstractSchurComplementAlgorithm` |
+| `SubPortfolioUniverse` | `AbstractSubPortfolioUniverse` |
+| `SubsetSizeEstimator` | `AbstractSubsetSizeEstimator` |
+| `TimeDependentCallable` | `AbstractTimeDependentCallable` |
+| `TimeDependentConstraintCallable` | `AbstractTimeDependentConstraintCallable` |
+| `TimeDependentOptimiserCallable` | `AbstractTimeDependentOptimiserCallable` |
+| `VectorAbstractEstimatorValueAlgorithm` | `AbstractVectorEstimatorValueAlgorithm` |
+| `VectorToScalarMeasure` | `AbstractVectorToScalarMeasure` |
+| `WeightDeviation` | `AbstractWeightDeviation` |
+| `WeightFinaliser` | `AbstractWeightFinaliser` |
+| `WindowSizeEstimator` | `AbstractWindowSizeEstimator` |
+
+**Other types.** `FullDeviation()` and `DownsideDeviation()` select the deviations that a moment reads. `DownsideDeviation` is not the number that is also named the downside deviation. The spelling is *centring* and *warmup* in every name.
+
+| Before | Now |
+| --- | --- |
+| `AbstractForecastScaleWarmUpAlgorithm` | `AbstractForecastScaleWarmupAlgorithm` |
+| `AbstractPenaltyScale` | `AbstractPenaltyScaler` |
+| `ConstrainedNearOptimalCentering` | `ConstrainedNearOptimalCentring` |
+| `CorrelationScale` | `CorrelationScaler` |
+| `FullMoment` | `FullDeviation` |
+| `MeanCentering` | `MeanCentring` |
+| `MedianCentering` | `MedianCentring` |
+| `NearOptimalCentering` | `NearOptimalCentring` |
+| `NearOptimalCenteringResult` | `NearOptimalCentringResult` |
+| `OwnObservationCount` | `OwnRowCount` |
+| `PlugInWarmUp` | `PlugInWarmup` |
+| `PositivePartWarmUp` | `PositivePartWarmup` |
+| `RefuseIndefiniteWarmUp` | `RefuseIndefiniteWarmup` |
+| `SemiMoment` | `DownsideDeviation` |
+| `SharedObservationCount` | `SharedRowCount` |
+| `ThresholdWarmUp` | `ThresholdWarmup` |
+| `UnconstrainedNearOptimalCentering` | `UnconstrainedNearOptimalCentring` |
+| `nothing` | `EstimatorStrengthGrid()` |
+
+**Functions.** `cs_` is written `cross_sectional_`.
+
+| Before | Now |
+| --- | --- |
+| `_optimise` | `optimise_once` |
+| `covariance_forecast_compare` | `covariance_forecast_comparison` |
+| `cross_sectional_r2` | `cross_sectional_regression_r2` |
+| `cs_diagnostic_exposures` | `cross_sectional_diagnostic_exposures` |
+| `cs_diagnostic_factor_names` | `cross_sectional_diagnostic_factor_names` |
+| `cs_diagnostic_weights` | `cross_sectional_diagnostic_weights` |
+| `cs_gram` | `cross_sectional_gram` |
+| `cs_regression_adjusted_r2` | `cross_sectional_regression_adjusted_r2` |
+| `cs_regression_aic` | `cross_sectional_regression_aic` |
+| `cs_regression_bic` | `cross_sectional_regression_bic` |
+| `cs_regression_r2` | `cross_sectional_regression_r2` |
+| `cs_regression_t_stat_exceedance_rate` | `cross_sectional_regression_t_stat_exceedance_rate` |
+| `cs_regression_t_stats` | `cross_sectional_regression_t_stats` |
+| `cs_weights_initial` | `cross_sectional_weights_initial` |
+| `cs_weights_refine` | `cross_sectional_weights_refine` |
+| `forecast_scale_warm_up` | `forecast_scale_warmup` |
+| `mean_cross_sectional_r2` | `mean_cross_sectional_regression_r2` |
+| `owa_cvarrg` | `owa_cvar_rg` |
+| `owa_tgrg` | `owa_tg_rg` |
+| `owa_wcvarrg` | `owa_wcvar_rg` |
+| `plot_cs_regression_adjusted_r2` | `plot_cross_sectional_regression_adjusted_r2` |
+| `plot_cs_regression_aic` | `plot_cross_sectional_regression_aic` |
+| `plot_cs_regression_bic` | `plot_cross_sectional_regression_bic` |
+| `plot_cs_regression_r2` | `plot_cross_sectional_regression_r2` |
+| `plot_cs_regression_t_stat_exceedance_rate` | `plot_cross_sectional_regression_t_stat_exceedance_rate` |
+| `plot_cs_regression_t_stats` | `plot_cross_sectional_regression_t_stats` |
+| `vec_to_real_measure` | `vector_to_scalar_measure` |
+
+`cross_sectional_r2` is now a method of `cross_sectional_regression_r2`. See [One coefficient of determination](@ref migration-next-names-r2).
+
+### [Keywords of functions](@id migration-next-names-keywords)
+
+| Function | Before | Now |
+| --- | --- | --- |
+| `SCM`, `SLM`, `OWA_CVaR`, `OWA_CVaR_RG`, `OWA_GMD`, `OWA_LMoment`, `OWA_RG`, `OWA_TG`, `OWA_TG_RG`, `OWA_WR` | `alg` | `formulation` |
+| `OWA_LMoment` | `method` | `weighting` |
+| `panel_input` | `alg` | `fill` |
+| `plot_rolling_drawdowns`, `plot_rolling_measure`, `plot_forecast_rolling_ic` | `rolling` | `window` |
+| `optimal_number_folds` | `maxval` | `max_val` |
+| `deflated_sharpe_ratio` | `ntrials` | `n_trials` |
+| `plot_eigenspectrum` | `N_obs` | `n_obs` |
+| `forecast_factor_correlation`, `plot_forecast_factor_correlation` | `dates` | `idx` |
+| `forecast_decay`, `forecast_holding_period`, `plot_forecast_ic_by_holding_period`, `plot_forecast_ic_decay`, `plot_forecast_portfolio_by_holding_period`, `plot_forecast_portfolio_decay` | `n` | `n_periods` |
+| `forecast_portfolio`, `plot_forecast_cumulative_returns` | `kind` | `book` |
+| `plot_forecast_cumulative_returns` | `kinds` | `books` |
+| `Ader`, `Sword` | `eta_min` | `min_eta` |
+| `linear_constraints` | `bl_flag` | `group_mean` |
+| `drawdowns` | `cX` | `cumulative` |
+| Every function that takes it | `active_mask` | `amsk` |
+| Every function that takes it | `estimation_mask` | `emsk` |
+| `ProcessedCovariance` | `alg` | `custom` |
+| `UniversalPortfolio` | `alg` | `weighting` |
+| `RobustMedianReversion`, `KernelTrendPatternTracking` | `iters` | `max_iters` |
+| `JuMPOptimiser` | `ss` | `big_m` |
+
+### [Symbols, columns and keys](@id migration-next-names-symbols)
+
+These names are values, so an old one does not always raise. Look for each of them in code that reads a table or a model.
+
+| Where | Before | Now |
+| --- | --- | --- |
+| `MatrixProcessing(; order)` | `:alg` | `:custom` |
+| The columns of `performance_summary_columns` and of its table | `date0`, `date1`, `excess_ret` | `ts_first`, `ts_last`, `excess_return` |
+| The metadata of `DataFrame(::ForecastWindowResult)` | `"dates"` | `"idx"` |
+| The keys of a JuMP model, the big-M constant | `:ss`, `:blk_<n>_ss` | `:big_m`, `:blk_<n>_big_m` |
+| The columns of `describe(::AssetPanel)`, which hold shares and not counts | `missing`, `active_missing` | `missing_rate`, `active_missing_rate` |
+| The first column of `brinson_attribution` | `index` | `effect` |
+| The return codes of `NearOptimalCentring`, `res.retcode.res` | `w_min`, `w_opt`, `w_max`, `noc_opt` | `min_risk_w_retcode`, `opt_w_retcode`, `max_return_w_retcode`, `noc_retcode` |
+
+### [Switches that are now types](@id migration-next-names-switches)
+
+**The off-factor weights.** [`FactorRiskContribution`](@ref) and [`FactorRiskBudgeting`](@ref) take one field `off_factor` in place of `flag` and `hedge`. The two switches could state a hedge of weights that the model did not have. The defaults keep their model: `nothing` for `FactorRiskContribution`, and `FreeOffFactor()` for `FactorRiskBudgeting`.
+
+```julia
+#! v0.84.0
+FactorRiskContribution(; opt = opt, flag = true)
+FactorRiskBudgeting(; flag = false)
+FactorRiskBudgeting(; flag = true, hedge = true)
+#! v0.85.0
+FactorRiskContribution(; opt = opt, off_factor = FreeOffFactor())
+FactorRiskBudgeting(; off_factor = nothing)
+FactorRiskBudgeting(; off_factor = HedgedOffFactor())
+```
+
+`PortfolioOptimisers.set_factor_risk_contribution_constraints!` takes the rule at the place of the `Bool`.
+
+**The repair of a Schur complement.** [`SchurComplementParameters`](@ref) has no field `flag`. `pdm = nothing` now means no repair, so an augmented block that is not positive definite abandons the allocation, as `flag = false` did.
+
+```julia
+#! v0.84.0
+SchurComplementParameters(; flag = false)
+#! v0.85.0
+SchurComplementParameters(; pdm = nothing)
+```
+
+`flag = true` with `pdm = nothing` skipped the repair and also the check of the block. That state is gone, and the same call with no `flag` now abandons the allocation at such a block.
+
+**The degree centrality.** [`DegreeCentrality`](@ref) takes the direction of the edges that it counts, and no longer a number.
+
+```julia
+#! v0.84.0
+DegreeCentrality(; kind = 0)
+DegreeCentrality(; kind = 1)
+DegreeCentrality(; kind = 2)
+#! v0.85.0
+DegreeCentrality(; dir = AnyEdges())
+DegreeCentrality(; dir = InEdges())
+DegreeCentrality(; dir = OutEdges())
+```
+
+`BothEdges()` asks for two degrees, so the constructor refuses it with a `MethodError`.
+
+**The default grid of strengths.** The default of the field `grid` of [`CrossValidatedStrength`](@ref) is [`EstimatorStrengthGrid`](@ref)`()` in place of `nothing`. It takes the grid of the estimator that holds the rule, so the strengths that a [`GraphicalLassoCovariance`](@ref) tries do not move. An estimator with no grid of its own raises an `ArgumentError` that names it.
+
+```julia
+#! v0.84.0
+CrossValidatedStrength(; grid = nothing)
+#! v0.85.0
+CrossValidatedStrength(; grid = EstimatorStrengthGrid())
+```
+
+### [A threshold rule includes its bounds](@id migration-next-names-threshold)
+
+[`ThresholdRule`](@ref) keeps a score that is equal to a bound. In v0.84.0 it dropped it. Its fields are `lb` and `ub` in place of `lo` and `hi`, and two equal bounds are valid.
+
+```julia
+#! v0.84.0
+ThresholdRule(; lo = 0.02, hi = 0.4)
+#! v0.85.0
+ThresholdRule(; lb = 0.02, ub = 0.4)
+```
+
+Few scores of real data are equal to a bound, so most selections do not move. A rule that used the open end on purpose does. The one common case is a lower bound of zero on a variance, which dropped a constant asset. Write one of these in its place:
+
+```julia
+ScoreSelector(; score = SCM(), rule = ThresholdRule(; lb = nextfloat(0.0)))
+ZeroVarianceFilter(; tol = 0)
+```
+
+`ZeroVarianceFilter` stays strict: it keeps the assets whose variance is above `tol`, as before. `ZeroVarianceFilter(; tol).rule.lb` is the next float above `tol`.
+
+### [One coefficient of determination](@id migration-next-names-r2)
+
+`cross_sectional_r2(csr, Z, X, W)` is now a method of `cross_sectional_regression_r2`, and `mean_cross_sectional_r2` is `mean_cross_sectional_regression_r2`.
+
+```julia
+#! v0.84.0
+cross_sectional_r2(csr, Z, X, W)
+#! v0.85.0
+cross_sectional_regression_r2(csr, Z, X, W)
+```
+
+One result changes. On an observation where every asset has the same return and the weights differ, `cross_sectional_regression_r2(csfm)` divided two rounding residues and could return a number as large as `-8e31`. It now returns `NaN`, because the ratio is not defined there. The two methods read a gap by their own rules, as before: a pair with a positive weight and a gap raises on a fitted model, and the method on bare histories leaves the pair out.
+
+### [Names that fail with no error](@id migration-next-names-silent)
+
+- **`set_show_nothing_fields!(name, x)`**, `with_show_nothing_fields` and the preference `show_nothing_fields_by_type` take the name of a type as a `Symbol` or a string. An old type name there does nothing, with no message. Write the new name.
+- **A file with a serialised Result or state** holds the old names. Read it with the version that wrote it, or fit it again and write it again.
+- **A `Dict` or a named tuple of keywords** that your code builds keeps the old name until the call, and the call then raises.
+
+### [If you extend the library](@id migration-next-names-extending)
+
+- A subtype takes its supertype from the table of the abstract types, for example `struct MyRisk <: AbstractHierarchicalRiskMeasure`.
+- `PortfolioOptimisers._optimise`, the method that an optimiser of your own adds, is `PortfolioOptimisers.optimise_once`.
+- `SchurComplementParameters` has four type parameters and not five. A method on `SchurComplementParameters{<:Any, <:Any, <:Any, <:MyAlgorithm, <:Any}` drops the last one. `schur_repair_flag(alg, flag, gamma)` keeps its name, and its second argument states whether the bundle has a repair.
+- A rule for the off-factor weights subtypes `AbstractOffFactorAlgorithm` and adds a method of `set_off_factor_constraints!`.
+- A grid of strengths subtypes `AbstractStrengthGrid`, and an estimator with a default grid adds a method of `resolve_strength_grid`.
+
+The names below are internal. They are here for code that reaches them as `PortfolioOptimisers.<name>`.
+
+| Before | Now |
+| --- | --- |
+| `AbstractMomentAlgorithm` | `AbstractDeviationForm` |
+| `BaseClusteringOptimisationEstimator` | `AbstractBaseClusteringOptimisationEstimator` |
+| `BaseJuMPOptimisationEstimator` | `AbstractBaseJuMPOptimisationEstimator` |
+| `BaseJuMPOptimisationResult` | `AbstractBaseJuMPOptimisationResult` |
+| `BaseStackingOptimisationEstimator` | `AbstractBaseStackingOptimisationEstimator` |
+| `BaseSubsetResamplingOptimisationEstimator` | `AbstractBaseSubsetResamplingOptimisationEstimator` |
+| `BrownianDistanceVarianceFormulation` | `AbstractBrownianDistanceVarianceFormulation` |
+| `BudgetConstraintEstimator` | `AbstractBudgetConstraintEstimator` |
+| `BudgetCostEstimator` | `AbstractBudgetCostEstimator` |
+| `BudgetEstimator` | `AbstractBudgetEstimator` |
+| `ClusteringOptimisationEstimator` | `AbstractClusteringOptimisationEstimator` |
+| `CrossValidationResult` | `AbstractCrossValidationResult` |
+| `DBHTRootMethod` | `AbstractDBHTRootMethod` |
+| `DimensionReductionTarget` | `AbstractDimensionReductionTarget` |
+| `EntropyFormulation` | `AbstractEntropyFormulation` |
+| `FiniteAllocationOptimisationResult` | `AbstractFiniteAllocationOptimisationResult` |
+| `HierarchicalScalariser` | `AbstractHierarchicalScalariser` |
+| `HighOrderMomentMeasureAlgorithm` | `AbstractHighOrderMomentMeasureAlgorithm` |
+| `HopCountAlgorithm` | `AbstractHopCountAlgorithm` |
+| `InverseMatrixSparsificationAlgorithm` | `AbstractInverseMatrixSparsificationAlgorithm` |
+| `JuMPConstraintEstimator` | `AbstractJuMPConstraintEstimator` |
+| `JuMPOptimisationEstimator` | `AbstractJuMPOptimisationEstimator` |
+| `JuMPReturnsEstimator` | `AbstractJuMPReturnsEstimator` |
+| `JuMPRiskMeasureSettings` | `AbstractJuMPRiskMeasureSettings` |
+| `LowOrderMomentMeasureAlgorithm` | `AbstractLowOrderMomentMeasureAlgorithm` |
+| `MedianCenteringFunction` | `AbstractMedianCentringFunction` |
+| `MomentMeasureAlgorithm` | `AbstractMomentMeasureAlgorithm` |
+| `NaiveOptimisationEstimator` | `AbstractNaiveOptimisationEstimator` |
+| `NearOptimalCenteringAlgorithm` | `AbstractNearOptimalCentringAlgorithm` |
+| `NonHierarchicalScalariser` | `AbstractNonHierarchicalScalariser` |
+| `NonOptimisationCrossValidationEstimator` | `AbstractNonOptimisationCrossValidationEstimator` |
+| `NonOptimisationCrossValidationResult` | `AbstractNonOptimisationCrossValidationResult` |
+| `NonOptimisationRiskMeasure` | `AbstractNonOptimisationRiskMeasure` |
+| `NonOptimisationSequentialCrossValidationEstimator` | `AbstractNonOptimisationSequentialCrossValidationEstimator` |
+| `NonOptimisationSequentialCrossValidationResult` | `AbstractNonOptimisationSequentialCrossValidationResult` |
+| `NonRiskJuMPOptimisationResult` | `AbstractNonRiskJuMPOptimisationResult` |
+| `NonSequentialCrossValidationEstimator` | `AbstractNonSequentialCrossValidationEstimator` |
+| `NonSequentialCrossValidationResult` | `AbstractNonSequentialCrossValidationResult` |
+| `ObjectiveFunction` | `AbstractObjectiveFunction` |
+| `OptimisationCrossValidationEstimator` | `AbstractOptimisationCrossValidationEstimator` |
+| `OptimisationCrossValidationResult` | `AbstractOptimisationCrossValidationResult` |
+| `OptimisationRiskMeasure` | `AbstractOptimisationRiskMeasure` |
+| `OrderedWeightsArrayFormulation` | `AbstractOrderedWeightsArrayFormulation` |
+| `PathLengthAlgorithm` | `AbstractPathLengthAlgorithm` |
+| `PortfolioOptimisersError` | `AbstractPortfolioOptimisersError` |
+| `PredictionScorer` | `AbstractPredictionScorer` |
+| `RankCovarianceEstimator` | `AbstractRankCovarianceEstimator` |
+| `RelaxedRiskBudgetingAlgorithm` | `AbstractRelaxedRiskBudgetingAlgorithm` |
+| `RiskBudgetingAlgorithm` | `AbstractRiskBudgetingAlgorithm` |
+| `RiskBudgetingFormulation` | `AbstractRiskBudgetingFormulation` |
+| `RiskInputKind` | `AbstractRiskInputKind` |
+| `RiskJuMPOptimisationEstimator` | `AbstractRiskJuMPOptimisationEstimator` |
+| `RiskJuMPOptimisationResult` | `AbstractRiskJuMPOptimisationResult` |
+| `SecondMomentFormulation` | `AbstractSecondMomentFormulation` |
+| `SequentialCrossValidationEstimator` | `AbstractSequentialCrossValidationEstimator` |
+| `SequentialCrossValidationResult` | `AbstractSequentialCrossValidationResult` |
+| `SmythBrobyCovarianceAlgorithm` | `AbstractSmythBrobyCovarianceAlgorithm` |
+| `SquaredOrderedWeightsArrayAlgorithm` | `AbstractSquaredOrderedWeightsArrayAlgorithm` |
+| `ValueatRiskFormulation` | `AbstractValueatRiskFormulation` |
+| `VariableTracking` | `AbstractVariableTracking` |
+| `VarianceFormulation` | `AbstractVarianceFormulation` |
+| `WalkForwardEstimator` | `AbstractWalkForwardEstimator` |
+| `assemble_near_optimal_centering_model` | `assemble_near_optimal_centring_model` |
+| `assert_cs_block_rows` | `assert_cross_sectional_block_rows` |
+| `assert_cs_history_obs` | `assert_cross_sectional_history_obs` |
+| `assert_cs_regression_assets` | `assert_cross_sectional_regression_assets` |
+| `cs_assert_gram` | `cross_sectional_assert_gram` |
+| `cs_correlation_enters` | `cross_sectional_correlation_enters` |
+| `cs_design_labels` | `cross_sectional_design_labels` |
+| `cs_design_result` | `cross_sectional_design_result` |
+| `cs_design_slice` | `cross_sectional_design_slice` |
+| `cs_diagnostic_block` | `cross_sectional_diagnostic_block` |
+| `cs_diagnostic_mask_weights` | `cross_sectional_diagnostic_mask_weights` |
+| `cs_diagnostic_series` | `cross_sectional_diagnostic_series` |
+| `cs_dropped_change` | `cross_sectional_dropped_change` |
+| `cs_dropped_design` | `cross_sectional_dropped_design` |
+| `cs_estimation_mask_weights` | `cross_sectional_estimation_mask_weights` |
+| `cs_estimation_weights_only` | `cross_sectional_estimation_weights_only` |
+| `cs_exposure_weights` | `cross_sectional_exposure_weights` |
+| `cs_gram_eltype` | `cross_sectional_gram_eltype` |
+| `cs_gram_from_weights` | `cross_sectional_gram_from_weights` |
+| `cs_gram_inverse_diagonal` | `cross_sectional_gram_inverse_diagonal` |
+| `cs_gram_slice` | `cross_sectional_gram_slice` |
+| `cs_history_assets` | `cross_sectional_history_assets` |
+| `cs_inverse_diagonal` | `cross_sectional_inverse_diagonal` |
+| `cs_lagged_rows` | `cross_sectional_lagged_rows` |
+| `cs_masked_condition_number` | `cross_sectional_masked_condition_number` |
+| `cs_masked_vif` | `cross_sectional_masked_vif` |
+| `cs_ranks` | `cross_sectional_ranks` |
+| `cs_regression_data` | `cross_sectional_regression_data` |
+| `cs_regression_design` | `cross_sectional_regression_design` |
+| `cs_regression_lag` | `cross_sectional_regression_lag` |
+| `cs_regression_score_parts` | `cross_sectional_regression_score_parts` |
+| `cs_row_is_finite` | `cross_sectional_row_is_finite` |
+| `cs_score_observation` | `cross_sectional_score_observation` |
+| `cs_score_regressors` | `cross_sectional_score_regressors` |
+| `cs_slice_inverse_diagonal` | `cross_sectional_slice_inverse_diagonal` |
+| `cs_spearman_correlation` | `cross_sectional_spearman_correlation` |
+| `cs_systematic_return` | `cross_sectional_systematic_return` |
+| `cs_t_stat_row` | `cross_sectional_t_stat_row` |
+| `cs_ties` | `cross_sectional_ties` |
+| `cs_weighted_correlation` | `cross_sectional_weighted_correlation` |
+| `cs_weighted_rss` | `cross_sectional_weighted_rss` |
+| `cs_weighted_score_sums` | `cross_sectional_weighted_score_sums` |
+| `cs_weights_blend` | `cross_sectional_weights_blend` |
+| `cs_write_inverse_diagonal` | `cross_sectional_write_inverse_diagonal` |
+| `near_optimal_centering_risks` | `near_optimal_centring_risks` |
+| `near_optimal_centering_setup` | `near_optimal_centring_setup` |
+| `near_optimal_centering_td_defaults` | `near_optimal_centring_td_defaults` |
+| `set_near_optimal_centering_constraints` | `set_near_optimal_centring_constraints` |
+| `solve_near_optimal_centering` | `solve_near_optimal_centring` |
