@@ -342,7 +342,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         # The positional constructors take the weights before the formulation.
         rs = RiskMeasureSettings(; scale = 2.0)
         @test OrderedWeightsArray(rs, owa_tg, aw, exact).w === aw
-        @test OrderedWeightsArrayRange(rs, owa_tg, nothing, aw, exact).w === aw
+        @test OrderedWeightsArrayRange(rs, owa_tg, ReversedOWAWeights(), aw, exact).w === aw
         @test_throws PO.IsEmptyError OrderedWeightsArray(rs, Float64[], aw, exact)
         X = randn(rng, T, 3) ./ 50
         pr = LowOrderPrior(; X = X, mu = vec(mean(X; dims = 1)), sigma = cov(X), w = aw)

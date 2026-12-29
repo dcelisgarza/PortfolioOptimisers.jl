@@ -2479,11 +2479,21 @@
                 @test hasproperty(cv, :pws)
                 @test hasproperty(cv, :store_weight_path)
                 @test isnothing(cv.wd)
-                @test isnothing(cv.pws)
+                @test cv.pws === DriftDependentWeights()
                 @test cv.store_weight_path == false
             end
+            @test HindsightSplit().pws === DriftDependentWeights()
             @test isnothing(KFold().wd)
             @test KFold().store_weight_path == false
+            # The default rule gives the source that the unset slot gave before it.
+            resolve = PortfolioOptimisers.resolve_previous_weights_source
+            @test isnothing(resolve(DriftDependentWeights(), nothing))
+            @test resolve(DriftDependentWeights(), sfd) === dw
+            @test isnothing(resolve(TargetWeights(), sfd))
+            @test resolve(dw, nothing) === dw
+            @test_throws TypeError IndexWalkForward(200, 50; pws = nothing)
+            # The rule names no weights, so a slot that reads weights refuses it.
+            @test_throws TypeError DependencyExposure(; src = DriftDependentWeights())
             @test isnothing(CombinatorialCrossValidation().wd)
             @test CombinatorialCrossValidation().store_weight_path == false
             @test !hasproperty(MultipleRandomised(IndexWalkForward(200, 50);
@@ -2597,7 +2607,8 @@
             @test Base.issingletontype(DriftedWeights)
             @test PO.held_weights_drift(nothing, dw) === SelfFinancingDrift()
             @test PO.held_weights_drift(nothing, TargetWeights()) === SelfFinancingDrift()
-            @test PO.resolve_previous_weights_source(nothing, sfd) === DriftedWeights()
+            @test PO.resolve_previous_weights_source(DriftDependentWeights(), sfd) ===
+                  DriftedWeights()
         end
         @testset "HeldWeightsResult checks the shapes of its members" begin
             X24 = [0.01 0.02; -0.01 0.03]
@@ -2759,7 +2770,7 @@
             b = cross_val_predict(mrt, rd, IndexWalkForward(500, 250; wd = sfd, pws = dw))
             @test a.pred[1].res.w == b.pred[1].res.w
             @test a.pred[2].res.w != b.pred[2].res.w
-            # An unset source follows the drift (#1518), so `wd` alone threads the held
+            # The default source follows the drift (#1518), so `wd` alone threads the held
             # weights, as the explicit source does.
             c = cross_val_predict(mrt, rd, IndexWalkForward(500, 250; wd = sfd))
             @test c.pred[2].res.w == b.pred[2].res.w

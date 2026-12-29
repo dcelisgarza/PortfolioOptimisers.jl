@@ -13,6 +13,7 @@ set_maximum_ratio_factor_variables!
 maximum_ratio_normalisation
 set_maximum_ratio_normalisation!
 set_maximum_ratio_scale_floor!
+sets_scale_floor
 book_size_estimate
 return_characteristic
 tangency_sums

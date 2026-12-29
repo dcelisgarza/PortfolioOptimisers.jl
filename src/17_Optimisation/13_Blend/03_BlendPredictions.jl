@@ -362,7 +362,8 @@ function blend_prediction(bl::Blend, p1::PopulationPredictionResult, preds::Abst
     return PopulationPredictionResult(; pred = paths)
 end
 """
-    predict(bl::Blend, rd::ReturnsResult; wd = nothing, pws = nothing, fa = nothing,
+    predict(bl::Blend, rd::ReturnsResult; wd = nothing, pws = DriftDependentWeights(),
+            fa = nothing,
             store_weight_path::Bool = false, strict::Bool = false)
 
 Blend the cross-validation predictions that are the members of a [`Blend`](@ref), fold by fold, into one prediction of their shape.
@@ -382,7 +383,7 @@ A nested `Blend` of prediction `Blend`s blends by recursion. Predictions of seve
   - `bl`: A `Blend` of prediction members.
   - $(arg_dict[:rd]) It holds the rows of every fold, by timestamp or by position.
   - `wd::Option{<:AbstractWeightDrift} = nothing`: The Weight Drift of the blended series, or `nothing` for a series formed from the target weights.
-  - `pws::Option{<:AbstractPreviousWeightsSource} = nothing`: The Previous-Weights Source that a fold reads, resolved with `wd` as a walk-forward resolves it.
+  - `pws::PrevWeightsSource_DriftRule = DriftDependentWeights()`: The Previous-Weights Source that a fold reads, resolved with `wd` as a walk-forward resolves it.
   - `fa::Option{<:AbstractFeeAmortisation} = nothing`: The Fee Clock of the blended series, or `nothing` to inherit the clock of the fee.
   - `store_weight_path::Bool = false`: Whether the record of a fold stores the weight path.
   - `strict::Bool = false`: Whether a Held Gap raises an `ArgumentError` rather than warning.
@@ -428,7 +429,7 @@ true
 """
 function StatsAPI.predict(bl::Blend, rd::ReturnsResult;
                           wd::Option{<:AbstractWeightDrift} = nothing,
-                          pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+                          pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
                           fa::Option{<:AbstractFeeAmortisation} = nothing,
                           store_weight_path::Bool = false, strict::Bool = false)
     @argcheck(!is_time_dependent(bl),

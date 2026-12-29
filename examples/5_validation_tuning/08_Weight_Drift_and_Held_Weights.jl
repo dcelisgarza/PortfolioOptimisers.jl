@@ -20,10 +20,10 @@ it holds to what it now wants, and that distance is larger. The choice of which 
 the next fold uses is the previous-weights source.
 
 The two choices are two switches, `wd` and `pws`. With `wd = nothing` a fold's return series
-holds the target weights fixed. An unset `pws` follows `wd`: the next fold starts from the previous
-fold's target weights when nothing drifts, and from its drifted weights when the series drifts.
+holds the target weights fixed. The default `pws`, [`DriftDependentWeights`](@ref), follows `wd`:
+the next fold starts from the previous fold's target weights when nothing drifts, and from its drifted weights when the series drifts.
 Those are the two consistent pairs, because a fund that drifts holds the drifted weights when it
-trades next. An explicit `pws`, [`TargetWeights`](@ref) or [`DriftedWeights`](@ref), overrides the
+trades next. A stated `pws`, [`TargetWeights`](@ref) or [`DriftedWeights`](@ref), overrides the
 rule, because a run can want one switch without the other. The docstring of
 [`AbstractPreviousWeightsSource`](@ref) gives the four settings of the two switches in one table.
 
@@ -33,7 +33,7 @@ rule, because a run can want one switch without the other. The docstring of
     rebalance, a volatile universe, and a book that is not rebalanced between decisions all
     qualify. Reach for `pws` when something in the optimiser uses previous weights and you want
     it to bind on the trade rather than on the decision: a turnover cap, a turnover fee, or
-    weights-based tracking. Leave both unset when you are comparing optimisers rather than
+    weights-based tracking. Keep both defaults when you are comparing optimisers rather than
     reporting a fund.
 
 We run one walk-forward under both conventions and compare the two.
@@ -331,9 +331,9 @@ println("total charged under the two clocks = $(round(calc_total_fees(w_eq, size
 
 ## 6. What to take away
 
-  - Each switch defaults to `nothing`. Then a fold's return series holds the target weights
+  - The default `wd` is `nothing`. Then a fold's return series holds the target weights
     fixed, and the next fold starts from the previous target weights.
-  - An unset `pws` follows `wd`, so `wd` alone also starts the next fold from the drifted weights.
+  - The default `pws` follows `wd`, so `wd` alone also starts the next fold from the drifted weights.
     State `pws = TargetWeights()` to drift the series and still measure the change in the decision.
   - `wd` says which return series a fold reports, the decision's or the fund's. It does not change
     a single weight.

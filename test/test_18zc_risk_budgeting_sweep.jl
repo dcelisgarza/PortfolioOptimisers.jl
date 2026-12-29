@@ -1403,10 +1403,11 @@ end
 @testset "RiskBudgeting sweep: the floor of k" begin
     # The derived floor is 1e-4 over the upper bound of the budget, and zero when no finite
     # budget ties `k` to the sum of the weights. A stated `min_k` replaces it.
-    rb_of(; min_k = nothing, kw...) = RiskBudgeting(;
-                                                    opt = JuMPOptimiser(; slv = RBS_SLV,
-                                                                        kw...),
-                                                    min_k = min_k)
+    rb_of(; min_k = ScaleFloorEstimate(), kw...) = RiskBudgeting(;
+                                                                 opt = JuMPOptimiser(;
+                                                                                     slv = RBS_SLV,
+                                                                                     kw...),
+                                                                 min_k = min_k)
     floor_of(; kw...) = PO.risk_budgeting_scale_floor(rb_of(; kw...))
     @test floor_of() == 1e-4
     @test floor_of(; bgt = 0.5) == 2e-4
@@ -1414,6 +1415,15 @@ end
     @test iszero(floor_of(; bgt = nothing))
     @test iszero(floor_of(; bgt = BudgetRange(; lb = 0.4, ub = nothing)))
     @test floor_of(; min_k = 1e-2) == 1e-2
+    # The rule gives the number of the formula that the optimiser held before it.
+    for bg in (0.3, 0.5, 1.0, 1.7, Inf)
+        @test ScaleFloorEstimate()(bg) === 1e-4 / bg
+    end
+    @test ScaleFloorEstimate()(0.0) === 0.0
+    @test floor_of(; min_k = ScaleFloorEstimate(; margin = 1e-3), bgt = 0.5) == 2e-3
+    @test floor_of(; min_k = bg -> 3 * bg, bgt = 0.5) == 1.5
+    @test_throws DomainError floor_of(; min_k = bg -> -bg)
+    @test_throws TypeError rb_of(; min_k = nothing)
     @test floor_of(; min_k = 1e-2, bgt = nothing) == 1e-2
     # A stated zero turns the floor off and keeps only `k >= 0`.
     @test iszero(floor_of(; min_k = 0.0))
@@ -1427,7 +1437,8 @@ end
     kw = (; wb = WeightBounds(; lb = -Inf, ub = Inf),
           sbgt = BudgetRange(; lb = 0.0, ub = nothing))
     z = [-1, 1, 1, -1, -1]
-    for (bgt, min_k) in ((1.0, nothing), (0.5, nothing), (1.0, 1e-2))
+    for (bgt, min_k) in
+        ((1.0, ScaleFloorEstimate()), (0.5, ScaleFloorEstimate()), (1.0, 1e-2))
         opt = JuMPOptimiser(; pe = RBS_PR, slv = RBS_SLV, bgt = bgt, kw...)
         rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = RBS_B),
                                  formulation = LogRiskBudgeting(; z = z))

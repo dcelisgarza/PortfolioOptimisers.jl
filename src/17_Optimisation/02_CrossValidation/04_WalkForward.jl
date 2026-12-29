@@ -127,7 +127,7 @@ $(DocStringExtensions.FIELDS)
         expand_train::Bool = false,
         reduce_test::Bool = false,
         wd::Option{<:AbstractWeightDrift} = nothing,
-        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
         fa::Option{<:AbstractFeeAmortisation} = nothing,
         store_weight_path::Bool = false,
         strict::Bool = false,
@@ -141,13 +141,13 @@ The scheme refits every fold from its training window. Its online form, under wh
 
 ## Weight drift and previous weights
 
-Each switch is `nothing` by default. An unset `pws` follows `wd`, so `wd` alone gives a consistent pair of the series and the previous weights.
+The default `wd` is `nothing`, and the default `pws` follows `wd`. A stated `wd` alone gives a consistent pair of the series and the previous weights.
 
 `wd` is the Weight Drift of the scheme. `nothing` reads a fold's return series as `X * w` net of fees, at the target weights of that fold. A [`SelfFinancingDrift`](@ref) reads the series as the wealth ratio of the drifted holdings instead. `store_weight_path` makes the fold store the weight path it computed, which a reader otherwise rebuilds on demand. `strict` decides what a **Held Gap** does: an asset that delists inside a test window carries a non-zero weight and a missing return, and the fold zeroes that pair and warns, or refuses with an `ArgumentError` under `strict`.
 
 `pws` is the Previous-Weights Source. A [`TargetWeights`](@ref) threads the target weights of the previous fold into the next one. A [`DriftedWeights`](@ref) threads the weights held after the last observation of the previous fold instead, so a turnover, a tracking or a fee estimator measures the trades a fund places rather than the change in the decision. A fold enumeration of this scheme is a timeline, so the source has a previous fold to read.
 
-`nothing` follows `wd`, through [`resolve_previous_weights_source`](@ref): the target weights when `wd` is `nothing`, and the drifted weights when `wd` is set. If the series drifts, the fund holds the drifted weights at the end of the fold, so the next trade starts there. An explicit `pws` overrides the rule. `wd` with `pws = TargetWeights()` drifts the series and still measures the change in the decision, which separates the turnover of the decision from the turnover the fund executes. The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.
+The default [`DriftDependentWeights`](@ref) follows `wd`. It gives the target weights when `wd` is `nothing`, and the drifted weights when `wd` is set. If the series drifts, the fund holds the drifted weights at the end of the fold, so the next trade starts there. A stated source replaces the rule. `wd` with `pws = TargetWeights()` drifts the series and still measures the change in the decision, which separates the turnover of the decision from the turnover the fund executes. The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.
 
 ## Fee clock
 
@@ -173,7 +173,7 @@ IndexWalkForward
        expand_train ┼ Bool: true
         reduce_test ┼ Bool: false
                  wd ┼ nothing
-                pws ┼ nothing
+                pws ┼ DriftDependentWeights()
                  fa ┼ nothing
   store_weight_path ┼ Bool: false
              strict ┴ Bool: false
@@ -237,7 +237,7 @@ IndexWalkForward
     function IndexWalkForward(train_size::Integer, test_size::Integer, purged_size::Integer,
                               expand_train::Bool, reduce_test::Bool,
                               wd::Option{<:AbstractWeightDrift},
-                              pws::Option{<:AbstractPreviousWeightsSource},
+                              pws::PrevWeightsSource_DriftRule,
                               fa::Option{<:AbstractFeeAmortisation},
                               store_weight_path::Bool, strict::Bool)
         assert_nonempty_gt0_finite_val(test_size, :test_size)
@@ -261,7 +261,7 @@ end
 function IndexWalkForward(train_size::Integer, test_size::Integer; purged_size::Integer = 0,
                           expand_train::Bool = false, reduce_test::Bool = false,
                           wd::Option{<:AbstractWeightDrift} = nothing,
-                          pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+                          pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
                           fa::Option{<:AbstractFeeAmortisation} = nothing,
                           store_weight_path::Bool = false, strict::Bool = false)
     return IndexWalkForward(train_size, test_size, purged_size, expand_train, reduce_test,
@@ -274,7 +274,7 @@ end
         purged_size::Integer = 0,
         reduce_test::Bool = false,
         wd::Option{<:AbstractWeightDrift} = nothing,
-        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
         fa::Option{<:AbstractFeeAmortisation} = nothing,
         store_weight_path::Bool = false,
         strict::Bool = false,
@@ -300,7 +300,7 @@ Online
               │        expand_train ┼ Bool: true
               │         reduce_test ┼ Bool: false
               │                  wd ┼ nothing
-              │                 pws ┼ nothing
+              │                 pws ┼ DriftDependentWeights()
               │                  fa ┼ nothing
               │   store_weight_path ┼ Bool: false
               │              strict ┴ Bool: false
@@ -320,7 +320,7 @@ Online
 function OnlineIndexWalkForward(train_size::Integer, test_size::Integer;
                                 purged_size::Integer = 0, reduce_test::Bool = false,
                                 wd::Option{<:AbstractWeightDrift} = nothing,
-                                pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+                                pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
                                 fa::Option{<:AbstractFeeAmortisation} = nothing,
                                 store_weight_path::Bool = false, strict::Bool = false)
     cv = IndexWalkForward(train_size, test_size, purged_size, true, reduce_test, wd, pws,
@@ -572,7 +572,7 @@ $(DocStringExtensions.FIELDS)
         expand_train::Bool = false,
         reduce_test::Bool = false,
         wd::Option{<:AbstractWeightDrift} = nothing,
-        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
         fa::Option{<:AbstractFeeAmortisation} = nothing,
         store_weight_path::Bool = false,
         strict::Bool = false,
@@ -586,13 +586,13 @@ The scheme refits every fold from its training window. Its online form, under wh
 
 ## Weight drift and previous weights
 
-Each switch is `nothing` by default. An unset `pws` follows `wd`, so `wd` alone gives a consistent pair of the series and the previous weights.
+The default `wd` is `nothing`, and the default `pws` follows `wd`. A stated `wd` alone gives a consistent pair of the series and the previous weights.
 
 `wd` is the Weight Drift of the scheme. `nothing` reads a fold's return series as `X * w` net of fees, at the target weights of that fold. A [`SelfFinancingDrift`](@ref) reads the series as the wealth ratio of the drifted holdings instead. `store_weight_path` makes the fold store the weight path it computed, which a reader otherwise rebuilds on demand. `strict` decides what a **Held Gap** does: an asset that delists inside a test window carries a non-zero weight and a missing return, and the fold zeroes that pair and warns, or refuses with an `ArgumentError` under `strict`.
 
 `pws` is the Previous-Weights Source. A [`TargetWeights`](@ref) threads the target weights of the previous fold into the next one. A [`DriftedWeights`](@ref) threads the weights held after the last observation of the previous fold instead, so a turnover, a tracking or a fee estimator measures the trades a fund places rather than the change in the decision. A fold enumeration of this scheme is a timeline, so the source has a previous fold to read.
 
-`nothing` follows `wd`, through [`resolve_previous_weights_source`](@ref): the target weights when `wd` is `nothing`, and the drifted weights when `wd` is set. If the series drifts, the fund holds the drifted weights at the end of the fold, so the next trade starts there. An explicit `pws` overrides the rule. `wd` with `pws = TargetWeights()` drifts the series and still measures the change in the decision, which separates the turnover of the decision from the turnover the fund executes. The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.
+The default [`DriftDependentWeights`](@ref) follows `wd`. It gives the target weights when `wd` is `nothing`, and the drifted weights when `wd` is set. If the series drifts, the fund holds the drifted weights at the end of the fold, so the next trade starts there. A stated source replaces the rule. `wd` with `pws = TargetWeights()` drifts the series and still measures the change in the decision, which separates the turnover of the decision from the turnover the fund executes. The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.
 
 ## Fee clock
 
@@ -622,7 +622,7 @@ DateWalkForward
        expand_train ┼ Bool: true
         reduce_test ┼ Bool: false
                  wd ┼ nothing
-                pws ┼ nothing
+                pws ┼ DriftDependentWeights()
                  fa ┼ nothing
   store_weight_path ┼ Bool: false
              strict ┴ Bool: false
@@ -705,7 +705,7 @@ DateWalkForward
                              purged_size::Integer, adjuster::DateAdjType, previous::Bool,
                              expand_train::Bool, reduce_test::Bool,
                              wd::Option{<:AbstractWeightDrift},
-                             pws::Option{<:AbstractPreviousWeightsSource},
+                             pws::PrevWeightsSource_DriftRule,
                              fa::Option{<:AbstractFeeAmortisation}, store_weight_path::Bool,
                              strict::Bool)
         assert_nonempty_gt0_finite_val(test_size, :test_size)
@@ -742,7 +742,7 @@ function DateWalkForward(train_size::IntPeriodDateRange, test_size::Integer;
                          previous::Bool = false, expand_train::Bool = false,
                          reduce_test::Bool = false,
                          wd::Option{<:AbstractWeightDrift} = nothing,
-                         pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+                         pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
                          fa::Option{<:AbstractFeeAmortisation} = nothing,
                          store_weight_path::Bool = false, strict::Bool = false)
     return DateWalkForward(train_size, test_size, period, period_offset, purged_size,
@@ -760,7 +760,7 @@ end
         previous::Bool = false,
         reduce_test::Bool = false,
         wd::Option{<:AbstractWeightDrift} = nothing,
-        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
         fa::Option{<:AbstractFeeAmortisation} = nothing,
         store_weight_path::Bool = false,
         strict::Bool = false,
@@ -786,7 +786,7 @@ Online
               │        expand_train ┼ Bool: true
               │         reduce_test ┼ Bool: false
               │                  wd ┼ nothing
-              │                 pws ┼ nothing
+              │                 pws ┼ DriftDependentWeights()
               │                  fa ┼ nothing
               │   store_weight_path ┼ Bool: false
               │              strict ┴ Bool: false
@@ -808,7 +808,7 @@ function OnlineDateWalkForward(train_size::IntPeriodDateRange, test_size::Intege
                                purged_size::Integer = 0, adjuster::DateAdjType = identity,
                                previous::Bool = false, reduce_test::Bool = false,
                                wd::Option{<:AbstractWeightDrift} = nothing,
-                               pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+                               pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
                                fa::Option{<:AbstractFeeAmortisation} = nothing,
                                store_weight_path::Bool = false, strict::Bool = false)
     cv = DateWalkForward(train_size, test_size, period, period_offset, purged_size,
@@ -1361,7 +1361,7 @@ $(DocStringExtensions.FIELDS)
         start::Integer = 1,
         expand_train::Bool = true,
         wd::Option{<:AbstractWeightDrift} = nothing,
-        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
         fa::Option{<:AbstractFeeAmortisation} = nothing,
         store_weight_path::Bool = false,
         strict::Bool = false,
@@ -1384,7 +1384,7 @@ HindsightSplit
               start ┼ Int64: 21
        expand_train ┼ Bool: false
                  wd ┼ nothing
-                pws ┼ nothing
+                pws ┼ DriftDependentWeights()
                  fa ┼ nothing
   store_weight_path ┼ Bool: false
              strict ┴ Bool: false
@@ -1433,7 +1433,7 @@ HindsightSplit
     strict
     function HindsightSplit(start::Integer, expand_train::Bool,
                             wd::Option{<:AbstractWeightDrift},
-                            pws::Option{<:AbstractPreviousWeightsSource},
+                            pws::PrevWeightsSource_DriftRule,
                             fa::Option{<:AbstractFeeAmortisation}, store_weight_path::Bool,
                             strict::Bool)
         assert_nonempty_gt0_finite_val(start, :start)
@@ -1444,7 +1444,7 @@ HindsightSplit
 end
 function HindsightSplit(; start::Integer = 1, expand_train::Bool = true,
                         wd::Option{<:AbstractWeightDrift} = nothing,
-                        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+                        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
                         fa::Option{<:AbstractFeeAmortisation} = nothing,
                         store_weight_path::Bool = false, strict::Bool = false)
     return HindsightSplit(start, expand_train, wd, pws, fa, store_weight_path, strict)
@@ -1453,7 +1453,7 @@ end
     OnlineHindsightSplit(;
         start::Integer = 1,
         wd::Option{<:AbstractWeightDrift} = nothing,
-        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
         fa::Option{<:AbstractFeeAmortisation} = nothing,
         store_weight_path::Bool = false,
         strict::Bool = false,
@@ -1472,7 +1472,7 @@ Online
               │               start ┼ Int64: 21
               │        expand_train ┼ Bool: true
               │                  wd ┼ nothing
-              │                 pws ┼ nothing
+              │                 pws ┼ DriftDependentWeights()
               │                  fa ┼ nothing
               │   store_weight_path ┼ Bool: false
               │              strict ┴ Bool: false
@@ -1490,7 +1490,7 @@ Online
 """
 function OnlineHindsightSplit(; start::Integer = 1,
                               wd::Option{<:AbstractWeightDrift} = nothing,
-                              pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+                              pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
                               fa::Option{<:AbstractFeeAmortisation} = nothing,
                               store_weight_path::Bool = false, strict::Bool = false)
     cv = HindsightSplit(start, true, wd, pws, fa, store_weight_path, strict)
@@ -1624,27 +1624,25 @@ function fit_and_predict(res::AbstractNonFiniteAllocationOptimisationResult,
 end
 
 """
-    resolve_previous_weights_source(pws::Nothing, wd::Nothing)
-    resolve_previous_weights_source(pws::Nothing, wd::AbstractWeightDrift)
+    resolve_previous_weights_source(pws::DriftDependentWeights, wd::Option{<:AbstractWeightDrift})
     resolve_previous_weights_source(pws::TargetWeights, wd::Option{<:AbstractWeightDrift})
     resolve_previous_weights_source(pws::AbstractPreviousWeightsSource, wd::Option{<:AbstractWeightDrift})
 
 Resolve the Previous-Weights Source a fold loop runs, from the two switches of a walk-forward scheme.
 
-An unset `pws` follows `wd`. If the series drifts, the fund holds the drifted weights at the end of the fold, so the trade it places next is the distance from them. A turnover charged against the targets while the series drifts, or the reverse, prices a trade that no one placed. So the two consistent pairs are no drift with the target weights, and a drift with the drifted weights. An explicit `pws` overrides the rule, for the two mixed pairs.
+The default rule [`DriftDependentWeights`](@ref) picks the source from `wd`, and its docstring states why. A stated source replaces the rule, for the two mixed pairs.
 
 The fold loop reads `nothing` as the target weights. So the resolution maps [`TargetWeights`](@ref) to `nothing`, and every reader of the source keeps its two arms.
 
 # Algorithm
 
- 1. `pws` and `wd` are both unset: give `nothing`, the target weights.
- 2. `pws` is unset and `wd` is set: give [`DriftedWeights`](@ref), and [`held_weights_drift`](@ref) runs `wd`.
- 3. `pws` is a [`TargetWeights`](@ref): give `nothing`, the target weights, whatever `wd` is.
- 4. Any other `pws`: give it unchanged.
+ 1. `pws` is a [`DriftDependentWeights`](@ref): call it with `wd`, and resolve the source that it gives. Under [`DriftedWeights`](@ref), [`held_weights_drift`](@ref) runs `wd`.
+ 2. `pws` is a [`TargetWeights`](@ref): give `nothing`, the target weights, whatever `wd` is.
+ 3. Any other `pws`: give it unchanged.
 
 # Arguments
 
-  - `pws`: Previous-weights source of the scheme, or `nothing`.
+  - `pws`: Previous-weights source of the scheme, or the rule that picks one.
   - `wd`: Weight drift of the scheme, or `nothing`.
 
 # Returns
@@ -1654,16 +1652,15 @@ The fold loop reads `nothing` as the target weights. So the resolution maps [`Ta
 # Related
 
   - [`AbstractPreviousWeightsSource`](@ref)
+  - [`DriftDependentWeights`](@ref)
   - [`TargetWeights`](@ref)
   - [`DriftedWeights`](@ref)
   - [`held_weights_drift`](@ref)
   - [`fold_evaluation`](@ref)
 """
-function resolve_previous_weights_source(::Nothing, ::Nothing)
-    return nothing
-end
-function resolve_previous_weights_source(::Nothing, ::AbstractWeightDrift)
-    return DriftedWeights()
+function resolve_previous_weights_source(pws::DriftDependentWeights,
+                                         wd::Option{<:AbstractWeightDrift})
+    return resolve_previous_weights_source(pws(wd), wd)
 end
 function resolve_previous_weights_source(::TargetWeights, ::Option{<:AbstractWeightDrift})
     return nothing
@@ -1677,7 +1674,7 @@ end
 
 Read the evaluation switches of a walk-forward scheme, in one record.
 
-The folds of a walk-forward scheme are a timeline, so it carries both weight switches and states both of them here, beside the Fee Clock of its realised series. It states the Previous-Weights Source that [`resolve_previous_weights_source`](@ref) gives, so an unset `pws` follows `wd`.
+The folds of a walk-forward scheme are a timeline, so it carries both weight switches and states both of them here, beside the Fee Clock of its realised series. It states the Previous-Weights Source that [`resolve_previous_weights_source`](@ref) gives, so the default `pws` follows `wd`.
 
 # Returns
 

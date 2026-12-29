@@ -25,6 +25,7 @@ PortfolioOptimisers.fractional_count_distortion
 PortfolioOptimisers.owa_interpolant
 OrderedWeightsArrayConditionalValueatRisk
 OrderedWeightsArrayTailGini
+OWAObjectiveScale
 OWAJuMP
 owa_l_moment_crm
 owa_l_moment

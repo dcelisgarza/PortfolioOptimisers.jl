@@ -187,6 +187,69 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Gives the floor of the scale ``k`` of a ratio problem or of a risk budgeting problem.
+
+An instance is the default `min_k` of [`MaximumRatio`](@ref) and of [`RiskBudgeting`](@ref). The floor keeps the solver off ``k = 0``, where the weights ``\\boldsymbol{w} = \\boldsymbol{y} / k`` have no finite value. It is `margin` times a scale that the problem fixes. [`set_maximum_ratio_scale_floor!`](@ref) and [`risk_budgeting_scale_floor`](@ref) state the two formulas and the limits of the margin.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    ScaleFloorEstimate(; margin::Number = 1e-4) -> ScaleFloorEstimate
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `margin >= 0`, and `margin` is finite.
+
+# Examples
+
+```jldoctest
+julia> ScaleFloorEstimate()
+ScaleFloorEstimate
+  margin ┴ Float64: 0.0001
+
+julia> ScaleFloorEstimate()(1.0, [0.01, 0.02], 0.0)
+0.0001
+
+julia> ScaleFloorEstimate()(0.5)
+0.0002
+```
+
+# Related
+
+  - [`MaximumRatio`](@ref)
+  - [`RiskBudgeting`](@ref)
+  - [`ScaleCeilingEstimate`](@ref)
+  - [`set_maximum_ratio_scale_floor!`](@ref)
+  - [`risk_budgeting_scale_floor`](@ref)
+"""
+@concrete struct ScaleFloorEstimate <: AbstractAlgorithm
+    """
+    The share of the scale of the problem that the floor takes. A margin of zero turns the floor off.
+    """
+    margin
+    function ScaleFloorEstimate(margin::Number)
+        assert_nonempty_nonneg_finite_val(margin, :margin)
+        return new{typeof(margin)}(margin)
+    end
+end
+function ScaleFloorEstimate(; margin::Number = 1e-4)::ScaleFloorEstimate
+    return ScaleFloorEstimate(margin)
+end
+function (f::ScaleFloorEstimate)(ohf::Number, mu::Num_VecNum, rf::Number)::Number
+    return f.margin * ohf / max(ohf, maximum(mu) - rf)
+end
+function (f::ScaleFloorEstimate)(bgt::Number)::Number
+    k = f.margin / bgt
+    return ifelse(iszero(bgt), zero(k), k)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Objective function that maximises the risk-adjusted Sharpe-type ratio.
 
 Pages 122 and 123 of [sharpe1966](@cite) state the ratio for the standard deviation, and name
@@ -204,8 +267,10 @@ so can a fee or a market impact cost that is more than every expected return. A 
 deducts a worst-case penalty or a charge forces the risk form, because the return form has no
 solution in these cases. Thus a ``k`` equal to its floor shows that the objective never went
 above zero. The weights then maximise the return expression at that scale, not the ratio. The
-field `min_k` lets a caller read and set the floor, and a `min_k` that the caller names applies
-to both forms. `min_k = 0` turns the floor off and keeps only ``k \\geq 0``.
+field `min_k` lets a caller read and set the floor. Its default, a [`ScaleFloorEstimate`](@ref),
+applies to the risk form alone. A number or a function applies to both forms. A function takes
+`ohf`, the characteristic and `rf`, and returns the floor. `min_k = 0` turns the floor off and
+keeps only ``k \\geq 0``.
 
 The field `rtol` is the relative tolerance of the ceiling of ``k`` that sizes the big-M
 constant of a mixed-integer row ([`scale_ceiling`](@ref)). A larger `rtol` treats more least
@@ -283,7 +348,8 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MaximumRatio(; rf::Number = 0.0, ohf::Option{<:Number} = nothing,
-                 min_k::Option{<:Number} = nothing, rtol::Option{<:Number} = nothing,
+                 min_k::Union{Number, Function, ScaleFloorEstimate} = ScaleFloorEstimate(),
+                 rtol::Option{<:Number} = nothing,
                  kest::ScaleCeilingEstimate = ScaleCeilingEstimate()) -> MaximumRatio
 
 Keywords correspond to the struct's fields.
@@ -291,7 +357,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - If `ohf` is provided: `ohf > 0`.
-  - If `min_k` is provided: `min_k >= 0`.
+  - If `min_k` is a number: `min_k >= 0`, and `min_k` is finite. The number of a rule is checked where the model takes it.
   - If `rtol` is provided: it is finite, and `0 <= rtol < 1`.
 
 # Related
@@ -303,6 +369,7 @@ Keywords correspond to the struct's fields.
   - [`set_max_ratio_return_constraints!`](@ref)
   - [`set_maximum_ratio_normalisation!`](@ref)
   - [`set_maximum_ratio_scale_floor!`](@ref)
+  - [`ScaleFloorEstimate`](@ref)
 
 # References
 
@@ -332,14 +399,13 @@ Keywords correspond to the struct's fields.
     The factors of the estimate of the ceiling of `k` where the rows of the model do not bound it, a [`ScaleCeilingEstimate`](@ref).
     """
     kest
-    function MaximumRatio(rf::Number, ohf::Option{<:Number}, min_k::Option{<:Number},
+    function MaximumRatio(rf::Number, ohf::Option{<:Number},
+                          min_k::Union{Number, Function, ScaleFloorEstimate},
                           rtol::Option{<:Number}, kest::ScaleCeilingEstimate)
         if !isnothing(ohf)
             @argcheck(ohf > zero(ohf), DomainError(ohf, "ohf must be > 0"))
         end
-        if !isnothing(min_k)
-            @argcheck(min_k >= zero(min_k), DomainError(min_k, "min_k must be >= 0"))
-        end
+        assert_nonempty_nonneg_finite_val(min_k, :min_k)
         if !isnothing(rtol)
             assert_nonempty_nonneg_finite_val(rtol, :rtol)
             @argcheck(rtol < one(rtol), DomainError(rtol, "rtol must be < 1"))
@@ -352,7 +418,8 @@ Keywords correspond to the struct's fields.
     end
 end
 function MaximumRatio(; rf::Number = 0.0, ohf::Option{<:Number} = nothing,
-                      min_k::Option{<:Number} = nothing, rtol::Option{<:Number} = nothing,
+                      min_k::Union{Number, Function, ScaleFloorEstimate} = ScaleFloorEstimate(),
+                      rtol::Option{<:Number} = nothing,
                       kest::ScaleCeilingEstimate = ScaleCeilingEstimate())
     return MaximumRatio(rf, ohf, min_k, rtol, kest)
 end
@@ -803,7 +870,7 @@ fully invested portfolio earns more than its best asset, so no such model can fi
 it. The risk form's scale is ``\\mathrm{ohf}^{1/d} / R(\\boldsymbol{w})`` for a risk measure of
 degree ``d``, and that expression does not bound it.
 
-The factor ``10^{-4}`` is a margin with three limits. It must be below the smallest scale that
+The `margin` of [`ScaleFloorEstimate`](@ref), ``10^{-4}`` by default, has three limits. It must be below the smallest scale that
 a well-posed model fixes, which is the scale of `MaximumDrawdown`. It must be above the
 feasibility tolerance at which the solver stops on the ray. If not, the recovered weights
 ``\\boldsymbol{w} = \\boldsymbol{y} / k`` keep a residual of that size. It must be below the
@@ -816,13 +883,14 @@ that break the bound and still report success.
 
 ```math
 \\begin{align}
-k_{\\min} &= \\frac{10^{-4}\\,\\mathrm{ohf}}{\\max\\left(\\mathrm{ohf},\\, \\max_i \\bar{\\mu}_i - r_f\\right)}\\,.
+k_{\\min} &= \\frac{m\\,\\mathrm{ohf}}{\\max\\left(\\mathrm{ohf},\\, \\max_i \\bar{\\mu}_i - r_f\\right)}\\,.
 \\end{align}
 ```
 
 Where:
 
-  - $(math_dict[:k_min]) A stated `obj.min_k` replaces the formula.
+  - $(math_dict[:k_min]) A number or a function in `obj.min_k` replaces the formula.
+  - ``m``: The `margin` of the [`ScaleFloorEstimate`](@ref).
   - $(math_dict[:ohf_ratio])
   - ``\\bar{\\mu}_i``: Entry ``i`` of the aggregate characteristic, the expected returns of the prior when no term in the expression carries one.
   - $(math_dict[:r_f_ratio])
@@ -830,8 +898,8 @@ Where:
   - $(math_dict[:d_homog])
 
 The outer ``\\max`` in the denominator is at least ``\\mathrm{ohf}``, so
-``k_{\\min} \\leq 10^{-4}``. A universe whose characteristic is smaller than ``\\mathrm{ohf}``
-thus cannot raise the floor above ``10^{-4}``.
+``k_{\\min} \\leq m``. A universe whose characteristic is smaller than ``\\mathrm{ohf}``
+thus cannot raise the floor above ``m``.
 
 # JuMP formulation
 
@@ -847,11 +915,11 @@ Where:
 # Arguments
 
   - $(arg_dict[:model])
-  - `obj::MaximumRatio`: The ratio objective, whose `min_k` overrides the size above.
+  - `obj::MaximumRatio`: The ratio objective, whose `min_k` gives the floor.
   - `mu`: The resolved aggregate characteristic, or `nothing`.
   - `pr`: Prior result, the fallback when `mu` is `nothing`.
   - `risk_form::Bool`: Whether the caller registered `sr_risk`. `false` is the return form,
-    which takes a floor only when the caller named one.
+    which takes a floor only when the caller states a number or a function.
 
 # Returns
 
@@ -867,18 +935,33 @@ Where:
 function set_maximum_ratio_scale_floor!(model::JuMP.Model, obj::MaximumRatio,
                                         mu::Option{<:Num_VecNum}, pr::AbstractPriorResult,
                                         risk_form::Bool)
-    if !risk_form && isnothing(obj.min_k)
+    if !sets_scale_floor(obj.min_k, risk_form)
         return nothing
     end
-    ohf = shared_get(model, :ohf)
-    min_k = if isnothing(obj.min_k)
-        mu = isnothing(mu) ? pr.mu : mu
-        1e-4 * ohf / max(ohf, maximum(mu) - obj.rf)
-    else
-        obj.min_k
-    end
+    mu = isnothing(mu) ? pr.mu : mu
+    min_k = resolve_value(obj.min_k, shared_get(model, :ohf), mu, obj.rf)
+    assert_nonempty_nonneg_finite_val(min_k, :min_k)
     JuMP.set_lower_bound(get_k(model), min_k)
     return nothing
+end
+"""
+    sets_scale_floor(min_k::ScaleFloorEstimate, risk_form::Bool) -> Bool
+    sets_scale_floor(min_k::Union{Number, Function}, risk_form::Bool) -> Bool
+
+Answer whether the model of a [`MaximumRatio`](@ref) takes the floor of `min_k`.
+
+The return form fixes ``k`` with a row of its own, so the default rule sets a floor in the risk form alone. A number or a function is a choice of the caller, and it applies to both forms.
+
+# Related
+
+  - [`set_maximum_ratio_scale_floor!`](@ref)
+  - [`ScaleFloorEstimate`](@ref)
+"""
+function sets_scale_floor(::ScaleFloorEstimate, risk_form::Bool)::Bool
+    return risk_form
+end
+function sets_scale_floor(::Union{Number, Function}, ::Bool)::Bool
+    return true
 end
 """
     book_size_estimate(wb::WeightBounds, bgt, sbgt, gbgt, N::Integer) -> Number
@@ -2083,4 +2166,5 @@ function set_portfolio_objective_function!(model::JuMP.Model, obj::MaximumElemen
     return nothing
 end
 
-export MinimumRisk, MaximumUtility, MaximumRatio, MaximumReturn, ScaleCeilingEstimate
+export MinimumRisk, MaximumUtility, MaximumRatio, MaximumReturn, ScaleCeilingEstimate,
+       ScaleFloorEstimate

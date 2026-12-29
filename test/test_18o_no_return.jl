@@ -569,7 +569,7 @@ end
                         rd)
     end
     kof(res) = JuMP.value(PortfolioOptimisers.get_k(res.jr.model))
-    # The floor the `nothing` rule sizes, re-derived from the same two numbers it reads.
+    # The floor the default rule sizes, re-derived from the same two numbers it reads.
     ohf = min(1e3, max(1e-3, mean(abs.(pr.mu))))
     kfloor = 1e-4 * ohf / max(ohf, maximum(pr.mu))
 
@@ -617,7 +617,24 @@ end
     end
 
     @testset "`min_k` is validated where `ohf` is" begin
-        @test isnothing(MaximumRatio().min_k)
+        @test MaximumRatio().min_k === ScaleFloorEstimate()
+        @test_throws TypeError MaximumRatio(; min_k = nothing)
+        @test_throws DomainError ScaleFloorEstimate(; margin = -1e-4)
+        # The rule gives the number of the formula that the model held before it.
+        for ohf in (1e-3, 1.0, 2.5), rf in (0.0, 1e-4),
+            mu in ([-1e-3, 2e-3], [0.1, 7.0], 3.0)
+
+            @test ScaleFloorEstimate()(ohf, mu, rf) ===
+                  1e-4 * ohf / max(ohf, maximum(mu) - rf)
+        end
+        # The default sets no floor in the return form, and a stated number or function does.
+        @test !PortfolioOptimisers.sets_scale_floor(ScaleFloorEstimate(), false)
+        @test PortfolioOptimisers.sets_scale_floor(ScaleFloorEstimate(), true)
+        @test PortfolioOptimisers.sets_scale_floor(0.5, false) &&
+              PortfolioOptimisers.sets_scale_floor((x...) -> 0.5, false)
+        # A stated value and a rule that returns it give one model.
+        @test kof(ratio(1e-6; obj = MaximumRatio(; min_k = (ohf, mu, rf) -> 0.05))) ==
+              kof(ratio(1e-6; obj = MaximumRatio(; min_k = 0.05)))
         @test MaximumRatio(; min_k = 0.5).min_k == 0.5
         # A stated zero turns the floor off and keeps only `k >= 0`.
         @test MaximumRatio(; min_k = 0.0).min_k == 0.0

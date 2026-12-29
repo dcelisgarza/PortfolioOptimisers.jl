@@ -1373,7 +1373,7 @@ end
         # **`wd` alone reproduces the oracle's drift (#1518, row R102 of #1416).** The oracle
         # carries one flag: with it set, the series drifts *and* the next fold budgets its
         # turnover against the drifted ending weights. Here those are two switches, `wd` and
-        # `pws`, and an unset `pws` follows `wd`, so `wd` alone gives the same consistent
+        # `pws`, and the default `pws` follows `wd`, so `wd` alone gives the same consistent
         # pair. Before #1518 an unset `pws` meant the targets, and `wd` alone left the
         # turnover cases `3.5e-3` from the oracle. `pws = TargetWeights()` keeps that mixed
         # pair one keyword away.
@@ -1446,8 +1446,8 @@ end
         # The resolution of the two switches, on each timeline scheme's `fold_evaluation`.
         resolve = PortfolioOptimisers.resolve_previous_weights_source
         sfd = SelfFinancingDrift()
-        @test isnothing(resolve(nothing, nothing))
-        @test resolve(nothing, sfd) isa DriftedWeights
+        @test isnothing(resolve(DriftDependentWeights(), nothing))
+        @test resolve(DriftDependentWeights(), sfd) isa DriftedWeights
         @test isnothing(resolve(TargetWeights(), sfd))
         @test isnothing(resolve(TargetWeights(), nothing))
         @test resolve(DriftedWeights(), nothing) isa DriftedWeights

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Objective functions, public API of PortfolioOptimisers.jl: MinimumRisk, MaximumUtility, ScaleCeilingEstimate, MaximumRatio, MaximumReturn, …"
+Description = "Objective functions, public API of PortfolioOptimisers.jl: MinimumRisk, MaximumUtility, ScaleFloorEstimate, ScaleCeilingEstimate, MaximumRatio, …"
 ```
 
 # Objective functions
@@ -7,6 +7,7 @@ Description = "Objective functions, public API of PortfolioOptimisers.jl: Minimu
 ```@docs
 MinimumRisk
 MaximumUtility
+ScaleFloorEstimate
 ScaleCeilingEstimate
 MaximumRatio
 MaximumReturn

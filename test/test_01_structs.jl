@@ -603,9 +603,13 @@ using Accessors: Accessors
         owj = OWAJuMP(; slv = Solver(; solver = nothing))
         @test owj.slv == Solver(; solver = nothing)
         @test owj.max_phi == 0.5
-        # Each objective gives the scale that is `nothing` (#1907).
-        @test isnothing(owj.sc)
-        @test isnothing(owj.so)
+        @test owj.sc === 1.0
+        @test owj.so === OWAObjectiveScale()
+        @test_throws DomainError OWAObjectiveScale(; entropy = 0)
+        @test_throws DomainError OWAObjectiveScale(; other = Inf)
+        @test_throws DomainError OWAJuMP(; slv = Solver(; solver = nothing), so = obj -> 0)
+        @test_throws TypeError OWAJuMP(; slv = Solver(; solver = nothing), sc = nothing)
+        @test_throws TypeError OWAJuMP(; slv = Solver(; solver = nothing), so = nothing)
         @test owj.obj == MaximumEntropy()
 
         owj = OWAJuMP(; slv = Solver(; solver = nothing, name = "Foo"), max_phi = 0.25,

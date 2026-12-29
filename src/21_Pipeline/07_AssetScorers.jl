@@ -1230,7 +1230,9 @@ A value is `NaN` where the asset is outside the universe, and where a fill polic
 
 `stat` reads the finite values of one asset in the order of the observations, through [`finite_vec_to_real_measure`](@ref). A measure that holds observation weights, such as `MedianValue(; w)`, holds one weight for each observation of `rd`, and the function cuts them to the finite values, so each value keeps its own weight.
 
-With `bib = nothing`, the orientation of the score is the orientation of its statistic, [`bigger_is_better`](@ref) of `stat`. A statistic of location, such as [`MedianValue`](@ref), answers `true`, so a bigger traded amount is a better score. A statistic of dispersion, [`StandardDeviationValue`](@ref) or [`VarianceValue`](@ref), answers `false`, as a risk does. A plain function answers `true`. The orientation of a Panel Field or of a Descriptor can differ from that of the statistic: a bigger median leverage is worse, and so is a bigger median illiquidity. A `Bool` in `bib` then overrides the statistic.
+`bib` is the orientation of the score, or a function that reads it from `stat`. The default function, [`bigger_is_better`](@ref), gives the orientation of the statistic. A statistic of location, such as [`MedianValue`](@ref), answers `true`, so a bigger traded amount is a better score. A statistic of dispersion, [`StandardDeviationValue`](@ref) or [`VarianceValue`](@ref), answers `false`, as a risk does. A plain function answers `true`.
+
+The orientation of a Panel Field or of a Descriptor can differ from that of the statistic: a bigger median leverage is worse, and so is a bigger median illiquidity. A `Bool` in `bib` then replaces the function.
 
 # Algorithm
 
@@ -1247,7 +1249,7 @@ $(DocStringExtensions.FIELDS)
     PanelFieldScorer(;
         fields::Union{PanelTermType, AbstractDescriptorEstimator},
         stat::Union{AbstractVectorToScalarMeasure, Function} = MedianValue(),
-        bib::Option{<:Bool} = nothing,
+        bib::Union{Bool, Function} = bigger_is_better,
         min_obs::Integer = 1,
     ) -> PanelFieldScorer
 
@@ -1311,7 +1313,7 @@ The close of `B` at the third observation is a fill, so the median traded amount
     """
     stat
     """
-    The orientation of the score: `true` when a bigger score is better. `nothing` takes the [`bigger_is_better`](@ref) of `stat`.
+    The orientation of the score, `true` when a bigger score is better, or a function of `stat` that gives it.
     """
     bib
     """
@@ -1320,7 +1322,7 @@ The close of `B` at the third observation is a fill, so the median traded amount
     min_obs
     function PanelFieldScorer(fields::Union{PanelTermType, AbstractDescriptorEstimator},
                               stat::Union{AbstractVectorToScalarMeasure, Function},
-                              bib::Option{<:Bool}, min_obs::Integer)
+                              bib::Union{Bool, Function}, min_obs::Integer)
         assert_panel_terms(fields, :fields)
         @argcheck(min_obs >= 1,
                   DomainError(min_obs,
@@ -1331,7 +1333,7 @@ The close of `B` at the third observation is a fill, so the median traded amount
 end
 function PanelFieldScorer(; fields::Union{PanelTermType, AbstractDescriptorEstimator},
                           stat::Union{AbstractVectorToScalarMeasure, Function} = MedianValue(),
-                          bib::Option{<:Bool} = nothing,
+                          bib::Union{Bool, Function} = bigger_is_better,
                           min_obs::Integer = 1)::PanelFieldScorer
     return PanelFieldScorer(fields, stat, bib, min_obs)
 end
@@ -1342,7 +1344,7 @@ function asset_scores(s::PanelFieldScorer, rd::AbstractReturnsResult)
                             s.min_obs, eltype(V))
 end
 function bigger_is_better(s::PanelFieldScorer)::Bool
-    return something(s.bib, bigger_is_better(s.stat))
+    return resolve_value(s.bib, s.stat)
 end
 """
     bigger_is_better(stat::AbstractVectorToScalarMeasure) -> Bool
@@ -1351,7 +1353,7 @@ end
 
 Return whether a bigger value of the statistic `stat` is a better score.
 
-A [`PanelFieldScorer`](@ref) with `bib = nothing` takes the orientation of its score from its statistic. A statistic of location or of size, such as the minimum, the mean, the median, the maximum, the sum or the product, answers `true`: a bigger traded amount or a bigger capitalisation is better. A statistic of dispersion, [`StandardDeviationValue`](@ref) or [`VarianceValue`](@ref), answers `false`, because a dispersion is a risk, as a variance is for a risk measure. A plain function has no type that can state a trait, and it answers `true`.
+A [`PanelFieldScorer`](@ref) takes the orientation of its score from its statistic by default. A statistic of location or of size, such as the minimum, the mean, the median, the maximum, the sum or the product, answers `true`: a bigger traded amount or a bigger capitalisation is better. A statistic of dispersion, [`StandardDeviationValue`](@ref) or [`VarianceValue`](@ref), answers `false`, because a dispersion is a risk, as a variance is for a risk measure. A plain function has no type that can state a trait, and it answers `true`.
 
 A subtype of [`AbstractVectorToScalarMeasure`](@ref) whose smaller values are better adds a method that answers `false`.
 

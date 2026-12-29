@@ -41,4 +41,5 @@ cv_nobs
 size_in_rows
 cv_live_assets
 cv_timestamps
+PrevWeightsSource_DriftRule
 ```

@@ -769,13 +769,58 @@ function PredictionResult(; res::AbstractNonFiniteAllocationOptimisationResult,
     return PredictionResult(res, rd, hw, idx)
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Picks the Previous-Weights Source of a scheme from its Weight Drift.
+
+An instance is the default `pws` of the timeline schemes. A call with `nothing` gives [`TargetWeights`](@ref), and a call with an [`AbstractWeightDrift`](@ref) gives [`DriftedWeights`](@ref). These are the two consistent pairs. If the series drifts, the fund holds the drifted weights at the end of the fold. The trade that it places next is the distance from them. A turnover that a drifting series charges against the targets prices a trade that no one placed.
+
+The rule names no weights of its own, so it is not an [`AbstractPreviousWeightsSource`](@ref), and a slot that needs a source refuses it.
+
+# Examples
+
+```jldoctest
+julia> DriftDependentWeights()(nothing)
+TargetWeights()
+
+julia> DriftDependentWeights()(SelfFinancingDrift())
+DriftedWeights()
+```
+
+# Related
+
+  - [`AbstractPreviousWeightsSource`](@ref)
+  - [`TargetWeights`](@ref)
+  - [`DriftedWeights`](@ref)
+  - [`resolve_previous_weights_source`](@ref)
+"""
+struct DriftDependentWeights <: AbstractAlgorithm end
+function (::DriftDependentWeights)(::Nothing)
+    return TargetWeights()
+end
+function (::DriftDependentWeights)(::AbstractWeightDrift)
+    return DriftedWeights()
+end
+"""
+    const PrevWeightsSource_DriftRule = Union{AbstractPreviousWeightsSource, DriftDependentWeights}
+
+Alias for the `pws` slot of a timeline scheme: a Previous-Weights Source, or the rule that picks one from the Weight Drift.
+
+# Related
+
+  - [`AbstractPreviousWeightsSource`](@ref)
+  - [`DriftDependentWeights`](@ref)
+"""
+const PrevWeightsSource_DriftRule = Union{AbstractPreviousWeightsSource,
+                                          DriftDependentWeights}
+"""
     previous_weights(pws::Any, prev::Nothing)
     previous_weights(pws::Nothing, prev::PredictionResult)
     previous_weights(pws::AbstractPreviousWeightsSource, prev::PredictionResult)
 
 Read the weights a fold threads into the fold that follows it.
 
-This is the one function that reads the Previous-Weights Source. The first fold of a run has no fold behind it, so it threads nothing whatever the source is. A later fold threads the target weights of the previous fold under a `nothing` source, and the weights that fold **held** after its last observation under a source. The source is the one [`resolve_previous_weights_source`](@ref) gives, so a scheme that sets `wd` and no `pws` threads the held weights.
+This is the one function that reads the Previous-Weights Source. The first fold of a run has no fold behind it, so it threads nothing whatever the source is. A later fold threads the target weights of the previous fold under a `nothing` source, and the weights that fold **held** after its last observation under a source. The source is the one [`resolve_previous_weights_source`](@ref) gives, so a scheme that sets `wd` and keeps the default `pws` threads the held weights.
 
 `prev` is the last fold whose weights can be threaded, which is not always the fold before. The sequential loops advance it only when [`threads_weights`](@ref) holds of a fold, so a failed fold is skipped and the fold before it is read. The weights this function gives are therefore finite whenever it gives any.
 
@@ -1776,5 +1821,5 @@ function fold_fees(res::AbstractOptimisationResult, fees::Fees, X::MatNum)
 end
 
 export PredictionResult, MultiPeriodPredictionResult, PopulationPredictionResult,
-       PredictionReturnsResult, predict, sort_by_measure
+       PredictionReturnsResult, predict, sort_by_measure, DriftDependentWeights
 public previous_weights

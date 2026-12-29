@@ -662,7 +662,7 @@ Where:
   - $(math_dict[:w_port])
   - ``\\boldsymbol{y}``: Unscaled weights, the weight variable of the model.
   - $(math_dict[:k_budget]) The model bounds it below by ``k_{\\min}``.
-  - $(math_dict[:k_min]) [`risk_budgeting_scale_floor`](@ref) sizes it, and a stated `min_k` replaces it.
+  - $(math_dict[:k_min]) [`risk_budgeting_scale_floor`](@ref) gives it.
   - $(math_dict[:R_w]) With many measures it is the scalarised risk of the model.
   - ``RC_{i}(\\boldsymbol{w})``: Risk contribution of asset ``i``.
   - ``\\boldsymbol{b}``: Budget of the assets, `rba.rkb`.
@@ -692,12 +692,12 @@ $(DocStringExtensions.FIELDS)
         r::TD{<:RM_VecRM} = Variance(),
         rba::TD{<:AbstractRiskBudgetingAlgorithm} = AssetRiskBudgeting(),
         w_ini::TD_Option{<:VecNum} = nothing,
-        min_k::Option{<:Number} = nothing,
+        min_k::Union{Number, Function, ScaleFloorEstimate} = ScaleFloorEstimate(),
         kest::RiskBudgetingScaleEstimate = RiskBudgetingScaleEstimate(),
         fb::TDO_Option{<:OptE_Opt} = nothing
     ) -> RiskBudgeting
 
-Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. The risk measures, the budgeting algorithm with its budget, the initial weights and the fallback define the problem, so a cross-validation fold loop resolves them for each fold. An `optimise` outside a fold loop uses the static default of each field. The default of `w_ini`, of `min_k` and of `fb` is `nothing`.
+Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. The risk measures, the budgeting algorithm with its budget, the initial weights and the fallback define the problem, so a cross-validation fold loop resolves them for each fold. An `optimise` outside a fold loop uses the static default of each field. The default of `w_ini` and of `fb` is `nothing`.
 
 ## Validation
 
@@ -790,7 +790,8 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
     @fprop fb
     function RiskBudgeting(opt::JuMPOptimiser, r::TD{<:RM_VecRM},
                            rba::TD{<:AbstractRiskBudgetingAlgorithm},
-                           w_ini::TD_Option{<:VecNum}, min_k::Option{<:Number},
+                           w_ini::TD_Option{<:VecNum},
+                           min_k::Union{Number, Function, ScaleFloorEstimate},
                            kest::RiskBudgetingScaleEstimate, fb::TDO_Option{<:OptE_Opt})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :RiskBudgeting)
         if isa(r, AbstractVector)
@@ -800,9 +801,7 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
         if isa(w_ini, VecNum)
             @argcheck(!isempty(w_ini), IsEmptyError("w_ini cannot be empty"))
         end
-        if !isnothing(min_k)
-            @argcheck(min_k >= zero(min_k), DomainError(min_k, "min_k must be >= 0"))
-        end
+        assert_nonempty_nonneg_finite_val(min_k, :min_k)
         assert_time_dependent_substitution(RiskBudgeting,
                                            (; opt, r, rba, w_ini, min_k, kest, fb),
                                            risk_budgeting_td_defaults())
@@ -816,7 +815,7 @@ end
 function RiskBudgeting(; opt::JuMPOptimiser, r::TD{<:RM_VecRM} = Variance(),
                        rba::TD{<:AbstractRiskBudgetingAlgorithm} = AssetRiskBudgeting(),
                        w_ini::TD_Option{<:VecNum} = nothing,
-                       min_k::Option{<:Number} = nothing,
+                       min_k::Union{Number, Function, ScaleFloorEstimate} = ScaleFloorEstimate(),
                        kest::RiskBudgetingScaleEstimate = RiskBudgetingScaleEstimate(),
                        fb::TDO_Option{<:OptE_Opt} = nothing)::RiskBudgeting
     return RiskBudgeting(opt, r, rba, w_ini, min_k, kest, fb)
@@ -922,11 +921,13 @@ end
 """
     risk_budgeting_scale_floor(rb::RiskBudgeting) -> Number
 
-Return the lower bound ``k_{\\min}`` of the variable ``k`` that scales the weights of a [`RiskBudgeting`](@ref): `rb.min_k` when the caller states it, and a size derived from the budget of `rb.opt` otherwise.
+Return the lower bound ``k_{\\min}`` of the variable ``k`` that scales the weights of a [`RiskBudgeting`](@ref): `rb.min_k` when it is a number, and otherwise the number that the rule gives for the budget of `rb.opt`.
 
 The floor closes the collapse of the scale. A positive budget fixes ``\\boldsymbol{1}^\\intercal \\boldsymbol{y} = b_{g} k``. In an orthant whose solution has a negative sum, the solve then drives ``k`` toward zero, and the weights ``\\boldsymbol{w} = \\boldsymbol{y} / k`` grow without bound. A finite weight bound or a finite short budget stops the collapse. Without them only the tolerance of the solver stops it. On the floor, the weights miss the budget, and a ``k`` on the floor is the signal of that case.
 
-``1 / b_{g}^{+}`` is the floor of a long-only book. The row of the logarithm and the weighted inequality of the arithmetic and the geometric means give ``\\boldsymbol{1}^\\intercal \\boldsymbol{y} \\geq 1``, so no long-only model can fix ``k`` below it. A long-short book, or the factor form, has no such bound, so the factor ``10^{-4}`` is a margin with two limits. It must be below the smallest scale that a well-posed model fixes, which is ``0.46 / b_{g}^{+}`` as measured over the risk budgeting tests. It must be above the scale where the solver stops on a collapse, measured at ``2.2 \\times 10^{-6}``. It is the margin of the floor of [`MaximumRatio`](@ref).
+``1 / b_{g}^{+}`` is the floor of a long-only book. The row of the logarithm and the weighted inequality of the arithmetic and the geometric means give ``\\boldsymbol{1}^\\intercal \\boldsymbol{y} \\geq 1``, so no long-only model can fix ``k`` below it. A long-short book, or the factor form, has no such bound.
+
+The `margin` of [`ScaleFloorEstimate`](@ref), ``10^{-4}`` by default, has two limits. It must be below the smallest scale that a well-posed model fixes, which is ``0.46 / b_{g}^{+}`` as measured over the risk budgeting tests. It must be above the scale where the solver stops on a collapse, measured at ``2.2 \\times 10^{-6}``. It is the margin of the floor of [`MaximumRatio`](@ref).
 
 With no budget, or a budget with no upper bound, no row ties ``k`` to the sum of the weights, and ``b_{g}^{+} = \\infty`` gives ``k_{\\min} = 0``. A zero budget does not read ``k``, and it also gives ``k_{\\min} = 0``.
 
@@ -935,7 +936,7 @@ With no budget, or a budget with no upper bound, no row ties ``k`` to the sum of
 ```math
 \\begin{align}
 k_{\\min} &= \\begin{cases}
-10^{-4} / \\lvert b_{g}^{+} \\rvert & \\text{if } 0 < \\lvert b_{g}^{+} \\rvert < \\infty\\,, \\\\
+m / \\lvert b_{g}^{+} \\rvert & \\text{if } 0 < \\lvert b_{g}^{+} \\rvert < \\infty\\,, \\\\
 0 & \\text{otherwise}\\,.
 \\end{cases}
 \\end{align}
@@ -943,12 +944,13 @@ k_{\\min} &= \\begin{cases}
 
 Where:
 
-  - $(math_dict[:k_min]) A stated `rb.min_k` replaces the formula.
+  - $(math_dict[:k_min]) A number or a function in `rb.min_k` replaces the formula. A function takes ``\\lvert b_{g}^{+} \\rvert``.
+  - ``m``: The `margin` of the [`ScaleFloorEstimate`](@ref).
   - ``b_{g}^{+}``: The upper bound of the budget `rb.opt.bgt`, from [`budget_upper_bound`](@ref).
 
 # Arguments
 
-  - `rb::RiskBudgeting`: The optimiser, whose `min_k` overrides the size above.
+  - `rb::RiskBudgeting`: The optimiser, whose `min_k` gives the floor.
 
 # Returns
 
@@ -957,20 +959,15 @@ Where:
 # Related
 
   - [`RiskBudgeting`](@ref)
+  - [`ScaleFloorEstimate`](@ref)
   - [`_set_risk_budgeting_constraints!`](@ref)
   - [`set_maximum_ratio_scale_floor!`](@ref)
   - [`budget_upper_bound`](@ref)
 """
 function risk_budgeting_scale_floor(rb::RiskBudgeting)
-    return risk_budgeting_scale_floor(rb, rb.min_k)
-end
-function risk_budgeting_scale_floor(::RiskBudgeting, min_k::Number)
+    min_k = resolve_value(rb.min_k, abs(budget_upper_bound(rb.opt.bgt)))
+    assert_nonempty_nonneg_finite_val(min_k, :min_k)
     return min_k
-end
-function risk_budgeting_scale_floor(rb::RiskBudgeting, ::Nothing)
-    bg = abs(budget_upper_bound(rb.opt.bgt))
-    min_k = 1e-4 / bg
-    return ifelse(iszero(bg), zero(min_k), min_k)
 end
 """
     unscaled_weights(b::VecNum, v::VecNum) -> Vector

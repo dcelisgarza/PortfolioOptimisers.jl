@@ -11,5 +11,6 @@ MultiPeriodPredictionResult
 PopulationPredictionResult
 Base.split(res::AbstractCrossValidationResult, args...)
 sort_by_measure
+DriftDependentWeights
 previous_weights
 ```

@@ -6,9 +6,9 @@ unique_key_dict!(arg_dict, :arg_dict,
                  # Risk aversion, the ratio problem and the return term it maximises.
                  :l => "`l`: Risk aversion parameter.",#
                  :ohf => "`ohf`: Objective homogenisation factor for the ratio problem, or `nothing` to size it from the resolved characteristic.",#
-                 :min_k => "`min_k`: Floor on the ratio problem's homogenisation variable `k`, or `nothing` to size it from the resolved characteristic. `0` turns the floor off. It keeps the solver off the degenerate ray `k = 0`, on which every homogeneous constraint holds vacuously.",#
+                 :min_k => "`min_k`: Floor on the ratio problem's homogenisation variable `k`: a number, or a rule that takes `ohf`, the characteristic and `rf` and returns the number. The default is a [`ScaleFloorEstimate`](@ref). `0` turns the floor off. It keeps the solver off the degenerate ray `k = 0`, on which every homogeneous constraint holds vacuously.",#
                  :rtol_kceil => "`rtol`: Relative tolerance of the ceiling of the ratio problem's homogenisation variable `k`, in `[0, 1)`. A least excess return of the relaxation of the rows at or below `rtol` times the largest counts as zero. The ceiling is then an estimate, and the solve checks its certificate. An exact ceiling takes the margin `1 + rtol` for the tolerance of the solver. `nothing` reads `1e-6` in the element type of the returns of the prior.",#
-                 :kmin_rb => "`min_k`: Floor on the variable `k` that scales the risk budgeting weights, or `nothing` to size it from the budget of `opt`. `0` turns the floor off. It keeps the solver off `k = 0`, where the weights `w = y / k` have no finite value. A `k` on the floor is the signal that no portfolio meets the budget in the orthant of the solve.",#
+                 :kmin_rb => "`min_k`: Floor on the variable `k` that scales the risk budgeting weights: a number, or a rule that takes the size of the budget of `opt` and returns the number. The default is a [`ScaleFloorEstimate`](@ref). `0` turns the floor off. It keeps the solver off `k = 0`, where the weights `w = y / k` have no finite value. A `k` on the floor is the signal that no portfolio meets the budget in the orthant of the solve.",#
                  :i_ret_term => "`i`: Index of the return term to maximise.",#
                  # Errors
                  :msg => "`msg`: Error message that states the condition that caused the exception.",#
@@ -193,7 +193,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :p_cv => "`grid`: Hyperparameter search grid.",#
                  :wd => "`wd`: Weight drift the fold's return series is read under, or `nothing` to read it at the target weights of the fold.",#
                  :fa_cv => "`fa`: Fee amortisation algorithm the fold's realised series charges the two fixed fee terms on, or `nothing` to inherit the clock the fee itself states. It overrides `Fees.fa` for that series alone, and it reaches the fit not at all.",#
-                 :pws => "`pws`: Previous-weights source the fold loop threads into the next fold, or `nothing` to follow `wd`: the target weights of the previous fold when `wd` is `nothing`, and its drifted weights when `wd` is set. The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.",#
+                 :pws => "`pws`: Previous-weights source the fold loop threads into the next fold, or a rule that picks it. The default [`DriftDependentWeights`](@ref) follows `wd`. It gives the target weights of the previous fold when `wd` is `nothing`, and its drifted weights when `wd` is set. The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.",#
                  :mws => "`mws`: Weights Source of each member: [`TargetWeights`](@ref) reads the weights of the optimisation step of a member, and [`RealisedWeights`](@ref) reads the weights that the share counts of its finite allocation realise. A finite allocation Result gives its realised weights under both.",#
                  :store_weight_path => "`store_weight_path`: If `true`, the fold stores the weight path it computed; if `false`, a reader rebuilds it on demand.",#
                  :cv_strict => "`strict`: If `true`, a Held Gap raises an `ArgumentError`; if `false`, it warns and the pair contributes zero. A Held Gap is an (observation, asset) pair at which the fold's weight is non-zero and the asset's return is missing, which is what a delisting inside a test window makes.",#
@@ -284,7 +284,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :g_rm => "`g`: Risk aversion parameter.",#
                  :max_phi => "`max_phi`: Maximum allowed value for any OWA weight.",#
                  :owa_lo => "`owa_lo`: OWA weights of the loss tail, a vector or a callable of the number of observations. They weigh the smallest returns.",#
-                 :owa_hi => "`owa_hi`: OWA weights of the gain tail, held reversed, so that they weigh the largest returns. The constructor stores the reversal of `owa_lo` when it receives `nothing`, and stores a given `owa_hi` as given.",#
+                 :owa_hi => "`owa_hi`: OWA weights of the gain tail, held reversed, so that they weigh the largest returns. The constructor stores the reversal of `owa_lo` when it receives the rule [`ReversedOWAWeights`](@ref), and stores a given `owa_hi` as given.",#
                  :owa_w => "`owa`: OWA weights, a vector or a callable of the number of observations.",#
                  :owa_method => "`weighting`: OWA weight estimation method.",#
                  :lm_k => "`k`: L-moment order.",#

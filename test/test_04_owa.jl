@@ -210,13 +210,26 @@
             w2 = owa_wcvar_rg(100, alphas, w)
             @test isapprox(w1, w2)
 
-            # No `owa_hi` mirrors `owa_lo`. A given `owa_hi` is stored as given, so the caller reverses it.
+            # The default `owa_hi` mirrors `owa_lo`. A given `owa_hi` is stored as given, so the caller reverses it.
             w = owa_tg(100)
             r = OrderedWeightsArrayRange(; owa_lo = w)
             @test r.owa_hi == reverse(r.owa_lo)
             @test !hasfield(typeof(r), :rev)
             r = OrderedWeightsArrayRange(; owa_lo = w, owa_hi = w)
             @test r.owa_hi === w
+            # The rule gives what the unset slot gave: a new reversed vector, or the
+            # composition of `reverse` with the builder.
+            @test ReversedOWAWeights()(w) == reverse(w)
+            @test w == owa_tg(100)
+            @test ReversedOWAWeights()(owa_tg) === reverse ∘ owa_tg
+            @test OrderedWeightsArrayRange(; owa_lo = owa_tg).owa_hi === reverse ∘ owa_tg
+            @test_throws TypeError OrderedWeightsArrayRange(; owa_lo = w, owa_hi = nothing)
+            # The checks on a vector, on each side of the range.
+            @test_throws IsEmptyError OrderedWeightsArrayRange(; owa_lo = Float64[])
+            @test_throws IsEmptyError OrderedWeightsArrayRange(; owa_lo = owa_tg,
+                                                               owa_hi = Float64[])
+            @test_throws DimensionMismatch OrderedWeightsArrayRange(; owa_lo = w,
+                                                                    owa_hi = w[2:end])
             # The mirror and a caller's reversal give the same measure.
             x = randn(StableRNG(1896), 100) / 50
             @test OrderedWeightsArrayRange(; owa_lo = w)(x) ==
@@ -405,11 +418,9 @@
             for alg in
                 (MaximumEntropy(), MaximumEntropy(; formulation = ExponentialConeEntropy()),
                  MinimumSquaredDistance(), MinimumSumSquares())
-                @test PortfolioOptimisers.owa_constraint_scale(nothing, alg) == 1.0
-                @test PortfolioOptimisers.owa_constraint_scale(2, alg) === 2
-                @test PortfolioOptimisers.owa_objective_scale(nothing, alg) ==
-                      (alg isa MaximumEntropy ? 1e-3 : 1.0)
-                @test PortfolioOptimisers.owa_objective_scale(2, alg) === 2
+                @test OWAObjectiveScale()(alg) === (alg isa MaximumEntropy ? 1e-3 : 1.0)
+                scale = OWAObjectiveScale(; entropy = 2, other = 3)
+                @test scale(alg) === (alg isa MaximumEntropy ? 2 : 3)
             end
             slv = Solver(; solver = Clarabel.Optimizer, settings = Dict("verbose" => false))
             # The default OWAJuMP solved 4 of 15 programmes at so = 1 (#1907). Its default

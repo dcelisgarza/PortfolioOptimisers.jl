@@ -1857,20 +1857,20 @@ Abstract supertype of the Previous-Weights Source family, the Weights Sources th
 
 A Previous-Weights Source names the weights [`fold_loop`](@ref) threads from a fold into the fold that follows it. The family has two leaves: [`TargetWeights`](@ref) threads the target weights of the previous fold, and [`DriftedWeights`](@ref) threads the weights it held after its last observation.
 
-An unset source follows the scheme's Weight Drift: it threads the target weights when the scheme drifts nothing, and the drifted weights when it drifts. [`resolve_previous_weights_source`](@ref) applies that rule before the fold loop runs, and it maps [`TargetWeights`](@ref) to `nothing`, the target read of the loop.
+The default of a scheme is the rule [`DriftDependentWeights`](@ref), which follows the Weight Drift of the scheme. It gives the target weights when the scheme drifts nothing, and the drifted weights when it drifts. [`resolve_previous_weights_source`](@ref) applies the rule before the fold loop runs, and it maps [`TargetWeights`](@ref) to `nothing`, the target read of the loop.
 
-The three timeline schemes, [`IndexWalkForward`](@ref), [`DateWalkForward`](@ref) and [`HindsightSplit`](@ref), carry this family in their `pws` field, bound to `Option{<:AbstractPreviousWeightsSource}`, beside their Weight Drift `wd`. A scheme whose folds are not a timeline carries no such field: no fold of it has a fold behind it, so it has no previous weights of any kind to thread.
+The three timeline schemes, [`IndexWalkForward`](@ref), [`DateWalkForward`](@ref) and [`HindsightSplit`](@ref), carry this family in their `pws` field, bound to [`PrevWeightsSource_DriftRule`](@ref), beside their Weight Drift `wd`. A scheme whose folds are not a timeline carries no such field: no fold of it has a fold behind it, so it has no previous weights of any kind to thread.
 
 # The four settings of the two switches
 
-| `wd` of the scheme     | `pws` of the scheme             | Return series of a fold                    | The next fold starts from | Drift that runs        | Use                                                          |
-|:---------------------- |:------------------------------- |:------------------------------------------ |:------------------------- |:---------------------- |:------------------------------------------------------------ |
-| `nothing`              | `nothing` or `TargetWeights()`  | `X * w` net of fees, at the target weights | the target weights        | none                   | The reading of the decision, to compare optimisers.          |
-| `SelfFinancingDrift()` | `nothing` or `DriftedWeights()` | the wealth ratio of the drifted holdings   | the held weights          | the `wd` of the scheme | The reading of the fund, for both the series and the trades. |
-| `SelfFinancingDrift()` | `TargetWeights()`               | the wealth ratio of the drifted holdings   | the target weights        | the `wd` of the scheme | The series of the fund, with the turnover of the decision.   |
-| `nothing`              | `DriftedWeights()`              | `X * w` net of fees, at the target weights | the held weights          | `SelfFinancingDrift()` | The trades of the fund, with the series of the decision.     |
+| `wd` of the scheme     | `pws` of the scheme                             | Return series of a fold                    | The next fold starts from | Drift that runs        | Use                                                          |
+|:---------------------- |:----------------------------------------------- |:------------------------------------------ |:------------------------- |:---------------------- |:------------------------------------------------------------ |
+| `nothing`              | `DriftDependentWeights()` or `TargetWeights()`  | `X * w` net of fees, at the target weights | the target weights        | none                   | The reading of the decision, to compare optimisers.          |
+| `SelfFinancingDrift()` | `DriftDependentWeights()` or `DriftedWeights()` | the wealth ratio of the drifted holdings   | the held weights          | the `wd` of the scheme | The reading of the fund, for both the series and the trades. |
+| `SelfFinancingDrift()` | `TargetWeights()`                               | the wealth ratio of the drifted holdings   | the target weights        | the `wd` of the scheme | The series of the fund, with the turnover of the decision.   |
+| `nothing`              | `DriftedWeights()`                              | `X * w` net of fees, at the target weights | the held weights          | `SelfFinancingDrift()` | The trades of the fund, with the series of the decision.     |
 
-The first two rows are the consistent pairs, which an unset `pws` gives. The last two rows are the mixed pairs, which an explicit `pws` gives. A fold whose drift is none carries no [`HeldWeightsResult`](@ref). The first and third rows thread no source to the fold loop, so an [`OnlinePortfolioSelection`](@ref) head whose fees carry a turnover term refuses them.
+The first two rows are the consistent pairs, which the default rule gives. The last two rows are the mixed pairs, which a stated source gives. A fold whose drift is none carries no [`HeldWeightsResult`](@ref). The first and third rows thread no source to the fold loop, so an [`OnlinePortfolioSelection`](@ref) head whose fees carry a turnover term refuses them.
 
 # Interfaces
 
@@ -1902,7 +1902,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Thread the weights a fold **held** after its last observation into the fold that follows it.
 
-The target weights of the previous fold are the weights the optimiser chose, so a turnover, a tracking or a fee estimator that reads them measures the change in the decision. This source threads the weights the portfolio held after the last observation of that fold instead, so the same estimators measure the trades a fund places. A scheme that sets a Weight Drift and no `pws` threads this source, through [`resolve_previous_weights_source`](@ref).
+The target weights of the previous fold are the weights the optimiser chose, so a turnover, a tracking or a fee estimator that reads them measures the change in the decision. This source threads the weights the portfolio held after the last observation of that fold instead, so the same estimators measure the trades a fund places. A scheme that sets a Weight Drift and keeps the default `pws` threads this source, through [`DriftDependentWeights`](@ref).
 
 A scheme that drifts its return series drifts its held weights the same way, because one drift runs per fold and [`HeldWeightsResult`](@ref) records the form that ran. A scheme that drifts nothing computes the held weights under [`SelfFinancingDrift`](@ref), through [`held_weights_drift`](@ref). The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.
 
@@ -1930,7 +1930,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Thread the **target** weights of a fold into the fold that follows it, whatever the scheme's Weight Drift is.
 
-An unset `pws` follows the scheme's `wd`: it threads the target weights when `wd` is `nothing`, and the drifted weights through [`DriftedWeights`](@ref) when `wd` is set. Those are the two consistent pairs, because a fund that drifts holds the drifted weights at the end of the fold, and the trade it places next starts there. This source states the target weights explicitly, so a scheme can drift its return series and still measure the change in the decision. That mixed pair separates the turnover of the decision from the turnover the fund executes.
+The default `pws` of a scheme, [`DriftDependentWeights`](@ref), follows the `wd` of the scheme. It gives the target weights when `wd` is `nothing`, and the drifted weights when `wd` is set. Those are the two consistent pairs, because a fund that drifts holds the drifted weights at the end of the fold, and the trade it places next starts there. This source states the target weights explicitly, so a scheme can drift its return series and still measure the change in the decision. That mixed pair separates the turnover of the decision from the turnover the fund executes.
 
 [`resolve_previous_weights_source`](@ref) reads this source as the target read of the fold loop, so it reaches no method of [`previous_weights`](@ref). The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.
 

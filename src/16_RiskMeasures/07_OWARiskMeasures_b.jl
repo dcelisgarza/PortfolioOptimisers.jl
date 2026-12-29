@@ -130,12 +130,12 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Refuse an OWA weight vector `owa` that the formulation `alg` cannot optimise.
 
-The exact and the approximate formulations accept every weight vector, so this method returns `nothing`. A formulation that needs a property of the vector adds a method that checks it.
+The exact and the approximate formulations accept every weight vector, so this method returns `nothing`. A callable has no vector before it reads the sample size, so no formulation refuses it here. A formulation that needs a property of the vector adds a method that checks it.
 
 # Arguments
 
   - `alg`: OWA formulation of the risk measure.
-  - `owa`: OWA weight vector, after the range measure reverses its second vector.
+  - `owa`: OWA weight vector, after the range measure reverses its second vector, or the callable that builds it.
 
 # Returns
 
@@ -147,7 +147,10 @@ The exact and the approximate formulations accept every weight vector, so this m
   - [`OrderedWeightsArray`](@ref)
   - [`OrderedWeightsArrayRange`](@ref)
 """
-assert_owa_formulation_weights(::AbstractOrderedWeightsArrayFormulation, ::VecNum) = nothing
+function assert_owa_formulation_weights(::AbstractOrderedWeightsArrayFormulation,
+                                        ::OWA_Func_VecNum)::Nothing
+    return nothing
+end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -275,10 +278,8 @@ OrderedWeightsArray
     function OrderedWeightsArray(settings::RiskMeasureSettings, owa::OWA_Func_VecNum,
                                  w::Option{<:ObsWeights},
                                  formulation::AbstractOrderedWeightsArrayFormulation)
-        if isa(owa, VecNum)
-            @argcheck(!isempty(owa), IsEmptyError("owa cannot be empty"))
-            assert_owa_formulation_weights(formulation, owa)
-        end
+        assert_nonempty(owa, :owa)
+        assert_owa_formulation_weights(formulation, owa)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(owa), typeof(w), typeof(formulation)}(settings,
                                                                                   owa, w,
@@ -981,13 +982,111 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Mirrors the loss tail of an ordered-weights range into its gain tail.
+
+An instance is the default `owa_hi` of [`OrderedWeightsArrayRange`](@ref). A call with a weight vector gives its reversal in a new vector, and a call with a callable gives the callable `reverse ∘ owa_lo`. The constructor of the measure calls the rule once and stores the result. It does so because a callable in the slot already means the builder of a weight vector.
+
+# Examples
+
+```jldoctest
+julia> ReversedOWAWeights()([-0.7, -0.3, 0.0])
+3-element Vector{Float64}:
+  0.0
+ -0.3
+ -0.7
+```
+
+# Related
+
+  - [`OrderedWeightsArrayRange`](@ref)
+"""
+struct ReversedOWAWeights <: AbstractAlgorithm end
+# The reversal of a vector allocates on purpose: `owa_lo` belongs to the caller, and an in-place
+# reverse would corrupt their vector or the cached return value of their closure.
+function (::ReversedOWAWeights)(owa_lo::VecNum)
+    return reverse(owa_lo)
+end
+function (::ReversedOWAWeights)(owa_lo::Union{Function,
+                                              AbstractOrderedWeightsArrayFunction})
+    return reverse ∘ owa_lo
+end
+"""
+    gain_tail_owa(owa_hi::OWA_Func_VecNum, owa_lo::OWA_Func_VecNum)
+    gain_tail_owa(rule::ReversedOWAWeights, owa_lo::OWA_Func_VecNum)
+
+Resolve the gain-tail slot of an [`OrderedWeightsArrayRange`](@ref) against its loss tail.
+
+Weights that the caller states come back unchanged. The rule is called on `owa_lo`. [`resolve_value`](@ref) cannot serve this slot, because it calls every callable, and a callable here is a builder of weights.
+
+# Arguments
+
+  - `owa_hi`: The weights of the gain tail, held reversed, or the callable that builds them.
+  - `rule`: The rule that mirrors the loss tail.
+  - `owa_lo`: The weights of the loss tail, or the callable that builds them.
+
+# Returns
+
+  - `owa_hi::OWA_Func_VecNum`: The weights of the gain tail, or the callable that builds them.
+
+# Related
+
+  - [`OrderedWeightsArrayRange`](@ref)
+  - [`ReversedOWAWeights`](@ref)
+"""
+function gain_tail_owa(owa_hi::OWA_Func_VecNum, ::OWA_Func_VecNum)
+    return owa_hi
+end
+function gain_tail_owa(rule::ReversedOWAWeights, owa_lo::OWA_Func_VecNum)
+    return rule(owa_lo)
+end
+"""
+    assert_owa_range_weights(alg, owa_lo::VecNum, owa_hi::VecNum)
+    assert_owa_range_weights(alg, owa_lo::OWA_Func_VecNum, owa_hi::OWA_Func_VecNum)
+
+Check the two weight vectors of an [`OrderedWeightsArrayRange`](@ref) against each other and against the formulation `alg`.
+
+A callable has no vector before it reads the sample size, so a pair with a callable is checked when the model is built.
+
+# Arguments
+
+  - `alg`: OWA formulation of the risk measure.
+  - `owa_lo`: The weights of the loss tail, or the callable that builds them.
+  - `owa_hi`: The weights of the gain tail, held reversed, or the callable that builds them.
+
+# Validation
+
+  - `length(owa_lo) == length(owa_hi)`. Raises a `DimensionMismatch`.
+  - `owa_lo - owa_hi` meets [`assert_owa_formulation_weights`](@ref).
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`OrderedWeightsArrayRange`](@ref)
+  - [`assert_owa_formulation_weights`](@ref)
+"""
+function assert_owa_range_weights(alg::AbstractOrderedWeightsArrayFormulation,
+                                  owa_lo::VecNum, owa_hi::VecNum)::Nothing
+    @argcheck(length(owa_lo) == length(owa_hi),
+              DimensionMismatch("owa_lo ($(length(owa_lo))) must match owa_hi ($(length(owa_hi)))"))
+    return assert_owa_formulation_weights(alg, owa_lo - owa_hi)
+end
+function assert_owa_range_weights(::AbstractOrderedWeightsArrayFormulation,
+                                  ::OWA_Func_VecNum, ::OWA_Func_VecNum)::Nothing
+    return nothing
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Measures risk as the sum of a loss tail and a gain tail of the sorted portfolio returns, each an OWA risk.
 
 The risk is the sorted returns weighted by the difference of two OWA weight vectors, `owa_lo` for the loss tail and `owa_hi` for the gain tail.
 
 `owa_hi` is held reversed. The reversal makes the difference of the two weight vectors a range. `owa_lo` weighs the lower tail of the sorted returns and the reversed `owa_hi` weighs the upper tail, so `owa_lo - owa_hi` adds the two tails and does not cancel them. It is the weight-space form of the convention [`ValueatRiskRange`](@ref) states on the returns themselves.
 
-When `owa_hi` is `nothing`, the constructor mirrors `owa_lo`: it stores `reverse(owa_lo)` for a vector and `reverse ∘ owa_lo` for a callable. An `owa_hi` that the caller gives is stored as given. The stored `owa_hi` is never `nothing`, so a rebuild from the fields of an instance reverses nothing a second time.
+The default `owa_hi` is the rule [`ReversedOWAWeights`](@ref), which mirrors `owa_lo`. The constructor calls it, and stores `reverse(owa_lo)` for a vector and `reverse ∘ owa_lo` for a callable. An `owa_hi` that the caller gives is stored as given. The stored `owa_hi` is never the rule, so a rebuild from the fields of an instance reverses nothing a second time.
 
 Under [`ApproximateOrderedWeightsArray`](@ref) this type approximates each tail on its own, and the relaxation is tighter than one [`OrderedWeightsArray`](@ref) over a fused vector such as [`owa_cvar_rg`](@ref). So a range of OWA tails is spelled with this type, and the aliases [`OWA_RG`](@ref), [`OWA_CVaR_RG`](@ref) and [`OWA_TG_RG`](@ref) build it.
 
@@ -1023,12 +1122,12 @@ $(DocStringExtensions.FIELDS)
     OrderedWeightsArrayRange(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         owa_lo::OWA_Func_VecNum = owa_tg,
-        owa_hi::Option{<:OWA_Func_VecNum} = nothing,
+        owa_hi::Union{OWA_Func_VecNum, ReversedOWAWeights} = ReversedOWAWeights(),
         w::Option{<:ObsWeights} = nothing,
         formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()
     ) -> OrderedWeightsArrayRange
 
-Keywords correspond to the struct's fields. `owa_hi = nothing` stores the reversal of `owa_lo`.
+Keywords correspond to the struct's fields. `owa_hi = ReversedOWAWeights()` stores the reversal of `owa_lo`.
 
 ## Validation
 
@@ -1095,6 +1194,7 @@ true
   - [`OWA_CVaR_RG`](@ref)
   - [`OWA_TG_RG`](@ref)
   - [`OrderedWeightsArray`](@ref)
+  - [`ReversedOWAWeights`](@ref)
   - [`AbstractOrderedWeightsArrayFormulation`](@ref)
   - [`ExactOrderedWeightsArray`](@ref)
   - [`SortingNetworkOrderedWeightsArray`](@ref)
@@ -1130,27 +1230,13 @@ true
     formulation
     function OrderedWeightsArrayRange(settings::RiskMeasureSettings,
                                       owa_lo::OWA_Func_VecNum,
-                                      owa_hi::Option{<:OWA_Func_VecNum},
+                                      owa_hi::Union{OWA_Func_VecNum, ReversedOWAWeights},
                                       w::Option{<:ObsWeights},
                                       formulation::AbstractOrderedWeightsArrayFormulation)
-        lo_flag = isa(owa_lo, VecNum)
-        if lo_flag
-            @argcheck(!isempty(owa_lo), IsEmptyError("owa_lo cannot be empty"))
-        end
-        if isnothing(owa_hi)
-            # Non-mutating on purpose: `owa_lo` belongs to the caller, and an in-place reverse
-            # would corrupt their vector or the cached return value of their closure.
-            owa_hi = lo_flag ? reverse(owa_lo) : reverse ∘ owa_lo
-        end
-        hi_flag = isa(owa_hi, VecNum)
-        if hi_flag
-            @argcheck(!isempty(owa_hi), IsEmptyError("owa_hi cannot be empty"))
-        end
-        if lo_flag && hi_flag
-            @argcheck(length(owa_lo) == length(owa_hi),
-                      DimensionMismatch("owa_lo ($(length(owa_lo))) must match owa_hi ($(length(owa_hi)))"))
-            assert_owa_formulation_weights(formulation, owa_lo - owa_hi)
-        end
+        assert_nonempty(owa_lo, :owa_lo)
+        owa_hi = gain_tail_owa(owa_hi, owa_lo)
+        assert_nonempty(owa_hi, :owa_hi)
+        assert_owa_range_weights(formulation, owa_lo, owa_hi)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(owa_lo), typeof(owa_hi), typeof(w),
                    typeof(formulation)}(settings, owa_lo, owa_hi, w, formulation)
@@ -1158,13 +1244,13 @@ true
 end
 function OrderedWeightsArrayRange(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                                   owa_lo::OWA_Func_VecNum = owa_tg,
-                                  owa_hi::Option{<:OWA_Func_VecNum} = nothing,
+                                  owa_hi::Union{OWA_Func_VecNum, ReversedOWAWeights} = ReversedOWAWeights(),
                                   w::Option{<:ObsWeights} = nothing,
                                   formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArrayRange(settings, owa_lo, owa_hi, w, formulation)
 end
 # Deferrable slots — see `deferred_slots`. Both builders carry them. The stored `owa_hi` is never
-# `nothing`, so the positional rebuild of `rebuild_with_slots` stores it as given and
+# the default rule, so the positional rebuild of `rebuild_with_slots` stores it as given and
 # reverses nothing a second time.
 deferred_slots(r::OrderedWeightsArrayRange) = (; owa_lo = r.owa_lo, owa_hi = r.owa_hi)
 # Calibration slots — see `calibration_slots`. The container names its two children, on the
@@ -1194,7 +1280,7 @@ end
 
 Resolve the calibration slots of the weight builder `owa` against the prior result `pr` and the observation weights `w` of the measure that holds it.
 
-The method of [`OWA_RevFunc`](@ref) resolves the builder inside the reversal, because the constructor of [`OrderedWeightsArrayRange`](@ref) stores `owa_hi` as `reverse ∘ owa_lo` when the caller gives none. A weight vector, a plain function and a builder that holds numbers come back unchanged.
+The method of [`OWA_RevFunc`](@ref) resolves the builder inside the reversal, because the constructor of [`OrderedWeightsArrayRange`](@ref) stores `owa_hi` as `reverse ∘ owa_lo` under its default. A weight vector, a plain function and a builder that holds numbers come back unchanged.
 
 # Arguments
 
@@ -1258,7 +1344,7 @@ risk_input_kind(::OrderedWeightsArrayRange) = NetReturnsInput()
 # shape, so no separate verb is promoted alongside it.
 
 export ExactOrderedWeightsArray, ApproximateOrderedWeightsArray, OrderedWeightsArray,
-       OrderedWeightsArrayRange, OddEvenMerge, BitonicMerge, ComparatorOrdering,
-       WireOrdering, SortingNetworkOrderedWeightsArray
+       OrderedWeightsArrayRange, ReversedOWAWeights, OddEvenMerge, BitonicMerge,
+       ComparatorOrdering, WireOrdering, SortingNetworkOrderedWeightsArray
 public AbstractSortingNetworkMerge, sorting_network, AbstractSortingNetworkOrdering,
        sorting_network_columns

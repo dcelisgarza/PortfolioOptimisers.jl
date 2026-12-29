@@ -185,7 +185,7 @@ end
 
 Count of the observations of a half-life under a [`HalfLifeWarmup`](@ref): `factor * half_life` rounded by `rounding`, and at least one.
 
-A caller that holds the half-life passes it here. The half-life of the decay of a stated half-life is not always the stated number, so a call through the decay can round to another count.
+A caller that holds the half-life passes it here. The decay of a stated half-life does not always give that half-life back, so a call through the decay can round to another count.
 
 # Related
 
@@ -215,7 +215,7 @@ const Int_Warmup = Union{Integer, Function, HalfLifeWarmup}
 
 Refuse a warm-up that is not a positive count.
 
-The constructor of the estimator holds the decays, so it checks the count of a rule there, and no reader of the count checks it again.
+The constructor of the estimator holds the decays, so it checks the count of a rule. No reader of the count checks it again.
 
 # Validation
 

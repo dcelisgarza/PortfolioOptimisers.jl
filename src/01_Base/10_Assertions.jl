@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Assert that `val` is non-empty.
 
-A `Pair` or a `Number` input does nothing, because a scalar cannot be empty.
+A `Pair` or a `Number` input does nothing, because a scalar cannot be empty. A rule or an estimator does nothing either, because it holds no value yet.
 
 # Arguments
 
@@ -36,13 +36,13 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Method of [`assert_nonempty`](@ref) for scalar inputs, which does nothing.
+Method of [`assert_nonempty`](@ref) for scalar inputs and for rules, which does nothing.
 
-A `Pair` or a `Number` value cannot be empty.
+A `Pair` or a `Number` value cannot be empty, and an [`UnresolvedValue`](@ref) has no value to check.
 
 # Arguments
 
-  - `::Union{Pair, Number}`: The scalar value. The method does not read it.
+  - `::Union{Pair, Number, UnresolvedValue}`: The scalar value or the rule. The method does not read it.
   - `::Sym_Str = :val`: The symbolic name. The method does not read it.
 
 # Returns
@@ -53,7 +53,7 @@ A `Pair` or a `Number` value cannot be empty.
 
   - [`assert_nonempty`](@ref)
 """
-function assert_nonempty(::Union{Pair, Number}, ::Sym_Str = :val)::Nothing
+function assert_nonempty(::Union{Pair, Number, UnresolvedValue}, ::Sym_Str = :val)::Nothing
     return nothing
 end
 """

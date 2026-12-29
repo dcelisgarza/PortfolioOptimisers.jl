@@ -524,6 +524,10 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
             @test !PO.bigger_is_better(PanelFieldScorer(; fields = ["close"], stat = m))
         end
         @test PO.bigger_is_better(maximum)
+        # The default is the trait itself, and a function of the statistic takes its place.
+        @test PanelFieldScorer(; fields = ["close"]).bib === PO.bigger_is_better
+        @test !PO.bigger_is_better(PanelFieldScorer(; fields = ["close"], bib = _ -> false))
+        @test_throws TypeError PanelFieldScorer(; fields = ["close"], bib = nothing)
         @test !PO.bigger_is_better(PanelFieldScorer(; fields = ["close"], bib = false))
         @test PO.bigger_is_better(PanelFieldScorer(; fields = ["close"],
                                                    stat = StandardDeviationValue(),

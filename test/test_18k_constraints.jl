@@ -2304,7 +2304,8 @@ end
     @test isapprox(rest.w, rex.w; atol = 1e-6)
     @test isnothing(MaximumRatio().rtol)
     @test MaximumRatio(; rtol = 1e-3).rtol == 1e-3
-    @test MaximumRatio(0.0, nothing, nothing, 0.0, ScaleCeilingEstimate()).rtol == 0.0
+    @test MaximumRatio(0.0, nothing, ScaleFloorEstimate(), 0.0, ScaleCeilingEstimate()).rtol ==
+          0.0
     # A stated `1e-6` gives the book of the default, to the bit.
     @test ratio_book(MaximumRatio(; rtol = 1e-6)).w == rex.w
     @test_throws DomainError MaximumRatio(; rtol = 1.0)

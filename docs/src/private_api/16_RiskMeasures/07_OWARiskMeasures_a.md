@@ -12,8 +12,6 @@ UnionAllSOCRiskExpression
 UnionSOCRiskExpression
 UnionRSOCSOCRiskExpression
 AbstractEntropyFormulation
-owa_constraint_scale
-owa_objective_scale
 owa_l_moment_crm_sumsq_obj
 assert_tail_gini_levels
 tail_gini_levels
