@@ -10,8 +10,8 @@ A new Schur complement algorithm subtypes `SchurComplementAlgorithm` and adds a 
 PortfolioOptimisers.SchurComplementAlgorithm
 NonMonotonicSchurComplement
 MonotonicSchurComplement
-schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParameters{<:Any, <:Any, <:Any, <:NonMonotonicSchurComplement, <:Any}, gamma::Option{<:Number} = nothing)
-schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParameters{<:Any, <:Any, <:Any, <:MonotonicSchurComplement, <:Any})
+schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParameters{<:Any, <:Any, <:Any, <:NonMonotonicSchurComplement}, gamma::Option{<:Number} = nothing)
+schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParameters{<:Any, <:Any, <:Any, <:MonotonicSchurComplement})
 PortfolioOptimisers.schur_repair_flag
 SchurComplementParameters
 SchurComplementHierarchicalRiskParityResult

@@ -9,11 +9,9 @@ function PortfolioOptimisers.schur_complement_weights(pr::PortfolioOptimisers.Ab
                                                       params::SchurComplementParameters{<:Any,
                                                                                         <:Any,
                                                                                         <:Any,
-                                                                                        <:HalfSchur2985,
-                                                                                        <:Any})
+                                                                                        <:HalfSchur2985})
     nm = SchurComplementParameters(; r = params.r, gamma = params.gamma / 2,
-                                   pdm = params.pdm, alg = NonMonotonicSchurComplement(),
-                                   flag = params.flag)
+                                   pdm = params.pdm, alg = NonMonotonicSchurComplement())
     return PortfolioOptimisers.schur_complement_weights(pr, items, wb, nm)
 end
 PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) = flag

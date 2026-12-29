@@ -156,7 +156,7 @@ To implement a new way to choose ``\\gamma``, subtype `SchurComplementAlgorithm`
 
 ## `schur_complement_weights`
 
-  - `schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParameters{<:Any, <:Any, <:Any, <:MySchurComplementAlgorithm, <:Any}) -> Tuple`: The weights of the bundle `params`, at the value of ``\\gamma`` that the new algorithm chooses.
+  - `schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParameters{<:Any, <:Any, <:Any, <:MySchurComplementAlgorithm}) -> Tuple`: The weights of the bundle `params`, at the value of ``\\gamma`` that the new algorithm chooses.
 
 ### Arguments
 
@@ -171,11 +171,12 @@ To implement a new way to choose ``\\gamma``, subtype `SchurComplementAlgorithm`
 
 ## `schur_repair_flag`, optional
 
-  - `schur_repair_flag(alg::MySchurComplementAlgorithm, flag::Bool, gamma::Number) -> Option{Bool}`: The `flag` at which the [`NonMonotonicSchurComplement`](@ref) allocation has the weights of `alg`. That allocation runs at the value of ``\\gamma`` that `schur_complement_weights` returned. The default is `nothing`, and the zeros of the weights then hold no ratios. When a mix of books cuts an asset of zero risk, it shares the rest with no regard to the risks. An algorithm that calls the [`NonMonotonicSchurComplement`](@ref) method with the `pdm` of the bundle returns the `flag` that it gave to that call.
+  - `schur_repair_flag(alg::MySchurComplementAlgorithm, flag::Bool, gamma::Number) -> Option{Bool}`: Whether the [`NonMonotonicSchurComplement`](@ref) allocation repairs its augmented blocks when it has the weights of `alg`. That allocation runs at the value of ``\\gamma`` that `schur_complement_weights` returned. The default is `nothing`, and the zeros of the weights then hold no ratios. When a mix of books cuts an asset of zero risk, it shares the rest with no regard to the risks. An algorithm that calls the [`NonMonotonicSchurComplement`](@ref) method with the `pdm` of the bundle returns `flag`.
 
 ### Arguments
 
-  - `alg`, `flag`, `gamma`: The fields of the bundle. `gamma` is the value of the bundle, and not the one that the algorithm chose.
+  - `alg`, `gamma`: The fields of the bundle. `gamma` is the value of the bundle, and not the one that the algorithm chose.
+  - `flag`: Whether the bundle repairs its augmented blocks, `!isnothing(params.pdm)`.
 
 ### Returns
 
@@ -194,11 +195,9 @@ julia> function PortfolioOptimisers.schur_complement_weights(pr::PortfolioOptimi
                                                              params::SchurComplementParameters{<:Any,
                                                                                                <:Any,
                                                                                                <:Any,
-                                                                                               <:MyHalfGamma,
-                                                                                               <:Any})
+                                                                                               <:MyHalfGamma})
            nm = SchurComplementParameters(; r = params.r, gamma = params.gamma / 2,
-                                          pdm = params.pdm, alg = NonMonotonicSchurComplement(),
-                                          flag = params.flag)
+                                          pdm = params.pdm, alg = NonMonotonicSchurComplement())
            return PortfolioOptimisers.schur_complement_weights(pr, items, wb, nm)
        end
 
@@ -280,8 +279,8 @@ The objective is the variance for both measures. A [`StandardDeviation`](@ref) m
 
 The branch of [`schur_complement_weights`](@ref) that this tag selects runs these steps.
 
- 1. When `gamma` is zero, run the allocation at zero with the `flag` of the bundle, and return it.
- 2. Make `nm_params`, a [`NonMonotonicSchurComplement`](@ref) copy of the bundle with `flag = false`. The `objective` of a value runs the allocation of `nm_params` at that value and returns the weights and ``v``. A failed allocation scores the largest value of the weight type.
+ 1. When `gamma` is zero, run the allocation at zero with the `pdm` of the bundle, and return it.
+ 2. Make `nm_params`, a [`NonMonotonicSchurComplement`](@ref) copy of the bundle with `pdm = nothing`. The `objective` of a value runs the allocation of `nm_params` at that value and returns the weights and ``v``. A failed allocation scores the largest value of the weight type.
  3. Make `gammas`, `N` evenly spaced values from zero to `gamma`.
  4. Evaluate `objective` at each entry of `gammas` in order. At the first entry `gammas[i]` whose variance is not lower than the variance at `gammas[i - 1]`, bisect the bracket with [`schur_complement_binary_search`](@ref) and return its result. The bracket is `gammas[i - 2]` to `gammas[i]`, or `gammas[1]` to `gammas[2]` when `i` is 2.
  5. When the scan finds no rise, evaluate `objective` at `gamma - tol`, or reuse the variance at zero when `gamma <= tol`. If the variance at `gamma` is not higher, return `gamma` and its weights.
@@ -369,8 +368,7 @@ $(DocStringExtensions.FIELDS)
         r::Sd_Var = Variance(),
         gamma::Number = 0.5,
         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
-        alg::SchurComplementAlgorithm = MonotonicSchurComplement(),
-        flag::Bool = true
+        alg::SchurComplementAlgorithm = MonotonicSchurComplement()
     ) -> SchurComplementParameters
 
 Keywords correspond to the struct's fields. [`Sd_Var`](@ref) bounds `r`, because the allocation reads the risk of a half from the augmented covariance block of that half.
@@ -402,34 +400,25 @@ Keywords correspond to the struct's fields. [`Sd_Var`](@ref) bounds `r`, because
     """
     gamma
     """
-    $(field_dict[:pdm])
+    $(field_dict[:pdm_schur])
     """
     pdm
     """
     $(field_dict[:schalg])
     """
     alg
-    """
-    $(field_dict[:flag_schur])
-    """
-    flag
     function SchurComplementParameters(r::Sd_Var, gamma::Number,
                                        pdm::Option{<:AbstractPositiveDefiniteEstimator},
-                                       alg::SchurComplementAlgorithm, flag::Bool)
+                                       alg::SchurComplementAlgorithm)
         @argcheck(one(gamma) >= gamma >= zero(gamma),
                   DomainError(gamma, "gamma must be in [0, 1]"))
-        return new{typeof(r), typeof(gamma), typeof(pdm), typeof(alg), typeof(flag)}(r,
-                                                                                     gamma,
-                                                                                     pdm,
-                                                                                     alg,
-                                                                                     flag)
+        return new{typeof(r), typeof(gamma), typeof(pdm), typeof(alg)}(r, gamma, pdm, alg)
     end
 end
 function SchurComplementParameters(; r::Sd_Var = Variance(), gamma::Number = 0.5,
                                    pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
-                                   alg::SchurComplementAlgorithm = MonotonicSchurComplement(),
-                                   flag::Bool = true)::SchurComplementParameters
-    return SchurComplementParameters(r, gamma, pdm, alg, flag)
+                                   alg::SchurComplementAlgorithm = MonotonicSchurComplement())::SchurComplementParameters
+    return SchurComplementParameters(r, gamma, pdm, alg)
 end
 """
     const VecScP = AbstractVector{<:SchurComplementParameters}
@@ -463,7 +452,7 @@ const ScP_VecScP = Union{SchurComplementParameters, VecScP}
 
 Return the view of a Schur complement bundle on the assets `i`.
 
-A view of the estimator on a subset of assets calls it, for example when an outer optimiser runs the estimator on one cluster. `gamma`, `pdm`, `alg` and `flag` hold no per-asset data, so they pass through unchanged.
+A view of the estimator on a subset of assets calls it, for example when an outer optimiser runs the estimator on one cluster. `gamma`, `pdm` and `alg` hold no per-asset data, so they pass through unchanged.
 
 # Arguments
 
@@ -710,7 +699,6 @@ SchurComplementHierarchicalRiskParity
          │         │      tol ┼ Float64: 0.0001
          │         │     iter ┼ nothing
          │         │   strict ┴ Bool: false
-         │    flag ┴ Bool: true
       fb ┴ nothing
 ```
 
@@ -954,7 +942,7 @@ end
 
 Augment the covariance block of one half with the information of the cross block.
 
-The result is not always positive definite. [`schur_complement_weights`](@ref) repairs it or abandons the allocation, as [`SchurComplementParameters`](@ref)`.flag` selects. When either half holds one asset, the function returns ``\\mathbf{\\Sigma}_{11}`` unchanged and does not apply the formula below.
+The result is not always positive definite. [`schur_complement_weights`](@ref) repairs it or abandons the allocation, as [`SchurComplementParameters`](@ref)`.pdm` selects. When either half holds one asset, the function returns ``\\mathbf{\\Sigma}_{11}`` unchanged and does not apply the formula below.
 
 An asset of zero variance has a zero row and a zero column in its block. In the other half, ``\\mathbf{\\Sigma}_{22}^{+}`` leaves it out, so it adds nothing to ``\\mathbf{A}`` or to ``\\mathbf{R}``. In the half that is augmented, its row and its column stay exactly zero, so the next split reads a variance of zero again.
 
@@ -1089,16 +1077,16 @@ This method takes a [`NonMonotonicSchurComplement`](@ref) bundle. The [`Monotoni
   - `pr`: Prior result. Its covariance matrix is the default of the measure, and its `X` gives the number of assets and the number type of the weights.
   - `items`: The leaf orders to split. The recursion starts from one entry, the whole leaf order of the dendrogram.
   - `wb`: Resolved weight bounds, which clamp the weights of the two halves at each split.
-  - `params`: The bundle. The method reads `r`, `gamma`, `pdm` and `flag`.
+  - `params`: The bundle. The method reads `r`, `gamma` and `pdm`.
   - `gamma`: A value that overrides `params.gamma`, or `nothing` to use the field. The monotonic search passes each value it tries in this argument.
 
 # Validation
 
-  - With `params.flag` true, a repair that fails on the values of a block is rethrown as a [`SingularFitError`](@ref) that names `gamma`, so a solve falls back. [`repair_augmented_blocks!`](@ref) states the errors that it rethrows.
+  - When `params.pdm` is not `nothing`, a repair that fails on the values of a block is rethrown as a [`SingularFitError`](@ref) that names `gamma`, so a solve falls back. [`repair_augmented_blocks!`](@ref) states the errors that it rethrows.
 
 # Returns
 
-  - `(w, gamma, r)::Tuple`: The weights, the value of ``\\gamma`` the recursion ran at, and the measure that [`factory`](@ref) resolved. The weights sum to one. `w` is `nothing` when `params.flag` is `false` and an augmented block is not positive definite. [`assert_schur_weights`](@ref) turns that `nothing` into an error for a caller that keeps the weights.
+  - `(w, gamma, r)::Tuple`: The weights, the value of ``\\gamma`` the recursion ran at, and the measure that [`factory`](@ref) resolved. The weights sum to one. `w` is `nothing` when `params.pdm` is `nothing` and an augmented block is not positive definite. [`assert_schur_weights`](@ref) turns that `nothing` into an error for a caller that keeps the weights.
 
 # Related
 
@@ -1113,12 +1101,11 @@ This method takes a [`NonMonotonicSchurComplement`](@ref) bundle. The [`Monotoni
 function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
                                   wb::WeightBounds,
                                   params::SchurComplementParameters{<:Any, <:Any, <:Any,
-                                                                    <:NonMonotonicSchurComplement,
-                                                                    <:Any},
+                                                                    <:NonMonotonicSchurComplement},
                                   gamma::Option{<:Number} = nothing)
     r = factory(params.r, pr)
     gamma = isnothing(gamma) ? params.gamma : gamma
-    w = schur_split_weights(pr, items, wb, r, gamma, params.pdm, params.flag)
+    w = schur_split_weights(pr, items, wb, r, gamma, params.pdm)
     # The resolved measure is threaded out beside `gamma`. It is computed here and was
     # discarded before, so the result had no way to name what it optimised.
     return w, gamma, r
@@ -1126,7 +1113,7 @@ end
 """
     schur_split_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds,
                         r::Sd_Var, gamma::Number,
-                        pdm::Option{<:AbstractPositiveDefiniteEstimator}, flag::Bool,
+                        pdm::Option{<:AbstractPositiveDefiniteEstimator},
                         wl::Option{<:WeightLevels} = nothing) -> Option{VecNum}
 
 Runs the recursive bisection of the Schur complement allocation at one value of ``\\gamma``.
@@ -1136,7 +1123,7 @@ Runs the recursive bisection of the Schur complement allocation at one value of 
  1. Copy the covariance matrix of `r` into `sigma`, and set every entry of the weights `w` to one.
  2. Split each entry of `items` of more than one leaf into its halves with [`bisected_parts`](@ref), giving the new `items`. Stop when no entry has more than one leaf.
  3. For each pair of halves `lc` and `rc`, read the blocks `A` and `C` of `sigma`. When `lc` holds more than one leaf, augment both blocks with [`schur_augmentation`](@ref). The results are `A_aug` and `C_aug`. Otherwise `A_aug` and `C_aug` are `A` and `C`.
- 4. When `flag` is `true`, repair `A_aug` and `C_aug` with `pdm` through [`repair_augmented_blocks!`](@ref). When `flag` is `false` and either block fails [`positive_variance_isposdef`](@ref), return `nothing`.
+ 4. When `pdm` is not `nothing`, repair `A_aug` and `C_aug` with it through [`repair_augmented_blocks!`](@ref). When `pdm` is `nothing` and either block fails [`positive_variance_isposdef`](@ref), return `nothing`.
  5. Write `A_aug` and `C_aug` back into `sigma`. A later split then reads the augmented and repaired blocks.
  6. Compute the risks `lrisk` and `rrisk` of the two blocks with [`naive_portfolio_risk`](@ref), and share the weight of the part with [`split_part!`](@ref). Go back to step 2.
 
@@ -1147,13 +1134,12 @@ Runs the recursive bisection of the Schur complement allocation at one value of 
   - `wb`: Resolved weight bounds, one bound for each asset on each side.
   - `r`: The measure, with a covariance matrix.
   - `gamma`: The value of ``\\gamma``.
-  - `pdm`: The positive-definite repair of an augmented block.
-  - `flag`: Whether to repair a block.
+  - `pdm`: The positive-definite repair of an augmented block, or `nothing` for no repair.
   - `wl`: The levels that the walk fills, or `nothing`.
 
 # Returns
 
-  - `w::Option{VecNum}`: The weights, or `nothing` when `flag` is `false` and an augmented block is not positive definite.
+  - `w::Option{VecNum}`: The weights, or `nothing` when `pdm` is `nothing` and an augmented block is not positive definite.
 
 # Related
 
@@ -1162,7 +1148,7 @@ Runs the recursive bisection of the Schur complement allocation at one value of 
 """
 function schur_split_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds,
                              r::Sd_Var, gamma::Number,
-                             pdm::Option{<:AbstractPositiveDefiniteEstimator}, flag::Bool,
+                             pdm::Option{<:AbstractPositiveDefiniteEstimator},
                              wl::Option{<:WeightLevels} = nothing)
     sigma = ismutable(r.sigma) ? copy(r.sigma) : Matrix(r.sigma)
     X = pr.X
@@ -1184,7 +1170,7 @@ function schur_split_weights(pr::AbstractPriorResult, items::VecVecInt, wb::Weig
                 A_aug = schur_augmentation(A, B, C, gamma)
                 C_aug = schur_augmentation(C, transpose(B), A, gamma)
             end
-            if flag
+            if !isnothing(pdm)
                 repair_augmented_blocks!(pdm, A_aug, C_aug, gamma)
             elseif !positive_variance_isposdef(A_aug) || !positive_variance_isposdef(C_aug)
                 # The monotonic search treats `nothing` as an infinite risk.
@@ -1226,13 +1212,13 @@ A second run of [`schur_split_weights`](@ref) at the value of ``\\gamma`` of the
 function schur_complement_levels(pr::AbstractPriorResult, items::VecVecInt,
                                  wb::WeightBounds, params::SchurComplementParameters,
                                  gamma::Number, r::Sd_Var)
-    flag = schur_repair_flag(params.alg, params.flag, params.gamma)
+    flag = schur_repair_flag(params.alg, !isnothing(params.pdm), params.gamma)
     if isnothing(flag)
         return nothing
     end
     N = size(pr.X, 2)
     wl = WeightLevels(ones(eltype(pr.X), N), zeros(Int, N))
-    schur_split_weights(pr, items, wb, r, gamma, params.pdm, flag, wl)
+    schur_split_weights(pr, items, wb, r, gamma, ifelse(flag, params.pdm, nothing), wl)
     return wl
 end
 """
@@ -1269,7 +1255,7 @@ end
     schur_repair_flag(alg::SchurComplementAlgorithm, flag::Bool, gamma::Number)
         -> Option{Bool}
 
-Gives the `flag` at which a [`NonMonotonicSchurComplement`](@ref) allocation has the weights of `alg`, or `nothing`.
+Tells whether a [`NonMonotonicSchurComplement`](@ref) allocation repairs its augmented blocks when it has the weights of `alg`, or gives `nothing`.
 
 The allocation runs at the value of ``\\gamma`` that [`schur_complement_weights`](@ref) returned, with the other fields of the bundle. The library runs it again to find the ratios of the weights that are exactly zero, see [`schur_complement_levels`](@ref). With `nothing` it does not, and the zeros then hold no ratios.
 
@@ -1281,7 +1267,8 @@ The allocation runs at the value of ``\\gamma`` that [`schur_complement_weights`
 
 # Arguments
 
-  - `alg`, `flag`, `gamma`: The fields of the bundle.
+  - `alg`, `gamma`: The fields of the bundle.
+  - `flag`: Whether the bundle repairs its augmented blocks, `!isnothing(params.pdm)`.
 
 # Returns
 
@@ -1407,21 +1394,19 @@ Search ``[0, \\gamma]`` for the turning point of the portfolio variance, then al
 function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
                                   wb::WeightBounds,
                                   params::SchurComplementParameters{<:Any, <:Any, <:Any,
-                                                                    <:MonotonicSchurComplement,
-                                                                    <:Any})
+                                                                    <:MonotonicSchurComplement})
     max_gamma = params.gamma
     r = factory(params.r, pr)
     # The type of the weights, so a failed allocation scores the largest value of that type.
     T = eltype(pr.X)
     if iszero(max_gamma)
         nm_zero = SchurComplementParameters(; r = r, gamma = max_gamma, pdm = params.pdm,
-                                            alg = NonMonotonicSchurComplement(),
-                                            flag = params.flag)
+                                            alg = NonMonotonicSchurComplement())
         wi, gi, _ = schur_complement_weights(pr, items, wb, nm_zero)
         return wi, gi, r
     end
-    nm_params = SchurComplementParameters(; r = r, gamma = max_gamma, pdm = params.pdm,
-                                          alg = NonMonotonicSchurComplement(), flag = false)
+    nm_params = SchurComplementParameters(; r = r, gamma = max_gamma, pdm = nothing,
+                                          alg = NonMonotonicSchurComplement())
     # `wx`, not `w`: a closure that assigns a name the enclosing function also assigns
     # rebinds the enclosing variable, so each call would overwrite the scan's weights.
     function objective(x::Number)
@@ -1486,8 +1471,8 @@ This function is an implementation detail and is not intended for direct use. Th
   - [`posdef!`](@ref)
   - [`assert_schur_weights`](@ref)
 """
-function repair_augmented_blocks!(pdm::Option{<:AbstractPositiveDefiniteEstimator},
-                                  A_aug::MatNum, C_aug::MatNum, gamma::Number)::Nothing
+function repair_augmented_blocks!(pdm::AbstractPositiveDefiniteEstimator, A_aug::MatNum,
+                                  C_aug::MatNum, gamma::Number)::Nothing
     try
         posdef!(pdm, A_aug)
         posdef!(pdm, C_aug)
@@ -1508,7 +1493,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Assert that [`schur_complement_weights`](@ref) produced a weight vector.
 
-A [`SchurComplementParameters`](@ref) with `flag = false` does not repair an augmented block that is not positive definite. The recursion then abandons the allocation and returns `nothing`, which the monotonic search reads as a failure. A caller that keeps the weights gets the reason as an error instead.
+A [`SchurComplementParameters`](@ref) with `pdm = nothing` does not repair an augmented block that is not positive definite. The recursion then abandons the allocation and returns `nothing`, which the monotonic search reads as a failure. A caller that keeps the weights gets the reason as an error instead.
 
 # Arguments
 
@@ -1532,7 +1517,7 @@ function assert_schur_weights(w::Option{<:VecNum}, gamma::Number)::Nothing
     # The augmented block depends on the window as much as on `gamma`, so the solve falls
     # back (#2748).
     @argcheck(!isnothing(w),
-              SingularFitError("Augmented matrix is not positive definite at gamma = $gamma, and `flag = false` disables the positive-definite repair. Set `flag = true`, use `MonotonicSchurComplement()`, or reduce gamma."))
+              SingularFitError("Augmented matrix is not positive definite at gamma = $gamma, and `pdm = nothing` disables the positive-definite repair. Set `pdm = PositiveDefinite()`, use `MonotonicSchurComplement()`, or reduce gamma."))
     return nothing
 end
 """

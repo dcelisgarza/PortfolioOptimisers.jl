@@ -268,8 +268,8 @@ end
     items = [collect(1:8)]
     wb = WeightBounds(; lb = zeros(8), ub = ones(8))
     function nm_weights(pr, gamma)
-        p = SchurComplementParameters(; gamma = gamma, alg = NonMonotonicSchurComplement(),
-                                      flag = false)
+        p = SchurComplementParameters(; gamma = gamma, pdm = nothing,
+                                      alg = NonMonotonicSchurComplement())
         return PortfolioOptimisers.schur_complement_weights(pr, items, wb, p)[1]
     end
     # (seed, loading scale, idiosyncratic scale, maximum gamma, turning point). The
@@ -386,8 +386,8 @@ end
     # The same point of the bisection. Measured 0.0.
     @test parity_compare([gamma], [0.262744140625]; rtol = 0.0, atol = 1e-12,
                          name = "Schur gamma nine").ok
-    pn = SchurComplementParameters(; gamma = 0.5, alg = NonMonotonicSchurComplement(),
-                                   flag = false)
+    pn = SchurComplementParameters(; gamma = 0.5, pdm = nothing,
+                                   alg = NonMonotonicSchurComplement())
     @test w == PO.schur_complement_weights(pr, items, wb, pn, gamma)[1]
     @test isnothing(PO.schur_complement_weights(pr, items, wb, pn, 0.2628)[1])
     # A range narrower than tol checks the slope at its top against the variance at zero.
@@ -398,7 +398,7 @@ end
 end
 @testset "A later Schur split reads the repaired blocks" begin
     #=
-    With `flag = true` the recursion repairs each augmented block before it reads the risk.
+    With a `pdm` the recursion repairs each augmented block before it reads the risk.
     It wrote the block back into `sigma` BEFORE the repair, so a later split augmented the
     unrepaired block. The write-back now follows the repair. The oracle below runs the
     recursion with the write-back on either side of the repair, and the panel is one where
@@ -450,8 +450,7 @@ end
     Bp = randn(rng, 8, 2)
     Ep = randn(rng, 300, 8) * 0.3
     prs = prior(EmpiricalPrior(), Fp * Bp' + Ep)
-    ps = SchurComplementParameters(; gamma = 0.5, alg = NonMonotonicSchurComplement(),
-                                   flag = true)
+    ps = SchurComplementParameters(; gamma = 0.5, alg = NonMonotonicSchurComplement())
     w_lib = PO.schur_complement_weights(prs, [collect(1:8)],
                                         WeightBounds(; lb = zeros(8), ub = ones(8)), ps)[1]
     w_fixed = schur_oracle(prs, 0.5, ps.pdm, true)
@@ -481,8 +480,8 @@ end
     prs = LowOrderPrior(; X = zeros(2, 6), mu = zeros(6), sigma = sigma)
     wb6 = WeightBounds(; lb = zeros(6), ub = ones(6))
     for g in (0.3, 0.6, 0.9)
-        p = SchurComplementParameters(; gamma = g, alg = NonMonotonicSchurComplement(),
-                                      flag = false)
+        p = SchurComplementParameters(; gamma = g, pdm = nothing,
+                                      alg = NonMonotonicSchurComplement())
         w, gamma, r = PO.schur_complement_weights(prs, [order], wb6, p)
         # Measured maxabs 1.1e-16 (maxrel 5.8e-16), and 0 on the monotonic search below. The
         # weights sum to one, so an absolute bound reads each one on the scale of the whole
@@ -600,14 +599,14 @@ end
     @test expected_risk(resv.r, resv.w, resv.pr) ≈ v + 2 * sqrt(v)
     @test expected_risk(res1.r, res1.w, res1.pr) ≈ dot(res1.w, res1.pr.sigma, res1.w)
 
-    # flag = false abandons an allocation whose augmented block is not positive definite,
-    # and assert_schur_weights names gamma. flag = true rethrows a repair that throws. The
+    # pdm = nothing abandons an allocation whose augmented block is not positive definite,
+    # and assert_schur_weights names gamma. A pdm rethrows a repair that throws. The
     # block depends on the window as much as on gamma, so both raise the error of a window
     # that a solve falls back on (#2748). They raised an `ArgumentError`.
     prx = prior(EmpiricalPrior(), rdx)
     wbx = WeightBounds(; lb = zeros(10), ub = ones(10))
-    pnf = SchurComplementParameters(; gamma = 1, alg = NonMonotonicSchurComplement(),
-                                    flag = false)
+    pnf = SchurComplementParameters(; gamma = 1, pdm = nothing,
+                                    alg = NonMonotonicSchurComplement())
     wf, gf, _ = PO.schur_complement_weights(prx, [collect(1:10)], wbx, pnf)
     @test isnothing(wf)
     @test gf == 1
@@ -623,9 +622,9 @@ end
     X6 = randn(StableRNG(3), 40, 6) ./ 100
     pr6 = LowOrderPrior(; X = X6, mu = vec(sum(X6; dims = 1)) ./ 40, sigma = S6)
     rd6 = ReturnsResult(; nx = string.(1:6), X = X6)
-    for fl in (true, false)
-        p6 = SchurComplementParameters(; r = Variance(),
-                                       alg = NonMonotonicSchurComplement(), flag = fl)
+    for pdm6 in (PositiveDefinite(), nothing)
+        p6 = SchurComplementParameters(; r = Variance(), pdm = pdm6,
+                                       alg = NonMonotonicSchurComplement())
         rs = optimise(SchurComplementHierarchicalRiskParity(; params = p6,
                                                             opt = HierarchicalOptimiser(;
                                                                                         pe = pr6),
@@ -654,10 +653,10 @@ end
 
     # port_opt_view of a bundle views the measure and keeps the other fields.
     pv = SchurComplementParameters(; r = Variance(; sigma = sigma), gamma = 0.4,
-                                   alg = NonMonotonicSchurComplement(), flag = false)
+                                   pdm = nothing, alg = NonMonotonicSchurComplement())
     pvv = PO.port_opt_view(pv, [2, 4], zeros(3, 6))
     @test pvv.r.sigma == sigma[[2, 4], [2, 4]]
-    @test (pvv.gamma, pvv.alg, pvv.flag) == (0.4, NonMonotonicSchurComplement(), false)
+    @test (pvv.gamma, pvv.alg, pvv.pdm) == (0.4, NonMonotonicSchurComplement(), nothing)
 end
 @testset "Schur weights with halves of unequal size" begin
     #=
@@ -701,8 +700,8 @@ end
             SchurComplementParameters(; gamma = -g,
                                       alg = MonotonicSchurComplement(; N = 11))
         else
-            SchurComplementParameters(; gamma = g, alg = NonMonotonicSchurComplement(),
-                                      flag = false)
+            SchurComplementParameters(; gamma = g, pdm = nothing,
+                                      alg = NonMonotonicSchurComplement())
         end
         w, gamma, _ = PO.schur_complement_weights(prs, [collect(1:n)], wbu, p)
         wref = g < 0 ? ref[2:end] : ref
