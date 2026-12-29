@@ -5,7 +5,7 @@ description: Keep the merge queue of PortfolioOptimisers.jl - the queue issue th
 
 # Keeping the merge queue
 
-ADR 0254 (`docs/adr/0254-a-merge-queue-lands-one-release-at-a-time-by-the-rulings-of-the-maintainer.md`)
+[ADR 0254](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0254-a-merge-queue-lands-one-release-at-a-time-by-the-rulings-of-the-maintainer.md)
 owns each rule that this skill applies, and § *N* below names its sections. The `land-work` skill
 owns the route, the review, the fold and the release notes of one pull request.
 `docs/src/contribute/2-developer.md` § *Making a new release* owns the steps of a release.

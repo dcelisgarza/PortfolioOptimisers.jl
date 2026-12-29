@@ -26,7 +26,7 @@ This file gives five words a precise meaning.
 - **Family.** A leaf abstract supertype, together with the concrete types that subtype it. Leaf-most means that no abstract type subtypes it. So a generic root such as `AbstractRiskMeasure` or `AbstractResult` is not a Family, because its members are in many files and share no notation. Most families are inside one file, so a rule about a Family is local to one sweep ticket. [Notation is fixed by symbol and by family](#notation-is-fixed-by-symbol-and-by-family) is such a rule.
 - **Reference docstring.** A docstring that the [Reference docstrings](#reference-docstrings) table names. The sweep manifest marks its file `swept = true`, so a Gate holds it. Read one in place of a worked example.
 - **Capability Catalogue.** The user-facing inventory of everything the package offers. [`docs/capability_catalogue.jl`](../../docs/capability_catalogue.jl) builds it under ADR 0040. It extracts the first sentence of the summary paragraph of a type verbatim.
-- **Coverage Exemption.** A named ruling in [`code_health/rulings.toml`](../../code_health/rulings.toml) that excuses a stated number of uncovered lines in one file. [ADR 0082](../../docs/adr/0082-the-coverage-terminal-condition-is-a-per-file-ratchet-and-a-named-exemption.md) owns it.
+- **Coverage Exemption.** A named ruling in [`code_health/rulings.toml`](../../code_health/rulings.toml) that excuses a stated number of uncovered lines in one file. [ADR 0082](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0082-the-coverage-terminal-condition-is-a-per-file-ratchet-and-a-named-exemption.md) owns it.
 
 ## General Guidelines
 
@@ -216,7 +216,7 @@ A mis-filed step goes to `# Algorithm`, an argument contract to `# Arguments`, t
 
 The Capability Catalogue extracts the **first sentence only** of the summary paragraph. So a later sentence of that paragraph is a safe place for a trap that applies to the whole unit.
 
-`test/test_26_docs.jl` gates the abolition twice. A file marked `swept = true` in [`code_health/sweep_manifest.toml`](../../code_health/sweep_manifest.toml) carries **zero** `# Details` sections, and the library-wide count of the section **may not rise**. The second check retires when that count reaches zero. [ADR 0085](../../docs/adr/0085-the-docstring-standard-is-rules-and-pointers.md) records the decision.
+`test/test_26_docs.jl` gates the abolition twice. A file marked `swept = true` in [`code_health/sweep_manifest.toml`](../../code_health/sweep_manifest.toml) carries **zero** `# Details` sections, and the library-wide count of the section **may not rise**. The second check retires when that count reaches zero. [ADR 0085](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0085-the-docstring-standard-is-rules-and-pointers.md) records the decision.
 
 ---
 
@@ -630,7 +630,7 @@ The Capability Catalogue lists an alias in `NOT_A_FEATURE` with the reason `:ali
 
 ### The Gate
 
-`test/test_26_docs.jl` gates the rule with three checks, in the shape [ADR 0086](../../docs/adr/0086-an-alias-docstring-links-its-canonical-unit-and-restates-nothing.md) records.
+`test/test_26_docs.jl` gates the rule with three checks, in the shape [ADR 0086](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0086-an-alias-docstring-links-its-canonical-unit-and-restates-nothing.md) records.
 
  1. **Library-wide, absolute.** No alias carries a section outside the row of its kind in the table above. Only a new breach can make this check fail.
  2. **A swept file, presence.** A dispatch alias in a file marked `swept = true` in [`code_health/sweep_manifest.toml`](../../code_health/sweep_manifest.toml) carries `# Related`.
@@ -846,7 +846,7 @@ The rules above fix the glyphs. The two below fix the content, so that two docst
 
 **A shared symbol becomes a `math_dict` key.** A symbol that appears in the docstrings of two or more Units gets a key in [`src/01_Base/01_DocstringDictionaries/`](../../src/01_Base/01_DocstringDictionaries/), and every site interpolates it. A symbol that exactly one Unit uses may stay inline, on the reasoning of [When a field description may be prose](#when-a-field-description-may-be-prose). One copy cannot drift. When a second Unit needs it, move it into `math_dict` and replace both copies with the interpolation.
 
-A new description is a **new** key. An edit to a value already in `math_dict` changes every docstring that interpolates it. [ADR 0081](../../docs/adr/0081-the-docstring-standard-states-the-model-it-builds.md) gives the same reason for `arg_dict`.
+A new description is a **new** key. An edit to a value already in `math_dict` changes every docstring that interpolates it. [ADR 0081](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0081-the-docstring-standard-states-the-model-it-builds.md) gives the same reason for `arg_dict`.
 
 **A key owns a definition, not a glyph.** One glyph carries different quantities in different families. ``\boldsymbol{w}`` is the portfolio weights vector in a risk measure and the observation weights in a moment estimator. So the whole definition claims a key. The definition is the symbol together with the sentence that defines it. A second quantity on the same glyph takes its own key under its own symbol. It never adds a second meaning to the first key.
 

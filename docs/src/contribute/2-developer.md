@@ -175,7 +175,7 @@ differently. **The size ratchet** counts the **code** lines in a file, where a d
 comment line and a blank line are not code. A file's ceiling there is the greater of 500 and the
 number the baseline records for it, so a file under 500 code lines is free to grow and a file over
 500 may fall and may not rise. See
-`docs/adr/0101-the-size-gate-counts-code-lines-and-binds-over-a-threshold.md`.
+[ADR 0101](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0101-the-size-gate-counts-code-lines-and-binds-over-a-threshold.md).
 
 When one turns red, the run names every offending file, the metric, the baseline number and the new
 one. The design picks the route, not the number. Take one of three routes.

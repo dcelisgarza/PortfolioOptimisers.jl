@@ -32,4 +32,4 @@ again.
 
 PortfolioOptimisers.jl has one maintainer, Daniel Celis Garza, who reviews and merges every
 change and decides the design questions. The decisions are recorded as architecture decision
-records in [`docs/adr/`](docs/adr/README.md) of the branch `decisions-and-research`.
+records in [`docs/adr/`](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/README.md) of the branch `decisions-and-research`.
