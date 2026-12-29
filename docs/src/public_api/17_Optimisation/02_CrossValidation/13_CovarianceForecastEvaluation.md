@@ -18,4 +18,5 @@ PortfolioOptimisers.AbstractRealisedTarget
 PortfolioOptimisers.realised_target
 PortfolioOptimisers.target_dof
 PortfolioOptimisers.target_step_dof
+PortfolioOptimisers.forecast_location
 ```

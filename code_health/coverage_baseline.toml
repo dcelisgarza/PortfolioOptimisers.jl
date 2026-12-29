@@ -21,7 +21,7 @@ commit = "391be5e"
 "ext/PortfolioOptimisersPlotsExt/10_FrontierPlots.jl" = { lines = 60, misses = 10 }
 "ext/PortfolioOptimisersPlotsExt/11_FactorDiagnosticsPlots.jl" = { lines = 209, misses = 0 }
 "ext/PortfolioOptimisersPlotsExt/12_ForecastEvaluationPlots.jl" = { lines = 180, misses = 0 }
-"ext/PortfolioOptimisersPlotsExt/13_CovarianceForecastPlots.jl" = { lines = 168, misses = 0 }
+"ext/PortfolioOptimisersPlotsExt/13_CovarianceForecastPlots.jl" = { lines = 175, misses = 0 }
 "ext/PortfolioOptimisersPlotsExt/14_ReportFigures.jl" = { lines = 43, misses = 0 }
 "ext/PortfolioOptimisersPlotsExt/15_ExogenousGraphPlots.jl" = { lines = 139, misses = 0 }
 "ext/PortfolioOptimisersPlotsExt/PortfolioOptimisersPlotsExt.jl" = { lines = 7, misses = 0 }
@@ -231,6 +231,7 @@ commit = "391be5e"
 "src/05_Moments/41_FittedCentre.jl" = { lines = 15, misses = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { lines = 21, misses = 0 }
 "src/05_Moments/43_WarmupVariance.jl" = { lines = 30, misses = 0 }
+"src/05_Moments/44_ThresholdedCovariance.jl" = { lines = 96, misses = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { lines = 135, misses = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { lines = 191, misses = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { lines = 99, misses = 0 }
@@ -301,9 +302,9 @@ commit = "391be5e"
 "src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { lines = 41, misses = 0 }
 "src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { lines = 62, misses = 0 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { lines = 23, misses = 0 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { lines = 94, misses = 0 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { lines = 185, misses = 0 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { lines = 63, misses = 0 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { lines = 144, misses = 0 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { lines = 162, misses = 0 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { lines = 237, misses = 0 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/06_EntropyPoolingTailViewSolve.jl" = { lines = 122, misses = 0 }
 "src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { lines = 180, misses = 0 }
@@ -398,7 +399,7 @@ commit = "391be5e"
 "src/17_Optimisation/02_CrossValidation/11_RandomisedSearchCrossValidation.jl" = { lines = 51, misses = 0 }
 "src/17_Optimisation/02_CrossValidation/12_OnlineFoldLoop.jl" = { lines = 41, misses = 0 }
 "src/17_Optimisation/02_CrossValidation/13_CovarianceForecastEvaluation.jl" = { lines = 230, misses = 0 }
-"src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { lines = 135, misses = 0 }
+"src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { lines = 171, misses = 0 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { lines = 91, misses = 0 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { lines = 165, misses = 0 }
 "src/17_Optimisation/03_NaiveOptimisation.jl" = { lines = 191, misses = 1 }
@@ -495,6 +496,7 @@ commit = "391be5e"
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { lines = 28, misses = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { lines = 215, misses = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { lines = 67, misses = 0 }
+"src/18_ExpectedReturns/05_EffectiveTrials.jl" = { lines = 126, misses = 0 }
 "src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { lines = 169, misses = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { lines = 202, misses = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { lines = 33, misses = 0 }

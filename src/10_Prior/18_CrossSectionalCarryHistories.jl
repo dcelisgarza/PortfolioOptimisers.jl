@@ -251,10 +251,11 @@ Rebuilds a [`CrossSectionalCarryState`](@ref) with some of its fields replaced.
   - [`CrossSectionalCarryState`](@ref)
 """
 function cross_sectional_carry_with(st::CrossSectionalCarryState, kw::NamedTuple)
-    fns = fieldnames(CrossSectionalCarryState)
-    return CrossSectionalCarryState(;
-                                    merge(NamedTuple{fns}(map(f -> getfield(st, f), fns)),
-                                          kw)...)
+    # A `map` over a tuple of more than 32 names has no inferred type, and it boxes the state
+    # once for each field.
+    T = typeof(st)
+    vals = ntuple(i -> getfield(st, i), Val(fieldcount(T)))
+    return CrossSectionalCarryState(; merge(NamedTuple{fieldnames(T)}(vals), kw)...)
 end
 """
     cross_sectional_move_basis(unseen::Union{ZeroUnseenMember, SolvedUnseenMember},

@@ -89,6 +89,14 @@ end
         # A negative lower bound sends the entropic finaliser to the Euclidean projection.
         nb = WeightBounds(; lb = fill(-0.1, N), ub = wb.ub)
         @test iv(V0, nb; wf = EntropicWeightFinaliser()).w ≈ equal atol = 1e-12
+        # An absent lower bound is zero, and the head resolves it to `-Inf` (#3101).
+        ab = WeightBounds(; lb = nothing, ub = wb.ub)
+        @test iv(V0, ab; wf = EntropicWeightFinaliser()).w ≈ row1 atol = 1e-12
+        @test iv(small(V0, 1e-12), ab; wf = EntropicWeightFinaliser()).w ≈ row1 atol = 1e-8
+        # An asset that the bounds short is outside the domain of the entropic projection.
+        sb = WeightBounds(; lb = nothing, ub = set(wb.ub, 1 => -0.05))
+        @test iv(V0, sb; wf = EntropicWeightFinaliser()).w ==
+              iv(V0, sb; wf = EuclideanWeightFinaliser()).w
         @test iv(V0, wb; wf = EuclideanWeightFinaliser()).w ≈ equal atol = 1e-12
         # The rule of the threshold finaliser shares the rest, and `nothing` leaves cash.
         th(; kwargs...) = ThresholdWeightFinaliser(; lt = Threshold(; val = 0.1), kwargs...)
@@ -194,6 +202,11 @@ end
         # The programme refuses a negative lower bound, and so does its exact form.
         nb = WeightBounds(; lb = fill(-0.1, N), ub = wb.ub)
         @test_throws DomainError iv(V0, nb; wf = jw(EntropicProjection()))
+        # An absent lower bound is zero, unless the upper bound shorts the asset (#3101).
+        ab = WeightBounds(; lb = nothing, ub = wb.ub)
+        @test quiet(() -> iv(V0, ab; wf = jw(EntropicProjection()))).w ≈ row1 atol = 1e-12
+        sb = WeightBounds(; lb = nothing, ub = set(wb.ub, 1 => -0.05))
+        @test_throws DomainError iv(V0, sb; wf = jw(EntropicProjection()))
         for proj in (TsallisProjection(), LogBarrierProjection())
             @test PO.divides_by_target(proj)
         end

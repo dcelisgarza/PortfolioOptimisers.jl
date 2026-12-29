@@ -100,6 +100,8 @@ Return the losses of the observations with positive weight, and their probabilit
 
 [`ERM`](@ref), [`RRM`](@ref) and [`PRM`](@ref) solve the optimality condition of their measure on this sample. An observation with zero weight has no probability, so it adds no term to the condition, and it cannot be the worst outcome.
 
+The probability of a positive weight can be zero in the data type. In `Float64`, a weight of `1e-200` beside one of `1e200` has that probability. When that observation has the largest loss, [`ERM`](@ref) can return `NaN`. [`RRM`](@ref) and [`PRM`](@ref) raise an `ArgumentError`. Give [`ERM`](@ref) and [`PRM`](@ref) the returns and the weights in a wider type then, such as `BigFloat`.
+
 # Arguments
 
   - `x`: Return or drawdown series. A loss is a negative entry. Not modified.

@@ -4285,3 +4285,198 @@ F = F[unique(i -> timestamp(F)[i], eachindex(timestamp(F)))]
 **A fold size in a narrow or an unsigned type gives the folds of the same size in `Int`.** The schemes added and subtracted their sizes in the type that you gave, so a sum above its largest value wrapped. `KFold(; n = Int8(3), purged_size = Int8(70), embargo_size = Int8(70))` accepted a gap of 140 rows over folds of 84 rows, and [`IndexWalkForward`](@ref) with such a size raised a `BoundsError`. Each scheme still holds the size in your type. `n_splits` of a [`HindsightSplit`](@ref) whose `start` is more than one row after the last row is now zero. It was a negative number.
 
 **The subsets of one draw are always distinct.** Above `max_comb` possible subsets, [`SubsetResampling`](@ref) drew each subset alone, and two of them could be equal. It draws a repeated subset again now, and it gives no warning. A `seed` gives the same subsets as before while no subset repeats, and other subsets from the first repeat on. With the default `max_comb` a repeat is very unlikely. `max_comb` can be a `BigInt` above `typemax(Int)`, which raised an `InexactError` before.
+
+## From v0.81.2 to v0.82.0
+
+### [One slot for the idiosyncratic correlations](@id migration-next-idiosyncratic-covariance-slot)
+
+[`CrossSectionalFactorPrior`](@ref) no longer has the fields `t` and `pdm`. Its field `ce` states the whole rule of the correlations between idiosyncratic returns, and its default is `nothing`.
+
+| Before | Now |
+| --- | --- |
+| `CrossSectionalFactorPrior(; factors)` | The same call, with the same result |
+| `CrossSectionalFactorPrior(; factors, ce)`, with no `t` | `CrossSectionalFactorPrior(; factors)`, with `ce = nothing`: the prior did not read `ce` |
+| `CrossSectionalFactorPrior(; factors, t = 0.0)` | `CrossSectionalFactorPrior(; factors)`, with `ce = nothing`: the diagonal |
+| `CrossSectionalFactorPrior(; factors, pdm)`, with no `t` | `CrossSectionalFactorPrior(; factors)`: with no `t` the block was diagonal, and `pdm` had nothing to repair |
+| `CrossSectionalFactorPrior(; factors, t = 0.5)` | `CrossSectionalFactorPrior(; factors, ce = ThresholdedCovariance(; ce = ExpWeightedCovariance(; centring = PreCentred()), t = 0.5))` |
+| `CrossSectionalFactorPrior(; factors, ce, t = 0.5, pdm)` | `CrossSectionalFactorPrior(; factors, ce = ThresholdedCovariance(; ce, t = 0.5, pdm))` |
+
+**A `ce` with no threshold changes meaning.** Before, the prior read `ce` only when `t` was above zero. Now a covariance estimator in `ce` gives the prior a full idiosyncratic covariance. Remove `ce` when you want the diagonal.
+
+**Zero changes meaning.** The old `t = 0` gave the diagonal, which is now `ce = nothing`. The threshold of a [`ThresholdedCovariance`](@ref) also has the default `0.0`, and there it keeps every correlation. So a grid such as `t = [0, 0.2, 0.5]` moved to `ce.t` gives a full matrix at zero with no message.
+
+**Moved paths.** `pe.t` is now `pe.ce.t`, and `pe.pdm` is now `pe.ce.pdm`, also in the keys of a tuning grid. Both paths need a [`ThresholdedCovariance`](@ref) in `ce`. With a threshold, the old `pe.ce` is now `pe.ce.ce`. A grid that keeps the key `pe.ce` replaces the whole [`ThresholdedCovariance`](@ref), so each candidate gives a full matrix with no threshold and no repair, and with no message.
+
+**Calls by position, and saved states.** The positional constructor loses the argument `pdm` after `ce` and the argument `t` after `srep`. The type loses the two parameters of these fields. A state of the prior that an earlier release saved does not load.
+
+**New choices.** [`ThresholdedCovariance`](@ref) is a covariance estimator, so you can also use it outside the prior. [`BlockDiagonalCovariance`](@ref) in `ce` keeps the correlations inside blocks, such as the share classes of one issuer:
+
+```julia
+ce = BlockDiagonalCovariance(; group = "issuer", links = nothing, weak = nothing)
+CrossSectionalFactorPrior(; factors, ce)
+```
+
+Any other covariance estimator gives its correlations with no repair. When that block has no square root, the prior warns and gives the `NaN` estimate. `ThresholdedCovariance(; ce)` keeps the correlations and repairs the block.
+
+**Results that move.** With an estimator in `ce`, the correlation now reads the idiosyncratic returns in the warm-up of the idiosyncratic variance. Before, it left them out, because the prior publishes no variance there. This applies to an exponentially weighted variance estimator with `centring = PreCentred()` in `ve`, which the default is. Any other `ve` still leaves them out. The numbers move for a sample in which an asset is in its warm-up, which includes the first rows of each sample. With `min_obs = 1` in `ve` they equal the numbers before, up to rounding. The variances, the expected returns and the scenarios do not move. The default prior does not move.
+
+**The refusal of a part that does not fold.** [`FoldOnly`](@ref) refuses a `ce` that does not fold, and its message names `ce`, not `t`. A [`BlockDiagonalCovariance`](@ref) does not fold.
+
+## From v0.82.0 to v0.82.1
+
+### [The direction of a value at risk view](@id migration-next-var-view-direction)
+
+A [`ValueatRiskView`](@ref) now reads its direction from the coefficient of the asset. The view `0 >= A` states that the value at risk of `A` is at most zero. Before, it read the direction from the sign of the target, and a target of zero has no sign. So an upper bound of zero was a lower bound, and it usually had no effect. This reaches [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref).
+
+```julia
+views = LinearConstraintEstimator(; val = "0 >= A")
+var_views = ValueatRiskView(; views = views, alpha = 0.05)
+prior(EntropyPoolingPrior(; sets, var_views), rd)
+```
+
+**A call that now raises.** No probabilities on the sample can meet `0 >= A` when each return of `A` is a loss, at each observation of positive prior probability. The prior now raises a `DomainError`. Before, it returned a result, and the view had no effect. Remove the view to get that result again, or state a bound that the sample can meet. The same is true for `-A >= 0`, and for `prior(B) >= A` when the prior value at risk of `B` is zero.
+
+**Posteriors that move.**
+
+- An upper bound of zero is now an upper bound. In the example above, the posterior puts a mass of at most `alpha` on the losses of `A`, to the tolerance of the solve.
+- An upper bound now counts only the losses above the target. Before, it also counted a loss that is equal to the target. So the posterior can move when the target is exactly a loss of the asset. For example, `prior(A) >= A` now keeps the prior.
+
+## From v0.82.2 to v0.82.3
+
+### [An absent lower bound under an entropic geometry](@id migration-next-absent-lower-bound)
+
+A geometry whose potential is undefined below zero now reads an absent lower bound as zero. These geometries are [`EntropicProjection`](@ref), [`TsallisProjection`](@ref) and [`LogBarrierProjection`](@ref). They give no negative weight, so the zero removes no answer. An absent bound is a lower bound of `nothing` or `-Inf`.
+
+**Weights that move.** An optimiser resolves `lb = nothing`, or `wb = nothing`, to one `-Inf` for each asset. [`EntropicWeightFinaliser`](@ref) read that as a negative bound, and gave the Euclidean projection. It now gives the entropic projection, which keeps the ratios of the free weights, as its docstring states. With the weights `[0.9, 0.09, 0.01]` and an upper bound of `0.5`:
+
+| Lower bound | Before | Now |
+| --- | --- | --- |
+| `nothing` in an optimiser | `[0.5, 0.29, 0.21]` | `[0.5, 0.45, 0.05]` |
+| `0` | `[0.5, 0.45, 0.05]` | `[0.5, 0.45, 0.05]` |
+
+To keep the old weights, use [`EuclideanWeightFinaliser`](@ref).
+
+**Calls that no longer fail.** A [`JuMPWeightFinaliser`](@ref) and an [`OnlinePortfolioSelection`](@ref) with one of these geometries raised a `DomainError` under an absent lower bound. They now give the answer of a lower bound of zero.
+
+**Calls that still fail.** A negative lower bound that you state raises the `DomainError`. An asset with an absent lower bound and a negative upper bound raises it too. An [`OnlinePortfolioSelection`](@ref) with bounds that are values now raises it at its construction, and not at the first step.
+
+### [A negative idiosyncratic variance in a realised attribution](@id migration-next-negative-idiosyncratic-variance)
+
+`factor_attribution` with `se = true` reads the idiosyncratic variance history `vs` of the factor model. A variance is not negative, but the call took a negative entry and summed it into the standard errors. A sum below zero became a standard error of zero.
+
+**This call now throws.** A negative variance that a standard error reads gives a `DomainError`, which names the observation of the return series and the asset. A standard error reads the variance of an asset that the regression of the observation holds with a positive weight. The observation counts from the start of the return series, so it is the row of `vs` when the two start together. Correct the entry, or write `NaN` where the variance is unknown. This line does so for asset 3 at observation 7:
+
+```julia
+vs[7, 3] = NaN
+```
+
+For a method on an optimisation result, the message gives the position of the asset in `res.w`, or its entry of the keyword `nx`. The prior that the result holds keeps the investable assets alone, so its `vs` can hold that asset in an earlier column.
+
+An unknown variance makes the standard errors `NaN` under the default rule. `unknown = ZeroUnknown()` reads it as zero.
+
+A negative entry that no standard error reads, and a call without `se = true`, give the result of before.
+
+## From v0.82.3 to v0.82.4
+
+### [A test portfolio of a covariance forecast has finite weights](@id migration-next-finite-test-portfolio)
+
+[`covariance_forecast_evaluation`](@ref), [`covariance_forecast_step`](@ref) and [`covariance_forecast_portfolio`](@ref) now throw an `IsNonFiniteError` when a test portfolio in `w` holds a `NaN` or an infinite entry. The error names the portfolio, `w` or `w[k]`, and its first bad asset. Before, `w = [1.0, NaN]` gave a number at each step where the second asset was not active, and `NaN` at each other step, with no message.
+
+Write a weight of zero for an asset that the portfolio does not hold, for example `w = [1.0, 0.0]`.
+
+### [The annual figures of a forecast evaluation](@id migration-next-forecast-evaluation-window)
+
+A forecast evaluation at `horizon = h` scores its books on the mean return of a window of `h` observations. [`forecast_portfolio`](@ref) read that mean as the return of one observation, so its annualised volatility was too small by the square root of `h`, and its Sharpe ratio was too large by the same factor. It now reads the window. No call changes, and an evaluation at `horizon = 1` keeps every bit.
+
+With `ppy = 252` and `horizon = 5`, a Sharpe ratio of `11.4` becomes `5.1`. Correct a ratio that you stored by dividing it by `sqrt(horizon)`, and check each threshold that you set on one.
+
+These numbers move at a horizon above one, written `h`.
+
+| Figure | Change |
+| --- | --- |
+| `ann_volatility` of the books, `ann_vol` of the spreads | larger by `sqrt(h)` |
+| `sharpe` and `sortino` of the books, `ann_ir` of the spreads | smaller by `sqrt(h)` |
+| `cvar` of the books | larger by `h`: it is the tail return of one window |
+| `max_drawdown` of the books | larger by the smaller of `h` and `step`, so overlapping windows count no return twice |
+| `calmar` of the books | smaller by the same number |
+| `sharpe_stderr` of the books | smaller by `sqrt(h)` when no windows overlap. With `step < h` it reads the number of independent windows, so it falls less, keeps its value, or rises in a short sample |
+| `ppy` of `forecast_portfolio(fe).summary` | `ppy / h`, the number of windows in a year. `fe.ppy` does not change |
+
+The annualised return, the hit rate, the turnover, the information coefficients and the calibration do not move.
+
+The same figures move in [`forecast_quantile_spread`](@ref), [`forecast_evaluation_summary`](@ref), [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref), and in the figures that draw them. In a table of holding periods, each row reads its own window. Before, the Sharpe ratio grew with the depth of the row, also for a book whose returns are independent.
+
+[`plot_forecast_cumulative_returns`](@ref) and [`plot_forecast_quantile_returns`](@ref) draw the returns of the windows. Before, they added one observation for each window, so a path at `step = horizon` was too low by the factor `h`.
+
+#### Two evaluations with equal targets
+
+`forecast_evaluation_summary` refused two evaluations whose forward targets are equal but hold two copies of a covariance estimator with observation weights. It named `target` as the difference. It now compares the estimators by value, and it gives the summary.
+
+Two targets whose weights have different types stay two questions. An example is `AnalyticWeights` and `FrequencyWeights` with the same entries.
+
+### [The forecast location of a robust estimator](@id migration-next-forecast-location-robust)
+
+Read this section if you use [`covariance_forecast_evaluation`](@ref) with one of these estimators, alone, in a wrapper or as the `ce` of an [`EmpiricalPrior`](@ref):
+
+- a robust estimator: [`MinimumCovarianceDeterminant`](@ref), [`TylerCovariance`](@ref), [`SCovariance`](@ref) or [`MMCovariance`](@ref);
+- an estimator that takes its variances from a `ve` field, such as [`GerberCovariance`](@ref) or [`KendallCovariance`](@ref), when that `ve` does not centre on the sample mean.
+
+An evaluation of a [`FactorPrior`](@ref) or a [`HighOrderFactorPriorEstimator`](@ref) also moves when a window has a gap in a factor return. The section [*A gap in a factor return*](@ref migration-next-forecast-location-robust-factor-gap) below states it.
+
+An online evaluation of a bare [`EmpiricalPrior`](@ref), or of a [`HighOrderPriorEstimator`](@ref) over one, also moves while its `me` is in its warm-up, such as an [`ExpWeightedExpectedReturns`](@ref) with fewer observations than its `min_obs`. The prior prices no asset there, so the step has no score. The batch evaluation already gave no score. Before, the online evaluation scored the covariance alone.
+
+Each other evaluation keeps its values, up to rounding.
+
+#### Scores that move
+
+The evaluation centres the test rows on the location that the forecast is about. For these estimators it used the sample mean of the window. Outliers move the sample mean, and the robust scatter does not read it, so the score blamed a right matrix for a wrong centre.
+
+The evaluation now reads the location of the fit. For a `ve`, it reads the centre of the `ve`, which is zero under [`PreCentred`](@ref).
+
+This window has 400 rows, and 5 % of them are outliers at +0.30. The next 20 rows have no outlier.
+
+```julia
+ce = MinimumCovarianceDeterminant()
+res = covariance_forecast_evaluation(ce, rd, IndexWalkForward(400, 20))
+```
+
+| Diagnostic of the step | Before | Now |
+| --- | --- | --- |
+| `mahalanobis_ratio` | 3.163 | 0.945 |
+| `standardised_return` | -11.50 | -0.15 |
+| `qlike` | -365.5 | -498.6 |
+
+A right forecast has a ratio near 1. A comparison of a robust estimator with another one can change its order, so run it again.
+
+#### [A gap in a factor return](@id migration-next-forecast-location-robust-factor-gap)
+
+A prior that reads factor returns drops each observation with a missing factor return. The evaluation did not drop it when it read the location. So a gap in one factor gave a location of `NaN`, and the step had no score. A gap in each factor at one observation raised an `IsEmptyError`.
+
+The location now reads the observations that the prior kept, so each such step has a score. A [`HighOrderPriorEstimator`](@ref) over a [`FactorPrior`](@ref) moves in the same way. A summary over these steps reads more steps than before. The online schemes already dropped the observation, so their values do not move.
+
+#### An estimator of your own
+
+Two names are public now, so that an estimator of your own can state its location: `PortfolioOptimisers.forecast_location` and `PortfolioOptimisers.robust_fit_keywords`. Their docstrings state the full contract.
+
+An estimator that states no location keeps the sample mean, and it needs no change. If it centres on another vector, add a method that returns that vector:
+
+```julia
+function PortfolioOptimisers.forecast_location(ce::MyCovariance, X::PortfolioOptimisers.MatNum;
+                                               dims::Int = 1, kwargs...)
+    return my_centre(ce, X, dims)
+end
+```
+
+A wrapper around another estimator adds two methods. The second one makes the matrix and the location of a robust estimator share one fit:
+
+```julia
+function PortfolioOptimisers.forecast_location(ce::MyWrapper, X::PortfolioOptimisers.MatNum;
+                                               kwargs...)
+    return PortfolioOptimisers.forecast_location(ce.ce, X; kwargs...)
+end
+function PortfolioOptimisers.robust_fit_keywords(ce::MyWrapper)
+    return PortfolioOptimisers.robust_fit_keywords(ce.ce)
+end
+```
+
+The `cov` of the wrapper must pass its `kwargs...` to the estimator that it holds.

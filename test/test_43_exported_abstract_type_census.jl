@@ -210,6 +210,9 @@
     `AbstractResidualFillRule` joined with its `# Interfaces` section on 2026-12-25 (issue
     #3116, the maintainer's ruling): `MeanResidualFill` and `ZeroResidualFill` subtype it, and
     the field `residual_fill` of a `CrossSectionalFactorPrior` holds one of them.
+    `AbstractEffectiveTrialsEstimator` joined with its `# Interfaces` section on 2026-12-28
+    (issue #2942): `MatchedMaximumTrials` and `AllTrials` subtype it, and the keyword `ntrials`
+    of `deflated_sharpe_ratio` takes one of them.
     `AbstractInverseVarianceFillRule` joined with its `# Interfaces` section on 2026-12-28 (issue
     #3165, the maintainer's ruling): `CapitalisationInverseVarianceFill` and
     `ZeroInverseVarianceFill` subtype it, and the field `inverse_variance_fill` of a
@@ -271,6 +274,7 @@
         :AbstractEdgeLength,
         :AbstractEdgeNormalisation,
         :AbstractEdgeWeightRule,
+        :AbstractEffectiveTrialsEstimator,
         :AbstractEfficiencyTarget,
         :AbstractElasticNetAlgorithm,
         :AbstractEmptyPairAlgorithm,

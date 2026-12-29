@@ -509,7 +509,7 @@ A plain estimator reduces the window to its Coverage Universe, and the panel met
 
 The function reads `pnl` through the panel route also when `pnl` is `nothing`. That route then reduces the window to the assets whose returns are finite, as it does for a matrix call. So the expanding series of a [`PortfolioOptimisersCovariance`](@ref) and the windowed series share this row.
 
-The first method takes a leaf estimator, a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref) or a [`GraphicalLassoCovariance`](@ref). An estimator that reads the window itself, for which [`reduces_each_window`](@ref) answers `false`, takes the panel method of `var`. A mask-aware leaf is one, and so is a composite over a windowed estimator. A plain leaf scans the window one time with [`coverage_keyword_flags`](@ref), and reduces it with those flags, as the reduce-and-expand root of `var` does. A plain leaf thus pays no scan more than one fit of the root.
+The first method takes a leaf estimator, a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`ThresholdedCovariance`](@ref) or a [`GraphicalLassoCovariance`](@ref). An estimator that reads the window itself, for which [`reduces_each_window`](@ref) answers `false`, takes the panel method of `var`. A mask-aware leaf is one, and so is a composite over a windowed estimator. A plain leaf scans the window one time with [`coverage_keyword_flags`](@ref), and reduces it with those flags, as the reduce-and-expand root of `var` does. A plain leaf thus pays no scan more than one fit of the root.
 
 The second method holds a wrapper, whose panel method of `var` cuts the window again or passes it to an inner estimator. Both methods fit such a row with [`wrapper_series_row`](@ref), which asks [`fits_a_variance`](@ref) and then fits the panel method of `var`. That question follows the wrapper to the rows that the innermost fit reads.
 
@@ -627,7 +627,8 @@ end
 """
     reduces_each_window(est::StatsBase.CovarianceEstimator) -> Bool
     reduces_each_window(est::Union{WindowedVariance, WindowedCovariance}) -> Bool
-    reduces_each_window(est::Union{PortfolioOptimisersCovariance, GraphicalLassoCovariance}) -> Bool
+    reduces_each_window(est::Union{PortfolioOptimisersCovariance, ThresholdedCovariance,
+                                   GraphicalLassoCovariance}) -> Bool
     reduces_each_window(est::CorrelationCovariance) -> Bool
     reduces_each_window(est::GeodesicShrinkageCovariance) -> Bool
     reduces_each_window(est::BlockDiagonalCovariance) -> Bool
@@ -640,7 +641,7 @@ The variance series over an Asset Panel of a wrapper that this method names read
   - A mask-aware leaf, by [`reads_active_mask`](@ref), answers `false`, because it reads the window itself.
   - An [`ImpliedVolatility`](@ref) whose inner estimator reads a Panel Field, by [`reads_panel_fields`](@ref), answers `false`, because that series passes no Panel Field.
   - A windowed estimator answers `false`. It fits a window inside the rows `1` to `t`, so an asset whose gap is before that window is in its fit. So the composite over it refits each row through [`panel_series_row`](@ref).
-  - A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref) and a [`GraphicalLassoCovariance`](@ref) pass the window to their inner estimator without a cut. They answer for that estimator. A composite over a composite over a plain leaf takes the reduce-and-expand series too.
+  - A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`ThresholdedCovariance`](@ref) and a [`GraphicalLassoCovariance`](@ref) pass the window to their inner estimator without a cut. They answer for that estimator. A composite over a composite over a plain leaf takes the reduce-and-expand series too.
   - A [`BlockDiagonalCovariance`](@ref) answers for its inner estimator, and `false` when it names a `group`, because that series passes no Panel Field.
 
 # Arguments
@@ -716,7 +717,8 @@ end
     covers_an_asset(est::Union{WindowedVariance, WindowedCovariance}, X::MatNum,
                     pnl::Option{<:AssetPanel}; dims::Int = 1, iv::Option{<:MatNum} = nothing,
                     kwargs...) -> Bool
-    covers_an_asset(est::Union{PortfolioOptimisersCovariance, GraphicalLassoCovariance},
+    covers_an_asset(est::Union{PortfolioOptimisersCovariance, ThresholdedCovariance,
+                               GraphicalLassoCovariance},
                     X::MatNum, pnl::Option{<:AssetPanel}; kwargs...) -> Bool
     covers_an_asset(est::CorrelationCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                     kwargs...) -> Bool
@@ -737,7 +739,7 @@ Answer whether the panel method of `Statistics.cov` of `est` can fit the window 
   - A mask-aware estimator, by [`reads_active_mask`](@ref), reads the window itself, so the answer is `true`.
   - A plain estimator reads the window as [`coverage_keyword_reduction`](@ref) does. The answer is `true` when [`coverage_keyword_flags`](@ref) flags an asset. In a call with `groups`, each moment estimator that it holds and that the fit reads must also have a fit on those assets. [`parts_fit`](@ref) states the rule and its exceptions. A [`Covariance`](@ref), a [`GeneralCovariance`](@ref) and an [`ImpliedVolatility`](@ref) over a [`BlockDiagonalCovariance`](@ref) are examples.
   - A [`WindowedVariance`](@ref) or a [`WindowedCovariance`](@ref) cuts `X`, `pnl`, `iv` and the masks to its window, as its panel method of `cov` does, and asks its inner estimator.
-  - A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref) and a [`GraphicalLassoCovariance`](@ref) give the window to their inner estimator without change, so they ask it.
+  - A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`ThresholdedCovariance`](@ref) and a [`GraphicalLassoCovariance`](@ref) give the window to their inner estimator without change, so they ask it.
   - An [`ImpliedVolatility`](@ref) is a plain estimator. When its inner estimator reads a Panel Field, by [`reads_panel_fields`](@ref), it asks that estimator on the covered assets, with their part of the panel.
   - A [`BlockDiagonalCovariance`](@ref) asks its inner estimator too. With `links = nothing`, the answer is `false` when no asset has a Known Group at the last observation, because the fit throws there.
 
@@ -776,8 +778,8 @@ end
                     kwargs...) -> Bool
     fits_a_variance(est::Union{WindowedVariance, WindowedCovariance}, X::MatNum,
                     pnl::Option{<:AssetPanel}; kwargs...) -> Bool
-    fits_a_variance(est::OffDiagonalGraphicalLasso, X::MatNum, pnl::Option{<:AssetPanel};
-                    kwargs...) -> Bool
+    fits_a_variance(est::Union{ThresholdedCovariance, OffDiagonalGraphicalLasso}, X::MatNum,
+                    pnl::Option{<:AssetPanel}; kwargs...) -> Bool
     fits_a_variance(est::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                     groups = nothing, kwargs...) -> Bool
 
@@ -791,7 +793,7 @@ The method that Julia selects is the algorithm.
 
  1. An estimator whose variance is the diagonal of its covariance, or a leaf: return [`covers_an_asset`](@ref).
  2. A windowed estimator, whose variance is that of its inner estimator: ask the inner estimator with [`windowed_probe`](@ref).
- 3. An [`OffDiagonalGraphicalLasso`](@ref), whose variance is that of its inner estimator too: ask its inner estimator.
+ 3. A [`ThresholdedCovariance`](@ref) or an [`OffDiagonalGraphicalLasso`](@ref), whose variance is that of its inner estimator too: ask its inner estimator.
  4. A [`BlockDiagonalCovariance`](@ref): ask its inner estimator, with no `groups`.
 
 # Arguments

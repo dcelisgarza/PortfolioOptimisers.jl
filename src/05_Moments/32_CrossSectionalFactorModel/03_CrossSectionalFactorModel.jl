@@ -49,7 +49,7 @@ end
 
 Check the idiosyncratic covariance of a [`CrossSectionalFactorModel`](@ref) against the asset count `N`.
 
-The idiosyncratic covariance has one of two shapes, and each shape has its own method. A vector holds the idiosyncratic variances alone. A matrix holds the full covariance that an idiosyncratic correlation threshold makes. The method over `Nothing` accepts an absent covariance, so no caller writes an `isnothing` test.
+The idiosyncratic covariance has one of two shapes, and each shape has its own method. A vector holds the idiosyncratic variances alone. A matrix holds the full covariance that a covariance estimator in the `ce` of a [`CrossSectionalFactorPrior`](@ref) makes. The method over `Nothing` accepts an absent covariance, so no caller writes an `isnothing` test.
 
 # Arguments
 

@@ -163,10 +163,11 @@ function forecast_location(ce::WindowedCovariance, X::MatNum, pnl::Option{<:Asse
     return forecast_location(inner, X, pnl; dims = dims, mean = mean, iv = iv, kw...)
 end
 # Under a seed window the inner estimator holds the state of the fold.
-function forecast_location(ce::WindowedCovariance{<:Any, <:Any, <:Any, <:SeedWindow})
-    return forecast_location(ce, ce.cache)
+function forecast_location(ce::WindowedCovariance{<:Any, <:Any, <:Any, <:SeedWindow};
+                           kwargs...)
+    return forecast_location(ce, ce.cache; kwargs...)
 end
 function forecast_location(ce::WindowedCovariance{<:Any, <:Any, <:Any, <:SeedWindow},
-                           ::Nothing)
-    return forecast_location(ce.ce)
+                           ::Nothing; kwargs...)
+    return forecast_location(ce.ce; kwargs...)
 end

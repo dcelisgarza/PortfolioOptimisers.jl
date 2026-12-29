@@ -481,11 +481,12 @@ end
     fold_mask_keywords(ce::CorrelationCovariance, amsk, emsk) -> NamedTuple
     fold_mask_keywords(ce::GeodesicShrinkageCovariance, amsk, emsk) -> NamedTuple
     fold_mask_keywords(ce::BlockDiagonalCovariance, amsk, emsk) -> NamedTuple
+    fold_mask_keywords(ce::ThresholdedCovariance, amsk, emsk) -> NamedTuple
     fold_mask_keywords(ce::GraphicalLassoCovariance, amsk, emsk) -> NamedTuple
 
 Give the mask keywords of one fold of `ce`, the masks that its batch fit reads.
 
-The fold of every estimator of the library takes the active mask, and the fold of a [`SimpleVariance`](@ref) or a [`Covariance`](@ref) takes no other keyword. The regime-adjusted family reads the estimation mask too, in the batch fit and in the fold. A windowed estimator, a [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) and a [`BlockDiagonalCovariance`](@ref) give their keywords to the fold of their inner estimator. They answer for it. So [`fold_variance_series`](@ref) and [`cross_sectional_fold_variance`](@ref) give each fold the masks of its batch fit.
+The fold of every estimator of the library takes the active mask, and the fold of a [`SimpleVariance`](@ref) or a [`Covariance`](@ref) takes no other keyword. The regime-adjusted family reads the estimation mask too, in the batch fit and in the fold. A windowed estimator, a [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) and a [`BlockDiagonalCovariance`](@ref) give their keywords to the fold of their inner estimator. They answer for it, and so does a [`ThresholdedCovariance`](@ref). So [`fold_variance_series`](@ref) and [`cross_sectional_fold_variance`](@ref) give each fold the masks of its batch fit.
 
 A variance estimator of your own gets the active mask alone. If its batch fit and its [`partial_fit!`](@ref) read other masks, it adds a method that gives them.
 
@@ -895,12 +896,12 @@ This method makes the estimate on the buffer route. [`Online`](@ref) seeds this 
   - [`Online`](@ref)
 """
 function Statistics.cov(ce::PortfolioOptimisersCovariance{<:Any, <:Any,
-                                                          <:SampleBufferState})
-    return Statistics.cov(ce, partial_fit_cache(ce))
+                                                          <:SampleBufferState}; kwargs...)
+    return Statistics.cov(ce, partial_fit_cache(ce); kwargs...)
 end
 function Statistics.cor(ce::PortfolioOptimisersCovariance{<:Any, <:Any,
-                                                          <:SampleBufferState})
-    return Statistics.cor(ce, partial_fit_cache(ce))
+                                                          <:SampleBufferState}; kwargs...)
+    return Statistics.cor(ce, partial_fit_cache(ce); kwargs...)
 end
 
 """

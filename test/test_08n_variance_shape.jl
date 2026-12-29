@@ -239,9 +239,13 @@ end
             ve in (ew, ra, SimpleVariance(), Covariance(), VectorVariance(ew))
 
             seen = trues(size(X))
-            V, folded = VSH.cross_sectional_fold_variance(ve, X, seen, seen, 3)
-            @test size(V) == size(X)
+            V, P, folded = VSH.cross_sectional_fold_variance(Covariance(), ve, X, seen,
+                                                             seen, 3)
+            @test size(V) == size(P) == size(X)
             @test isapprox(V, VSH.variance_series(ve, X); rtol = 1e-8, nans = true)
+            # The variances of the correlation read a row of the state before its warm-up mask.
+            _, Pb = VSH.cross_sectional_variance_history(Covariance(), ve, X, seen, seen)
+            @test isapprox(P, Pb; rtol = 1e-8, nans = true)
             v0 = VSH.cross_sectional_previous_variance(folded)
             @test v0 isa Vector
             @test v0 == V[end, :]
@@ -253,7 +257,8 @@ end
         for X in (tall, square)
             seen = trues(size(X))
             ve = StateVariance(zeros(size(X, 2)), Ref(0))
-            V, folded = VSH.cross_sectional_fold_variance(ve, X, seen, seen, 0)
+            V, P, folded = VSH.cross_sectional_fold_variance(nothing, ve, X, seen, seen, 0)
+            @test isnothing(P)
             @test isapprox(V, cumsum(abs2.(X); dims = 1) ./ (1:size(X, 1)); rtol = 1e-12)
             @test allunique(eachrow(V))
             v0 = VSH.cross_sectional_previous_variance(folded)

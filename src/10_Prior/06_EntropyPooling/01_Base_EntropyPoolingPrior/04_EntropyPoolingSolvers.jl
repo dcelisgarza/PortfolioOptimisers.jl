@@ -41,17 +41,22 @@ A value at risk view is linear in the posterior probabilities, because it constr
 
 # Mathematical definition
 
-The value at risk at the level ``\\alpha`` is the smallest loss beyond which the posterior has at most ``\\alpha`` of its mass. So a view on it is a statement about the tail mass of the sample:
+The value at risk at the level ``\\alpha`` is the smallest loss beyond which the posterior has at most ``\\alpha`` of its mass. So a view on it is a statement about the tail mass of the sample, and each view takes one row:
 
 ```math
 \\begin{align}
-\\mathrm{VaR}_{\\alpha}(x_{i}) \\geq \\bar{v} \\quad &\\Longleftrightarrow \\quad \\sum_{t \\in \\mathcal{T}_{i}(\\bar{v})} p_{t} \\geq \\alpha\\,, \\\\
-\\mathrm{VaR}_{\\alpha}(x_{i}) = \\bar{v} \\quad &\\Longleftrightarrow \\quad \\sum_{t \\in \\mathcal{T}_{i}(\\bar{v})} p_{t} = \\alpha\\,, \\\\
-\\mathcal{T}_{i}(\\bar{v}) &= \\left\\{ t : x_{t,\\,i} \\leq -\\lvert \\bar{v} \\rvert \\right\\}\\,.
+\\mathrm{VaR}_{\\alpha}(x_{i}) \\geq \\bar{v} \\quad &\\longrightarrow \\quad \\sum_{t \\in \\mathcal{T}_{i}(\\bar{v})} p_{t} \\geq \\alpha\\,, \\\\
+\\mathrm{VaR}_{\\alpha}(x_{i}) = \\bar{v} \\quad &\\longrightarrow \\quad \\sum_{t \\in \\mathcal{T}_{i}(\\bar{v})} p_{t} = \\alpha\\,, \\\\
+\\mathrm{VaR}_{\\alpha}(x_{i}) \\leq \\bar{v} \\quad &\\longrightarrow \\quad \\sum_{t \\in \\mathcal{U}_{i}(\\bar{v})} p_{t} \\leq \\alpha\\,, \\\\
+\\mathcal{T}_{i}(\\bar{v}) &= \\left\\{ t : x_{t,\\,i} \\leq -\\bar{v} \\right\\}\\,, \\quad \\mathcal{U}_{i}(\\bar{v}) = \\left\\{ t : x_{t,\\,i} < -\\bar{v} \\right\\}\\,.
 \\end{align}
 ```
 
-Both are linear in ``\\boldsymbol{p}``, so both [`OptimEntropyPooling`](@ref) and [`JuMPEntropyPooling`](@ref) accept this view.
+The three are linear in ``\\boldsymbol{p}``, so both [`OptimEntropyPooling`](@ref) and [`JuMPEntropyPooling`](@ref) accept this view. The row of an upper bound is exact. The value at risk reaches ``\\bar{v}`` when the mass of ``\\mathcal{T}_{i}(\\bar{v})`` is larger than ``\\alpha``. A linear row cannot exclude its own limit, so the other two rows accept a mass of ``\\alpha`` too, and the note below gives the effect. An upper bound counts only the losses above the target, because a loss at the target meets the bound. So the view `prior(A) >= A` keeps the prior.
+
+A view of the form `a * A >= c` states the view of `A` against ``\\bar{v} = c / a``. The division by a negative coefficient reverses the inequality. The parser accepts `>=` and not `<=`, so `c >= A` and `-A >= -c` are the two forms of the upper bound.
+
+The row compares the size of `a` times each loss with the size of `c`, and it does not divide. A reference with a coefficient, such as `0.1*prior(A) >= 0.1*A`, therefore counts the same losses as `prior(A) >= A`. A target that you write as a number can still round. In `Float64`, `5*A >= 0.45` does not count a loss of `0.09`, because `5 * 0.09` is below `0.45`. State such a view with a coefficient of one.
 
 Where:
 
@@ -60,10 +65,13 @@ Where:
   - $(math_dict[:alpha_rm])
   - ``\\bar{v}``: Target value at risk of the view.
   - ``\\mathcal{T}_{i}(\\bar{v})``: Observations of asset ``i`` whose loss reaches the target.
+  - ``\\mathcal{U}_{i}(\\bar{v})``: Observations of asset ``i`` whose loss is larger than the target.
 
 !!! note "The view is met to one observation"
 
-    The constraint fixes the posterior mass of ``\\mathcal{T}_{i}(\\bar{v})``, and the posterior value at risk is a sample order statistic. [`ValueatRisk`](@ref) reads the first observation whose cumulative weight is larger than ``\\alpha``. A mass of exactly ``\\alpha`` is not larger, so [`ValueatRisk`](@ref) passes every observation of ``\\mathcal{T}_{i}(\\bar{v})`` and returns the largest loss below ``\\bar{v}``. A mass above ``\\alpha`` by more than the slack of [`ValueatRisk`](@ref) gives the smallest loss in ``\\mathcal{T}_{i}(\\bar{v})``, which is at or above ``\\bar{v}``. An entropy pooling solve meets its constraints to its own tolerance, about `1e-8`, so the sign of its residual selects one of the two results.
+    A lower bound and an equality constrain the posterior mass of ``\\mathcal{T}_{i}(\\bar{v})``, and the posterior value at risk is a sample order statistic. [`ValueatRisk`](@ref) reads the first observation whose cumulative weight is larger than ``\\alpha``. A mass of exactly ``\\alpha`` is not larger, so [`ValueatRisk`](@ref) passes every observation of ``\\mathcal{T}_{i}(\\bar{v})`` and returns the largest loss below ``\\bar{v}``. A mass above ``\\alpha`` by more than the slack of [`ValueatRisk`](@ref) gives the smallest loss in ``\\mathcal{T}_{i}(\\bar{v})``, which is at or above ``\\bar{v}``. An entropy pooling solve meets its constraints to its own tolerance, about `1e-8`, so its residual selects one of the two results.
+
+    An upper bound constrains the posterior mass of ``\\mathcal{U}_{i}(\\bar{v})``. At a mass of at most ``\\alpha``, [`ValueatRisk`](@ref) passes every observation of ``\\mathcal{U}_{i}(\\bar{v})`` and returns a loss at or below ``\\bar{v}``, which meets the view. A residual above the slack of [`ValueatRisk`](@ref) gives the smallest loss in ``\\mathcal{U}_{i}(\\bar{v})``, which is the next loss of the sample above ``\\bar{v}``.
 
     No tolerance on the solve removes this, because the posterior value at risk is a step function of the mass. The resolution of the view is the resolution of the sample, which is one observation. Compare a posterior value at risk with the two observations on each side of the target. Read the tail mass when an exact statement is necessary.
 
@@ -74,11 +82,11 @@ Where:
  3. Replace every `prior(...)` reference by the prior value at risk at `alpha` under `w`, through [`replace_prior_views`](@ref).
  4. Turn the parsed views into the linear constraint blocks `lcs`, one for `:ineq` and one for `:eq`. Under `strict = false`, every row of the group can drop, and `lcs` is then `nothing`. The group then states no view, and the call returns with no row added.
  5. Check the three preconditions of the section below.
- 6. For each block that `lcs` holds, and each row `i` of it, read the asset that the row names into `j`. Read the observations of `view(X, :, j)` at or below `-abs(B[i])` into `idx`.
- 7. Raise when `idx` names no observation.
- 8. Read the sense of the row into `sign`. It is one for an equality row and for a positive right-hand side, and minus one otherwise. So an `:ineq` row with a target of zero takes minus one, as a row with a positive target does.
- 9. Build the row `Ai` that has `sign` at `idx` and zero at the other observations. Refuse it against `sign * alpha` when no reweighting of the observations at a positive weight of `w` meets it, with [`ep_assert_attainable_rows`](@ref).
-10. Add the row against `sign * alpha` with [`add_ep_constraint!`](@ref).
+ 6. For each block that `lcs` holds, and each row `i` of it, read the asset that the row names into `j`. Divide the row by its coefficient with [`ep_normalise_view_term`](@ref), which gives the sense `op` and the target `v` of the view. An `:ineq` row is `<=`, so a positive coefficient gives an upper bound and a negative one gives a lower bound.
+ 7. Read the observations of `view(X, :, j)` below `-v` into `idx` for an upper bound, and the observations at or below `-v` otherwise. The comparison does not read `v`, because the division can round `v` off an observed loss. It multiplies each observation by the size of the coefficient.
+ 8. When `idx` names no observation, every posterior meets an upper bound, so the row states nothing and the loop goes to the next one. Raise an error for a lower bound or an equality.
+ 9. Build the row `Ai` that has `sgn` at `idx` and zero at the other observations. `sgn` is minus one for a lower bound, because a block holds `<=` rows, and one otherwise. Refuse the row against `sgn * alpha` when no reweighting of the observations at a positive weight of `w` meets it, with [`ep_assert_attainable_rows`](@ref).
+10. Add the row against `sgn * alpha` with [`add_ep_constraint!`](@ref).
 
 # Arguments
 
@@ -93,10 +101,9 @@ Where:
 
 # Validation
 
-  - Every coefficient has magnitude zero or one. Any other coefficient raises an `ArgumentError`. The check reads the magnitude because the parser normalises a `>=` row to `<=` by negation, so a coefficient of one goes into the block as minus one.
   - Every view names one asset. A view over more than one asset raises an `ArgumentError`.
-  - Every target is non-negative. A negative target raises a `DomainError`.
-  - The sample must hold at least one observation whose loss reaches the target. A view more extreme than the worst realisation raises a `DomainError` that names the largest target that the asset admits.
+  - Every target, after the division by the coefficient, is non-negative. A negative target raises a `DomainError`.
+  - The sample must hold at least one observation whose loss reaches the target of a lower bound or of an equality. A view more extreme than the worst realisation raises a `DomainError` that names the largest target that the asset admits.
   - $(val_dict[:ep_attainable_row]) For a value at risk row, the band is the mass that the observations whose loss reaches the target can take.
 
 # Returns
@@ -108,6 +115,7 @@ Where:
   - [`ValueatRiskView`](@ref)
   - [`add_ep_constraint!`](@ref)
   - [`replace_prior_views`](@ref)
+  - [`ep_normalise_view_term`](@ref)
   - [`get_pr_value`](@ref): reads the prior value at risk that a `prior(...)` reference resolves to.
   - [`MeucciEntropyPoolingPrior`](@ref)
 """
@@ -169,15 +177,6 @@ function ep_var_views!(var_views::LinearConstraintEstimator, epc::AbstractDict,
     if isnothing(lcs)
         return nothing
     end
-    #! `all`, not `any`: a row of a universe of more than one asset always carries a zero,
-    #! so `any` held for every view and the guard never fired. The body then read the
-    #! target off `B` while it discarded the coefficient, which doubles the threshold a
-    #! `2*AAPL` view asks for. The magnitude, not the value: the parser normalises a `>=`
-    #! row to `<=` by negation, so a coefficient of one reaches `A_ineq` as `-1`.
-    unit_coef = x -> (iszero(x) || isone(abs(x)))
-    @argcheck(!(!isnothing(lcs.ineq) && !all(unit_coef, lcs.A_ineq) ||
-                !isnothing(lcs.eq) && !all(unit_coef, lcs.A_eq)),
-              ArgumentError("var_view only supports coefficients of 1.\n$var_views"))
     @argcheck(!(!isnothing(lcs.ineq) &&
                 any(x -> x != 1, count(!iszero, lcs.A_ineq; dims = 2)) ||
                 !isnothing(lcs.eq) && any(x -> x != 1, count(!iszero, lcs.A_eq; dims = 2))),
@@ -195,20 +194,30 @@ function ep_var_views!(var_views::LinearConstraintEstimator, epc::AbstractDict,
         end
         (; A, B) = getproperty(lcs, p)
         for i in eachindex(B)
-            j = .!iszero.(view(A, i, :))
-            idx = findall(x -> x <= -abs(B[i]), view(X, :, j))
-            @argcheck(!isempty(idx),
-                      DomainError(abs(B[i]),
-                                  "The value at risk view `$(ep_view_row_label(A, B, i, p, sets))` is too extreme, the maximum viable for asset $(findfirst(x -> x == true, j)) is $(-minimum(X[:,j])). Please lower it or use a different prior with fatter tails."))
-            #! An `:ineq` row reaches here normalised to `A * p <= B`, and the parser accepts
-            #! `>=` alone, so `B[i]` is the negated target and never positive. A zero target
-            #! must therefore take the same sign as a positive one; `>=` here read it as a
-            #! `<=` view and flipped the row.
-            sign = ifelse(p == :eq || B[i] > zero(eltype(B)), one(eltype(B)),
-                          -one(eltype(B)))
+            j = findfirst(!iszero, view(A, i, :))
+            # An `:ineq` row is `A * var <= B`, so the coefficient holds the direction of the
+            # view: `A >= c` is a row with a negative coefficient, and `c >= A` one with a
+            # positive coefficient. The target cannot give it, because a target of zero has
+            # no sign (#3137).
+            op, v = ep_normalise_view_term(A[i, j], ifelse(p == :eq, :eq, :leq), B[i])
+            x = view(X, :, j)
+            # A loss at the target meets an upper bound, so the bound counts the losses above.
+            upper = op == :leq
+            # The row compares `|c| * loss` with its right side. The quotient `v` can round to
+            # a number beside an observed loss, and the row then loses the loss at the target.
+            b = -flipsign(B[i], A[i, j])
+            idx = findall(ifelse(upper, <(b), <=(b)), abs(A[i, j]) .* x)
+            if isempty(idx)
+                @argcheck(upper,
+                          DomainError(v,
+                                      "The value at risk view `$(ep_view_row_label(A, B, i, p, sets))` is too extreme, the maximum viable for asset $(j) is $(-minimum(x)). Please lower it or use a different prior with fatter tails."))
+                # Every posterior meets an upper bound that no loss is above.
+                continue
+            end
+            sgn = ifelse(op == :geq, -one(eltype(X)), one(eltype(X)))
             fill!(Ai, zero(eltype(Ai)))
-            Ai[1, idx] .= sign
-            rhs = [sign * alpha]
+            Ai[1, idx] .= sgn
+            rhs = [sgn * alpha]
             # The check above reads every observation. The mass of `idx` moves only on the
             # support of `w`, so the row is refused when the support puts all of it, or none
             # of it, in `idx` (#1920).

@@ -3,7 +3,9 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Reads a Cross-Sectional Factor Prior out of its carry fold, with no data.
 
-The call with no data builds the Prior Result with [`cross_sectional_assemble`](@ref), the code of the batch fit, from the histories that the state carries and the factor prior that it folded. The idiosyncratic correlation reads the `ce` that the state folded, or refits there from the carried rows when `ce` does not fold. The Return Forecast refits there too, unless the state carries its rows, as [`folds_forecast_rows`](@ref) answers. Then the call reads its Result off those rows with [`return_forecast_result`](@ref). The standardised idiosyncratic returns are the rows that the state carries, so the call does not standardise the history again.
+The call with no data builds the Prior Result with [`cross_sectional_assemble`](@ref), the code of the batch fit, from the histories that the state carries and the factor prior that it folded. The idiosyncratic correlation reads the estimator that the state folded. A `ce` that does not fold refits there from the carried rows. A [`BlockDiagonalCovariance`](@ref) reads its Known Groups off the carried panel rows.
+
+The Return Forecast refits there too, unless the state carries its rows, as [`folds_forecast_rows`](@ref) answers. Then the call reads its Result off those rows with [`return_forecast_result`](@ref). The standardised idiosyncratic returns are the rows that the state carries, so the call does not standardise the history again.
 
 # Algorithm
 
@@ -70,10 +72,14 @@ function prior(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState;
     # observation with its mark, so the record of the cut maps each position to its
     # observation, as it does after a batch fit.
     amr = view(st.amsk, r, :)
+    idx = (buffer_fit_count(st.buf) - Tf) .+ r
     Ev = leverage_one_variance_residuals(pe.variance_l1mask, st.ve, csr.h1, csr.eps, 0)
-    fit = (; csr = csr, W = st.W, vs = st.vs, cnt = variance_count(st.ve, Ev, amr),
-           amr = amr, bwr = view(st.bw, r, :), Xo = view(st.X, r, :), r = r, hist = st.hist,
-           S = st.S, Sc = st.Sc, ce = st.ce, idx = (buffer_fit_count(st.buf) - Tf) .+ r,
+    # A state with no rows and no estimator for the correlation holds no finite standardised
+    # return, so the published variances give the same rows.
+    fit = (; csr = csr, W = st.W, vs = st.vs, vp = st.vs,
+           cnt = variance_count(st.ve, Ev, amr), amr = amr, bwr = view(st.bw, r, :),
+           Xo = view(st.X, r, :), r = r, hist = st.hist, S = st.S, Sc = st.Sc, ce = st.ce,
+           idx = idx, grp = cross_sectional_known_groups(pe.ce, st.win.pnl, idx),
            ts = nothing, rf = if folds_forecast_rows(pe.rfe)
                return_forecast_result(pe.rfe, st.fh, st.fst)
            else

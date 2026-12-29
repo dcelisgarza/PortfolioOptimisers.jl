@@ -766,11 +766,11 @@ function tyler_start(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
         centre
     end
     D = X .- transpose(mu)
-    s = map(robust_column_scale, eachcol(D))
+    s = map(robust_column_scale, eachcol(D), mu)
     V = trace_normalise!(Matrix(LinearAlgebra.Diagonal(abs2.(s))))
     # The start scatter is the diagonal of the robust variances, `s0` times the start shape.
     # With weights, the scales of the weighted observations, which `tyler_fit` whitens with.
-    sw = isnothing(w) ? s : map(x -> quantile_scale(x, w), eachcol(D))
+    sw = isnothing(w) ? s : map((x, m) -> quantile_scale(x, w, m), eachcol(D), mu)
     return mu, D, V, sum(abs2, sw) / size(X, 2)
 end
 """

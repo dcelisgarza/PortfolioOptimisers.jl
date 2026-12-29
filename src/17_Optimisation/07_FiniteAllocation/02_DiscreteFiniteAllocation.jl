@@ -337,7 +337,7 @@ Where:
   - $(math_dict[:u_alloc_err])
   - ``\\boldsymbol{d}``: The residual of [`weight_deviation`](@ref) for `wf.dev`, ``(\\boldsymbol{x} \\odot \\boldsymbol{p}) \\oslash (C \\tilde{\\boldsymbol{w}}) - \\boldsymbol{1}`` for a [`RelativeWeightDeviation`](@ref), and ``\\boldsymbol{x} \\odot \\boldsymbol{p} - C \\boldsymbol{w}`` for an [`AbsoluteWeightDeviation`](@ref).
   - $(math_dict[:w_side_target])
-  - ``\\tilde{\\boldsymbol{w}}``: ``\\boldsymbol{w}`` with each zero entry replaced by `eps(eltype(w))`, so that the division is defined.
+  - ``\\tilde{\\boldsymbol{w}}``: ``\\boldsymbol{w}`` with each zero entry replaced by the `eps` of its floating-point type, so that the division is defined.
   - $(math_dict[:C_side_cash])
   - $(math_dict[:p_prices])
   - ``\\odot``: Element-wise (Hadamard) product.

@@ -238,6 +238,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/43_WarmupVariance.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/44_ThresholdedCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { raw = 0, reviewed = 0 }
@@ -502,6 +503,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 1, reviewed = 1 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { raw = 0, reviewed = 0 }
+"src/18_ExpectedReturns/05_EffectiveTrials.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { raw = 0, reviewed = 0 }
@@ -762,6 +764,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/43_WarmupVariance.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/44_ThresholdedCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { raw = 0, reviewed = 0 }
@@ -1026,6 +1029,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { raw = 0, reviewed = 0 }
+"src/18_ExpectedReturns/05_EffectiveTrials.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { raw = 0, reviewed = 0 }
@@ -1286,6 +1290,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/43_WarmupVariance.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/44_ThresholdedCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { raw = 0, reviewed = 0 }
@@ -1550,6 +1555,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { raw = 0, reviewed = 0 }
+"src/18_ExpectedReturns/05_EffectiveTrials.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { raw = 0, reviewed = 0 }
@@ -1810,6 +1816,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/41_FittedCentre.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/42_ObservationLaw.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/43_WarmupVariance.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/44_ThresholdedCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { raw = 0, reviewed = 0 }
@@ -2074,6 +2081,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { raw = 0, reviewed = 0 }
+"src/18_ExpectedReturns/05_EffectiveTrials.jl" = { raw = 0, reviewed = 0 }
 "src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { raw = 0, reviewed = 0 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { raw = 0, reviewed = 0 }
