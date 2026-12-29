@@ -139,6 +139,44 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Refuse a naive optimiser that names assets or groups and states no sets that resolve the names.
+
+# Arguments
+
+  - `sets`: The universe sets of the head, or `nothing`.
+  - `wb`: The weight bounds of the head.
+  - `wf`: The weight finaliser of the head.
+  - `fees`: The fees of the head.
+
+# Validation
+
+  - When `wb`, or a slot of `wf`, is keyed by name, `!isnothing(sets)`. An [`IsNothingError`](@ref) is thrown.
+  - When `fees` is a [`FeesEstimator`](@ref), `!isnothing(sets)`. An [`IsNothingError`](@ref) is thrown.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
+  - [`name_keyed`](@ref)
+  - [`assert_prior_free_finaliser`](@ref)
+"""
+function assert_name_keyed_sets(sets, wb, wf, fees)::Nothing
+    if name_keyed(wb) || name_keyed(wf)
+        @argcheck(!isnothing(sets),
+                  IsNothingError("sets cannot be nothing when wb, or a slot of wf, is keyed by name"))
+    end
+    if isa(fees, FeesEstimator)
+        @argcheck(!isnothing(sets),
+                  IsNothingError("sets cannot be nothing when fees is a FeesEstimator"))
+    end
+    return nothing
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Replace every [`TimeDependent`](@ref) field of a naive optimiser with its static default, and do the same to its fallback `fb`.
 
 A fold-less `optimise` calls it first, so the fit runs with each schedule at its static default.
@@ -454,14 +492,7 @@ InverseVolatility
                                fb::TDO_Option{<:OptE_Opt}, sq::Bool, strict::Bool,
                                cache::Option{<:ReturnsBufferState})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :InverseVolatility)
-        if name_keyed(wb) || name_keyed(wf)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when wb, or a slot of wf, is keyed by name"))
-        end
-        if isa(fees, FeesEstimator)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when fees is a FeesEstimator"))
-        end
+        assert_name_keyed_sets(sets, wb, wf, fees)
         assert_data_benchmark_prior(wf, pe, :wf, :InverseVolatility)
         assert_time_dependent_substitution(InverseVolatility,
                                            (; pe, wb, fees, sets, wf, fb, sq, strict),
@@ -733,14 +764,7 @@ EqualWeighted
                            wf::TD{<:AbstractWeightFinaliser}, fb::TDO_Option{<:OptE_Opt},
                            strict::Bool, cache::Option{<:ReturnsBufferState})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :EqualWeighted)
-        if name_keyed(wb) || name_keyed(wf)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when wb, or a slot of wf, is keyed by name"))
-        end
-        if isa(fees, FeesEstimator)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when fees is a FeesEstimator"))
-        end
+        assert_name_keyed_sets(sets, wb, wf, fees)
         assert_prior_free_finaliser(wf, :EqualWeighted)
         assert_time_dependent_substitution(EqualWeighted,
                                            (; wb, fees, sets, wf, fb, strict),
@@ -973,14 +997,7 @@ RandomWeighted
                             strict::Bool, cache::Option{<:ReturnsBufferState})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :RandomWeighted)
         assert_nonempty_gt0_finite_val(alpha, :alpha)
-        if name_keyed(wb) || name_keyed(wf)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when wb, or a slot of wf, is keyed by name"))
-        end
-        if isa(fees, FeesEstimator)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when fees is a FeesEstimator"))
-        end
+        assert_name_keyed_sets(sets, wb, wf, fees)
         assert_prior_free_finaliser(wf, :RandomWeighted)
         assert_time_dependent_substitution(RandomWeighted,
                                            (; alpha, rng, seed, wb, fees, sets, wf, fb,
@@ -1258,14 +1275,7 @@ BestConstantRebalancedPortfolio
                                              tol::Number, strict::Bool,
                                              cache::Option{<:ReturnsBufferState})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :BestConstantRebalancedPortfolio)
-        if name_keyed(wb) || name_keyed(wf)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when wb, or a slot of wf, is keyed by name"))
-        end
-        if isa(fees, FeesEstimator)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when fees is a FeesEstimator"))
-        end
+        assert_name_keyed_sets(sets, wb, wf, fees)
         @argcheck(max_iters > 0, DomainError(max_iters, "`max_iters` must be positive"))
         @argcheck(tol > zero(tol), DomainError(tol, "`tol` must be positive"))
         assert_prior_free_finaliser(wf, :BestConstantRebalancedPortfolio)

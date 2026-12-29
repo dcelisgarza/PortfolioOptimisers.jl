@@ -113,7 +113,7 @@ Abstract supertype of the rules that set the off-factor weights of a factor opti
 
 The off-factor weights ``\\boldsymbol{w}_2`` are the weights on the directions that the loadings do not span. The field `off_factor` of [`FactorRiskContribution`](@ref) and of [`FactorRiskBudgeting`](@ref) holds a member of this family, or `nothing`. With `nothing` the model has no off-factor weights, and the asset weights stay in the column space of the loadings. With a member, [`set_factor_risk_contribution_constraints!`](@ref) creates the off-factor weights, and the member adds the rows that fix them.
 
-All concrete types that select such a rule should subtype `AbstractOffFactorAlgorithm`.
+A concrete type that selects such a rule is a subtype of `AbstractOffFactorAlgorithm`.
 
 # Interfaces
 

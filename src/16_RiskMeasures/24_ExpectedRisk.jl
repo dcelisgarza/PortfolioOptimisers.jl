@@ -1221,9 +1221,8 @@ Where:
 """
 function risk_contribution(r::BaseRM_VecBaseRM, w::VecNum, X::MatNum_Pr,
                            fees::Option{<:Fees} = nothing; delta::Number = 1e-6,
-                           marginal::Bool = false,
-                           sca::Option{<:AbstractScalariser} = nothing,
-                           strict::Bool = false, kwargs...)
+                           marginal::Bool = false, strict::Bool = false,
+                           sca::Option{<:AbstractScalariser} = nothing, kwargs...)
     # The function reduces once, before the finite difference, so no perturbed
     # weight ever meets a `NaN` moment. The per asset answer expands back into a zero
     # vector of the full length, so a dead asset reports exactly `0`.
@@ -1687,9 +1686,8 @@ function factor_risk_contribution(r::BaseRM_VecBaseRM, w::VecNum, X::MatNum_Pr,
                                   fees::Option{<:Fees} = nothing;
                                   re::RegE_Reg = StepwiseRegression(),
                                   rd::Option{<:ReturnsResult} = nothing,
-                                  delta::Number = 1e-6,
-                                  sca::Option{<:AbstractScalariser} = nothing,
-                                  strict::Bool = false, kwargs...)
+                                  delta::Number = 1e-6, strict::Bool = false,
+                                  sca::Option{<:AbstractScalariser} = nothing, kwargs...)
     # The function reduces once, and the loadings come from the reduced prior or
     # from the reduced data, so the regression is fitted over the live assets alone. The
     # answer is per factor rather than per asset, so nothing expands.
@@ -1704,8 +1702,7 @@ function factor_risk_contribution(r::BaseRM_VecBaseRM, w::VecNum, X::MatNum_Pr,
                            kwargs...)
     rc_f = (Bt * w) .* (transpose(LinearAlgebra.pinv(Bt)) * mr)
     rc_of = LinearAlgebra.dot(b2t * w, b3t * mr)
-    rc_f = [rc_f; rc_of]
-    return rc_f
+    return [rc_f; rc_of]
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

@@ -1661,9 +1661,9 @@ Each element represents the drawdown from the running peak along the specified d
 # Algorithm
 
  1. Read `cumulative`, which says whether `X` is already cumulative.
- 2. When `cumulative` is `false`, reach [`absolute_cumulative_returns`](@ref) along `dims`, giving the cumulative series `cumulative`. When `cumulative` is `true`, take `X` as that series unchanged.
- 3. Take the running maximum of `cumulative` along `dims` with `init = zero(eltype(X))`, giving the running peak. The `init` starts the peak at the initial capital of zero.
- 4. Subtract the running peak from `cumulative`, giving the drawdown array.
+ 2. When `cumulative` is `false`, reach [`absolute_cumulative_returns`](@ref) along `dims`, giving the cumulative series `C`. When `cumulative` is `true`, take `X` as that series unchanged.
+ 3. Take the running maximum of `C` along `dims` with `init = zero(eltype(X))`, giving the running peak. The `init` starts the peak at the initial capital of zero.
+ 4. Subtract the running peak from `C`, giving the drawdown array.
 
 # Arguments
 
@@ -1685,8 +1685,8 @@ Each element represents the drawdown from the running peak along the specified d
   - [`cumulative_returns`](@ref)
 """
 function absolute_drawdown_arr(X::ArrNum; cumulative::Bool = false, dims::Int = 1)
-    cumulative = !cumulative ? absolute_cumulative_returns(X; dims = dims) : X
-    return cumulative - accumulate(max, cumulative; dims = dims, init = zero(eltype(X)))
+    C = cumulative ? X : absolute_cumulative_returns(X; dims = dims)
+    return C - accumulate(max, C; dims = dims, init = zero(eltype(X)))
 end
 """
     relative_drawdown_arr(X::ArrNum; cumulative::Bool = false, dims::Int = 1) -> ArrNum
@@ -1702,9 +1702,9 @@ The two conventions agree to first order on a small return. On `[-1e-6, 5e-7]` t
 # Algorithm
 
  1. Read `cumulative`, which says whether `X` is already cumulative.
- 2. When `cumulative` is `false`, reach [`relative_cumulative_returns`](@ref) along `dims`, giving the cumulative series `cumulative`. When `cumulative` is `true`, take `X` as that series unchanged.
- 3. Take the running maximum of `cumulative` along `dims` with `init = one(eltype(X))`, giving the running peak. The `init` starts the peak at the initial capital of one.
- 4. Divide `cumulative` by the running peak and subtract one, giving the relative drawdown array.
+ 2. When `cumulative` is `false`, reach [`relative_cumulative_returns`](@ref) along `dims`, giving the cumulative series `C`. When `cumulative` is `true`, take `X` as that series unchanged.
+ 3. Take the running maximum of `C` along `dims` with `init = one(eltype(X))`, giving the running peak. The `init` starts the peak at the initial capital of one.
+ 4. Divide `C` by the running peak and subtract one, giving the relative drawdown array.
 
 # Arguments
 
@@ -1726,9 +1726,8 @@ The two conventions agree to first order on a small return. On `[-1e-6, 5e-7]` t
   - [`cumulative_returns`](@ref)
 """
 function relative_drawdown_arr(X::ArrNum; cumulative::Bool = false, dims::Int = 1)
-    cumulative = !cumulative ? relative_cumulative_returns(X; dims = dims) : X
-    return cumulative ./ accumulate(max, cumulative; dims = dims, init = one(eltype(X))) .-
-           one(eltype(X))
+    C = cumulative ? X : relative_cumulative_returns(X; dims = dims)
+    return C ./ accumulate(max, C; dims = dims, init = one(eltype(X))) .- one(eltype(X))
 end
 """
     drawdowns(X::ArrNum, compound::Bool = false; cumulative::Bool = false, dims::Int = 1)
@@ -1815,11 +1814,8 @@ julia> drawdowns([-0.1, 0.05])
 """
 function drawdowns(X::ArrNum, compound::Bool = false; cumulative::Bool = false,
                    dims::Int = 1)
-    return if !compound
-        absolute_drawdown_arr(X; cumulative = cumulative, dims = dims)
-    else
-        relative_drawdown_arr(X; cumulative = cumulative, dims = dims)
-    end
+    build = compound ? relative_drawdown_arr : absolute_drawdown_arr
+    return build(X; cumulative = cumulative, dims = dims)
 end
 
 """

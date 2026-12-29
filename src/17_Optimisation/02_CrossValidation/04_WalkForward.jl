@@ -93,7 +93,7 @@ Alias for a walk-forward cross-validation scheme, plain or online, or its result
 """
 const WFCVER = Union{WalkForward_Onl, WalkForwardResult}
 """
-    const OptCVE_Onl = Union{AbstractOptimisationCrossValidationEstimator, Online{<:AbstractWalkForwardEstimator}}
+    const OptCVE_Onl = Union{AbstractOptimisationCrossValidationEstimator, WalkForward_Onl}
 
 Alias for the schemes that the `cv` field of a meta-optimiser takes: an optimisation cross-validation scheme, plain or an Online Scheme.
 
@@ -106,8 +106,7 @@ Alias for the schemes that the `cv` field of a meta-optimiser takes: an optimisa
   - [`CVE_Onl`](@ref)
   - [`predict_outer_returns`](@ref)
 """
-const OptCVE_Onl = Union{AbstractOptimisationCrossValidationEstimator,
-                         Online{<:AbstractWalkForwardEstimator}}
+const OptCVE_Onl = Union{AbstractOptimisationCrossValidationEstimator, WalkForward_Onl}
 """
 $(DocStringExtensions.TYPEDEF)
 

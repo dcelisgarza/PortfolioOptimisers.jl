@@ -9,6 +9,8 @@
 # reaches the level-2 verb and raises a `MethodError` naming that type, which is the
 # honest report: these diagnostics read a point-in-time exposure history that a
 # time-series block does not carry.
+# A prior-result method states no keyword of its own, so each default stands once, in the
+# method on the block.
 const NO_CS_DIAGNOSTIC_LEAD = "a cross-sectional regression diagnostic reads the factor block `rr`. $NO_FACTOR_BLOCK_HINT Pass the block directly as the first argument if you hold it."
 function cross_sectional_diagnostic_block(pr::PortfolioOptimisers.AbstractPriorResult)
     PortfolioOptimisers.assert_prior_regression(pr, :pr; lead = NO_CS_DIAGNOSTIC_LEAD)
@@ -90,10 +92,9 @@ function PortfolioOptimisers.plot_cross_sectional_regression_t_stats(csfm::Portf
                                                                        nf = nf, kwargs...)
 end
 function PortfolioOptimisers.plot_cross_sectional_regression_t_stats(pr::PortfolioOptimisers.AbstractPriorResult;
-                                                                     nf::Option{<:AbstractVector} = nothing,
                                                                      kwargs...)
     return PortfolioOptimisers.plot_cross_sectional_regression_t_stats(cross_sectional_diagnostic_block(pr);
-                                                                       nf = nf, kwargs...)
+                                                                       kwargs...)
 end
 function PortfolioOptimisers.plot_cross_sectional_regression_t_stat_exceedance_rate(csfm::PortfolioOptimisers.CrossSectionalFactorModel;
                                                                                     nf::Option{<:AbstractVector} = nothing,
@@ -127,12 +128,8 @@ function PortfolioOptimisers.plot_cross_sectional_regression_t_stat_exceedance_r
     return plt
 end
 function PortfolioOptimisers.plot_cross_sectional_regression_t_stat_exceedance_rate(pr::PortfolioOptimisers.AbstractPriorResult;
-                                                                                    nf::Option{<:AbstractVector} = nothing,
-                                                                                    threshold::Number = 2,
                                                                                     kwargs...)
     return PortfolioOptimisers.plot_cross_sectional_regression_t_stat_exceedance_rate(cross_sectional_diagnostic_block(pr);
-                                                                                      nf = nf,
-                                                                                      threshold = threshold,
                                                                                       kwargs...)
 end
 function PortfolioOptimisers.plot_exposure_vif(vif::PortfolioOptimisers.FactorDiagnosticResult;
@@ -151,10 +148,9 @@ function PortfolioOptimisers.plot_exposure_vif(csfm::PortfolioOptimisers.CrossSe
                                                  nf = nf, kwargs...)
 end
 function PortfolioOptimisers.plot_exposure_vif(pr::PortfolioOptimisers.AbstractPriorResult;
-                                               nf::Option{<:AbstractVector} = nothing,
                                                kwargs...)
     return PortfolioOptimisers.plot_exposure_vif(cross_sectional_diagnostic_block(pr);
-                                                 nf = nf, kwargs...)
+                                                 kwargs...)
 end
 function PortfolioOptimisers.plot_exposure_condition_number(csfm::PortfolioOptimisers.CrossSectionalFactorModel;
                                                             kwargs...)
@@ -200,11 +196,8 @@ function PortfolioOptimisers.plot_exposure_correlation(r::PortfolioOptimisers.Fa
                    kwargs...)
 end
 function PortfolioOptimisers.plot_exposure_correlation(pr::PortfolioOptimisers.AbstractPriorResult;
-                                                       nf::Option{<:AbstractVector} = nothing,
-                                                       weighting = PortfolioOptimisers.BenchmarkWeightMetric(),
                                                        kwargs...)
     return PortfolioOptimisers.plot_exposure_correlation(cross_sectional_diagnostic_block(pr);
-                                                         nf = nf, weighting = weighting,
                                                          kwargs...)
 end
 function PortfolioOptimisers.plot_cumulative_exposure_ic(csfm::PortfolioOptimisers.CrossSectionalFactorModel;
@@ -228,13 +221,8 @@ function PortfolioOptimisers.plot_cumulative_exposure_ic(ic::PortfolioOptimisers
                                              "Cumulative IC"; kwargs...)
 end
 function PortfolioOptimisers.plot_cumulative_exposure_ic(pr::PortfolioOptimisers.AbstractPriorResult;
-                                                         nf::Option{<:AbstractVector} = nothing,
-                                                         rank::Bool = true,
-                                                         reduced::Bool = false,
-                                                         ties::Symbol = :average, kwargs...)
+                                                         kwargs...)
     return PortfolioOptimisers.plot_cumulative_exposure_ic(cross_sectional_diagnostic_block(pr);
-                                                           nf = nf, rank = rank,
-                                                           reduced = reduced, ties = ties,
                                                            kwargs...)
 end
 # An observation whose information coefficient is not defined contributes nothing to the
@@ -272,14 +260,9 @@ function PortfolioOptimisers.plot_exposure_distribution(csfm::PortfolioOptimiser
                      xlabel = "Exposure", ylabel = "Count", legend = false, kwargs...)
 end
 function PortfolioOptimisers.plot_exposure_distribution(pr::PortfolioOptimisers.AbstractPriorResult;
-                                                        factor::Integer = 1,
-                                                        observation::Option{<:Integer} = nothing,
-                                                        nf::Option{<:AbstractVector} = nothing,
                                                         kwargs...)
     return PortfolioOptimisers.plot_exposure_distribution(cross_sectional_diagnostic_block(pr);
-                                                          factor = factor,
-                                                          observation = observation,
-                                                          nf = nf, kwargs...)
+                                                          kwargs...)
 end
 function PortfolioOptimisers.plot_exposure_dispersion(csfm::PortfolioOptimisers.CrossSectionalFactorModel;
                                                       nf::Option{<:AbstractVector} = nothing,
@@ -297,11 +280,8 @@ function PortfolioOptimisers.plot_exposure_dispersion(D::PortfolioOptimisers.Fac
                                              kwargs...)
 end
 function PortfolioOptimisers.plot_exposure_dispersion(pr::PortfolioOptimisers.AbstractPriorResult;
-                                                      nf::Option{<:AbstractVector} = nothing,
-                                                      weighting = PortfolioOptimisers.BenchmarkWeightMetric(),
                                                       kwargs...)
     return PortfolioOptimisers.plot_exposure_dispersion(cross_sectional_diagnostic_block(pr);
-                                                        nf = nf, weighting = weighting,
                                                         kwargs...)
 end
 function PortfolioOptimisers.plot_exposure_stability(csfm::PortfolioOptimisers.CrossSectionalFactorModel;
@@ -324,13 +304,9 @@ function PortfolioOptimisers.plot_exposure_stability(S::PortfolioOptimisers.Fact
     return plt
 end
 function PortfolioOptimisers.plot_exposure_stability(pr::PortfolioOptimisers.AbstractPriorResult;
-                                                     nf::Option{<:AbstractVector} = nothing,
-                                                     step::Integer = 21,
-                                                     weighting = PortfolioOptimisers.BenchmarkWeightMetric(),
                                                      kwargs...)
     return PortfolioOptimisers.plot_exposure_stability(cross_sectional_diagnostic_block(pr);
-                                                       nf = nf, step = step,
-                                                       weighting = weighting, kwargs...)
+                                                       kwargs...)
 end
 
 ## ────────────────────────────────────────────────────────────────────────────
@@ -385,10 +361,9 @@ function PortfolioOptimisers.plot_factor_model_summary(csfm::PortfolioOptimisers
     return PortfolioOptimisers.plot_factor_model_summary(fs; nf = nf, kwargs...)
 end
 function PortfolioOptimisers.plot_factor_model_summary(pr::PortfolioOptimisers.AbstractPriorResult;
-                                                       nf::Option{<:AbstractVector} = nothing,
                                                        kwargs...)
     return PortfolioOptimisers.plot_factor_model_summary(cross_sectional_diagnostic_block(pr);
-                                                         nf = nf, kwargs...)
+                                                         kwargs...)
 end
 const NO_FACTOR_FORECAST_LEAD = "a factor forecast figure draws the factor covariance `f_pr.sigma`. $NO_FACTOR_BLOCK_HINT Pass the factor covariance directly as the first argument if you hold it."
 function PortfolioOptimisers.plot_factor_forecast_correlation(f_sigma::MatNum,
@@ -457,11 +432,8 @@ function PortfolioOptimisers.plot_factor_cumulative_returns(csfm::PortfolioOptim
                                              "Cumulative Return"; kwargs...)
 end
 function PortfolioOptimisers.plot_factor_cumulative_returns(pr::PortfolioOptimisers.AbstractPriorResult;
-                                                            nf::Option{<:AbstractVector} = nothing,
-                                                            compound::Bool = false,
                                                             kwargs...)
     return PortfolioOptimisers.plot_factor_cumulative_returns(cross_sectional_diagnostic_block(pr);
-                                                              nf = nf, compound = compound,
                                                               kwargs...)
 end
 
@@ -491,9 +463,9 @@ function PortfolioOptimisers.plot_idio_calibration(csfm::PortfolioOptimisers.Cro
     return idio_diagnostic_reference!(plt, 1.0)
 end
 function PortfolioOptimisers.plot_idio_calibration(pr::PortfolioOptimisers.AbstractPriorResult;
-                                                   ahead::Bool = true, kwargs...)
+                                                   kwargs...)
     return PortfolioOptimisers.plot_idio_calibration(cross_sectional_diagnostic_block(pr);
-                                                     ahead = ahead, kwargs...)
+                                                     kwargs...)
 end
 function PortfolioOptimisers.plot_idio_tail_rate(csfm::PortfolioOptimisers.CrossSectionalFactorModel;
                                                  threshold::Real = 3, ahead::Bool = true,
@@ -506,10 +478,8 @@ function PortfolioOptimisers.plot_idio_tail_rate(csfm::PortfolioOptimisers.Cross
     return idio_diagnostic_reference!(plt, 2 * ccdf(Normal(), threshold))
 end
 function PortfolioOptimisers.plot_idio_tail_rate(pr::PortfolioOptimisers.AbstractPriorResult;
-                                                 threshold::Real = 3, ahead::Bool = true,
                                                  kwargs...)
     return PortfolioOptimisers.plot_idio_tail_rate(cross_sectional_diagnostic_block(pr);
-                                                   threshold = threshold, ahead = ahead,
                                                    kwargs...)
 end
 function PortfolioOptimisers.plot_idio_kurtosis(csfm::PortfolioOptimisers.CrossSectionalFactorModel;
@@ -520,9 +490,9 @@ function PortfolioOptimisers.plot_idio_kurtosis(csfm::PortfolioOptimisers.CrossS
     return idio_diagnostic_reference!(plt, 0.0)
 end
 function PortfolioOptimisers.plot_idio_kurtosis(pr::PortfolioOptimisers.AbstractPriorResult;
-                                                ahead::Bool = true, kwargs...)
+                                                kwargs...)
     return PortfolioOptimisers.plot_idio_kurtosis(cross_sectional_diagnostic_block(pr);
-                                                  ahead = ahead, kwargs...)
+                                                  kwargs...)
 end
 function PortfolioOptimisers.plot_idio_skewness(csfm::PortfolioOptimisers.CrossSectionalFactorModel;
                                                 ahead::Bool = true, kwargs...)
@@ -531,9 +501,9 @@ function PortfolioOptimisers.plot_idio_skewness(csfm::PortfolioOptimisers.CrossS
     return idio_diagnostic_reference!(plt, 0.0)
 end
 function PortfolioOptimisers.plot_idio_skewness(pr::PortfolioOptimisers.AbstractPriorResult;
-                                                ahead::Bool = true, kwargs...)
+                                                kwargs...)
     return PortfolioOptimisers.plot_idio_skewness(cross_sectional_diagnostic_block(pr);
-                                                  ahead = ahead, kwargs...)
+                                                  kwargs...)
 end
 function PortfolioOptimisers.plot_idio_vol_ic(csfm::PortfolioOptimisers.CrossSectionalFactorModel;
                                               kwargs...)

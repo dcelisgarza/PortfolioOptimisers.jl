@@ -1240,11 +1240,8 @@ function penalised_oracle(W::MatNum, w::Option{<:StatsBase.AbstractWeights},
     n = widen_if_integer(away_observation_count(W, w, wt))
     # The pilot exists only above the bound of the lines through the centre (#2744).
     lo = line_intensity_bound(W, wt)
-    V = if lo < zero(lo)
-        tyler_shape(nothing, W, w, max_iters)
-    else
-        tyler_shape(ShapeShrinkage(PenalisedShrinkage(), (1 + lo) / 2), W, w, max_iters)
-    end
+    shr = lo < zero(lo) ? nothing : ShapeShrinkage(PenalisedShrinkage(), (1 + lo) / 2)
+    V = tyler_shape(shr, W, w, max_iters)
     iv = inv.(LinearAlgebra.eigvals!(LinearAlgebra.Symmetric(V)))
     # The eigenvalues of the inverse of the pilot, scaled to the trace `p`.
     s = p / sum(iv)

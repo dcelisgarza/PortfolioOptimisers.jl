@@ -11,6 +11,7 @@ reset_time_dependent_estimator(opt::AbstractNaiveOptimisationEstimator)
 assert_internal_optimiser(::AbstractNaiveOptimisationEstimator)
 assert_external_optimiser(::AbstractNaiveOptimisationEstimator)
 naive_optimiser_td_defaults
+assert_name_keyed_sets
 assert_external_optimiser(opt::InverseVolatility)
 CoverFixedPointFit
 cover_fixed_point

@@ -160,9 +160,9 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Abstract supertype of the grids of strengths that a [`CrossValidatedStrength`](@ref) tries.
+Abstract supertype of the grids of strengths that the cross validation of a penalty tries.
 
-All concrete types that state such a grid should subtype `AbstractStrengthGrid`.
+A concrete type that states such a grid is a subtype of `AbstractStrengthGrid`. The field `grid` of [`CrossValidatedStrength`](@ref) holds it.
 
 # Interfaces
 

@@ -414,7 +414,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Selects a risk budget over the factors of a loadings regression.
 
-Each factor takes the share of the risk that its entry of `rkb` states, and `rkb = nothing` gives every factor the same share. Problem 8 of [roncalliweisang2012](@cite) states the formulation, and the `# Mathematical definition` of [`RiskBudgeting`](@ref) states it in the notation of the library. `off_factor = nothing` keeps the weights in the span of the loadings. [`FreeOffFactor`](@ref) adds the off-factor weights, which the solve sets freely, and [`HedgedOffFactor`](@ref) holds their marginal variance at zero.
+Each factor takes the share of the risk that its entry of `rkb` states, and `rkb = nothing` gives every factor the same share. Problem 8 of [roncalliweisang2012](@cite) states the formulation, and the `# Mathematical definition` of [`RiskBudgeting`](@ref) states it in the notation of the library. `off_factor = nothing` keeps the weights in the span of the loadings. [`FreeOffFactor`](@ref) adds the off-factor weights, and the solve sets them freely. [`HedgedOffFactor`](@ref) adds them and holds their marginal variance at zero.
 
 A [`RiskBudgetEstimator`](@ref) states the budget by **factor** names. The names resolve against the factor axis that `re` names: [`factor_axis_key`](@ref) reads `sets.tfkey` for a time-series regression and `sets.cfkey` for a cross-sectional one. That axis must name the columns of `rr.L` in order, see [`risk_budget_universe_key`](@ref).
 
@@ -655,7 +655,7 @@ RC_{j}^{f}(\\boldsymbol{w}) &= \\left[ \\mathbf{B}^\\intercal \\boldsymbol{w} \\
 \\end{align}
 ```
 
-The off-factor term is present when `off_factor` is not `nothing`. With [`FreeOffFactor`](@ref) the solve sets ``\\tilde{\\boldsymbol{y}}_{af}`` freely, so at the optimum the marginal risk of each off-factor direction is zero, and the factor contributions ``RC_{j}^{f}`` take the shares ``\\boldsymbol{b}_{f}``. That is the separation principle of Section 4.1.1 of [roncalliweisang2012](@cite). With [`HedgedOffFactor`](@ref) the rows ``((\\tilde{\\mathbf{B}}^\\intercal)^{+})^\\intercal \\mathbf{\\Sigma} \\boldsymbol{y} = \\boldsymbol{0}`` hold that condition for the variance, also when a row of ``\\mathcal{W}`` binds.
+The off-factor term is present when `off_factor` is not `nothing`. With [`FreeOffFactor`](@ref) the solve sets ``\\tilde{\\boldsymbol{y}}_{af}`` freely. The marginal risk of each off-factor direction is then zero at the optimum, and the factor contributions ``RC_{j}^{f}`` take the shares ``\\boldsymbol{b}_{f}``. That is the separation principle of Section 4.1.1 of [roncalliweisang2012](@cite). With [`HedgedOffFactor`](@ref) the rows ``((\\tilde{\\mathbf{B}}^\\intercal)^{+})^\\intercal \\mathbf{\\Sigma} \\boldsymbol{y} = \\boldsymbol{0}`` hold that condition for the variance, also when a row of ``\\mathcal{W}`` binds.
 
 Where:
 
