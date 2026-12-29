@@ -1196,7 +1196,7 @@ $(DocStringExtensions.FIELDS)
 
 Keywords correspond to the struct's fields.
 
-The constructor copies or computes each default that names another keyword one time. The fields are independent after that, and a search over one leaves the others. [`SameAsCounterpart`](@ref)`()` keeps a boundary or a diagonal weight equal to its mirror about zero: `dcn`, `ddp`, `n2` and `n5` follow `dcp`, `dcp`, `n1` and `n4`, and `ddn` follows `ddp`. The mixed weights take no rule. State them, or search over them too, where they must follow a diagonal weight.
+The constructor copies or computes each default that names another keyword one time. The fields are independent after that, and a search over one leaves the others. [`SameAsCounterpart`](@ref)`()` keeps a boundary or a diagonal weight equal to its mirror about zero. Under the rule, `dcn`, `ddp`, `n2` and `n5` follow `dcp`, `dcp`, `n1` and `n4`, and `ddn` follows `ddp`. The mixed weights take no rule. State them, or search over them too, where they must follow a diagonal weight.
 
 Only the four diagonal weights have a free default. `n1`, `n2`, `n4` and `n5` are the weights of the four magnitude classes. The default of each of the other six weights is the geometric mean of the diagonal weights of the two classes that its channel joins. [`clamp_gerber_iq_n`](@ref) enforces that bound under [`Gerber2`](@ref). So the default template meets the bound for all values of the four diagonal weights. The four boundaries are equal by default, so the case split of that method on `ddp` and `dcp` changes no default.
 
@@ -1620,7 +1620,7 @@ $(DocStringExtensions.FIELDS)
 
 Keywords correspond to the struct's fields.
 
-The constructor copies or computes each default that names another keyword one time. The fields are independent after that, and a search over one leaves the others. [`SameAsCounterpart`](@ref)`()` keeps a boundary or a diagonal weight equal to its mirror about zero: `dn1`, `dn2`, `n2`, `n5` and `n12` follow `dp1`, `dp2`, `n1`, `n4` and `n11`. The mixed weights take no rule. State them, or search over them too, where they must follow a diagonal weight.
+The constructor copies or computes each default that names another keyword one time. The fields are independent after that, and a search over one leaves the others. [`SameAsCounterpart`](@ref)`()` keeps a boundary or a diagonal weight equal to its mirror about zero. Under the rule, `dn1`, `dn2`, `n2`, `n5` and `n12` follow `dp1`, `dp2`, `n1`, `n4` and `n11`. The mixed weights take no rule. State them, or search over them too, where they must follow a diagonal weight.
 
 Only the six diagonal weights have a free default. `n1`, `n2`, `n4`, `n5`, `n11` and `n12` are the weights of the six magnitude classes. The default of each of the other fifteen weights is the geometric mean of the diagonal weights of the two classes that its channel joins. [`clamp_gerber_iq_n`](@ref) enforces that bound under [`Gerber2`](@ref). So the default template meets the bound for all values of the six diagonal weights, and the clamp never changes a default. A default from two mixed weights can let a sample of two assets give a correlation above `1`.
 

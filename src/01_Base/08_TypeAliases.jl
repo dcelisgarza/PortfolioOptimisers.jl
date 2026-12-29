@@ -598,13 +598,19 @@ $(DocStringExtensions.TYPEDEF)
 
 Rule of a slot that takes the value of its counterpart, another slot of the same object.
 
-Two slots of an object are independent. Where the default of a slot names another slot, the constructor copies the value one time, and a later change of one slot leaves the other. The rule is an option that keeps the two equal, such as in the search of a cross-validation over one of them. An object keeps the rule in the field and reads the counterpart each time that it uses the slot. So a search that moves the counterpart, or an `Accessors.set` of it, moves both.
+Two slots of an object are independent. Where the default of a slot names another slot, the constructor copies the value one time. A later change of one slot leaves the other. The rule is an option that keeps the two equal, such as in the search of a cross-validation over one of them. An object keeps the rule in the field and reads the counterpart each time that it uses the slot. A search that moves the counterpart, or an `Accessors.set` of it, therefore moves both.
 
-No slot has the rule as its default. [`counterpart`](@ref) names the counterpart of each slot that can take it: the other tail of a risk measure of two tails, the mirror about zero of a boundary or a weight of [`PartialGerberIQ`](@ref) and [`FullGerberIQ`](@ref), the inner measure and scalariser of [`HierarchicalEqualRiskContribution`](@ref) for the outer ones, the quantile of the S estimator of [`MMCovariance`](@ref), and the `cash` of [`WeightsToShares`](@ref).
+No slot has the rule as its default. [`counterpart`](@ref) names the counterpart of each slot that can take it:
 
-The counterpart can hold another rule, such as a calibration rule. The slot then takes that rule, and not the number that the rule gives, so the rule computes a value for each of the two slots.
+  - In a risk measure of two tails, the slot of the other tail.
+  - In [`PartialGerberIQ`](@ref) and [`FullGerberIQ`](@ref), the mirror about zero of a boundary or a weight.
+  - In [`HierarchicalEqualRiskContribution`](@ref), the inner measure and scalariser for the outer ones.
+  - In [`MMCovariance`](@ref), the quantile of the S estimator.
+  - In [`WeightsToShares`](@ref), the `cash`.
 
-Both slots of a risk measure of two tails can hold the rule. In each other type, the counterpart states a value. Where both slots hold the rule, both take the default of the measure, as [`counterpart_default`](@ref) states it, and a search that sets one of them moves both.
+The counterpart can hold another rule, such as a calibration rule. The slot then takes that rule, and not the number that the rule gives. The rule computes a value for each of the two slots.
+
+Both slots of a risk measure of two tails can hold the rule. In each other type, the counterpart states a value. Where both slots hold the rule, both take the default of the measure, as [`counterpart_default`](@ref) states it. A search that sets one of them moves both.
 
 # Examples
 
@@ -628,7 +634,7 @@ struct SameAsCounterpart <: AbstractAlgorithm end
 
 Alias for a slot that takes a value of type `T`, or the rule that reads the counterpart of the slot.
 
-A slot with no counterpart does not use the alias, so the keyword constructor of its owner refuses the rule with a `TypeError` that names the slot.
+A slot with no counterpart does not use the alias. The keyword constructor of its owner then refuses the rule with a `TypeError` that names the slot.
 
 # Related
 
