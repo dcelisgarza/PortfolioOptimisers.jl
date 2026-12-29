@@ -591,6 +591,37 @@ end
         @test_throws BoundsError obj[0]
     end
 end
+@testset "A slot of a value or of a rule: one helper, and a check that is a method" begin
+    pe = PortfolioOptimisers
+    # A value comes back as it is, and a rule is called with the arguments of the slot.
+    v = [1.0, 2.0]
+    @test pe.resolve_value(3, 7) === 3
+    @test pe.resolve_value(v, 7) === v
+    @test pe.resolve_value(n -> 2n, 7) == 14
+    @test pe.resolve_value(SquareRootClusterCeiling(), 50) == floor(Int, sqrt(50))
+    # A check on the number of the slot checks nothing on a rule, which has no number yet.
+    for rule in (identity, SquareRootClusterCeiling(), HalfLifeWarmup())
+        @test isnothing(pe.assert_gt0(rule, :x))
+        @test isnothing(pe.assert_nonempty(rule, :x))
+        @test isnothing(pe.assert_least_count(rule, 2, "x"))
+        @test isnothing(pe.assert_resource_cap(rule, 1, :x, :max_x))
+        @test !pe.states_zero(rule)
+    end
+    @test pe.states_zero(0) && pe.states_zero(0.0) && !pe.states_zero(0.5)
+    # A `CountOf` states a count, so the checks read it, and a `FractionOf` has none yet.
+    @test isnothing(pe.assert_least_count(CountOf(2), 2, "x"))
+    @test_throws DomainError pe.assert_least_count(CountOf(1), 2, "x")
+    @test isnothing(pe.assert_least_count(FractionOf(0.5), 2, "x"))
+    @test isnothing(pe.assert_least_count(nothing, 2, "x"))
+    @test_throws DomainError pe.assert_least_count(1, 2, "x")
+    @test isnothing(pe.assert_resource_cap(CountOf(3), 3, :x, :max_x))
+    @test_throws DomainError pe.assert_resource_cap(CountOf(4), 3, :x, :max_x)
+    # A radius is a number, or the rule that sizes it. A `Bool` is neither.
+    @test isnothing(pe.assert_radius(0.0, :kappa))
+    @test isnothing(pe.assert_radius(VarianceFraction(), :kappa))
+    @test_throws DomainError pe.assert_radius(-1.0, :kappa)
+    @test_throws ArgumentError pe.assert_radius(true, :kappa)
+end
 @testset "assert_gt0 over each of its five shapes" begin
     pe = PortfolioOptimisers
     # The guard is one verb over five containers, and each states the predicate it failed.
