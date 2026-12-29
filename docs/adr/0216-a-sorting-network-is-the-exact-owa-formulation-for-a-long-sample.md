@@ -142,3 +142,35 @@ that differ. The error names the three formulations that are exact there:
 - **A pair formulation becomes the default.** Each user with no weights would pay for it.
 
 Weights that are all equal build the network, as they do for the other OWA measures.
+
+## Amendment (2026-12-24) — from [#3045](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3045)
+
+The measures of one build share one network, when their `merge` and `ordering` are the same. Before,
+each `OrderedWeightsArray`, `OrderedWeightsArrayRange` and `BrownianDistanceVariance` built its own.
+Two `BrownianDistanceVariance` at 100 observations and 20 assets now hold 2 512 variables in place of
+4 900.
+
+- **The weights enter only in the risk expression.** The rows read the net returns, the number of
+  observations and the formulation.
+- **One network is exact for all of them at once.** At each portfolio, the outputs `z` satisfy
+  `dot(owa, z) >= dot(owa, sort(r))` for every nondecreasing `owa`, and the true sort gives equality
+  in each of them. A sum, a maximum or a square of the risks, a term of the objective, an upper
+  bound and the scale of a ratio only improve when a risk falls, so the optimum does not move.
+- **A measure whose `scale` is negative keeps its own network.** The objective raises its risk, and
+  the relaxed outputs then spread, so its risk in the model lies above the true one in either form.
+  A network of its own keeps the risk of the other measures exact, and it keeps the result of the
+  release before. In one test model of `gmd - cvar`, the relaxed optimum was `-2.33e-4` with two
+  networks and `-1.72e-4` with one. The least true value in 200 000 sampled portfolios was
+  `-1.01e-4`, so neither form is exact there.
+- **A build with another prefix keeps its own network**, because it reads other weights. A tracked
+  risk is such a build.
+- **The distances of the pairs of observations are shared by the same rule**, under observation
+  weights that are positive on the same observations: in the two pair formulations of
+  `BrownianDistanceVariance`, and in the quadratic part of `ExactOrderedWeightsArray`.
+- **The other blocks are not shared.** The variables of the assignment dual, of the transport dual
+  and of the power cones of `ApproximateOrderedWeightsArray` take values that depend on the weights.
+  One set of them does not minimise two risks. In a test of the last form with no cone, the
+  optimum of a shared model was `3.75e-3`, and two blocks gave the true one, `2.10e-3`.
+
+Each measure still registers the network under its own index, so a reader of the model finds each
+entry under its name. The entries of two measures that share are the same objects.

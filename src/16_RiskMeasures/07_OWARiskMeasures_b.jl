@@ -857,6 +857,8 @@ The formulation needs a nondecreasing weight vector, which is also the condition
 
 The formulation takes no observation weights that differ. A network output holds the place of a return in the sorted sample, and the weight of the return is not known there. The model then raises an `ArgumentError`, and [`ExactOrderedWeightsArray`](@ref) and [`ApproximateOrderedWeightsArray`](@ref) take such weights.
 
+The measures of one model that use the same `merge` and `ordering` share one network, and [`set_sorting_network_owa!`](@ref) states when. A second [`OrderedWeightsArray`](@ref), [`OrderedWeightsArrayRange`](@ref) or [`BrownianDistanceVariance`](@ref) adds no network rows.
+
 One interior-point iteration costs one factorisation of the KKT matrix, and the fill of that factorisation sets the time of the solve, not the row count. QDLDL, the default linear solver of Clarabel, factorises the matrix one column at a time. A supernodal factorisation of the same matrix cuts the time of the solve: MKL Pardiso by 83 to 85 % at ``T = 500`` and by 90 % at ``T = 1000``, and Tulip by 76 to 79 % and by 87 %. The iterations and the risk do not change.
 
 Two setups give a supernodal factorisation. The times below are for the minimum risk of the Gini mean difference weights, `owa_gmd`, on eight assets, with the default network, one thread and tolerances of `1e-9`.
