@@ -929,14 +929,14 @@ Fit an [`ElasticNet`](@ref) to the design `X` and the response `y`.
 """
 function StatsAPI.fit(tgt::ElasticNet, X::MatNum, y::VecNum)
     prob, s, lim = elastic_net_problem(tgt, X, y)
-    (; pen, z, g) = prob
+    (; penalised, z, g) = prob
     lam = penalty_strength(tgt.strength, g, tgt.theta)
     @argcheck(zero(lam) <= lam < Inf,
               DomainError(lam,
                           "the strength rule must return a strength that is not negative and is finite. A NaN in the design or in the response makes MiddleOfPath return NaN"))
-    ridge = (lam * (one(tgt.theta) - tgt.theta)) .* pen
+    ridge = (lam * (one(tgt.theta) - tgt.theta)) .* penalised
     if !all(iszero, g)
-        a = (lam * tgt.theta) .* pen
+        a = (lam * tgt.theta) .* penalised
         z = elastic_net_solve(tgt.alg, prob, a, ridge)
     end
     return elastic_net_fit(tgt, prob, s, z, lam, ridge, lim)

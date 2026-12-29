@@ -203,7 +203,7 @@ end
                     @test isequal(x.pr.mu, b.mu) && isequal(x.pr.sigma, b.sigma)
                 elseif isa(b, LowOrderPrior)
                     fitted += 1
-                    rf, rb = x.pr.rr.rf, b.rr.rf
+                    rf, rb = x.pr.rr.forecast, b.rr.forecast
                     @test same(x.pr.mu, b.mu) && same(x.pr.sigma, b.sigma)
                     @test same(rf.mu, rb.mu) && rf.model.n == rb.model.n
                     @test isequal(rf.calib, rb.calib) && isequal(rf.ocalib, rb.ocalib)

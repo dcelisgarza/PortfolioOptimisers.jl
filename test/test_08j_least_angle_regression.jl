@@ -64,7 +64,7 @@ end
     # docstring of `ElasticNet` states it.
     function resolved(prob)
         T = eltype(prob.r)
-        return length(prob.pen) * eps(T) * sqrt(maximum(prob.nrm2)) * norm(prob.y) /
+        return length(prob.penalised) * eps(T) * sqrt(maximum(prob.nrm2)) * norm(prob.y) /
                sqrt(T(Lasso().gap_tol))
     end
     function design(rng, T, K)
@@ -126,7 +126,7 @@ end
             gs = knots(ms)
             @test issorted(gs; rev = true) && allunique(gs) && iszero(last(gs))
             @test first(gs) ≈ maximum(abs, prob.g)
-            @test iszero(first(ms).b[prob.pen])
+            @test iszero(first(ms).b[prob.penalised])
             for (i, m) in enumerate(ms)
                 @test worst(prob, m.b, m.gamma) < 1e-13
                 if i > 1

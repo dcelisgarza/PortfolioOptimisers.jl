@@ -247,7 +247,7 @@ end
                 @test relerr(x.pr.sigma, b.sigma) <= 1e-12
                 @test relerr(x.pr.rr.vs, b.rr.vs) <= 1e-12
                 fc(rf) = rf isa TargetReturnForecastResult ? [rf.calib] : rf.coef
-                @test relerr(fc(x.pr.rr.rf), fc(b.rr.forecast)) <= 1e-12
+                @test relerr(fc(x.pr.rr.forecast), fc(b.rr.forecast)) <= 1e-12
             end
         end
         @testset "A forecast of a pair of leverage one counts no return twice (#1572)" begin

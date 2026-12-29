@@ -306,17 +306,9 @@ function expands_to(m)
     if isa(m, OrderedWeightsArrayRange)
         return "owa_lo = $(owa_name(m.owa_lo)), owa_hi = $(owa_name(m.owa_hi))"
     end
-    parts, a = String[], m.moment
-    while true
-        push!(parts, String(nameof(typeof(a))))
-        if hasproperty(a, :deviation)
-            push!(parts, String(nameof(typeof(a.deviation))))
-        end
-        if hasproperty(a, :alg) && isa(a.alg, PortfolioOptimisers.AbstractAlgorithm)
-            a = a.alg
-        else
-            break
-        end
+    parts = [String(nameof(typeof(m.moment)))]
+    if hasproperty(m.moment, :deviation)
+        push!(parts, String(nameof(typeof(m.moment.deviation))))
     end
     return join(parts, " → ")
 end

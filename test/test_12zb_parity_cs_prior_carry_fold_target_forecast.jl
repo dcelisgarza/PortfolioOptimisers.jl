@@ -196,7 +196,7 @@ end
                     @test isequal(x.pr.mu, b.mu) && isequal(x.pr.sigma, b.sigma)
                     continue
                 end
-                rf, rb = x.pr.rr.rf, b.rr.rf
+                rf, rb = x.pr.rr.forecast, b.rr.forecast
                 @test relerr(x.pr.mu, b.mu) < 1e-13 && relerr(x.pr.sigma, b.sigma) < 1e-13
                 @test relerr(rf.mu, rb.mu) < 1e-13 && isequal(isnan.(rf.mu), isnan.(rb.mu))
                 @test relerr(coef(rf), coef(rb)) < 1e-12
