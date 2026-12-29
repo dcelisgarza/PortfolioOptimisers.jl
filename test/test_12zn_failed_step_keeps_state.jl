@@ -94,7 +94,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         kept = PO.returns_result(opt.cache.fbr, opt.cache.fbr.X)
         return copy(kept.X), copy(kept.ts)
     end
-    # `kept` took a warm block and four single rows, so its Spare State is filled.
+    # `kept` took a warm block and `more` single rows, so its Spare State is filled.
     function holds(est, read, step, bad, err; warm = 46, more = 3,
                    fold = (e, r) -> partial_fit!(e, step(r)))
         stream(k) = foldl((e, t) -> fold(e, t:t), (warm + 1):k; init = fold(est, 1:warm))

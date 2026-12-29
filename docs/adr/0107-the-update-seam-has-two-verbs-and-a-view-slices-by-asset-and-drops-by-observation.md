@@ -241,8 +241,8 @@ members. For the sample covariance that is a second accumulator, one number for 
 assets: 2 MB of `Float64` at 500 assets.
 
 What stays outside the rule is in the docstring of `partial_fit!`: a step on a moment estimator
-itself, two folds that start from one estimator, and an estimator from two steps ago. `partial_fit`
-has none of these limits. Of the pitfalls of the Decision, the first now holds for a moment
+itself, two folds that start from one estimator, an estimator from two or more steps ago, and a
+member that keeps its state outside its `cache` field. `partial_fit` has none of these limits. Of the pitfalls of the Decision, the first now holds for a moment
 estimator that the caller steps itself, and the second holds for every estimator.
 
 A restore of the old values after a `catch` was the alternative. It doubles the step at 500 assets,
