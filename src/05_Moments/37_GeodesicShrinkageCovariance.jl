@@ -1111,7 +1111,7 @@ end
 # The estimator keeps no state of its own, so `ce.ce` takes the Spare State.
 function fold_spare(ce::GeodesicShrinkageCovariance{<:Any, <:Any, <:Any, <:Any, Nothing},
                     spare, X::VecNum_MatNum; kwargs...)
-    inner = fold_spare(ce.ce, isa(spare, typeof(ce)) ? spare.ce : nothing, X; kwargs...)
+    inner = fold_spare(ce.ce, spare_field(spare_as(typeof(ce), spare), :ce), X; kwargs...)
     return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner))
 end
 """

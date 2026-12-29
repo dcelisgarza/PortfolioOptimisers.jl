@@ -794,7 +794,7 @@ function fold_spare(ce::Union{GeneralCovariance{<:Any, <:Any, <:CovarianceState}
         return partial_fit!(spare_states(ce, spare), x; active_mask = active_mask)
     end
     partial_fit_corrected(ce)
-    old = isa(spare, typeof(ce)) ? spare.cache : nothing
+    old = spare_field(spare_as(typeof(ce), spare), :cache)
     mu = spare_array(state.mu, spare_field(old, :mu))
     M = spare_array(state.M, spare_field(old, :M))
     cache = covariance_step!(mu, M, state, inactive_as_nonfinite(x, active_mask))

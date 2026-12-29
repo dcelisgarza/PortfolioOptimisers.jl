@@ -150,6 +150,7 @@ ShrunkExpectedReturns = { 3 = ["alg"] }
 SimpleExpectedReturns = { 1 = ["w"], 2 = ["cvg"], 3 = ["cache"] }
 SimpleVariance = { 1 = ["me"], 2 = ["w"], 4 = ["cvg"], 5 = ["cache"] }
 Skewness = { 2 = ["sk"] }
+SpareArrays = { 1 = ["x"], 2 = ["lease"] }
 SpectralSeriation = { 5 = ["cache"] }
 StandardDeviationValue = { 1 = ["w"] }
 StatedCorrelation = { 2 = ["inferred"] }

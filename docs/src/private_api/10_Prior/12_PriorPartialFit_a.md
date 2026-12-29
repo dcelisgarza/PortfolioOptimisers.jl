@@ -31,6 +31,5 @@ PortfolioOptimisers.step_panel_fields
 PortfolioOptimisers.fold_factor_argument
 PortfolioOptimisers.read_member
 PortfolioOptimisers.fold_carry_block
-PortfolioOptimisers.carry_step_kwargs
 PortfolioOptimisers.step_active_kwargs
 ```

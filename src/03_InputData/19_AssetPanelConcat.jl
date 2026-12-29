@@ -961,5 +961,5 @@ function buffer_universe_state(state::SampleBufferState, ref::Tuple)::SampleBuff
     end
     return SampleBufferState(state.n, state.off, state.X, A, M, state.F, state.ne, state.E,
                              state.ts, state.iv, state.ivpa, state.P, state.G,
-                             state.max_history)
+                             state.max_history, state.tip)
 end

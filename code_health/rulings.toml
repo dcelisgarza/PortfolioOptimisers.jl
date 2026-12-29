@@ -389,7 +389,7 @@ rationale = "keyword-constructor-arity"
 
 # Two Partial Fit States check their values in their inner constructors by the same rule (#2197),
 # so that a fold, a rebuild and a lens write run the checks. Each constructor takes one argument
-# for each field: 14 for `SampleBufferState`, 14 for `ReturnsBufferState`.
+# for each field: 15 for `SampleBufferState`, 14 for `ReturnsBufferState`.
 [[exemption]]
 path = "src/01_Base/15_Online_a.jl"
 definition = "SampleBufferState"
@@ -980,6 +980,15 @@ rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 [[coverage_exemption]]
 path = "src/11_UncertaintySets/01_Base_UncertaintySets.jl"
 definition = "investable_ucs_reduction"
+misses = 1
+rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
+# Run 52425656949 (v0.82.3): the `function` line of the `EntropicWeightFinaliser` method reads 0
+# while the three lines of its body run 10, 43 and 12 times, by each head that finalises a book
+# with an asset of zero risk. The line had no counter before v0.82.3.
+[[coverage_exemption]]
+path = "src/17_Optimisation/11_ProjectionWeightFinalisers.jl"
+definition = "level_weights"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 

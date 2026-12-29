@@ -980,28 +980,99 @@ function fold_member(est, spare, X; kwargs...)
     return supports_partial_fit(est) ? fold_spare(est, spare, X; kwargs...) : est
 end
 """
-    carry_spare(cache::PriorCarryState, pe::EmpiricalPrior) -> PriorCarryState
-    carry_spare(cache::Option{<:PriorCarryState}, est, k::Integer)
+    carry_spare(cache::PriorCarryState, pe::EmpiricalPrior) -> Tuple
+    carry_spare(cache::Option{<:PriorCarryState}, est, k::Integer) -> Option{<:SpareArrays}
 
-Records the members of `pe` as the Spare State of `cache`, and reads one of them back.
+Records the members of `pe` as a Spare State, and reads one of them back.
 
-The first method takes the prior from before the step. The step after this one can then write over the arrays of its members. A member that holds a prior records `nothing`. That prior holds a Spare State of its own, and a record of it keeps every earlier prior alive.
+The first method takes the prior from before the step, and a `cache` with the leases of its members. The step after this one can then write over the arrays of the members. A member that holds a prior records `nothing`. That prior holds a Spare State of its own, and a record of it keeps every earlier prior alive.
 
-The second method answers member `k` of the record when it has the type of `est`, and `nothing` otherwise. The first step has no record.
+The second method answers member `k` of the record when it has the type of `est`, and `nothing` otherwise. The first step has no record. The lease of the answer takes the number that the counter holds now. After the fold, [`owns_arrays`](@ref) answers `false` for that lease when the fold took an array.
 
 # Related
 
   - [`PriorCarryState`](@ref)
+  - [`SpareArrays`](@ref)
+  - [`carry_lease`](@ref)
   - [`fold_carry_members`](@ref)
   - [`has_prior_member`](@ref)
 """
 function carry_spare(cache::PriorCarryState, pe::EmpiricalPrior)
-    spare = map(est -> has_prior_member(est) ? nothing : est, (pe.me, pe.ce))
-    return PriorCarryState(cache.buf, cache.named, cache.cmsk, spare)
+    record(est, lease) = has_prior_member(est) ? nothing : SpareArrays(est, lease)
+    return map(record, (pe.me, pe.ce), cache.lease)
 end
-function carry_spare(cache::Option{<:PriorCarryState}, ::T, k::Integer)::Option{T} where {T}
+function carry_spare(cache::Option{<:PriorCarryState}, ::T,
+                     k::Integer)::Option{SpareArrays{T, ArrayLease}} where {T}
     member = spare_field(spare_field(cache, :spare), k)
-    return isa(member, T) ? member : nothing
+    return if isa(member, SpareArrays{T, ArrayLease})
+        SpareArrays(member.x, ArrayLease(member.lease.count))
+    else
+        nothing
+    end
+end
+"""
+    carry_lease(est, old, lease::ArrayLease, spare::Option{<:SpareArrays}) -> ArrayLease
+
+Gives the lease on the arrays of a member after a step.
+
+# Algorithm
+
+ 1. The step left the member as it was: `lease`. The two priors then share the arrays, so a later step that writes over them ends the lease of both.
+ 2. The fold took an array of `spare`: a new lease on the arrays of `spare`.
+ 3. Otherwise the member has arrays of its own: a lease with a new counter.
+
+# Arguments
+
+  - `est`: The member after the step.
+  - `old`: The member before the step.
+  - `lease`: The lease of `old`.
+  - `spare`: The Spare State that [`carry_spare`](@ref) gave the fold, or `nothing`.
+
+# Related
+
+  - [`ArrayLease`](@ref)
+  - [`owns_arrays`](@ref)
+  - [`fold_carry_members`](@ref)
+"""
+function carry_lease(est, old, lease::ArrayLease, spare::Option{<:SpareArrays})::ArrayLease
+    return if est === old
+        lease
+    elseif isnothing(spare) || owns_arrays(spare.lease)
+        ArrayLease()
+    else
+        ArrayLease(spare.lease.count)
+    end
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Refuses the carry state of a prior whose arrays a later step wrote over.
+
+A step of [`partial_fit!`](@ref) writes over the arrays of the estimator from one step before the one that it got. A second step from one estimator writes over the arrays of the result of the first. The moments of such an estimator are the moments of other observations, and nothing in the arrays shows it.
+
+# Arguments
+
+  - `state`: The carry state of the prior.
+
+# Validation
+
+  - Both leases of `state` own their arrays, by [`owns_arrays`](@ref). An `ArgumentError` is thrown otherwise. It gives the cause and the cure.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`PriorCarryState`](@ref)
+  - [`ArrayLease`](@ref)
+  - [`partial_fit`](@ref)
+  - [`copy_states`](@ref)
+"""
+function assert_owns_arrays(state::PriorCarryState)::Nothing
+    @argcheck(all(owns_arrays, state.lease),
+              ArgumentError("a later `partial_fit!` step wrote over the arrays of this prior, so the moments that it holds are not the moments of its observations. `partial_fit!` keeps the estimator that a step starts from, and only until the next step. Go on with the newest estimator, or fit this one again from the data. To keep an estimator for longer, step with `partial_fit`, or take a copy with `PortfolioOptimisers.copy_states(est)` before the step."))
+    return nothing
 end
 """
     has_prior_member(est) -> Bool

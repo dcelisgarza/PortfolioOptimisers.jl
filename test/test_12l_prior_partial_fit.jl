@@ -885,7 +885,11 @@ end
         v = pe.port_opt_view(s, BitVector([0, 1, 0, 0, 1, 1]))
         @test v.named == Set([1, 2])
         @test pe.sample_buffer(v) == X[:, [2, 5, 6]]
-        @test pe.port_opt_view(s, 5).named == Set([1])
+        # One index keeps the asset axis of the rows and of the coverage record.
+        v = pe.port_opt_view(s, 5)
+        @test v.named == Set([1])
+        @test pe.sample_buffer(v) == X[:, 5:5]
+        @test v.cmsk == trues(1)
         # A tree with no estimator in the slot needs no factor returns.
         @test pe.assert_factor_returns(nothing, nothing) === nothing
         # The refusal names both routes that give a factor matrix.

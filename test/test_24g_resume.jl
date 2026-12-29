@@ -237,9 +237,9 @@ assets is what keeps the JuMP families cheap.
     @testset "A deployment step in the value form leaves the Result resumable" begin
         # ADR 0144 names the deployment of a resumed state as one hand step from the last
         # training end. The value form folds a copy of every state, so the Result it came
-        # from still holds its timestamps and resumes; the bang form writes the held
-        # timestamps in place, which is the seam's contract for a kept estimator, and the
-        # Result then names a row no fold of the scheme ends at.
+        # from still holds its timestamps and resumes. The bang form keeps the estimator that
+        # one step starts from, so the Result resumes after one step. The second step writes
+        # over the arrays of the estimator in the Result, and the resume is refused.
         old = cross_val_predict(hrp, rd_T, online_cv)
         held = copy(po.held_timestamps(old.opt))
         last_end = last(split(online_cv, rd_T).train_idx[end])
@@ -250,9 +250,14 @@ assets is what keeps the JuMP families cheap.
         @test po.returns_result(old.opt).X == rows(rd_T, 1:last_end).X
         again = cross_val_predict(Resume(old), rd, online_cv)
         @test weights(again) == weights(clean)
-        _ = po.partial_fit!(old.opt, rows(rd_T, (last_end + 1):T0))
-        @test po.held_timestamps(old.opt) == rd_T.ts
-        @test occursin("no fold of the scheme",
+        step1 = po.partial_fit!(old.opt, rows(rd_T, (last_end + 1):(last_end + 1)))
+        @test po.held_timestamps(old.opt) == held
+        again = cross_val_predict(Resume(old), rd, online_cv)
+        @test weights(again) == weights(clean)
+        step2 = po.partial_fit!(step1, rows(rd_T, (last_end + 2):T0))
+        @test po.held_timestamps(step2) == rd_T.ts
+        @test_throws ArgumentError cross_val_predict(Resume(old), rd, online_cv)
+        @test occursin("wrote over the arrays",
                        msg(() -> cross_val_predict(Resume(old), rd, online_cv)))
     end
 
