@@ -23,10 +23,11 @@ This file, and the `/improve-standards` skill that audits it, use four words in 
 When two files disagree, the higher entry wins. Report the disagreement, and do not pick a side in
 silence. A contradiction between two standards files is a defect.
 
- 1. **`docs/adr/`.** A decision that reached `main` outranks every other file on the point that it
-    settles. A draft ADR, whose decision has **not** reached `main`, does not hold this rank yet,
-    and it loses to the files below it until its branch merges. Check where an ADR stands before
-    you rely on it. [`docs/adr/README.md`](docs/adr/README.md) states when an ADR is amended and
+ 1. **`docs/adr/`**, on the branch `decisions-and-research`. A decision that reached `main` outranks
+    every other file on the point that it settles. A draft ADR, whose decision has **not** reached
+    `main`, does not hold this rank yet, and it loses to the files below it until its pull request
+    merges. The branch holds the drafts too, and each one names its issue. Check where an ADR stands
+    before you rely on it. [`docs/adr/README.md`](docs/adr/README.md) states when an ADR is amended and
     when it is rewritten in place.
  2. **`GLOSSARY.md`.** The domain glossary. It fixes the words, and no other file may rename a
     concept.
@@ -123,7 +124,7 @@ silence. A contradiction between two standards files is a defect.
 | A field of an estimator that holds a Result | [`.github/instructions/julia-source-code.instructions.md`](.github/instructions/julia-source-code.instructions.md) § *Estimator, Algorithm, and Result Roles*, and [ADR 0106](docs/adr/0106-a-partial-fit-state-is-the-one-result-an-estimator-holds.md) for the one exception | The type bound of the field. Review |
 | A private name's promotion to `public` | [`.github/instructions/julia-source-code.instructions.md`](.github/instructions/julia-source-code.instructions.md) § *A user-facing name is declared without approval*, by which a name that users extend is `public` without approval, and [ADR 0154](docs/adr/0154-a-private-abstract-type-earns-a-public-declaration-when-its-interfaces-section-names-the-seam.md) § *Amendment (2026-10-05)*, by which an `# Interfaces` section forces the declaration | `test/test_66_public_declaration_census.jl`, and `test/test_43_exported_abstract_type_census.jl` for an abstract type |
 | The paper's code listing | the recipe comment at the top of [`docs/paper/main.typ`](docs/paper/main.typ) | `.github/workflows/Paper.yml` |
-| A decision worth recording | [`docs/adr/README.md`](docs/adr/README.md) | none — unenforced |
+| A decision worth recording, or a research note | [`docs/adr/README.md`](docs/adr/README.md), and the `land-work` skill § *A decision record* for the branch and the push | `test/test_50_docs_sitemap.jl` refuses the two folders on `main`, and `.github/workflows/DecisionRecords.yml` checks the index and the links on the branch |
 | A dependency | `Project.toml` | `.github/workflows/Aqua.yml` |
 | Running Julia or the test suite | [`CLAUDE.md`](CLAUDE.md) § Running Julia | none — unenforced |
 | Running doctests | the `run-doctests` skill | `.github/workflows/Docs.yml` (`doctest` job) |
@@ -146,7 +147,7 @@ silence. A contradiction between two standards files is a defect.
 | `CLAUDE.md` | working agreements for an agent in this checkout | the repository |
 | `src/CLAUDE.md` | no rule: a list of the design rules for library code, one line each, with a link to the section that owns each one | `src/` and `ext/` |
 | `docs/paper/CLAUDE.md` | who owns the prose of the paper | `docs/paper/` |
-| `docs/adr/` | decisions and their reasoning, one file per decision | named per ADR |
+| `docs/adr/` on the branch `decisions-and-research` | decisions and their reasoning, one file per decision | named per ADR |
 | `.github/copilot-instructions.md` | architecture orientation and the before-you-commit checklist | the repository |
 | `.github/instructions/julia-source-code.instructions.md` | the standing test of a design and the cost of a break, type roles, constructors, aliases, validation, dispatch, wrappers, the kind of value a function returns, the Capability Catalogue, `public` and `export` | `src/**/*.jl`, `ext/**/*.jl` |
 | `.github/instructions/julia-docstrings.instructions.md` | docstring sections, dictionaries, maths, the algorithm and JuMP formulation blocks, the sections an alias carries, `jldoctest`, the ASD-STE100 words and grammar of the prose, the `/unslop` pass over a docstring and over a dictionary value, a docstring that states its unit and does not argue for it, and the pointers to the reference docstrings | `src/**/*.jl`, `ext/**/*.jl`, `docs/**/*.md` |
@@ -157,7 +158,7 @@ silence. A contradiction between two standards files is a defect.
 | the skills under `.claude/skills/` | the order of a procedure: conform an addition to the sweep, file its sweep issues, run the doctests, keep the merge queue. A skill links to the Authority of each rule that it applies, and states no rule of its own | task-scoped |
 | `docs/src/contribute/` | contributor and developer guides, release checklist | the repository |
 
-`GLOSSARY.md` is a glossary and nothing else. Reasoning and forensics belong in `docs/adr/`.
+`GLOSSARY.md` is a glossary and nothing else. Reasoning and forensics belong in an ADR.
 
 ## The gates
 
@@ -201,7 +202,7 @@ Every Gate below is a real check that fails on a real breach.
 | `test/test_93_boxed_capture_census.jl` | no lowered body of a method of the package or of a loaded extension, a keyword body, a macro or a method of an `@eval` included, boxes a captured variable (`Core.Box`), except the entries of its `KEEP` list, each with its reason. Every entry still names a box. A failure names the file, the line, the function and the boxed names. The push guard asks for it on a change of the code under `src/` or `ext/` | run the file |
 | `test/test_81_one_outcome_branch_census.jl` | no definition under `src/` or `ext/` holds two exits in a row with one body that jumps, two adjacent arms of an `if` chain with one body, an `if` with no `else` whose body is only an `if` with no `else`, or an `else` whose body is only an `if`, except a later exit whose condition calls a `!` function, an `else` whose `if` repeats the test of the last `if` of the first arm, and the sites of its `KEEP` list. A stale entry fails | run the file |
 | `test/test_83_propagation_list_census.jl` | the `## Propagated parameters` list of every struct docstring under `src/` and `ext/` names exactly its `@fprop` and `@wprop` fields, and the `## View parameters` list names exactly its `@vprop` fields, each in body order | run the file |
-| `test/test_82_test_file_name_census.jl` | every full name of a test file and every `test_<number>` prefix in a tracked text file outside `docs/adr/` names a file under `test/`, except the sites of its `KEEP` list. A stale entry fails | run the file |
+| `test/test_82_test_file_name_census.jl` | every full name of a test file and every `test_<number>` prefix in a tracked text file names a file under `test/`, except the sites of its `KEEP` list. A stale entry fails | run the file |
 | `test/test_80_struct_layout_census.jl` | the default instance of every struct that has a constructor with no arguments, every value of the library nested in it, and the common instances of the structs that #1754 reordered, each take the smallest size that an order of their fields can reach | run the file |
 | `test/test_77_correction_keyword_census.jl` | no definition under `src/` or `ext/` that names `ddof` also names `corrected` or calls a spread of `Statistics` or `StatsBase` that applies its own correction | run the file |
 | `test/test_89_forward_survey_census.jl` | each detector of `code_health/forward_survey.jl` gives the verdict of its ruling of #2072 on a fixture tree, the survey reads the lists of `test/test_70_trivial_unit_census.jl` from its parse, and every pair that those lists hold is a finding of the survey | run the file |
@@ -216,7 +217,9 @@ Every Gate below is a real check that fails on a real breach.
 | `.github/workflows/Sweep.yml` | a file whose sweep-manifest row reads `swept = false` under a CLOSED child map of #404 reopens that map, reopens #404, and gets one `sweep` sub-issue | `julia --project=code_health code_health/sweep_triage.jl --fetch` for the plan, then `code_health/sweep_issues.sh apply --dry-run`. The workflow calls the same script |
 | `.github/workflows/Aqua.yml` | package-quality checks over the dependency graph | the workflow |
 | `.github/workflows/LinkChecker.yml` | links in the built documentation resolve | the workflow |
-| `.github/workflows/Ruleset.yml` | each rule of the live ruleset of `main` agrees with `.github/rulesets/protect-main.json` | `gh api repos/{owner}/{repo}/rulesets/<id> \| python3 -I .github/ruleset_check.py .github/rulesets/protect-main.json` |
+| `test/test_50_docs_sitemap.jl` | git tracks no file under `docs/adr/` or `research/` on `main`, and `.github/adr_index.jl` names each defect of an index. The file also tests the sitemap | run the file |
+| `.github/workflows/DecisionRecords.yml` | on the branch `decisions-and-research`: `main` merges into it, every ADR has one row in the index and every row an ADR, each link of the two folders to a file resolves, and the branch changes no other file | `julia --startup-file=no .github/adr_index.jl` in a worktree of the branch |
+| `.github/workflows/Ruleset.yml` | each rule of a live ruleset agrees with the file of `.github/rulesets/` that holds its name | `gh api repos/{owner}/{repo}/rulesets/<id> \| python3 -I .github/ruleset_check.py .github/rulesets/protect-main.json` |
 
 A row of the table in § *What am I about to touch?* that reads **none — unenforced** names a Rule
 that no Gate checks. The state is known, not hidden. An unenforced Rule holds by review and by
@@ -235,8 +238,8 @@ passing while you fix something else.
     `test/test_40_fallback_shortcut_census.jl` and `test/test_41_constructor_docstring_drift.jl`
     are examples. Each opens with a comment that says what drifted, when, and why the check is
     worth its runtime.
- 5. If the change reverses a previous decision, record it in `docs/adr/` and add its row to
-    `docs/adr/README.md`.
+ 5. If the change reverses a previous decision, record it in an ADR and add its row to the index,
+    as the `land-work` skill § *A decision record* states.
 
 The `/improve-standards` skill audits this map. It checks the code against each Rule, and each Rule
 against the code.

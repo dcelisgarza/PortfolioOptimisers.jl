@@ -16,7 +16,8 @@
 #   Report 5 noted that no Julia package implements them. That is the gap.
 #
 # Status
-#   Standalone. Depends on `LinearAlgebra`, `Statistics` and `Random`.
+#   Standalone. Depends on `LinearAlgebra`, `Statistics` and `Random`. It is the
+#   parity oracle of `test_67_online_portfolio_selection.jl`.
 #
 # Notation used throughout this file
 #   T       Number of periods.

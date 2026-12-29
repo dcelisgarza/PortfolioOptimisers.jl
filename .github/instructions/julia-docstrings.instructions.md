@@ -224,12 +224,12 @@ The Capability Catalogue extracts the **first sentence only** of the summary par
 
 A docstring documents the released unit, not the discussion that produced it. **It never names a GitHub issue, a pull request, an ADR, or an unpublished numerical experiment**, in any section. This includes an admonition (`!!! note`, `!!! warning`). An admonition renders on the API page like the paragraph beside it, so it is not an exception.
 
-The Scope of the rule is every page that a library user reaches without opening `docs/adr/`. It is wider than `src/**/*.jl`, `ext/**/*.jl` and `docs/**/*.md`. The same clause governs the `Prose` text in [`docs/capability_catalogue.jl`](../../docs/capability_catalogue.jl). It governs the rendered prose and admonitions of the Literate sources that build the example and user-guide pages, `examples/**/*.jl` and `user_guide/*.jl`. It also governs error text. That is the message of a `throw`, an `error`, an error constructor such as `ArgumentError(…)`, an `@argcheck` or an `@assert` under `src/` and `ext/`, and a `const` remedy string whose name ends in `_remedy` or `_message`. An error message reaches the user through the REPL, so it is as user-facing as a page. A contributor reads an ADR to decide what to build next. A caller of the finished function is a different reader. An ADR number means nothing to that reader, and it sends them to look for a file that is not part of the package.
+The Scope of the rule is every page that a library user reaches without opening an ADR. It is wider than `src/**/*.jl`, `ext/**/*.jl` and `docs/**/*.md`. The same clause governs the `Prose` text in [`docs/capability_catalogue.jl`](../../docs/capability_catalogue.jl). It governs the rendered prose and admonitions of the Literate sources that build the example and user-guide pages, `examples/**/*.jl` and `user_guide/*.jl`. It also governs error text. That is the message of a `throw`, an `error`, an error constructor such as `ArgumentError(…)`, an `@argcheck` or an `@assert` under `src/` and `ext/`, and a `const` remedy string whose name ends in `_remedy` or `_message`. An error message reaches the user through the REPL, so it is as user-facing as a page. A contributor reads an ADR to decide what to build next. A caller of the finished function is a different reader. An ADR number means nothing to that reader, and it sends them to look for a file that is not part of the package.
 
 - **State the fact, not its provenance.** Write the rule, the bound or the defect as a reader with no access to the repository needs it. State what holds, what fails, and why. Do not point at the ticket that set the rule. `The clamp is a necessary and sufficient condition on the template.` is complete alone. `This closes #494 and #500.` sends the reader to a page that the docstring does not need.
-- **A decision belongs in `docs/adr/`.** Link an ADR from another ADR, from `CODING_STANDARDS.md`, or from `GLOSSARY.md`. Never link one from a docstring, an example, a user-guide page or the Capability Catalogue.
+- **A decision belongs in an ADR**, in `docs/adr/` of the branch `decisions-and-research`. Link an ADR from another ADR, from `CODING_STANDARDS.md`, or from `GLOSSARY.md`. Never link one from a docstring, an example, a user-guide page or the Capability Catalogue.
 - **`# References` cites only a published external source**, through `ref_dict`. A GitHub issue or pull request is neither published nor external in that sense, so it gets no bullet there either.
-- **The contributor guide is the exception.** `docs/src/contribute/` and `docs/adr/` are written for a contributor, not a library user. They can cite an ADR, an issue or a PR.
+- **The contributor guide is the exception.** `docs/src/contribute/` and the ADRs are written for a contributor, not a library user. They can cite an ADR, an issue or a PR.
 
 ---
 
@@ -289,7 +289,7 @@ The prose of a docstring reads as a person wrote it for a reader. The `unslop` s
 
 ## A docstring states its unit, and does not argue for it
 
-A docstring tells a reader what the unit is, what it reads, what it returns and when it raises. It does not hold the argument that chose the design. That argument is for a contributor, and it belongs in an ADR under `docs/adr/`. A docstring that argues is long, and the reader must find the facts between the reasons.
+A docstring tells a reader what the unit is, what it reads, what it returns and when it raises. It does not hold the argument that chose the design. That argument is for a contributor, and it belongs in an ADR. A docstring that argues is long, and the reader must find the facts between the reasons.
 
 **Scope.** The Scope of [The prose passes `/unslop`](#the-prose-passes-unslop).
 

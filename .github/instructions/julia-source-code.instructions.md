@@ -69,7 +69,7 @@ reaches.
   wrong old rule, is removed and is not kept behind a type. The maintainer ruled this on 2026-12-14
   (#2799, #2809).
 - **An ADR binds by the reason that it states.** When that reason is a definition and not
-  mathematics, correct the ADR in the fix, as `docs/adr/README.md` states. #1908 is the case:
+  mathematics, correct the ADR with the fix, as `docs/adr/README.md` states. #1908 is the case:
   `RateRadius` and `RateSignificance` read the count of their siblings, against an amendment of
   ADR 0138.
 - **Ask the maintainer only when the mathematics and the precedents leave two designs open.**

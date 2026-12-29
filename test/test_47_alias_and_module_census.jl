@@ -116,8 +116,8 @@ end
         `code_health/sweep_manifest.toml` row, and in ADR 0086. The manifest row is the one of the
         three a test can read, so this ties the pair to it. Without the tie, an alias
         added to one kind and dropped from the other leaves both this file and the sweep
-        census green while the two records disagree. `docs/adr/` is outside the citation
-        census's scope, so the ADR stays a prose copy. =#
+        census green while the two records disagree. The ADR is on the branch
+        `decisions-and-research`, so it stays a prose copy. =#
         manifest = TOML.parsefile(joinpath(ROOT, "code_health", "sweep_manifest.toml"))["file"]
         @test ACRONYM_TOTAL + FACTORY_TOTAL == manifest["src/23_Aliases.jl"]["units"]
 

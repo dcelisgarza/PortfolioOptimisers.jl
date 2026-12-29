@@ -24,7 +24,8 @@ Go on when it prints the route. When it refuses, correct the line. When it exits
 | `same branch <target>` | the head branch of `<target>` | `origin/<that branch>` | that branch |
 | `map #<map>` | the branch that the map names | `origin/<that branch>` | that branch |
 
-`main` is the only long-lived branch (GitHub Flow). A new worktree starts at `origin/main`. Reset
+`main` is the only long-lived branch that takes work (GitHub Flow). `decisions-and-research` follows
+it, and § *A decision record* below is its one use. A new worktree starts at `origin/main`. Reset
 it to the second column before the first edit.
 Store a landing base with `bash code_health/gate_stamp.sh base origin/<branch>`, so that the gates
 measure against it. `CLAUDE.md` § *Parallel sessions* gives the `<prefix>` of a branch name. The
@@ -43,6 +44,30 @@ puts them on one branch from `origin/main`, `sweep-<map>-<name>`, with one pull 
 each of them, so that the batch is one review. The branch holds the sweep alone. A defect that a
 sweep session finds gets an issue with `own branch`, also when it is small, and its fix stays out of
 the sweep commit.
+
+## A decision record
+
+The ADRs, `docs/adr/`, and the research notes, `research/`, are on the branch
+`decisions-and-research` alone (ADR 0240). `DecisionRecords.yml` merges `main` into it, and it never
+merges into `main`. A new ADR, an amendment and a kept research script take these steps:
+
+1. Make a worktree of the branch, beside the worktree of the code:
+   `git fetch origin && git worktree add --detach <path> origin/decisions-and-research`. The links to
+   `src/` stay relative, because the branch holds the whole tree of `main`.
+2. Write the ADR and its row in the index. `docs/adr/README.md` states when an ADR is amended and
+   when it is rewritten. Take the next free number on the branch. Name the issue in the ADR: it is a
+   draft until the pull request of that issue merges.
+3. Check the index with `julia --startup-file=no .github/adr_index.jl`, stage the files by name, and
+   commit. Change no file outside the two folders: the check of the branch refuses it.
+4. Push with `git push origin HEAD:decisions-and-research`, at the time that you push the code. When
+   the branch moved, run `git fetch origin && git rebase origin/decisions-and-research` and push
+   again. Never force-push the branch.
+5. Write the commit of the ADR in the body of the pull request of the code. A review reads both.
+   When a pull request closes without a merge, revert its ADR on the branch.
+
+A link from a file of `main` to an ADR is
+`https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/<file>`.
+A text or a comment that needs no link says `ADR NNNN`.
 
 ## Open the pull request
 
@@ -106,7 +131,8 @@ A layer that gets no review of its own is not a layer. Put it on the `same branc
 Another session than the author reviews a pull request before it merges. Give it the pull request
 and `CODING_STANDARDS.md`, not the conclusion of the author. It does these steps:
 
-1. Read the diff of the layer, and each issue that it closes. Note the sha of the head.
+1. Read the diff of the layer, each issue that it closes, and the commit of each ADR that its body
+   names. Note the sha of the head.
 2. Check each row of `CODING_STANDARDS.md` that says review. A row with a check in CI needs no
    reader.
 3. Fix each defect on the branch, or file an issue. Leave none. An issue that the review finds
