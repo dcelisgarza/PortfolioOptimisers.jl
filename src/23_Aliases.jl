@@ -1090,8 +1090,8 @@ Alias for the zero-variance asset selector, a [`ScoreSelector`](@ref) that score
 
 It keeps the assets whose second central moment strictly exceeds `tol`, so it drops constant
 and near-constant columns before they reach a prior or an optimiser. A
-[`ThresholdRule`](@ref) includes its bound, so the filter passes the next float above `tol`, and
-`tol = 0` still drops an exactly-constant asset.
+[`ThresholdRule`](@ref) includes its bound, so the filter passes the smallest float above `tol`, and
+`tol = 0` still drops an exactly-constant asset. An integer and a rational `tol` are exact.
 
 It scores with `SCM()` and not with [`Variance`](@ref). `Variance` is a [`WeightsInput`](@ref)
 risk measure whose functor takes portfolio weights, so it cannot score the return series of one
@@ -1104,9 +1104,11 @@ asset.
 function ZeroVarianceFilter(; tol::Number = 1e-12)::ScoreSelector
     @argcheck(tol >= zero(tol),
               DomainError(tol, "the tolerance of a ZeroVarianceFilter must be >= 0"))
-    # An integer has no next float, so an integer `tol` such as `0` converts first.
-    tol = convert(float_if_integer(typeof(tol)), tol)
-    return ScoreSelector(; score = SCM(), rule = ThresholdRule(; lb = nextfloat(tol)))
+    # An `Integer` and a `Rational` have no next float, so the bound is taken in the float of
+    # `tol`. That float is the bound itself when it rounds up.
+    lb = float(tol)
+    lb = lb > tol ? lb : nextfloat(lb)
+    return ScoreSelector(; score = SCM(), rule = ThresholdRule(; lb = lb))
 end
 
 # ── Distances ──────────────────────────────────────

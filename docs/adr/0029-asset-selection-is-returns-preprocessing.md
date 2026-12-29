@@ -260,4 +260,5 @@ a bound. The largest value that a mandate admits is then the bound itself, as in
 `lb == ub` is a legal band of one value.
 
 `ZeroVarianceFilter(; tol)` stays strict, because its use is to drop an asset whose variance is zero, and
-`tol = 0` states that. It passes the next float above `tol` as its `lb`.
+`tol = 0` states that. It passes the smallest float above `tol` as its
+`lb`, for a `tol` of any real type.

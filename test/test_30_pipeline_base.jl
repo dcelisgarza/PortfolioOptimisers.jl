@@ -1654,6 +1654,14 @@ end
         @test PO.rule_keep(ZeroVarianceFilter(; tol = 0.25f0).rule,
                            [prevfloat(0.25f0), 0.25f0, nextfloat(0.25f0)], false) ==
               [false, false, true]
+        # An integer and a rational are exact, and the float of `1 // 3` is below it, while the
+        # float of `1 // 10` is above it.
+        lb(tol) = ZeroVarianceFilter(; tol = tol).rule.lb
+        @test lb(2) === nextfloat(2.0) && lb(0) === nextfloat(0.0)
+        @test lb(1 // 3) === nextfloat(1 / 3) && lb(1 // 10) === 0.1
+        @test lb(0.25f0) === nextfloat(0.25f0) && lb(big"0.25") == nextfloat(big"0.25")
+        @test all(tol -> prevfloat(lb(tol)) <= tol < lb(tol),
+                  (0, 2, 1 // 3, 1 // 4, 1 // 10, 1e-12, 1.0f-6, big"1e-30"))
         @test_throws DomainError ZeroVarianceFilter(; tol = -1.0)
     end
 
