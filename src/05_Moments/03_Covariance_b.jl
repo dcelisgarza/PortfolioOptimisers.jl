@@ -499,10 +499,7 @@ This is the Welford recursion for each pair. A covariance that folds one observa
  1. Refuse an observation whose length is not the number of assets that the state describes.
  2. Read the valid assets, and the assets that became inactive at this observation, with [`coverage_valid`](@ref).
  3. Apply the fold-time rule of the coverage algorithm with [`fold_inactive!`](@ref).
- 4. Fold the observation into the squares over the shared observations with [`coverage_shared_step!`](@ref), before the centres move.
- 5. Fold the observation into each pair of valid assets. Compute the upper triangle and copy it to the lower triangle, so that the accumulator stays exactly symmetric.
- 6. Copy the diagonal of the centre to `mu`. The diagonal is the available-case mean of each asset.
- 7. Update the per-asset records with [`coverage_step!`](@ref). Add one to the observation count, and return the state.
+ 4. Fold the observation into the arrays of the state with [`coverage_covariance_step!`](@ref), and return the state.
 
 # Arguments
 
@@ -525,8 +522,7 @@ This is the Welford recursion for each pair. A covariance that folds one observa
   - [`CoveragePolicy`](@ref)
   - [`coverage_valid`](@ref)
   - [`fold_inactive!`](@ref)
-  - [`coverage_shared_step!`](@ref)
-  - [`coverage_step!`](@ref)
+  - [`coverage_covariance_step!`](@ref)
 """
 function partial_fit!(state::CovarianceState, x::VecNum, cvg::CoveragePolicy,
                       active_mask::Option{<:AbstractVector{<:Bool}})
@@ -534,33 +530,140 @@ function partial_fit!(state::CovarianceState, x::VecNum, cvg::CoveragePolicy,
               DimensionMismatch("the observation must have one entry per asset, but the state describes $(length(state.mu)) assets and `x` has $(length(x)) entries."))
     valid, ni = coverage_valid(x, active_mask, state.cvg)
     state = fold_inactive!(cvg.alg, state, ni)
-    counts = state.cvg
-    nu, centre, M = counts.nu, counts.centre, state.M
-    coverage_shared_step!(counts.shared, M, counts, x, valid)
-    idx = findall(valid)
-    for a in eachindex(idx)
-        i = idx[a]
-        n = nu[i, i] + 1
-        d = x[i] - centre[i, i]
-        centre[i, i] += d / n
-        M[i, i] += d * (x[i] - centre[i, i])
-        nu[i, i] = n
-        state.mu[i] = centre[i, i]
-        for b in (a + 1):length(idx)
-            j = idx[b]
-            m = nu[i, j] + 1
-            di = x[i] - centre[i, j]
-            centre[i, j] += di / m
-            dj = x[j] - centre[j, i]
-            centre[j, i] += dj / m
-            M[i, j] += di * (x[j] - centre[j, i])
-            M[j, i] = M[i, j]
-            nu[i, j] = m
-            nu[j, i] = m
-        end
+    return coverage_covariance_step!(state.mu, state.M, state.cvg, state, x, valid,
+                                     active_mask)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Folds one observation into a [`CovarianceState`](@ref) with coverage counts, and writes the new state into `mu`, `M` and `counts`.
+
+The targets are the arrays of `state` in a fold in place, and other arrays in [`spare_covariance_step`](@ref), which leaves `state` as it was. The two folds are equal to the last bit. The function writes the pairs of the valid assets alone. When an asset is not valid, other arrays must hold the entries of `state` at the call.
+
+# Algorithm
+
+ 1. Fold the observation into the squares over the shared observations with [`coverage_shared_step!`](@ref), from the counts, the centres and the accumulator of `state`.
+ 2. Fold the observation into the pairs with [`coverage_pair_step!`](@ref). When each asset is valid, the indices are a range, and the loops over them run on many entries at once.
+ 3. Update the records of each asset with [`coverage_step!`](@ref), and add one to the observation count.
+
+# Arguments
+
+  - `mu`: The array that takes the new mean.
+  - `M`: The array that takes the new accumulator.
+  - `counts`: The [`CoverageCounts`](@ref) that takes the new counts and centres. Its `active`, `stale` and `shared` hold the values of `state` at the call.
+  - `state`: The state before the observation, after the fold-time rule of [`fold_inactive!`](@ref).
+  - `x`: One observation, with one entry for each asset.
+  - `valid`: The valid assets of the observation.
+  - `active_mask`: The active mask of the Asset Panel at this observation, or `nothing`.
+
+# Returns
+
+  - `state::CovarianceState`: The state after the observation, which holds `mu`, `M` and `counts`.
+
+# Related
+
+  - [`partial_fit!`](@ref)
+  - [`spare_covariance_step`](@ref)
+  - [`covariance_step!`](@ref)
+"""
+function coverage_covariance_step!(mu::VecNum, M::MatNum, counts::CoverageCounts,
+                                   state::CovarianceState, x::VecNum,
+                                   valid::AbstractVector{<:Bool},
+                                   active_mask::Option{<:AbstractVector{<:Bool}})
+    coverage_shared_step!(counts.shared, state.M, state.cvg, x, valid)
+    if all(valid)
+        coverage_pair_step!(mu, M, counts, state, x, eachindex(valid))
+    else
+        coverage_pair_step!(mu, M, counts, state, x, findall(valid))
     end
     coverage_step!(counts, valid, active_mask)
-    return CovarianceState(state.n + 1, state.mu, M, counts)
+    return CovarianceState(state.n + 1, mu, M, counts)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Folds one observation into the count, the centre and the accumulator of each pair of the assets `idx`.
+
+[`partial_fit!`](@ref) gives the recursion. The loops go down the columns, so they read and write entries that are next to each other in memory.
+
+# Algorithm
+
+ 1. Copy the valid entries of `x` into one vector.
+ 2. For each asset, fold the diagonal, and write it to `mu`. Then fold the counts and the centres below the diagonal of its column. They are the centres ``c_{kj}`` of the recursion, which the accumulator reads after their update.
+ 3. For each asset, copy the centres of its row from step 2 into one vector. Then fold the accumulator, the centres and the counts above the diagonal of its column.
+ 4. Copy the upper triangle of the accumulator to the lower one, so that it stays exactly symmetric.
+
+# Arguments
+
+  - `mu`: The array that takes the new mean.
+  - `M`: The array that takes the new accumulator.
+  - `counts`: The [`CoverageCounts`](@ref) that takes the new counts and centres.
+  - `state`: The state before the observation. Its arrays can be the targets, because the function reads each entry before it writes it.
+  - `x`: One observation, with one entry for each asset.
+  - `idx`: The indices of the valid assets, in increasing order.
+
+# Validation
+
+  - Each matrix has one row and one column for each entry of `x`. A `DimensionMismatch` is thrown otherwise, before a loop reads an entry under `@inbounds`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`coverage_covariance_step!`](@ref)
+  - [`partial_fit!`](@ref)
+"""
+function coverage_pair_step!(mu::VecNum, M::MatNum, counts::CoverageCounts,
+                             state::CovarianceState, x::VecNum,
+                             idx::AbstractVector{<:Integer})::Nothing
+    nu, centre = counts.nu, counts.centre
+    M0, nu0, centre0 = state.M, state.cvg.nu, state.cvg.centre
+    N = length(x)
+    @argcheck(all(A -> size(A) == (N, N), (M, nu, centre, M0, nu0, centre0)) &&
+              length(mu) == N,
+              DimensionMismatch("each matrix of the pairs must have one row and one column for each of the $N entries of the observation."))
+    # The observation can be a row of a matrix, whose entries are far from each other.
+    y = x[idx]
+    @inbounds for b in eachindex(idx)
+        j = idx[b]
+        n = nu0[j, j] + 1
+        d = y[b] - centre0[j, j]
+        c = centre0[j, j] + d / n
+        M[j, j] = M0[j, j] + d * (y[b] - c)
+        centre[j, j] = c
+        nu[j, j] = n
+        mu[j] = c
+        @simd for a in (b + 1):length(idx)
+            i = idx[a]
+            m = nu0[i, j] + 1
+            c0 = centre0[i, j]
+            centre[i, j] = c0 + (y[a] - c0) / m
+            nu[i, j] = m
+        end
+    end
+    row = similar(centre, length(idx))
+    @inbounds for b in eachindex(idx)
+        j = idx[b]
+        for a in 1:(b - 1)
+            row[a] = centre[j, idx[a]]
+        end
+        xj = y[b]
+        @simd for a in 1:(b - 1)
+            i = idx[a]
+            m = nu0[i, j] + 1
+            c0 = centre0[i, j]
+            d = y[a] - c0
+            M[i, j] = M0[i, j] + d * (xj - row[a])
+            centre[i, j] = c0 + d / m
+            nu[i, j] = m
+        end
+    end
+    @inbounds for b in eachindex(idx), a in 1:(b - 1)
+        M[idx[b], idx[a]] = M[idx[a], idx[b]]
+    end
+    return nothing
 end
 """
     coverage_shared_step!(V::Nothing, M::MatNum, counts::CoverageCounts, x::VecNum,
@@ -765,18 +868,17 @@ end
 
 Folds observations into a sample covariance that holds a state, and writes the new state into the arrays of a Spare State.
 
-The fold of the first observation reads the old arrays and writes the spare ones, with [`covariance_step!`](@ref). It needs no copy of the accumulator before the fold. A state with coverage counts folds in place in the copy that [`spare_states`](@ref) gives, because that fold writes one cell at a time.
+The fold of the first observation reads the old arrays and writes the spare ones, through [`spare_covariance_step`](@ref). It needs no copy of the accumulator before the fold.
 
 # Algorithm
 
  1. For a block, fold the first row through step 2 and each later row in place, with [`fold_rows`](@ref).
- 2. For one observation, take the arrays of `spare` through [`spare_array`](@ref), and fold into them.
+ 2. For one observation, fold into the arrays of `spare` with [`spare_covariance_step`](@ref).
 
 # Related
 
   - [`fold_spare`](@ref)
-  - [`covariance_step!`](@ref)
-  - [`spare_states`](@ref)
+  - [`spare_covariance_step`](@ref)
 """
 function fold_spare(ce::Union{GeneralCovariance{<:Any, <:Any, <:CovarianceState},
                               Covariance{<:Any, <:Any, <:FullMoment, <:Any, <:Any, <:Any,
@@ -789,16 +891,76 @@ function fold_spare(ce::Union{GeneralCovariance{<:Any, <:Any, <:CovarianceState}
                               Covariance{<:Any, <:Any, <:FullMoment, <:Any, <:Any, <:Any,
                                          <:CovarianceState}}, spare, x::VecNum;
                     active_mask::Option{<:AbstractVector{<:Bool}} = nothing)
-    state = covariance_state_seed(ce.cache, x, coverage_policy(ce))
-    if !isnothing(state.cvg)
-        return partial_fit!(spare_states(ce, spare), x; active_mask = active_mask)
-    end
     partial_fit_corrected(ce)
+    cvg = coverage_policy(ce)
+    state = covariance_state_seed(ce.cache, x, cvg)
     old = spare_field(spare_as(typeof(ce), spare), :cache)
+    return rebuild_struct(ce,
+                          (;
+                           cache = spare_covariance_step(cvg, state, old, x, active_mask)))
+end
+"""
+    spare_covariance_step(cvg::Nothing, state::CovarianceState, old, x::VecNum, active_mask)
+    spare_covariance_step(cvg::CoveragePolicy, state::CovarianceState, old, x::VecNum, active_mask)
+
+Folds one observation into a [`CovarianceState`](@ref), and writes the new state into the arrays of an earlier one.
+
+The function changes no array of `state`, and the result equals the one of [`partial_fit!`](@ref) to the last bit.
+
+# Algorithm
+
+The policy selects the method.
+
+ 1. With no policy, take the arrays of `old` with [`spare_array`](@ref), and fold with [`covariance_step!`](@ref).
+ 2. With a [`CoveragePolicy`](@ref) and each asset valid, the fold writes each entry of the pairs. Take the arrays of the pairs in the same way, and fold with [`coverage_covariance_step!`](@ref). The records of each asset, and the squares over the shared observations, go through [`spare_value`](@ref), which copies them.
+ 3. With a [`CoveragePolicy`](@ref) and an asset that is not valid, the entries of that asset stay. Copy the state with [`spare_state`](@ref), and fold the copy in place.
+
+# Arguments
+
+  - `cvg`: The policy that the estimator holds, or `nothing`.
+  - `state`: The state before the observation.
+  - `old`: The earlier state whose arrays the fold can write over, or `nothing`.
+  - `x`: One observation, with one entry for each asset.
+  - `active_mask`: The active mask of the Asset Panel at this observation, or `nothing`.
+
+# Validation
+
+  - `length(x)` is the number of assets that the state describes. A `DimensionMismatch` is thrown otherwise.
+
+# Returns
+
+  - `state::CovarianceState`: The state after the observation.
+
+# Related
+
+  - [`fold_spare`](@ref)
+  - [`covariance_step!`](@ref)
+  - [`coverage_covariance_step!`](@ref)
+"""
+function spare_covariance_step(::Nothing, state::CovarianceState, old, x::VecNum,
+                               active_mask::Option{<:AbstractVector{<:Bool}})
     mu = spare_array(state.mu, spare_field(old, :mu))
     M = spare_array(state.M, spare_field(old, :M))
-    cache = covariance_step!(mu, M, state, inactive_as_nonfinite(x, active_mask))
-    return rebuild_struct(ce, (; cache = cache))
+    return covariance_step!(mu, M, state, inactive_as_nonfinite(x, active_mask))
+end
+function spare_covariance_step(cvg::CoveragePolicy, state::CovarianceState, old, x::VecNum,
+                               active_mask::Option{<:AbstractVector{<:Bool}})
+    @argcheck(length(x) == length(state.mu),
+              DimensionMismatch("the observation must have one entry per asset, but the state describes $(length(state.mu)) assets and `x` has $(length(x)) entries."))
+    now = state.cvg
+    valid, _ = coverage_valid(x, active_mask, now)
+    if !all(valid)
+        return partial_fit!(spare_state(state, old), x, cvg, active_mask)
+    end
+    spare = spare_as(typeof(now), spare_field(old, :cvg))
+    counts = CoverageCounts(spare_array(now.nu, spare_field(spare, :nu)),
+                            spare_array(now.centre, spare_field(spare, :centre)),
+                            spare_value(now.active, spare_field(spare, :active)),
+                            spare_value(now.stale, spare_field(spare, :stale)),
+                            spare_value(now.shared, spare_field(spare, :shared)))
+    mu = spare_array(state.mu, spare_field(old, :mu))
+    M = spare_array(state.M, spare_field(old, :M))
+    return coverage_covariance_step!(mu, M, counts, state, x, valid, active_mask)
 end
 """
     Statistics.cov(

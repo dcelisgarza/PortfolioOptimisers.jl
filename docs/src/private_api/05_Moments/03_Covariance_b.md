@@ -1,5 +1,5 @@
 ```@meta
-Description = "Covariance (b), private API of PortfolioOptimisers.jl: CovarianceState, Base.copy, covariance_state_seed, covariance_step!, fold_spare, …"
+Description = "Covariance (b), private API of PortfolioOptimisers.jl: CovarianceState, Base.copy, covariance_state_seed, covariance_step!, coverage_covariance_step!, …"
 ```
 
 # Covariance (b): private API
@@ -13,6 +13,9 @@ CovarianceState
 Base.copy(x::CovarianceState)
 covariance_state_seed
 PortfolioOptimisers.covariance_step!
+PortfolioOptimisers.coverage_covariance_step!
+PortfolioOptimisers.coverage_pair_step!
+PortfolioOptimisers.spare_covariance_step
 PortfolioOptimisers.fold_spare(ce::Union{GeneralCovariance{<:Any, <:Any, <:CovarianceState}, Covariance{<:Any, <:Any, <:FullMoment, <:Any, <:Any, <:Any, <:CovarianceState}}, spare, X::PortfolioOptimisers.MatNum)
 partial_fit_corrected(ce::StatsBase.SimpleCovariance)
 partial_fit_corrected(ce::GeneralCovariance)
