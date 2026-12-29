@@ -637,7 +637,7 @@ $(DocStringExtensions.FIELDS)
         hac_vol::AbstractHacVolatility                        = OwnVolatility(),
         cor_vol::Option{<:AbstractCorrelationVolatility}      = BiasCorrectedVolatility(),
         regime_method::Option{<:AbstractRegimeAdjustedMethod}         = FirstMomentRegimeAdjusted(),
-        regime_decay::Number                                  = exp2(-2 / decay_half_life(decay)),
+        regime_decay::Num_RegimeDecay                         = ScaledHalfLifeDecay(),
         regime_min_obs::Int_Warmup                            = HalfLifeWarmup(; factor = 1 / 2),
         regime_target::AbstractRegimeAdjustedTarget                   = PortfolioTarget(),
         regime_mult_bounds::Option{<:Tuple{Number, Number}}     = (0.7, 1.6),
@@ -655,7 +655,7 @@ $(DocStringExtensions.FIELDS)
                                         min_val, centring, debias, holiday, pair_variance,
                                         cache)
 
-Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`. Where `cor_decay` is not `nothing`, it is the half-life of the slower of the two decays. The default `regime_min_obs` is one half of the half-life of `decay`. [`HalfLifeWarmup`](@ref) states the rule and its rounding.
+Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`. Where `cor_decay` is not `nothing`, it is the half-life of the slower of the two decays. The default `regime_min_obs` is one half of the half-life of `decay`. [`HalfLifeWarmup`](@ref) states the rule and its rounding. The half-life of the default `regime_decay` is also one half of the half-life of `decay`, by the rule [`ScaledHalfLifeDecay`](@ref).
 
 ## Validation
 
@@ -684,6 +684,7 @@ true
   - [`AbstractRegimeAdjustedTarget`](@ref)
   - [`AbstractRegimeAdjustedMethod`](@ref)
   - [`HalfLifeWarmup`](@ref)
+  - [`ScaledHalfLifeDecay`](@ref)
   - [`AbstractCovarianceEstimator`](@ref)
   - [`RegimeAdjustedExpWeightedVariance`](@ref)
   - [`RegimeAdjustedCovarianceState`](@ref)
@@ -773,7 +774,7 @@ true
                                                  hac_vol::AbstractHacVolatility,
                                                  cor_vol::Option{<:AbstractCorrelationVolatility},
                                                  regime_method::Option{<:AbstractRegimeAdjustedMethod},
-                                                 regime_decay::Number,
+                                                 regime_decay::Num_RegimeDecay,
                                                  regime_min_obs::Int_Warmup,
                                                  regime_target::AbstractRegimeAdjustedTarget,
                                                  regime_mult_bounds::Option{<:Tuple{Number,
@@ -788,7 +789,7 @@ true
         if !isnothing(cor_decay)
             assert_unit_interval(cor_decay, :cor_decay)
         end
-        assert_unit_interval(regime_decay, :regime_decay)
+        assert_unit_interval(resolve_value(regime_decay, decay)::Number, :regime_decay)
         assert_regime_debias(regime_method, debias, :RegimeAdjustedExpWeightedCovariance)
         assert_warmup(min_obs, :min_obs, warmup_decays(decay, cor_decay)...)
         assert_warmup(regime_min_obs, :regime_min_obs, decay)
@@ -834,8 +835,7 @@ function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                              hac_vol::AbstractHacVolatility = OwnVolatility(),
                                              cor_vol::Option{<:AbstractCorrelationVolatility} = BiasCorrectedVolatility(),
                                              regime_method::Option{<:AbstractRegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
-                                             regime_decay::Number = exp2(-2 /
-                                                                         decay_half_life(decay)),
+                                             regime_decay::Num_RegimeDecay = ScaledHalfLifeDecay(),
                                              regime_min_obs::Int_Warmup = HalfLifeWarmup(;
                                                                                          factor = 1 /
                                                                                                   2),
@@ -1581,7 +1581,8 @@ function update_regime!(cache::RegimeAdjustedCovarianceState,
     transformed = Statistics.mean(get_regime_state(ce.regime_method, ce.regime_target,
                                                    stats, n, ce.min_val))
     c = cache
-    rs = blend_regime_state(c.regime_state, transformed, ce.regime_decay)
+    rs = blend_regime_state(c.regime_state, transformed,
+                            resolve_value(ce.regime_decay, ce.decay))
     return RegimeAdjustedCovarianceState(c.covariance, c.weight, c.variance, c.cor_state,
                                          c.cor_weight, c.shared, c.XXt, c.Xi, c.location,
                                          c.obs_count, c.active, rs, c.n_regime_obs + 1,

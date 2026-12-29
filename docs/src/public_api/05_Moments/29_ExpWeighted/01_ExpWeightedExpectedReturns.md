@@ -1,5 +1,5 @@
 ```@meta
-Description = "Exp weighted expected returns, public API of PortfolioOptimisers.jl: ZeroStartDebias, HalfLifeWarmup, ExpWeightedExpectedReturns, zero_start_mean, mean, …"
+Description = "Exp weighted expected returns, public API of PortfolioOptimisers.jl: ZeroStartDebias, HalfLifeWarmup, ScaledHalfLifeDecay, ExpWeightedExpectedReturns, …"
 ```
 
 # Exp weighted expected returns
@@ -9,6 +9,7 @@ Description = "Exp weighted expected returns, public API of PortfolioOptimisers.
 ```@docs
 ZeroStartDebias
 HalfLifeWarmup
+ScaledHalfLifeDecay
 ExpWeightedExpectedReturns
 ```
 

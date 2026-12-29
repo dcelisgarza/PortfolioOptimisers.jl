@@ -237,6 +237,96 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Gives the decay of a regime state from the half-life of the decay of its estimator.
+
+An instance is the default `regime_decay` of the regime-adjusted estimators. The estimator keeps the rule in the field and calls it with its decay where it reads the decay of the regime state. An estimator that a tuner rebuilds with another decay then takes the regime decay of that decay.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\lambda_{r} &= 2^{-1 / (f h)}\\,, \\quad h = -\\frac{1}{\\log_2 \\lambda}\\,.
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:lambda_r_regime])
+  - ``f``: The factor of the half-life, `factor`.
+  - ``\\lambda``: The decay factor of the call.
+  - ``h``: The half-life of ``\\lambda``, the count of observations over which a weight falls to one half.
+
+The default factor of one half gives ``\\lambda_{r} = \\lambda^{2}``. It is a `Rational`, so the result keeps the number type of the decay.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    ScaledHalfLifeDecay(; factor::Number = 1 // 2) -> ScaledHalfLifeDecay
+    ScaledHalfLifeDecay(factor::Number) -> ScaledHalfLifeDecay
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `factor > 0`, and `factor` is finite.
+
+# Examples
+
+```jldoctest
+julia> ScaledHalfLifeDecay()
+ScaledHalfLifeDecay
+  factor ┴ Rational{Int64}: 1//2
+
+julia> ScaledHalfLifeDecay()(0.5)
+0.25
+
+julia> ScaledHalfLifeDecay(; factor = 1)(0.5)
+0.5
+```
+
+# Related
+
+  - [`decay_half_life`](@ref)
+  - [`half_life_decay`](@ref)
+  - [`HalfLifeWarmup`](@ref)
+  - [`RegimeAdjustedExpWeightedVariance`](@ref)
+  - [`RegimeAdjustedExpWeightedCovariance`](@ref)
+"""
+@concrete struct ScaledHalfLifeDecay <: AbstractAlgorithm
+    """
+    The factor of the half-life. The regime state takes one half, so it follows a change of the variance faster than the variance does.
+    """
+    factor
+    function ScaledHalfLifeDecay(factor::Number)
+        assert_nonempty_gt0_finite_val(factor, :factor)
+        return new{typeof(factor)}(factor)
+    end
+end
+function ScaledHalfLifeDecay(; factor::Number = 1 // 2)::ScaledHalfLifeDecay
+    return ScaledHalfLifeDecay(factor)
+end
+function (r::ScaledHalfLifeDecay)(decay::Number)::Number
+    return half_life_decay(r.factor * decay_half_life(decay))
+end
+"""
+    const Num_RegimeDecay = Union{Number, Function, ScaledHalfLifeDecay}
+
+Alias for the slot of the decay of a regime state: a decay factor, or a rule that gives the decay factor.
+
+[`resolve_value`](@ref) calls a rule with the decay of the estimator, `rule(decay)`. A rule returns a `Number` between zero and one, and the constructor of the estimator checks it.
+
+# Related
+
+  - [`ScaledHalfLifeDecay`](@ref)
+  - [`Int_Warmup`](@ref)
+"""
+const Num_RegimeDecay = Union{Number, Function, ScaledHalfLifeDecay}
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Estimates expected returns by an exponentially weighted recursion that freezes on a holiday and resets on an inactive period.
 
 The state of each asset starts at zero, so a newly listed asset starts cold, and by default the answer divides out the weight that the zero start removes. `debias = nothing` keeps the undivided state, which shrinks the expected return of an asset with a short history toward zero, as [`ZeroStartDebias`](@ref) states. An asset with fewer than `min_obs` valid observations is `NaN`, and so is an asset that is inactive at the last observation.
@@ -970,4 +1060,4 @@ function reads_active_mask(::ExpWeightedExpectedReturns)
     return true
 end
 public zero_start_mean
-export ExpWeightedExpectedReturns, HalfLifeWarmup, ZeroStartDebias
+export ExpWeightedExpectedReturns, HalfLifeWarmup, ScaledHalfLifeDecay, ZeroStartDebias
