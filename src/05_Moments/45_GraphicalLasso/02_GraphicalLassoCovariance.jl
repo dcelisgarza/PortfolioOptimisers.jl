@@ -1209,6 +1209,13 @@ function partial_fit!(ce::GraphicalLassoCovariance_NoCache, x::VecNum; kwargs...
     inner = partial_fit!(ce.ce, x; kwargs...)
     return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner))
 end
+# The estimator keeps no state of its own, so `ce.ce` takes the Spare State.
+function fold_spare(ce::GraphicalLassoCovariance_NoCache, spare, X::VecNum_MatNum;
+                    kwargs...)
+    assert_folds_strength(ce.strength)
+    inner = fold_spare(ce.ce, spare_field(spare_as(typeof(ce), spare), :ce), X; kwargs...)
+    return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner))
+end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 

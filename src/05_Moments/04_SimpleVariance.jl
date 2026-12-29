@@ -1095,7 +1095,7 @@ function partial_fit!(ve::SimpleVariance{<:Any, <:Any, <:Any, <:Any,
                                          <:Option{<:SimpleVarianceState}}, X::MatNum;
                       dims::Int = 1,
                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fold_rows(ve, X, dims, active_mask)
+    return fold_rows(partial_fit!, ve, X, dims, active_mask)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

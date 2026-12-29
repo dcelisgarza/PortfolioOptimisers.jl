@@ -796,6 +796,13 @@ function partial_fit!(ce::PortfolioOptimisersCovariance{<:Any, <:Any, Nothing}, 
     inner = partial_fit!(ce.ce, x; kwargs...)
     return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner))
 end
+# The composite holds no state of its own, so the inner estimator takes the Spare State.
+function fold_spare(ce::PortfolioOptimisersCovariance{<:Any, <:Any, Nothing}, spare,
+                    X::VecNum_MatNum; kwargs...)
+    assert_shape_only_matrix_processing(ce.mp)
+    inner = fold_spare(ce.ce, spare_field(spare_as(typeof(ce), spare), :ce), X; kwargs...)
+    return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner))
+end
 """
     Statistics.cov(ce::PortfolioOptimisersCovariance{<:Any, <:Any, Nothing}; kwargs...)
     Statistics.cor(ce::PortfolioOptimisersCovariance{<:Any, <:Any, Nothing}; kwargs...)

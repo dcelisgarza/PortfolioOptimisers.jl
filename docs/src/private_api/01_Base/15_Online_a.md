@@ -1,11 +1,12 @@
 ```@meta
-Description = "Online (a), private API of PortfolioOptimisers.jl: SampleBufferState, assert_sample_buffer_state, assert_buffer_mask_shape, assert_buffer_factor_shape, …"
+Description = "Online (a), private API of PortfolioOptimisers.jl: SampleBufferState, show_fields, assert_sample_buffer_state, assert_buffer_mask_shape, …"
 ```
 
 # Online (a): private API
 
 ```@docs
 PortfolioOptimisers.SampleBufferState
+PortfolioOptimisers.show_fields(::PortfolioOptimisers.SampleBufferState)
 PortfolioOptimisers.assert_sample_buffer_state
 PortfolioOptimisers.assert_buffer_mask_shape
 PortfolioOptimisers.assert_buffer_factor_shape

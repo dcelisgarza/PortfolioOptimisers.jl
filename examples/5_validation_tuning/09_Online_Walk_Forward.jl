@@ -383,8 +383,9 @@ stacked = vcat(res_1, res_2)
 `Resume` copies every state when it starts, so it never writes to `res_1`, and one result resumes
 any number of times. To deploy a resumed state, you update it by hand from the last training end
 with the value form. `partial_fit(res.opt, rows)` updates a copy of every state and leaves `res`
-resumable. The form with a bang, `partial_fit!`, writes the held timestamps in place, and
-`Resume(res)` then refuses the result, so use it on an estimator you keep and will not resume.
+resumable. The form with a bang, `partial_fit!`, writes over the arrays of an earlier step. The
+result still resumes after one such step, and `Resume(res)` throws after the second one. Use that
+form on an estimator that you will not resume.
 The result keeps the state at the end of the last training window. The library does not update
 it through the purge and test rows, because such a state matches no fold of any run, and an
 update cannot be taken back.

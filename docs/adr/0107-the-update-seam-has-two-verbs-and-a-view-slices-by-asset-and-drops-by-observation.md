@@ -207,3 +207,79 @@ The `obs` row of `PROP_TAG_CHANNELS` now opens on `@wprop`, `@fprop` and the new
 is dropped, as the table of the Decision says. `PortfolioOptimisersCovariance` and
 `EmpiricalPrior` now drop their state in an observation view. A batch fit reads no state, so the
 drop changes no batch answer, and the view is a copy that only the fit of the cut reads.
+
+## Amendment (2026-12-24)
+
+The Decision gives `partial_fit!` no promise about a kept estimator. A step that throws broke more
+than that (#3086). An outer estimator folds its members one after the other, and each member wrote
+into the arrays of its state. When a later part threw, the caller had no new estimator to rebind,
+and the old one was half updated. Its next read gave wrong numbers with no error, and a corrected
+retry counted the observation twice in one member and once in the other.
+
+**A step of a prior, an optimiser, a Pipeline or a Blend writes into no array that the estimator it
+started from reads.** So the estimator from before the step reads the same after an error or an
+interrupt at any point of the step, and a retry from it equals a stream that never failed, to the
+last bit. No verb needs a `catch` or a restore, and an outer verb needs no code: each member keeps
+the rule by itself.
+
+Three mechanisms keep the rule.
+
+- A member whose fold writes in place folds into its **Spare State**. `PriorCarryState` holds the
+  two members from before the last step, and the next step writes over their arrays. So two sets of
+  arrays swap roles, and a steady stream of an `EmpiricalPrior` makes no new accumulator. The
+  sample covariance folds from the old arrays into the spare ones, which costs no more than a fold
+  in place. The other states copy into the spare arrays first. The rows of the HAC lags, the counts
+  of the lag records and the interpolation nodes of the Mahalanobis bias are new at each step.
+- A buffer appends after the rows that the old state reads, and a compaction writes a new matrix.
+  A vector column of the Fold Context is a view of a longer vector.
+- A small state, such as the variance of the Cross-Sectional Factor Prior or the state of an online
+  selection rule, is copied at the start of the step. The correlation estimator of that prior folds
+  into new arrays, one matrix for each step, because its carry keeps no Spare State.
+
+The price is memory. Each `EmpiricalPrior` that steps keeps a second set of the arrays of its
+members. For the sample covariance that is a second accumulator, one number for each pair of
+assets: 2 MB of `Float64` at 500 assets.
+
+**A prior whose arrays a later step wrote over refuses each use.** The spare arrays belonged to an
+estimator that the caller can still hold: the one from two steps ago, or the first result of two
+steps that start from one estimator. Its moments are then those of other rows, and before the refusal
+a `Resume` of such a Result gave wrong weights with no error. Each member of a `PriorCarryState` thus
+holds an **Array Lease**, a counter that all the members on the same arrays share and the number of
+the counter when the member took them. A step raises the counter before its first write into a spare
+array. The read, the step, `copy` and `merge_states` compare the two numbers and throw. So
+`partial_fit`, `copy_states` and `Resume` throw too, and each outer verb needs no code.
+
+- The refusal is exact. `spare_array` raises the counter where it gives an array, so a member that
+  does not fold, a change of shape and a fold into new arrays end no lease. A step that leaves a
+  member as it was gives the lease on, because both estimators then read the same arrays.
+- A step that threw raised the counter too, so the estimator from before the one that it got is
+  refused. The one that it got owns its arrays, and the retry takes the spare ones again.
+- A view keeps a lost lease and does not throw. A batch call slices an estimator and reads no state,
+  so a refusal there would break a call whose answer is right.
+- The second step from one estimator writes over the spare arrays, and the first result is refused.
+  It could take new arrays, and both results would be right. But a prior cannot tell a second step
+  from the retry after a step that threw, so each retry would make a new accumulator.
+
+**Two steps from one estimator do not share a row.** The row buffer and the timestamps of a Fold
+Context have spare capacity, and each step wrote its rows at the end that it knew. So the second step
+wrote over the rows of the first, and the first result read them with no error. A `SampleBufferState`
+now shares the counter `tip` of the written rows with each buffer on the same arrays. Only the newest
+buffer appends in place, and an older one copies its rows first. A vector column does the same: its
+view appends in place only when it reaches the end of the backing vector. A stream pays one
+comparison of integers for each step. A second step and a retry pay one copy of the rows.
+
+What stays outside the rule is in the docstring of `partial_fit!`: a step on a moment estimator
+itself, a member that the caller reads out of an old prior, and a member that keeps its state outside
+its `cache` field.
+`partial_fit` has none of these limits. Of the pitfalls of the Decision, the first two now hold for a
+moment estimator that the caller steps itself.
+
+A restore of the old values after a `catch` was the alternative. It doubles the step at 500 assets,
+because it copies the accumulator before a fold that then reads it again. Each verb needs the
+`catch`, and a second interrupt during the restore breaks it. An order that folds the covariance
+last, with a copy of the mean, costs less and is wrong for an interrupt inside that last fold.
+
+`copy`, `merge_states` and `port_opt_view` give a state with no Spare State. `Serialization` writes
+the fields that a state has, and the library does not depend on it. So a prior that is serialised
+directly takes its Spare State with it, and a `copy_states` of it first gives the smaller file. The
+two files read the same.

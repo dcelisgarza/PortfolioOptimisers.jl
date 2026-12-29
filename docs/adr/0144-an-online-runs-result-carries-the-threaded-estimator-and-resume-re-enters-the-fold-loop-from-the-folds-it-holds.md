@@ -185,3 +185,21 @@ two Results overlap by a fold the caller must drop, and a naive `vcat` double-co
   [#1021](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1021)'s.
 - The build is [#1025](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1025).
 - `GLOSSARY.md` gains **Resume**, and **Fold Fit** says the loop starts cold *or resumes*.
+
+## Amendment (2026-12-29)
+
+The Decision says that the bang form, `partial_fit!(res.opt, rows)`, writes the held timestamps in
+place, and that a later `Resume(res)` is refused. That refusal came from the check of the timestamps.
+Since #3086 a step changes no array that the estimator before it reads (ADR 0107, amendment of
+2026-12-24), so the timestamps of `res.opt` stay as they were.
+
+- **After one bang step the Result resumes**, and the resume equals the one-shot run. One step is one
+  call, also when it folds a block.
+- **After a second step the resume is refused.** That step writes over the arrays of the prior in
+  `res.opt`. The copy that `Resume` takes at entry reads the Array Lease of the prior, and throws an
+  `ArgumentError` that gives the cause and the cure.
+- **A run whose prior refits resumes after any number of steps.** A prior under `Online` keeps rows
+  alone, and a step appends after the rows that the Result holds.
+
+The value form, `partial_fit(res.opt, rows)`, stays the form of a deployment. It leaves the Result
+resumable for every head.

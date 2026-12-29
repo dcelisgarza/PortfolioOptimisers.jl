@@ -4480,3 +4480,23 @@ end
 ```
 
 The `cov` of the wrapper must pass its `kwargs...` to the estimator that it holds.
+
+## From v0.82.4 to v0.82.5
+
+### [A step that throws keeps the old estimator](@id migration-next-failed-step-keeps-state)
+
+A `partial_fit!` of a prior, an optimiser, a [`Pipeline`](@ref) or a [`Blend`](@ref) that throws now leaves the estimator that it started from as it was. Before, the parts of the step that ran before the error stayed in the old estimator. Its next read then gave wrong numbers with no message. No call of a library estimator changes its form, and a stream with no error keeps its numbers.
+
+**An estimator from two steps ago now throws.** The estimator that a step starts from stays right until the next step. The next step writes over its arrays. In a stream, a second `partial_fit!` from one estimator writes over the arrays of the result of the first. The prior in such an estimator throws an `ArgumentError` when you read it with no data, step it, copy it or [`Resume`](@ref) a Result that holds it. Before, a read of an old estimator gave wrong numbers with no message. To keep an estimator for longer, step with [`partial_fit`](@ref).
+
+**Two steps from one estimator keep their own rows.** When two `partial_fit!` calls started from one estimator, the rows of the second replaced those of the first in both results. An [`Online`](@ref) prior and the scenarios of an [`EmpiricalPrior`](@ref) then gave wrong numbers with no message. Each result now has the rows of its own step.
+
+**A Result stays resumable for one hand step.** After one `partial_fit!(res.opt, rows)`, `Resume(res)` still continues the run. After the second step it throws. Before, it threw after the first one. `partial_fit(res.opt, rows)` leaves the Result resumable, as before.
+
+A prior that takes steps now keeps the arrays of its members twice. For a covariance of 500 assets the second accumulator is 2 MB of `Float64`.
+
+**A moment estimator of your own needs a copy and a keyword constructor.** A prior now gives such a member a copy of its state to update at each step. The state, a subtype of [`AbstractPartialFitState`](@ref), needs a `Base.copy` method that shares no array with the original. The estimator needs a keyword constructor that takes every field. The interface asked for both before, because [`partial_fit`](@ref) uses them, but `partial_fit!` did not call them. Without them, the step of the prior now throws a `MethodError`.
+
+**An online selection rule of your own needs the copy too.** When the state of the rule is a subtype of [`AbstractPartialFitState`](@ref), an [`OnlinePortfolioSelection`](@ref) now copies it before each block of rows. This applies to `partial_fit!` and to `optimise(opt, rd)`. Without a `Base.copy` method for the state, both throw a `MethodError`.
+
+**A prior or an optimiser of your own makes its own step safe.** The docstring of [`partial_fit!`](@ref) gives the rule and the simplest form. It also lists the cases that can still leave wrong numbers.

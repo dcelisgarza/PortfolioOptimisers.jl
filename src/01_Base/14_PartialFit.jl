@@ -9,13 +9,28 @@ The states of the sample mean, variance, covariance, coskewness and cokurtosis a
 
 Each family writes a method of this verb. The method writes into the array fields of the state where it can. It builds a new state with the new scalar fields through the positional constructor of the state. So it returns a **new** estimator, and the caller must rebind it.
 
-The verb promises nothing about an estimator that the caller kept from before the call. The `!` in the name shows this, and three faults follow from it. [`partial_fit`](@ref) has none of them, because it folds a copy of each state.
+A step can throw, for example at a row that a check refuses, or at an interrupt from the keyboard. The caller then has no new estimator, and goes on with the one that it passed.
 
-  - A kept estimator holds a state whose arrays changed and whose count did not, so it describes neither the old sample nor the new one.
-  - Two folds that start from one estimator write into the same arrays, so each fold changes the result of the other.
-  - A family whose fold builds a new state leaves the kept estimator correct. No caller can rely on that.
+A prior, an optimiser, a [`Pipeline`](@ref) and a [`Blend`](@ref) keep their values when their step throws. Such a step writes into no array that the estimator it started from reads. A read of that estimator then gives the numbers from before the step. A retry with corrected data gives the numbers of a stream that never failed, to the last bit.
+
+That estimator keeps its values until the next step. A prior writes the new states of its members into the arrays of an earlier step, see [`PriorCarryState`](@ref). Two steps can write over the arrays of an estimator:
+
+  - The second step after it. An estimator from one step ago is right, and an estimator from two steps ago has lost its arrays.
+  - A second step from the estimator that it came from, when that estimator came from a step too. The result of the second step is right, and the result of the first step has lost its arrays. When the second step takes no array of the first result, both results are right. Each one has the rows of its own step, see [`SampleBufferState`](@ref).
+
+A prior that lost its arrays throws an `ArgumentError` at each use of its state. An optimiser, a [`Pipeline`](@ref) or a [`Blend`](@ref) that holds such a prior throws it too. The uses are a call with no data, a step, [`partial_fit`](@ref), [`copy_states`](@ref), [`merge_states`](@ref) and [`Resume`](@ref). A batch call reads no state, and it still answers.
+
+The other cases below can leave wrong numbers in an estimator, and no later call throws an error for them. The `!` in the name shows this.
+
+  - A step on a moment estimator itself, such as `partial_fit!(ce, X)` on a covariance. The fold writes into the arrays of `ce`, and the new count goes into the result alone. After every step, also after one that succeeds, the old `ce` describes neither the old sample nor the new one. A row of a wrong length is refused before the first write. An interrupt, or a refusal at a later row of a block, leaves a part of the block in the arrays.
+  - A member that a caller reads out of an old prior, such as `cov(pe.ce)`. The prior knows that it lost its arrays, and the member does not.
+  - A member of a caller that keeps its state outside a `cache` field, for example in a mutable field or in a global. The library cannot see that state and cannot protect it.
+
+The sign of such a fault is an estimate that a batch fit over the same observations does not give. The cure is to go back to a state that is right. [`partial_fit`](@ref) has none of these faults, because it folds a copy of each state. It leaves the estimator that it got as it was. A stream that needs the speed of `partial_fit!` can take a copy with [`copy_states`](@ref) before a step, and go back to that copy. An estimator that is already wrong has no repair: fit it again from the data.
 
 A batch verb ignores the state. `var(ce, X)` fits `X` alone, so an estimator that holds a state still gives the estimate of any `X`.
+
+A prior keeps the arrays of its members twice. For a covariance that is a second accumulator, 2 MB of `Float64` at 500 assets. A state that is saved goes to the file with the spare arrays of its prior. They change no number, and the first step after the load uses them again. `PortfolioOptimisers.copy_states(est)` gives an equal estimator with no spare arrays, which is the smaller file.
 
 # Interfaces
 
@@ -27,6 +42,11 @@ A family that answers this verb implements two methods:
 A family that folds also states it through [`supports_partial_fit`](@ref):
 
   - `supports_partial_fit(est::MyEstimator) -> Bool`: Returns `true`.
+
+The outer estimator keeps the promise of a step that throws for each member that follows two rules:
+
+  - A moment estimator keeps its state in its `cache` field, or in the `cache` of an estimator that it holds. The state has a right `Base.copy`. The step gives the member a copy to fold. The rebuild of the member calls its keyword constructor with every field.
+  - A prior or an optimiser that a caller writes makes its own step safe. It writes into no array that the estimator it got reads. The simplest form folds each member with [`partial_fit`](@ref) in place of `partial_fit!`, and appends to no array of its own `cache` in place.
 
 The fallback returns `true` only for an estimator whose `cache` holds a [`SampleBufferState`](@ref). The carry fold of a [`CrossSectionalFactorPrior`](@ref) reads this answer. At each step, it fits a member that returns `false` again, over every row. Under [`FoldOnly`](@ref), the constructor of the prior refuses such a `ve`.
 
@@ -43,6 +63,8 @@ The fallback returns `true` only for an estimator whose `cache` holds a [`Sample
 
   - [`AbstractPartialFitState`](@ref)
   - [`partial_fit`](@ref)
+  - [`copy_states`](@ref)
+  - [`fold_member`](@ref)
   - [`merge_states`](@ref)
   - [`chan_merge`](@ref)
 
@@ -522,19 +544,24 @@ function shared_series_member_rows(X::MatNum, gaps::AbstractVector{Bool};
     return view(X, rows, :), (; amsk..., emsk..., kwargs...)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    fold_rows(first_fold, est, X::MatNum, dims::Integer,
+              active_mask::Option{<:AbstractMatrix{<:Bool}})
 
 Folds every row of a block into an estimator, one observation at a time, together with its row of the active mask.
 
 A Welford update reads one observation at a time, so the block arm of [`partial_fit!`](@ref) of each estimator that folds by it calls this function. The result equals the result of the same rows given one at a time.
 
+A fold in place gives [`partial_fit!`](@ref) as the fold of the first row. [`fold_spare`](@ref) gives one that writes the state into other arrays, and the later rows fold in place in those arrays.
+
 # Algorithm
 
  1. Orient `X` and `active_mask` to `observations × assets` with [`dims_oriented`](@ref), and check that their sizes agree. Take no mask when `active_mask` excludes no cell, by [`excluding_mask`](@ref).
- 2. Fold each row in order with the single-observation arm of [`partial_fit!`](@ref). Rebind the estimator after each row.
+ 2. Fold the first row with `first_fold`. Rebind the estimator.
+ 3. Fold each later row in order with the single-observation arm of [`partial_fit!`](@ref). Rebind the estimator after each row.
 
 # Arguments
 
+  - `first_fold`: The fold of the first row, called as `first_fold(est, x; active_mask)`.
   - `est`: The estimator whose state the function folds.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
@@ -552,20 +579,346 @@ A Welford update reads one observation at a time, so the block arm of [`partial_
 # Related
 
   - [`partial_fit!`](@ref)
+  - [`fold_spare`](@ref)
 """
-function fold_rows(est, X::MatNum, dims::Integer,
+function fold_rows(first_fold, est, X::MatNum, dims::Integer,
                    active_mask::Option{<:AbstractMatrix{<:Bool}})
     X, amsk = dims_oriented(dims, X, active_mask)
     if !isnothing(amsk)
         @argcheck(size(amsk) == size(X),
                   DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(amsk)))"))
     end
-    amsk = excluding_mask(amsk)
-    for i in axes(X, 1)
-        est = partial_fit!(est, view(X, i, :);
-                           active_mask = isnothing(amsk) ? nothing : view(amsk, i, :))
+    msk = excluding_mask(amsk)
+    row(i) = isnothing(msk) ? nothing : view(msk, i, :)
+    rows = axes(X, 1)
+    if isempty(rows)
+        return est
+    end
+    est = first_fold(est, view(X, first(rows), :); active_mask = row(first(rows)))
+    for i in Iterators.drop(rows, 1)
+        est = partial_fit!(est, view(X, i, :); active_mask = row(i))
     end
     return est
+end
+"""
+    spare_state(state::AbstractPartialFitState, spare)
+
+Returns a state equal to `state` that a fold can write, so that the fold changes no array of `state`.
+
+This is the state arm of [`spare_states`](@ref). Three kinds of state answer in three ways.
+
+  - A state whose fold writes into its arrays takes the arrays of `spare`, through [`spare_fields`](@ref). The states of the library do this.
+  - A state whose fold writes into no array that `state` reads comes back as it is. A [`SampleBufferState`](@ref) appends its rows after the rows that `state` reads. A [`CoskewnessPartialFitState`](@ref) makes new arrays at each fold.
+  - Any other state, such as the state of a caller's estimator, comes back as its `copy`.
+
+# Arguments
+
+  - `state`: The state that must keep its values.
+  - `spare`: A Spare State: an earlier state whose arrays the function can write over, or `nothing`.
+
+# Returns
+
+  - `state::AbstractPartialFitState`: The state to fold.
+
+# Related
+
+  - [`spare_states`](@ref)
+  - [`spare_fields`](@ref)
+  - [`fold_member`](@ref)
+  - [`AbstractPartialFitState`](@ref)
+"""
+function spare_state(state::AbstractPartialFitState, ::Any)
+    return copy(state)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Records that a member of a prior owns its arrays, until a later step writes over them.
+
+A step of an [`EmpiricalPrior`](@ref) writes the new state of a member into the arrays of an earlier one. All the members that held the same arrays share one counter. [`spare_array`](@ref) raises the counter before it gives an array to the step. The newest member that took the arrays holds the number of the counter, and [`owns_arrays`](@ref) answers `false` for each earlier one. A step that throws after it took the arrays raises the counter too, because it can have written into them.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    ArrayLease(count::Base.RefValue{Int} = Ref(0)) -> ArrayLease
+
+The lease takes the number that the counter holds at the call.
+
+# Related
+
+  - [`owns_arrays`](@ref)
+  - [`SpareArrays`](@ref)
+  - [`PriorCarryState`](@ref)
+"""
+struct ArrayLease
+    """
+    Counter of the arrays. Each write over them raises it, and every lease on them shares it.
+    """
+    count::Base.RefValue{Int}
+    """
+    Number of the counter when the member took the arrays.
+    """
+    n::Int
+    function ArrayLease(count::Base.RefValue{Int} = Ref(0))
+        return new(count, count[])
+    end
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Answers whether no step wrote over the arrays of a lease since the member took them.
+
+# Related
+
+  - [`ArrayLease`](@ref)
+  - [`assert_owns_arrays`](@ref)
+"""
+function owns_arrays(lease::ArrayLease)::Bool
+    return lease.count[] == lease.n
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Holds a Spare State, or a part of it, with the lease on its arrays.
+
+[`fold_spare`](@ref) takes it in the place of a plain Spare State. [`spare_as`](@ref) and [`spare_field`](@ref) pass the lease down to each part, so [`spare_array`](@ref) can record that a step takes an array.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`ArrayLease`](@ref)
+  - [`carry_spare`](@ref)
+  - [`fold_spare`](@ref)
+"""
+@concrete struct SpareArrays
+    """
+    The earlier member, or a field of it.
+    """
+    x
+    """
+    The [`ArrayLease`](@ref) of the member.
+    """
+    lease
+end
+"""
+    spare_as(::Type{T}, spare)
+    spare_as(::Type{T}, spare::SpareArrays)
+
+Answers a Spare State when it holds a value of type `T`, and `nothing` otherwise.
+
+# Related
+
+  - [`spare_field`](@ref)
+  - [`SpareArrays`](@ref)
+"""
+function spare_as(::Type{T}, spare) where {T}
+    return isa(spare, T) ? spare : nothing
+end
+function spare_as(::Type{T}, spare::SpareArrays) where {T}
+    return isa(spare.x, T) ? spare : nothing
+end
+"""
+    spare_field(::Nothing, f)
+    spare_field(spare, f)
+    spare_field(spare::SpareArrays, f)
+
+Reads field `f` of a Spare State, or answers `nothing` when there is none. The field of a [`SpareArrays`](@ref) keeps its lease.
+
+The type of that field follows from the value of `f`. The method on a [`SpareArrays`](@ref) asks the compiler to propagate a constant `f`, and so does each loop over the fields of a state. Without it, only the run knows the type of the wrapper of a field. The fold of a covariance over 50 assets then takes twice the time.
+
+# Related
+
+  - [`spare_as`](@ref)
+  - [`spare_fields`](@ref)
+  - [`spare_states`](@ref)
+"""
+function spare_field(::Nothing, ::Any)
+    return nothing
+end
+function spare_field(spare, f)
+    return getfield(spare, f)
+end
+Base.@constprop :aggressive function spare_field(spare::SpareArrays, f)
+    return SpareArrays(getfield(spare.x, f), spare.lease)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Rebuilds a state from its fields, with each array written into the array that `spare` holds in the same field.
+
+`spare` gives its arrays only when it has the type of `x`. The fields go through [`spare_value`](@ref). A steady stream makes no new accumulator. A field that `spare_value` copies with `deepcopy` or into a new buffer is new at each step. The rows of the lags in a [`HacState`](@ref) are such a field.
+
+# Arguments
+
+  - `x`: The state, or the component of a state, whose values the result holds.
+  - `spare`: The Spare State of `x`, or any other value, which gives no array.
+
+# Returns
+
+  - `y`: A value of the type of `x`, equal to it, which shares no array that a fold writes with it.
+
+# Related
+
+  - [`spare_state`](@ref)
+  - [`spare_value`](@ref)
+"""
+function spare_fields(x::T, spare) where {T}
+    y = spare_as(T, spare)
+    vals = ntuple(Val(fieldcount(T))) do i
+        # The compiler then knows the type of field `i`, see `spare_field`.
+        Base.@constprop :aggressive
+        return spare_value(getfield(x, i), spare_field(y, i))
+    end
+    return (Base.typename(T).wrapper)(vals...)::T
+end
+"""
+    spare_array(x::AbstractArray, spare)
+    spare_array(x::AbstractArray, spare::SpareArrays)
+
+Returns an array that a fold can write in place of `x`: `spare` when it fits, and a new array otherwise.
+
+The method on a [`SpareArrays`](@ref) raises the counter of its lease when it gives the array. The member that held the array then answers `false` to [`owns_arrays`](@ref), before the first write.
+
+`spare` fits when it has the type and the size of `x` and is not `x` itself. A step that folds no row returns the arrays that it got, so the Spare State of the next step can hold `x`. A write into `x` changes the estimator that the step must keep. The entries of the result are not the entries of `x`.
+
+# Related
+
+  - [`ArrayLease`](@ref)
+  - [`spare_value`](@ref)
+  - [`fold_spare`](@ref)
+"""
+function spare_array(x::AbstractArray, spare)
+    return if isa(spare, typeof(x)) && spare !== x && size(spare) == size(x)
+        spare
+    else
+        similar(x)
+    end
+end
+function spare_array(x::AbstractArray, spare::SpareArrays)
+    y = spare_array(x, spare.x)
+    if y === spare.x
+        spare.lease.count[] += 1
+    end
+    return y
+end
+"""
+    spare_value(x::Union{Array{<:Union{Number, Tuple{Vararg{Number}}}}, BitArray}, spare)
+    spare_value(x::Base.RefValue{<:Option{<:MatNum}}, spare)
+    spare_value(x::AbstractPartialFitState, spare)
+    spare_value(x, spare)
+
+Returns a value equal to `x`, which a fold can write. `x` is one field of a state, or the state that an online selection rule keeps.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. An array of numbers, or of tuples of numbers: copy `x` into the array that [`spare_array`](@ref) gives.
+ 2. A `Ref` that holds a matrix or `nothing`, such as the squares of [`shared_row_squares`](@ref): a new `Ref`. Its matrix is a copy of the matrix of `x`, in the array that the `Ref` of `spare` holds.
+ 3. A state: [`spare_state`](@ref). A component of a state, such as [`CoverageCounts`](@ref), [`HacState`](@ref), [`PortfolioBiasStore`](@ref) or [`MahalanobisBiasStore`](@ref): [`spare_fields`](@ref).
+ 4. The buffer of the records of [`CentringLagRecord`](@ref): a new buffer, whose records copy the counts alone.
+ 5. Any other value: `deepcopy`, which returns a number and `nothing` as they are.
+
+# Related
+
+  - [`spare_fields`](@ref)
+  - [`spare_array`](@ref)
+"""
+function spare_value(x::Union{Array{<:Union{Number, Tuple{Vararg{Number}}}}, BitArray},
+                     spare)
+    return copyto!(spare_array(x, spare), x)
+end
+function spare_value(x::T, spare) where {T <: Base.RefValue{<:Option{<:MatNum}}}
+    return T(spare_value(x[], spare_field(spare_as(T, spare), :x)))
+end
+function spare_value(x::AbstractPartialFitState, spare)
+    return spare_state(x, spare)
+end
+function spare_value(x, ::Any)
+    return deepcopy(x)
+end
+"""
+    spare_states(est, spare)
+
+Returns a moment estimator equal to `est` whose states a fold can write, so that the fold changes no array of `est`.
+
+[`copy_states`](@ref) gives the same promise with new arrays. This walk writes over the arrays of the Spare State instead, and it does not copy a row buffer, because a fold appends to one. Its cost is the copy of the states whose fold writes in place, and a steady stream makes no new accumulator. [`spare_fields`](@ref) names what is new at each step.
+
+The walk returns a prior as it is. The step of a prior keeps the promise by itself, see [`partial_fit!`](@ref).
+
+# Algorithm
+
+ 1. Drop `spare` unless it has the type of `est`.
+ 2. Take the state of the `cache` field through [`spare_state`](@ref), and each field that holds an estimator through this function, each with its counterpart in `spare`.
+ 3. Return `est` when nothing changed, and rebuild it through [`rebuild_struct`](@ref) otherwise.
+
+# Arguments
+
+  - `est`: The estimator, or any value that a field holds.
+  - `spare`: The estimator that holds the Spare State, or `nothing`.
+
+# Returns
+
+  - `est`: The tree, equal to `est`.
+
+# Related
+
+  - [`spare_state`](@ref)
+  - [`copy_states`](@ref)
+  - [`fold_member`](@ref)
+"""
+function spare_states(est::T,
+                      spare) where {T <:
+                                    Union{AbstractEstimator, StatsBase.CovarianceEstimator}}
+    old = spare_as(T, spare)
+    fns = hasfield(T, :cache) ? (:cache, estimator_fields(est)...) : estimator_fields(est)
+    vals = map(fns) do f
+        # The compiler then knows the type of field `f`, see `spare_field`.
+        Base.@constprop :aggressive
+        return spare_states(getfield(est, f), spare_field(old, f))
+    end
+    repl = NamedTuple{fns}(vals)
+    same = all(f -> getfield(repl, f) === getfield(est, f), fns)
+    return same ? est : rebuild_struct(est, repl)
+end
+function spare_states(state::AbstractPartialFitState, spare)
+    return spare_state(state, spare)
+end
+function spare_states(x, ::Any)
+    return x
+end
+"""
+    fold_spare(est, spare, X; kwargs...)
+
+Folds observations into an estimator, and writes the new state into the arrays of a Spare State.
+
+The generic method copies the state into the spare arrays with [`spare_states`](@ref), and folds the copy with [`partial_fit!`](@ref). The sample covariance has a method that folds from the old arrays into the spare ones. Each entry is read and written once, and this fold costs no more than a fold in place.
+
+# Arguments
+
+  - `est`: The estimator to fold. The function changes no array that it reads.
+  - `spare`: The estimator that holds the Spare State, or `nothing`.
+  - `X`: The observations, a matrix of rows or one observation.
+  - `kwargs...`: Additional keyword arguments, forwarded to [`partial_fit!`](@ref).
+
+# Returns
+
+  - `est`: The estimator with the state after the last observation, equal to the result of [`partial_fit!`](@ref) to the last bit.
+
+# Related
+
+  - [`fold_member`](@ref)
+  - [`spare_states`](@ref)
+  - [`partial_fit!`](@ref)
+"""
+function fold_spare(est, spare, X; kwargs...)
+    return partial_fit!(spare_states(est, spare), X; kwargs...)
 end
 export partial_fit!, partial_fit
 public merge_states, assert_mergeable_states, chan_merge

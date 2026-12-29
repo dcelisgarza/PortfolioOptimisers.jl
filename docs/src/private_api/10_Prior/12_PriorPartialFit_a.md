@@ -1,5 +1,5 @@
 ```@meta
-Description = "Prior partial fit (a), private API of PortfolioOptimisers.jl: PriorCarryState, sample_buffer, returns_buffer, prior_returns_buffer, fold_carry, Base.copy, …"
+Description = "Prior partial fit (a), private API of PortfolioOptimisers.jl: PriorCarryState, sample_buffer, show_fields, returns_buffer, prior_returns_buffer, fold_carry, …"
 ```
 
 # Prior partial fit (a): private API
@@ -7,6 +7,7 @@ Description = "Prior partial fit (a), private API of PortfolioOptimisers.jl: Pri
 ```@docs
 PortfolioOptimisers.PriorCarryState
 PortfolioOptimisers.sample_buffer(state::PortfolioOptimisers.PriorCarryState)
+PortfolioOptimisers.show_fields(::PortfolioOptimisers.PriorCarryState)
 PortfolioOptimisers.returns_buffer
 PortfolioOptimisers.prior_returns_buffer
 PortfolioOptimisers.fold_carry
@@ -28,9 +29,7 @@ PortfolioOptimisers.refit_step_kwargs
 PortfolioOptimisers.exogenous_step_kwargs
 PortfolioOptimisers.step_panel_fields
 PortfolioOptimisers.fold_factor_argument
-PortfolioOptimisers.fold_member
 PortfolioOptimisers.read_member
 PortfolioOptimisers.fold_carry_block
-PortfolioOptimisers.carry_step_kwargs
 PortfolioOptimisers.step_active_kwargs
 ```

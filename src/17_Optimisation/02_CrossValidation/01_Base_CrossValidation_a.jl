@@ -1207,10 +1207,10 @@ The Result of an online run also carries, in `opt`, the estimator that the fold 
 folded through the last training end `last(train_idx[end])`. A batch run writes `nothing`. Under a
 Step Schedule, see [`resolve_step_schedules`](@ref), it is a [`ScheduledOnlineEstimator`](@ref).
 [`Resume`](@ref) hands the Result back to the loop over a longer history, and the loop continues
-from the fold after the last one held. A hand step in the value form, `partial_fit(res.opt, rows)`, leaves the Result resumable. The bang form, `partial_fit!(res.opt, rows)`, writes the
-arrays of the state in place, the held timestamps among them. The Result then names a row at
-which no fold ends, and `Resume` refuses it. [`partial_fit!`](@ref) states this contract for a
-kept estimator.
+from the fold after the last one held. A hand step in the value form, `partial_fit(res.opt, rows)`, leaves the Result resumable. The bang form, `partial_fit!(res.opt, rows)`, keeps the
+Result resumable for one step alone. The second step writes over the arrays of the prior in
+`res.opt`, and `Resume` then throws an `ArgumentError`. [`partial_fit!`](@ref) states this
+contract for the estimator that a step starts from.
 
 The type of `opt` is not a type parameter of the Result. The field is bound to
 `Union{Nothing, AbstractEstimator}`, so the Results of two online runs with different optimisers

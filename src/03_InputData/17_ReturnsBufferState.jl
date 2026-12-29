@@ -299,14 +299,18 @@ end
 
 Appends one block of a column to its buffer, and seeds the buffer on the first step.
 
-The vector arm writes into `buffer` and returns it. A block of a wider element type, such as `DateTime` after `Date`, gives a new vector of the promoted type. A concatenation does the same, so no value is cut.
+The vector arm keeps the column as a view of a backing vector. A step appends the block to the backing vector and returns a longer view, so an append costs amortised `O(1)`. It changes no entry that `buffer` reads, so a step that throws later leaves `buffer` with its entries. Only the newest view, which reaches the end of the backing vector, appends in place. An older one copies its entries first, and no view reads an entry that another one wrote.
+
+A block of a wider element type, such as `DateTime` after `Date`, gives a new vector of the promoted type. A concatenation does the same, so no value is cut.
 
 # Algorithm
 
  1. When the returns data does not hold the column, return `nothing`.
  2. For a matrix column, seed a [`SampleBufferState`](@ref) with the cap when `buffer` is `nothing`, and append `column` to it with [`partial_fit!`](@ref).
- 3. For a vector column, seed an empty vector with the element type of `column` when `buffer` is `nothing`, and append `column` to it. When the promoted type of the two is not the type of `buffer`, concatenate them into a new vector.
- 4. When the vector is longer than `max_history`, delete its first entries, so it keeps the last `max_history`, as a capped buffer drops its oldest rows.
+ 3. For a vector column, seed an empty vector with the element type of `column` when `buffer` is `nothing`. Count the entries that stay under `max_history`, the last ones of the two together, as a capped buffer drops its oldest rows.
+ 4. Take the backing vector of `buffer` with [`column_backing`](@ref).
+ 5. Copy the entries of `buffer` that stay into a new vector in four cases. `buffer` has no backing vector, or it does not reach the end of that vector. The promoted type of the two is another one, or the vector has no room under twice the number of the entries that stay.
+ 6. Append the block, and return the view of the entries that stay.
 
 # Arguments
 
@@ -322,6 +326,7 @@ The vector arm writes into `buffer` and returns it. A block of a wider element t
 
   - [`ReturnsBufferState`](@ref)
   - [`SampleBufferState`](@ref)
+  - [`column_backing`](@ref)
   - [`merge_column`](@ref)
 """
 function fold_column(::Nothing, ::Nothing, ::Option{<:Integer})
@@ -335,20 +340,43 @@ function fold_column(buffer::Option{<:SampleBufferState}, column::MatNum,
                             buffer
                         end, column)
 end
-function fold_column(buffer::Option{<:AbstractVector}, column::AbstractVector,
+function fold_column(::Nothing, column::AbstractVector, max_history::Option{<:Integer})
+    return fold_column(similar(column, 0), column, max_history)
+end
+function fold_column(buffer::AbstractVector, column::AbstractVector,
                      max_history::Option{<:Integer})
-    buffer = isnothing(buffer) ? similar(column, 0) : buffer
-    # `append!` cuts a `DateTime` to its day in a vector of `Date`.
-    buffer = if promote_type(eltype(buffer), eltype(column)) === eltype(buffer)
-        append!(buffer, column)
-    else
-        vcat(buffer, column)
+    n, t = length(buffer), length(column)
+    keep = capped_count(n + t, max_history)
+    new = min(t, keep)
+    old = keep - new
+    P, last = column_backing(buffer)
+    # A vector of `Date` cuts a `DateTime` to its day.
+    T = promote_type(eltype(buffer), eltype(column))
+    if isnothing(P) || T !== eltype(P) || last != length(P) || last + new > 2 * keep
+        P = append!(sizehint!(T[], 2 * keep), view(buffer, (n - old + 1):n))
+        last = old
     end
-    if !isnothing(max_history) && length(buffer) > max_history
-        # A capped vector drops from the front, as the buffer drops its oldest rows.
-        deleteat!(buffer, 1:(length(buffer) - max_history))
-    end
-    return buffer
+    append!(P, view(column, (t - new + 1):t))
+    return view(P, (last - old + 1):(last + new))
+end
+"""
+    column_backing(buffer::AbstractVector)
+    column_backing(buffer::SubArray)
+
+Returns the vector behind the buffer of a vector column, and the index of the last entry of the buffer in it.
+
+[`fold_column`](@ref) keeps a column as a view of a vector of its own, and it appends to that vector. Any other vector belongs to its caller, and no step appends to it. For such a vector the function returns `nothing` in place of the backing vector.
+
+# Related
+
+  - [`fold_column`](@ref)
+  - [`ReturnsBufferState`](@ref)
+"""
+function column_backing(buffer::AbstractVector)
+    return nothing, length(buffer)
+end
+function column_backing(buffer::SubArray{<:Any, 1, <:Vector, <:Tuple{UnitRange{Int}}})
+    return parent(buffer), last(only(parentindices(buffer)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
