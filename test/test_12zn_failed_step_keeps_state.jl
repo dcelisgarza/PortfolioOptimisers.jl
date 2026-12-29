@@ -540,8 +540,10 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         # The type of each leased field follows from its name, so a step builds no wrapper whose
         # type only the run knows.
         leased = PO.SpareArrays(c.ce, PO.ArrayLease())
-        accumulator(spare) = PO.spare_field(PO.spare_field(PO.spare_field(spare, :ce),
-                                                           :cache), :M)
+        function accumulator(spare)
+            field = PortfolioOptimisers.spare_field
+            return field(field(field(spare, :ce), :cache), :M)
+        end
         @test (@inferred accumulator(leased)).x === M(c)
         # The loops over the fields know the type of each field too. So a leased state costs no
         # more than the wrapper of each field and a new lease above a plain one.
@@ -625,6 +627,46 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         @test_throws DimensionMismatch PO.fold_spare(ce, nothing, X[1, 1:2])
         @test_throws DimensionMismatch PO.fold_spare(ce, nothing, mat(1:2);
                                                      active_mask = trues(1, N))
+    end
+
+    @testset "A counted fold reads the old pairs and writes the spare ones" begin
+        # With every asset valid the fold writes each pair, so it copies no pair before it. With a
+        # holiday or an inactive asset it copies the state. The stream holds both kinds of row, a
+        # row with no valid asset, an asset that lists late, and one that leaves and lists again.
+        rng = StableRNG(30_861)
+        R, K = 60, 6
+        Y = 0.01 .* randn(rng, R, K)
+        Y[rand(rng, R, K) .< 0.1] .= NaN
+        Y[20:25, :] = 0.01 .* randn(rng, 6, K)
+        Y[30, :] .= NaN
+        active = trues(R, K)
+        active[1:8, 2] .= false
+        active[35:42, 3] .= false
+        fields(s) = (s.n, s.mu, s.M, s.cvg.nu, s.cvg.centre, s.cvg.active, s.cvg.stale,
+                     isnothing(s.cvg.shared) ? nothing : s.cvg.shared[])
+        for alg in (ResetCoverage(), DecayCoverage(), ExpireCoverage(5)),
+            rule in (SharedRowVariance(), OwnRowVariance())
+
+            ce = Covariance(; cvg = CoveragePolicy(; alg = alg, pair_variance = rule))
+            for amsk in (nothing, active), first_shared in (false, true)
+                # A stream that starts with full rows makes the shared squares later.
+                Z = first_shared ? Y : vcat(Y[20:25, :], Y[1:(R - 6), :])
+                kw(t) = isnothing(amsk) ? (;) : (; active_mask = view(amsk, t, :))
+                one = partial_fit!(ce, view(Z, 1, :); kw(1)...)
+                alone, now, old = one, PO.copy_states(one), nothing
+                same, kept = true, true
+                for t in 2:R
+                    before = deepcopy(fields(now.cache))
+                    next = PO.fold_spare(now, old, view(Z, t, :); kw(t)...)
+                    alone = partial_fit!(alone, view(Z, t, :); kw(t)...)
+                    same &= isequal(fields(next.cache), fields(alone.cache))
+                    kept &= isequal(fields(now.cache), before)
+                    now, old = next, now
+                end
+                @test same
+                @test kept
+            end
+        end
     end
 
     @testset "A steady stream makes no new accumulator" begin

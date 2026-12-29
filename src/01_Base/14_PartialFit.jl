@@ -730,7 +730,7 @@ end
 
 Reads field `f` of a Spare State, or answers `nothing` when there is none. The field of a [`SpareArrays`](@ref) keeps its lease.
 
-The type of that field follows from the value of `f`. So the method on a [`SpareArrays`](@ref), and each loop over the fields of a state or of an estimator, asks the compiler to propagate a constant `f`. Without it, the wrapper of each field has a type that only the run knows, and the fold of a covariance over 50 assets takes twice the time.
+The type of that field follows from the value of `f`. The method on a [`SpareArrays`](@ref) asks the compiler to propagate a constant `f`, and so does each loop over the fields of a state. Without it, only the run knows the type of the wrapper of a field. The fold of a covariance over 50 assets then takes twice the time.
 
 # Related
 
