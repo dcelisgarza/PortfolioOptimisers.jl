@@ -573,6 +573,59 @@ function pin_mask_record(pe::EmpiricalPrior)
     end
 end
 """
+    carry_step_kwargs(pe::EmpiricalPrior, pnl::Nothing) -> NamedTuple
+    carry_step_kwargs(pe::EmpiricalPrior, pnl::AssetPanel{<:Any, Nothing, Nothing}) -> NamedTuple
+    carry_step_kwargs(pe::EmpiricalPrior, pnl::AssetPanel) -> NamedTuple
+
+Reads the parts of an Asset Panel that an [`EmpiricalPrior`](@ref) records at a step, and refuses a Panel Field that it does not read.
+
+The carry state records the Panel Fields when the `me` or the `ce` of the prior reads them, as [`reads_panel_fields`](@ref) answers. [`step_panel_fields`](@ref) refuses a Panel Field for any other prior. The step reads the estimation mask when a member of the prior reads it, or when the carry state records it. The carry state records it when [`records_estimation_mask`](@ref) answers `true`, see [`carry_record_kwargs`](@ref). For a plain prior it records the active mask alone, and the step costs no byte more.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `pnl` is `nothing` or static: return an empty `NamedTuple`.
+ 2. `pnl` is time-varying: ask [`step_panel_fields`](@ref) whether the carry records the Panel Fields. When it does, return `estimation_mask = pnl.emsk` and `panel_fields = pnl.pf`. A buffer that records the fields records both masks. Otherwise return `estimation_mask = pnl.emsk` when [`reads_estimation_mask`](@ref) or [`records_estimation_mask`](@ref) answers `true`. When both answer `false`, return an empty `NamedTuple`.
+
+# Arguments
+
+  - `pe`: Empirical prior estimator that folds the step into its carry state.
+  - `pnl`: The Asset Panel of the step, or `nothing`.
+
+# Validation
+
+  - The rules of [`step_panel_fields`](@ref).
+
+# Returns
+
+  - `kwargs::NamedTuple`: The estimation mask and the Panel Fields, or no keyword.
+
+# Related
+
+  - [`fold_carry_block`](@ref)
+  - [`refit_step_kwargs`](@ref)
+  - [`step_panel_fields`](@ref)
+  - [`records_estimation_mask`](@ref)
+  - [`carry_record_kwargs`](@ref)
+"""
+function carry_step_kwargs(::EmpiricalPrior, ::Nothing)
+    return (;)
+end
+function carry_step_kwargs(::EmpiricalPrior, ::AssetPanel{<:Any, Nothing, Nothing})
+    return (;)
+end
+function carry_step_kwargs(pe::EmpiricalPrior, pnl::AssetPanel)
+    if step_panel_fields(pe, pnl, "the carry of `EmpiricalPrior`")
+        return (; estimation_mask = pnl.emsk, panel_fields = pnl.pf)
+    end
+    return if reads_estimation_mask(pe) || records_estimation_mask(pe)
+        (; estimation_mask = pnl.emsk)
+    else
+        (;)
+    end
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Give the parts of a step that the carry state of an [`EmpiricalPrior`](@ref) records.

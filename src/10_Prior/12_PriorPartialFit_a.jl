@@ -9,7 +9,7 @@ An [`Online`](@ref) wrapper seeds a [`SampleBufferState`](@ref), so a wrapped pr
 
 The state also records the Coverage Universe of every row that the members folded. The check of a read, [`assert_carry_covers_an_asset`](@ref), reads this record and not the rows of the buffer. It then refuses the window that the batch fit over the folded rows refuses.
 
-The arrays of each member have one owner. A step writes the new states of the members into the arrays of an earlier step, and the leases of the state then record that the earlier prior lost them. [`assert_owns_arrays`](@ref) refuses each later use of that prior.
+The arrays of each member have one owner. A step writes the new states of the members into the arrays of an earlier step. The leases of the earlier prior then record that it lost them. [`assert_owns_arrays`](@ref) refuses each later use of that prior.
 
 # Fields
 
@@ -339,7 +339,7 @@ Slices a [`PriorCarryState`](@ref) to the selected assets.
 
 The method slices the buffer as usual. The entries of the named-asset set are asset indices, and the slice renumbers the assets, so the method renumbers the set too. An asset that the state had already named stays named at its new index, and an asset that the slice removes leaves the set. The coverage record holds one entry for each asset, so the method indexes it as it slices the buffer.
 
-The slice of a state that lost its arrays is a state that lost its arrays, and the method does not throw. A batch call slices an estimator and reads no state from it, so it still answers for an estimator whose arrays a later step wrote over.
+The slice of a state that lost its arrays is a state that lost its arrays, and the method does not throw. A batch call slices an estimator and reads no state from it. It still answers for an estimator whose arrays a later step wrote over.
 
 # Algorithm
 
@@ -1601,7 +1601,7 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
  2. Under the horizon method, take `log1p` of the observations of step 1.
  3. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref). The keywords go with them, less the estimation mask when [`carry_record_kwargs`](@ref) drops it. The carry state records the Coverage Universe of the unmarked observations. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
  4. Under the horizon method, join the Coverage Universe of the log-returns of step 2 to that record with [`fold_coverage`](@ref). A return of -1 has no finite log, so the asset leaves the record, as it leaves the batch fit.
- 5. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 2 under the horizon method and on the observations of step 1 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state. The folds change no array that `pe` reads. The function records the members from before the step as the Spare State of the new carry state, and returns the estimator with its members and its `cache` field rebound.
+ 5. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 2 under the horizon method and on the observations of step 1 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state. The folds change no array that `pe` reads. The function records the members from before the step as the Spare State of the new carry state. It returns the estimator with its members and its `cache` field rebound.
 
 # Arguments
 
@@ -1793,59 +1793,6 @@ function fold_prior_step(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
     rows = (; iv = rd.iv, ivpa = rd.ivpa, carry_step_kwargs(pe, rd.pnl)...,
             exogenous_step_kwargs(pe, rd)..., ts_kwargs(pe, rd)...)
     return fold_carry_block(pe, rd.X, rd, gaps, rows; step_active_kwargs(rd.pnl)...)
-end
-"""
-    carry_step_kwargs(pe::EmpiricalPrior, pnl::Nothing) -> NamedTuple
-    carry_step_kwargs(pe::EmpiricalPrior, pnl::AssetPanel{<:Any, Nothing, Nothing}) -> NamedTuple
-    carry_step_kwargs(pe::EmpiricalPrior, pnl::AssetPanel) -> NamedTuple
-
-Reads the parts of an Asset Panel that the carry of an [`EmpiricalPrior`](@ref) records at a step, and refuses a Panel Field that it does not read.
-
-The carry state records the Panel Fields when the `me` or the `ce` of the prior reads them, as [`reads_panel_fields`](@ref) answers. [`step_panel_fields`](@ref) refuses a Panel Field for any other prior. The step reads the estimation mask when a member of the prior reads it, or when the carry state records it. The carry state records it when [`records_estimation_mask`](@ref) answers `true`, see [`carry_record_kwargs`](@ref). For a plain prior it records the active mask alone, and the step costs no byte more.
-
-# Algorithm
-
-The method that Julia selects is the algorithm.
-
- 1. `pnl` is `nothing` or static: return an empty `NamedTuple`.
- 2. `pnl` is time-varying: ask [`step_panel_fields`](@ref) whether the carry records the Panel Fields. When it does, return `estimation_mask = pnl.emsk` and `panel_fields = pnl.pf`, because a buffer that records them records both masks. Otherwise return `estimation_mask = pnl.emsk` when [`reads_estimation_mask`](@ref) or [`records_estimation_mask`](@ref) answers `true`, and an empty `NamedTuple` when both answer `false`.
-
-# Arguments
-
-  - `pe`: Empirical prior estimator on its carry route.
-  - `pnl`: The Asset Panel of the step, or `nothing`.
-
-# Validation
-
-  - The rules of [`step_panel_fields`](@ref).
-
-# Returns
-
-  - `kwargs::NamedTuple`: The estimation mask and the Panel Fields, or no keyword.
-
-# Related
-
-  - [`fold_carry_block`](@ref)
-  - [`refit_step_kwargs`](@ref)
-  - [`step_panel_fields`](@ref)
-  - [`records_estimation_mask`](@ref)
-  - [`carry_record_kwargs`](@ref)
-"""
-function carry_step_kwargs(::EmpiricalPrior, ::Nothing)
-    return (;)
-end
-function carry_step_kwargs(::EmpiricalPrior, ::AssetPanel{<:Any, Nothing, Nothing})
-    return (;)
-end
-function carry_step_kwargs(pe::EmpiricalPrior, pnl::AssetPanel)
-    if step_panel_fields(pe, pnl, "the carry of `EmpiricalPrior`")
-        return (; estimation_mask = pnl.emsk, panel_fields = pnl.pf)
-    end
-    return if reads_estimation_mask(pe) || records_estimation_mask(pe)
-        (; estimation_mask = pnl.emsk)
-    else
-        (;)
-    end
 end
 """
     step_active_kwargs(pnl::Nothing) -> NamedTuple
