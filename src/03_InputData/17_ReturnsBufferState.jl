@@ -299,15 +299,18 @@ end
 
 Appends one block of a column to its buffer, and seeds the buffer on the first step.
 
-The vector arm keeps the column as a view of a longer vector. A step writes the block after the entries of `buffer` and returns a longer view, so an append costs amortised `O(1)`. It changes no entry that `buffer` reads, so a step that throws later leaves `buffer` with its entries. A block of a wider element type, such as `DateTime` after `Date`, gives a new vector of the promoted type. A concatenation does the same, so no value is cut.
+The vector arm keeps the column as a view of a backing vector. A step appends the block to the backing vector and returns a longer view, so an append costs amortised `O(1)`. It changes no entry that `buffer` reads, so a step that throws later leaves `buffer` with its entries. Only the newest view, which reaches the end of the backing vector, appends in place. An older one copies its entries first, and no view reads an entry that another one wrote.
+
+A block of a wider element type, such as `DateTime` after `Date`, gives a new vector of the promoted type. A concatenation does the same, so no value is cut.
 
 # Algorithm
 
  1. When the returns data does not hold the column, return `nothing`.
  2. For a matrix column, seed a [`SampleBufferState`](@ref) with the cap when `buffer` is `nothing`, and append `column` to it with [`partial_fit!`](@ref).
  3. For a vector column, seed an empty vector with the element type of `column` when `buffer` is `nothing`. Count the entries that stay under `max_history`, the last ones of the two together, as a capped buffer drops its oldest rows.
- 4. Take the backing vector of `buffer` with [`column_backing`](@ref). It can have no room for the block, or another type than the promoted type of the two. Then copy the entries of `buffer` that stay into a new vector of twice the length that they need.
- 5. Write the block after them, and return the view of the entries that stay.
+ 4. Take the backing vector of `buffer` with [`column_backing`](@ref).
+ 5. Copy the entries of `buffer` that stay into a new vector in four cases. `buffer` has no backing vector, or it does not reach the end of that vector. The promoted type of the two is another one, or the vector has no room under twice the number of the entries that stay.
+ 6. Append the block, and return the view of the entries that stay.
 
 # Arguments
 
@@ -349,11 +352,11 @@ function fold_column(buffer::AbstractVector, column::AbstractVector,
     P, last = column_backing(buffer)
     # A vector of `Date` cuts a `DateTime` to its day.
     T = promote_type(eltype(buffer), eltype(column))
-    if T !== eltype(buffer) || last + new > length(P)
-        P = copyto!(Vector{T}(undef, 2 * keep), 1, buffer, n - old + 1, old)
+    if isnothing(P) || T !== eltype(P) || last != length(P) || last + new > 2 * keep
+        P = append!(sizehint!(T[], 2 * keep), view(buffer, (n - old + 1):n))
         last = old
     end
-    copyto!(P, last + 1, column, t - new + 1, new)
+    append!(P, view(column, (t - new + 1):t))
     return view(P, (last - old + 1):(last + new))
 end
 """
@@ -362,7 +365,7 @@ end
 
 Returns the vector behind the buffer of a vector column, and the index of the last entry of the buffer in it.
 
-[`fold_column`](@ref) keeps a column as a view of a longer vector. The entries of that vector after the view are free. Any other vector is its own backing vector, and it has no free entry.
+[`fold_column`](@ref) keeps a column as a view of a vector of its own, and it appends to that vector. Any other vector belongs to its caller, and no step appends to it. For such a vector the function returns `nothing` in place of the backing vector.
 
 # Related
 
@@ -370,7 +373,7 @@ Returns the vector behind the buffer of a vector column, and the index of the la
   - [`ReturnsBufferState`](@ref)
 """
 function column_backing(buffer::AbstractVector)
-    return buffer, length(buffer)
+    return nothing, length(buffer)
 end
 function column_backing(buffer::SubArray{<:Any, 1, <:Vector, <:Tuple{UnitRange{Int}}})
     return parent(buffer), last(only(parentindices(buffer)))

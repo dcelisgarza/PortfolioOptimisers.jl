@@ -1213,7 +1213,7 @@ end
 function fold_spare(ce::GraphicalLassoCovariance_NoCache, spare, X::VecNum_MatNum;
                     kwargs...)
     assert_folds_strength(ce.strength)
-    inner = fold_spare(ce.ce, isa(spare, typeof(ce)) ? spare.ce : nothing, X; kwargs...)
+    inner = fold_spare(ce.ce, spare_field(spare_as(typeof(ce), spare), :ce), X; kwargs...)
     return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner))
 end
 """

@@ -763,7 +763,7 @@ end
                      ReturnsResult(; nx = ["A3", "A1"], X = X[11:11, [3, 1]], nb = ["BM"],
                                    B = Bv[11:11], ts = ts[11:11]); own_returns = true)
         @test (sv.X.n, length(sv.B), length(sv.ts)) == (10, 10, 10)
-        @test_throws TypeError po.port_opt_view(sv, 2)
+        @test_throws MethodError po.port_opt_view(sv, 2)
 
         # A view of a panel agrees with the panel by content, and a narrower view does not.
         @test po.pinned_agree(po.port_opt_view(spnl, 1:N), spnl)
