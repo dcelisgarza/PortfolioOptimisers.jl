@@ -1,3 +1,5 @@
+using JuMP
+
 # A finaliser with no method of `level_weights`, which records the weights that it gets.
 struct KeepsInput2946{T} <: PortfolioOptimisers.WeightFinaliser
     seen::T
@@ -209,6 +211,26 @@ end
         @test_throws DomainError iv(V0, sb; wf = jw(EntropicProjection()))
         for proj in (TsallisProjection(), LogBarrierProjection())
             @test PO.divides_by_target(proj)
+        end
+        # A divergence has no value under zero, so a stage writes its own floor when the model
+        # holds no lower bound, and it writes none beside `w_lb`.
+        wl = PO.WeightLevels(ifelse.(iszero.(V0), 1.0, c0), ifelse.(iszero.(V0), 1, 0))
+        for proj in (EntropicProjection(), TsallisProjection(), LogBarrierProjection()),
+            lb in (nothing, 0.0)
+
+            model = JuMP.Model()
+            PO.set_model_scales!(model, 2.0, 1.0)
+            JuMP.@expression(model, k, 1)
+            JuMP.@variable(model, w[1:N])
+            PO.set_finaliser_bounds!(model, WeightBounds(; lb = lb, ub = wb.ub), 1.0)
+            f = PO.set_level_term!(model, proj, 1, [3], wl)
+            @test f === model[:level_term_1] && f == 1.0 * w[3]
+            @test haskey(model, :w_lb) == !isnothing(lb)
+            @test haskey(model, :level_floor_1) == isnothing(lb)
+            if isnothing(lb)
+                row = JuMP.constraint_object(model[:level_floor_1])
+                @test row.func == [2.0 * w[3]] && isa(row.set, JuMP.MOI.Nonnegatives)
+            end
         end
         # A slot can cut the asset of zero risk inside its bounds.
         sets = UniverseSets(; dict = Dict("nx" => ["a$i" for i in 1:N]))
