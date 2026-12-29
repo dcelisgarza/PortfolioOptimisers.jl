@@ -17,9 +17,7 @@ exclude = [
   "@ref",
   "@cite",
   "^https://github.com/.*/releases/tag/v.*$",
-  "^https://doi.org/FIXME$",
   "^https://dcelisgarza.github.io/PortfolioOptimisers.jl/stable$",
-  "zenodo.org/badge/DOI/FIXME$",
   # An ADR records the source path as it stood at the decision. `src/03_Preprocessing.jl` moved
   # into `src/03_InputData/` under ADR 0104, and `src/13_Prior/15_FeaturePrior.jl` was deleted by
   # issue #810. The amendment of ADR 0042 states that the link of its Context section is retained
