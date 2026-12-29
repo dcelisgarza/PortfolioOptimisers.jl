@@ -15,6 +15,7 @@ covariance_state_seed
 PortfolioOptimisers.covariance_step!
 PortfolioOptimisers.coverage_covariance_step!
 PortfolioOptimisers.coverage_pair_step!
+PortfolioOptimisers.coverage_pair_spare_step!
 PortfolioOptimisers.spare_covariance_step
 PortfolioOptimisers.fold_spare(ce::Union{GeneralCovariance{<:Any, <:Any, <:CovarianceState}, Covariance{<:Any, <:Any, <:FullDeviation, <:Any, <:Any, <:Any, <:CovarianceState}}, spare, X::PortfolioOptimisers.MatNum)
 partial_fit_corrected(ce::StatsBase.SimpleCovariance)

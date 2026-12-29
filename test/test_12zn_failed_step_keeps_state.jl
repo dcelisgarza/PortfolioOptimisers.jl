@@ -15,6 +15,14 @@ using PortfolioOptimisers, LinearAlgebra, StableRNGs, Statistics, StatsBase, Cla
       Dates, Serialization, Test
 include(joinpath(@__DIR__, "test06c_setup.jl"))
 
+# A rule for a delisted asset that keeps its history, and counts the rows at which it runs.
+const RULE_ROWS = Ref(0)
+struct CountedRule <: PortfolioOptimisers.AbstractCoverageAlgorithm end
+function PortfolioOptimisers.fold_inactive!(::CountedRule, state, ::AbstractVector{<:Bool})
+    RULE_ROWS[] += 1
+    return state
+end
+
 # Members that write their state as the library ones do, and then throw when the switch is on.
 # The error is an interrupt, which no check before the fold can refuse.
 const FAIL_LATE = Ref(false)
@@ -632,43 +640,66 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
     end
 
     @testset "A counted fold reads the old pairs and writes the spare ones" begin
-        # With every asset valid the fold writes each pair, so it copies no pair before it. With a
-        # holiday or an inactive asset it copies the state. The stream holds both kinds of row, a
-        # row with no valid asset, an asset that lists late, and one that leaves and lists again.
-        rng = StableRNG(30_861)
-        R, K = 60, 6
-        Y = 0.01 .* randn(rng, R, K)
-        Y[rand(rng, R, K) .< 0.1] .= NaN
-        Y[20:25, :] = 0.01 .* randn(rng, 6, K)
-        Y[30, :] .= NaN
-        active = trues(R, K)
-        active[1:8, 2] .= false
-        active[35:42, 3] .= false
+        # The fold into the spare arrays takes each pair once, and a pair of a missing asset goes
+        # over as it is. It copies the state only at a row where an asset leaves the universe. The
+        # stream holds a row of each kind, a row with no valid asset, an asset that lists late, and
+        # one that leaves and lists again. A loop takes many of 40 entries at once, and none of 6.
         fields(s) = (s.n, s.mu, s.M, s.cvg.nu, s.cvg.centre, s.cvg.active, s.cvg.stale,
                      isnothing(s.cvg.shared) ? nothing : s.cvg.shared[])
-        for alg in (ResetCoverage(), DecayCoverage(), ExpireCoverage(5)),
-            rule in (SharedRowVariance(), OwnRowVariance())
+        R = 60
+        for K in (6, 40)
+            rng = StableRNG(30_861)
+            Y = 0.01 .* randn(rng, R, K)
+            Y[rand(rng, R, K) .< 0.1] .= NaN
+            Y[20:25, :] = 0.01 .* randn(rng, 6, K)
+            Y[30, :] .= NaN
+            active = trues(R, K)
+            active[1:8, 2] .= false
+            active[35:42, 3] .= false
+            for alg in (ResetCoverage(), DecayCoverage(), ExpireCoverage(5)),
+                rule in (SharedRowVariance(), OwnRowVariance())
 
-            ce = Covariance(; cvg = CoveragePolicy(; delist = alg, pair_variance = rule))
-            for amsk in (nothing, active), first_shared in (false, true)
-                # A stream that starts with full rows makes the shared squares later.
-                Z = first_shared ? Y : vcat(Y[20:25, :], Y[1:(R - 6), :])
-                kw(t) = isnothing(amsk) ? (;) : (; amsk = view(amsk, t, :))
-                one = partial_fit!(ce, view(Z, 1, :); kw(1)...)
-                alone, now, old = one, PO.copy_states(one), nothing
-                same, kept = true, true
-                for t in 2:R
-                    before = deepcopy(fields(now.cache))
-                    next = PO.fold_spare(now, old, view(Z, t, :); kw(t)...)
-                    alone = partial_fit!(alone, view(Z, t, :); kw(t)...)
-                    same &= isequal(fields(next.cache), fields(alone.cache))
-                    kept &= isequal(fields(now.cache), before)
-                    now, old = next, now
+                ce = Covariance(;
+                                cvg = CoveragePolicy(; delist = alg, pair_variance = rule))
+                for amsk in (nothing, active), first_shared in (false, true)
+                    # A stream that starts with full rows makes the shared squares later.
+                    Z = first_shared ? Y : vcat(Y[20:25, :], Y[1:(R - 6), :])
+                    kw(t) = isnothing(amsk) ? (;) : (; amsk = view(amsk, t, :))
+                    one = partial_fit!(ce, view(Z, 1, :); kw(1)...)
+                    alone, now, old = one, PO.copy_states(one), nothing
+                    same, kept = true, true
+                    for t in 2:R
+                        before = deepcopy(fields(now.cache))
+                        next = PO.fold_spare(now, old, view(Z, t, :); kw(t)...)
+                        alone = partial_fit!(alone, view(Z, t, :); kw(t)...)
+                        same &= isequal(fields(next.cache), fields(alone.cache))
+                        kept &= isequal(fields(now.cache), before)
+                        now, old = next, now
+                    end
+                    @test same
+                    @test kept
                 end
-                @test same
-                @test kept
             end
         end
+    end
+
+    @testset "A row with a gap copies no state (#3222)" begin
+        # The rule of a delisted asset writes into the state before the fold, so the step copies
+        # the state for it. The rule runs only at the row where an asset leaves, and thus so does
+        # the copy: not at a holiday, and not at the later rows of an inactive asset.
+        X = 0.01 .* randn(StableRNG(3_222), 12, 5)
+        X[3:4, 1] .= NaN
+        active = trues(12, 5)
+        active[7:9, 2] .= false
+        ce = Covariance(; cvg = CoveragePolicy(; delist = CountedRule()))
+        step((c, old), t) = (PO.fold_spare(c, old, X[t, :]; amsk = active[t, :]), c)
+        pair = (partial_fit!(ce, X[1, :]; amsk = active[1, :]), nothing)
+        RULE_ROWS[] = 0
+        runs = map(2:12) do t
+            pair = step(pair, t)
+            return RULE_ROWS[]
+        end
+        @test runs == [t < 7 ? 0 : 1 for t in 2:12]
     end
 
     @testset "A steady stream makes no new accumulator" begin
