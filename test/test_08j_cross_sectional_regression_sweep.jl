@@ -516,7 +516,7 @@ end
 
     @testset "The coefficient of determination is the weighted formula" begin
         csr = cross_sectional_regression(CrossSectionalLinearRegression(), Z, X, W)
-        r2 = cross_sectional_r2(csr, Z, X, W)
+        r2 = cs_regression_r2(csr, Z, X, W)
         for t in 1:T
             idx = findall(W[t, :] .> 0)
             w = W[t, idx]
@@ -527,6 +527,6 @@ end
         end
         # Pure noise gives a ratio strictly between zero and one.
         @test all(x -> 0 < x < 1, r2)
-        @test mean_cross_sectional_r2(csr, Z, X, W) ≈ sum(r2) / T
+        @test mean_cross_sectional_regression_r2(csr, Z, X, W) ≈ sum(r2) / T
     end
 end

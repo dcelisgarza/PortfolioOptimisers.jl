@@ -1519,7 +1519,7 @@ An `(observation, asset)` pair is eligible when its cross-sectional weight is po
 # Related
 
   - [`cross_sectional_regression`](@ref)
-  - [`cross_sectional_r2`](@ref)
+  - [`cs_regression_r2`](@ref)
 """
 function cross_sectional_design_mask(Z::Arr3Num, X::MatNum, W::MatNum)::BitMatrix
     @argcheck(!isempty(Z), IsEmptyError("Z cannot be empty"))

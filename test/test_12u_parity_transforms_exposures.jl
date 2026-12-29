@@ -539,9 +539,9 @@ end
         # The weighted coefficient of determination of each observation, and its mean. The
         # oracle's per-observation value is its own score of a one-observation model. Measured
         # maxrel 1.8e-15 and 2.3e-16.
-        @test parity_compare(cross_sectional_r2(csr, d.Z, d.X, d.W),
+        @test parity_compare(cs_regression_r2(csr, d.Z, d.X, d.W),
                              vec(loadl("Dense", "R2")); name = "Dense r2").ok
-        @test parity_compare([mean_cross_sectional_r2(csr, d.Z, d.X, d.W)],
+        @test parity_compare([mean_cross_sectional_regression_r2(csr, d.Z, d.X, d.W)],
                              vec(loadl("Dense", "Score")); name = "Dense score").ok
         # A prediction on another asset axis. Measured maxrel 1.2e-13.
         @test parity_compare(predict(csr, d.Z2), loadl("Dense", "Predict2");
@@ -579,7 +579,7 @@ end
         @test parity_compare(csr.eps, loadl("Deficient", "Eps"); scale = :array,
                              name = "Deficient eps").ok
         # The empty observation has no ratio on either side. Measured maxrel 7.0e-16.
-        r2 = cross_sectional_r2(csr, q.Z, q.X, q.W)
+        r2 = cs_regression_r2(csr, q.Z, q.X, q.W)
         @test parity_compare(r2, vec(loadl("Deficient", "R2")); name = "Deficient r2").ok
         @test isnan(r2[3])
         # The oracle's external-regressor member refuses the empty observation, and so does ours.

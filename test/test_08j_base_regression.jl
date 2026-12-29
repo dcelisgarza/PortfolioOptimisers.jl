@@ -2186,23 +2186,23 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
 
     @testset "The coefficient of determination" begin
         csr = cross_sectional_regression(CrossSectionalLinearRegression(), Z, X, W)
-        r2 = cross_sectional_r2(csr, Z, X, W)
+        r2 = cs_regression_r2(csr, Z, X, W)
         @test length(r2) == size(X, 1)
         @test all(x -> 0 <= x <= 1, r2)
-        @test mean_cross_sectional_r2(csr, Z, X, W) ≈ sum(r2) / length(r2)
+        @test mean_cross_sectional_regression_r2(csr, Z, X, W) ≈ sum(r2) / length(r2)
         # An exact fit scores one. Four assets and four factors leave no residual.
         Ze = Zc[1:size(Zc, 2), :, :]
         Xe = Xc[:, 1:size(Zc, 2)]
         We = Wc[:, 1:size(Zc, 2)]
         exact = cross_sectional_regression(CrossSectionalLinearRegression(), Ze, Xe, We)
-        @test cross_sectional_r2(exact, Ze, Xe, We) ≈ ones(size(Ze, 3))
+        @test cs_regression_r2(exact, Ze, Xe, We) ≈ ones(size(Ze, 3))
         # An observation with no eligible asset has no ratio, and the mean skips it.
         Wn = copy(W)
         Wn[2, :] .= 0.0
         csn = cross_sectional_regression(CrossSectionalLinearRegression(), Z, X, Wn)
-        r2n = cross_sectional_r2(csn, Z, X, Wn)
+        r2n = cs_regression_r2(csn, Z, X, Wn)
         @test isnan(r2n[2])
-        @test mean_cross_sectional_r2(csn, Z, X, Wn) ≈
+        @test mean_cross_sectional_regression_r2(csn, Z, X, Wn) ≈
               sum(filter(isfinite, r2n)) / count(isfinite, r2n)
         # A cross-section whose returns are all equal has a zero total sum of squares, so
         # its ratio is undefined too, and a panel of such observations has no mean at all.
@@ -2210,8 +2210,37 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         Xf = ones(2, 3)
         Wf = ones(2, 3)
         csf = cross_sectional_regression(CrossSectionalLinearRegression(), Zf, Xf, Wf)
-        @test all(isnan, cross_sectional_r2(csf, Zf, Xf, Wf))
-        @test isnan(mean_cross_sectional_r2(csf, Zf, Xf, Wf))
+        @test all(isnan, cs_regression_r2(csf, Zf, Xf, Wf))
+        @test isnan(mean_cross_sectional_regression_r2(csf, Zf, Xf, Wf))
+        # Unequal weights round the mean of equal returns away from their common value. The
+        # ratio then divided two rounding residues, and could fall below -1e31.
+        rngq = StableRNG(97531864)
+        for n in 3:7, _ in 1:50
+            Zq = randn(rngq, n, 1, 1)
+            Xq = fill(randn(rngq), 1, n)
+            Wq = rand(rngq, 1, n)
+            csq = cross_sectional_regression(CrossSectionalLinearRegression(), Zq, Xq, Wq)
+            @test isnan(cs_regression_r2(csq, Zq, Xq, Wq)[1])
+        end
+    end
+
+    @testset "The three methods of the coefficient of determination agree" begin
+        # The method on the fit reads the returns, and the method on bare histories rebuilds
+        # them from the residuals. A pair of weight zero with a gap leaves both.
+        Xg = float.(X)
+        Wg = float.(W)
+        Wg[1, 1] = 0.0
+        Xg[1, 1] = NaN
+        csg = cross_sectional_regression(CrossSectionalLinearRegression(), Z, Xg, Wg)
+        direct = cs_regression_r2(csg, Z, Xg, Wg)
+        rebuilt = cs_regression_r2(Z, csg.f, csg.eps, Wg)
+        @test isapprox(direct, rebuilt; rtol = 1e-8, nans = true)
+        # The method on the fit refuses a gap with a positive weight, and the other leaves
+        # the pair out.
+        Wb = copy(Wg)
+        Wb[1, 1] = 1.0
+        @test_throws PO.IsNonFiniteError cs_regression_r2(csg, Z, Xg, Wb)
+        @test isfinite(cs_regression_r2(Z, csg.f, csg.eps, Wb)[1])
     end
 
     @testset "The systematic part on a tensor the fit did not see" begin
@@ -2448,11 +2477,11 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         @test csr32.f ≈ [1.0f0; 2.0f0;;]
         # The coefficient of determination follows the fit's type rather than the `NaN` it
         # is filled with, and its mean does too.
-        r2 = cross_sectional_r2(csr32, Array{Float32}(Zi), Float32.(Xi), Float32.(Wi))
+        r2 = cs_regression_r2(csr32, Array{Float32}(Zi), Float32.(Xi), Float32.(Wi))
         @test eltype(r2) == Float32
         @test r2 ≈ ones(Float32, 2)
-        @test mean_cross_sectional_r2(csr32, Array{Float32}(Zi), Float32.(Xi),
-                                      Float32.(Wi)) isa Float32
+        @test mean_cross_sectional_regression_r2(csr32, Array{Float32}(Zi), Float32.(Xi),
+                                                 Float32.(Wi)) isa Float32
         # A `Rational` panel keeps its type in `f`, but both members solve in floating
         # point, so the fit lands near the exact slope 13//14 rather than on it, #1352. The
         # float reference carries the tolerance, because `≈` of two `Rational`s has none.

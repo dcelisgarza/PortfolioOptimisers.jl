@@ -137,7 +137,7 @@ julia> predict(csr, Z)
   - [`CrossSectionalRegression`](@ref)
   - [`cross_sectional_systematic`](@ref)
   - [`cross_sectional_regression`](@ref)
-  - [`cross_sectional_r2`](@ref)
+  - [`cs_regression_r2`](@ref)
 """
 function StatsAPI.predict(csr::CrossSectionalRegression, Z::Arr3Num)::MatNum
     return cross_sectional_systematic(csr.f, csr.b, Z)
