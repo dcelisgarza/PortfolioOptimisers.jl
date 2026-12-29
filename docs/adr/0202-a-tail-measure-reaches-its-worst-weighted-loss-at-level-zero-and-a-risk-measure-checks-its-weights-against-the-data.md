@@ -207,6 +207,41 @@ formulation gives each observation a box of its own, in place of one box for the
 tighter. At equal weights it is the box of the sample. `SortingNetworkOrderedWeightsArray` refuses
 weights that differ (ADR 0216).
 
+## Amendment (2026-12-22) — from [#2901](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2901) and [#2903](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2903)
+
+The maintainer ruled that every tail form that has a value at a level accepts the level. Level zero
+was open on six measures alone, so `RelativisticValueatRisk`, each range measure and the
+ordered weights refused a level that `ConditionalValueatRisk` accepted. The Value-at-Risk refused both
+ends.
+
+- **Every tail measure takes `0 <= alpha <= 1`**, with two exceptions. At level zero it is the
+  largest loss among the observations of positive weight. The builders of the empirical quantile, the
+  relativistic and the power norm programmes write `set_worst_loss_constraints!` there, with no cone
+  and no binary. The ordered weights keep their own formulations, on the weights of `owa_wr`.
+- **The Value-at-Risk at level one is the best case**: the smallest loss among the observations of
+  positive weight, `best_positive_weight_loss`. It is a quantile, so it does not reach the mean
+  loss of the other measures. Its range at `alpha = beta = 1` is minus the range of the sample.
+- **At level zero the slack `s` of `MIPValueatRisk` is not read.** A slack above zero would exempt
+  an observation, and the measure would not be the largest loss.
+- **The distributionally robust measures keep `0 < alpha <= 1`**, through
+  `assert_half_open_unit_interval`. Their programme divides by `alpha`. Their exact limit at level
+  zero is the work of [#2981](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2981).
+- **`DistributionValueatRisk` keeps `0 < alpha < 1`.** The quantile of a law on the whole line is
+  infinite at both ends. `assert_quantile_level` picks the check by the formulation, so a
+  formulation of a user keeps the open interval until it adds a method.
+- **The tail Gini takes `0 <= alpha_i < alpha <= 1`, or `alpha = 0`.** It does not read `alpha_i` at
+  `alpha = 0`, because the tail then holds one loss and has no inner level. The default `alpha_i`
+  is above zero, so a rule that compares the two there would refuse `OWA_TG(; alpha = 0)`.
+
+Two defects reached levels below one, when `alpha + s` leaves no observation but the best one. The
+weighted quantile clamped its index to the last sorted observation, also when that observation had
+weight zero. The mixed-integer programme let each binary switch on, so only its big-M bounded the
+risk. The kernel now returns `best_positive_weight_loss` past the last observation. The cardinality
+row of the programme counts the binaries of the observations of positive weight, and one of them
+stays off. The count row starts where `(alpha + s) W` reaches the total weight `W` less the smallest
+positive weight. A row that starts at `alpha + s >= 1` alone was rejected: just below one, the
+integrality tolerance of a solver can still switch each binary on.
+
 ## Amendment (2026-12-23) — from [#2987](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2987)
 
 `BrownianDistanceVariance` had no field for observation weights, so a prior with weights changed
@@ -225,3 +260,59 @@ prior fills it.
   a warning and had no effect.
 - **A pair with a weight of zero has no variable.** Its coefficient is zero, so nothing would pull
   its distance down to its value.
+
+## Amendment (2026-12-24) — from [#2980](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2980)
+
+The distributionally robust measures no longer keep their own form at level one. The research of
+[#2904](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2904) found the exact one, and
+this amendment replaces the last bullet of the amendment of #2880.
+
+- **At `alpha = 1` the measure is `1 + l` times the worst mean loss of the ball.** The second piece
+  of the loss does not read `tau` there, and the first piece falls with `tau` without a limit. One
+  linear loss is left. The general programme had the right value, but its set of optima held a ray
+  in `tau`.
+- **The programme is the first piece of the general one**, with the slope `-(1 + l)`: the bound `lb`,
+  one dual vector and its two rows. It has `N + 1` variables and `2N` rows, in place of `2N + T + 2`
+  and `4N + T`. The entries of `tau`, the second dual vector and the exceedances do not exist, and
+  `alg` is not read. `lb` stays the price of the radius.
+- **The rows keep `lb >= 0`.** The two rows of the norm imply it. A form with `lb >= -w` alone gives
+  a value that is too low when the radius is larger than the sum of the mean gross returns.
+- **The functor solves the primal**, a fractional knapsack: the ball spends its radius on the assets
+  in the order of their weights.
+
+## Amendment (2026-12-24) — from [#2981](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2981)
+
+The distributionally robust measures take `0 <= alpha <= 1`, as the maintainer ruled on 2026-12-22.
+`DistributionValueatRisk` is the one exception that is left. `assert_half_open_unit_interval` stays
+for the tail views of Entropy Pooling.
+
+- **Level zero is the limit of the programme as `alpha` falls.** A mass `alpha` moves to the corner
+  of the support, where each asset loses all of its value, at a cost of at most `alpha` times a
+  constant. The value is the worst mean loss plus `l` times the largest of `a_t' w - y_t` over the
+  observations of positive weight. For the CVaR that term is the sum of the weights plus the fee on
+  the loss tail, and less the fee on the gain tail.
+- **A short position has an infinite value** when the radius is above the distance of the sample to
+  the support, because an asset can rise with no limit. The functor returns infinity, and the model
+  holds `w >= 0`. The value jumps where the radius reaches the distance: the ball then holds the
+  projected sample alone, and a short has a finite value.
+- **The rows of the weights do not ask who reads the risk.** A measure with `rke = false` and no
+  bound writes `w >= 0` too, so it makes the portfolio long-only. To leave the rows out was
+  rejected. The entry of the risk in the model is then too low for a short, and a constraint of the
+  user can read that entry. A tracked measure with no bound also carries `rke = false`, and its
+  builder does not get the settings of the tracking measure, so the rows were missing there.
+- **The weights of a solve meet the rows exactly.** A solver meets `w >= 0` only to its feasibility
+  tolerance, `1e-7` by default in HiGHS, and a division by `k` can enlarge it. `solved_weights`
+  raises each weight by the violation of the rows. A `Frontier`, a centring, an online step and the
+  user then read a finite risk. The risk expression of the model does not replace the functor
+  there, because it is only an upper bound at the corner of maximum return. The raise moves the sum of the
+  weights by the same amount. It has no cap, and it is not redistributed over the other weights,
+  because that can break a row of an active weight.
+- **The functor reads a short with `weights_bound_tolerance`.** Weights that no such model solved can
+  hold a rounding error below zero. The tolerance is the rule that the library has for a weight at
+  its bound, so no measure takes a field for it.
+- **At a zero weight the gradient is the derivative of the long side** (ruled by the maintainer on
+  2026-12-23). `worst_case_distribution` returns `LongSideDerivative()`, and `linearised_risk`
+  continues the measure below zero by a reflection, `2 R(max(w, 0)) - R(|w|)`. The two-sided finite
+  difference is then the one-sided one, for each tail and for a generic range. A form that only
+  leaves out the sign test was rejected: below a zero weight the worst mean loss of the ball prices
+  the rise of the short, so the difference mixes the two sides.

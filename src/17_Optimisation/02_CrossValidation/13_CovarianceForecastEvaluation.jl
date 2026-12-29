@@ -237,21 +237,29 @@ end
     forecast_location(ce::Covariance, X::MatNum; dims::Int = 1, active_mask = nothing, kwargs...)
     forecast_location(ce::GeneralCovariance, X::MatNum; dims::Int = 1, kwargs...)
     forecast_location(ce::Union{ExpWeightedCovariance, RegimeAdjustedExpWeightedCovariance}, X::MatNum; dims::Int = 1, active_mask = nothing, kwargs...)
-    forecast_location(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance}, X::MatNum; kwargs...)
+    forecast_location(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance, GeodesicShrinkageCovariance, ThresholdedCovariance, GraphicalLassoCovariance, ImpliedVolatility, GeneralCovariance{<:AbstractCovarianceEstimator}}, X::MatNum; kwargs...)
+    forecast_location(ce::WindowedCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
     forecast_location(ce::BlockDiagonalCovariance, X::MatNum; groups = nothing, kwargs...)
+    forecast_location(ce::AbstractRobustCovarianceEstimator, X::MatNum; kwargs...)
+    forecast_location(ce::Union{RankCovarianceEstimator, GerberCovariance, SmythBrobyCovariance, GerberIQCovariance, LowerTailDependenceCovariance, MutualInformationCovariance}, X::MatNum; kwargs...)
+    forecast_location(ve::SimpleVariance, X::MatNum; kwargs...)
+    forecast_location(ve::Union{ExpWeightedVariance, RegimeAdjustedExpWeightedVariance}, X::MatNum; dims::Int = 1, kwargs...)
+    forecast_location(ve::WindowedVariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
     forecast_location(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)
     forecast_location(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     forecast_location(ce::Union{ExpWeightedCovariance, RegimeAdjustedExpWeightedCovariance}, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    forecast_location(ce::PortfolioOptimisersCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+    forecast_location(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance, GeodesicShrinkageCovariance, ThresholdedCovariance, GraphicalLassoCovariance}, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+    forecast_location(ce::WindowedCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, mean = nothing, kwargs...)
     forecast_location(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, groups = nothing, kwargs...)
-    forecast_location(ce::Covariance)
-    forecast_location(ce::GeneralCovariance)
+    forecast_location(ce::Union{Covariance, GeneralCovariance}; kwargs...)
     forecast_location(ce::Union{ExpWeightedCovariance, RegimeAdjustedExpWeightedCovariance})
-    forecast_location(ce::PortfolioOptimisersCovariance)
-    forecast_location(ce::CorrelationCovariance{<:Any, Nothing})
-    forecast_location(ce::AbstractCovarianceEstimator)
-    forecast_location(pe::AbstractPriorEstimator, rd::ReturnsResult; strict::Bool = false, kwargs...)
-    forecast_location(pe::AbstractPriorEstimator; strict::Bool = false, kwargs...)
+    forecast_location(ve::Union{ExpWeightedVariance, RegimeAdjustedExpWeightedVariance})
+    forecast_location(ce::Union{PortfolioOptimisersCovariance, GeodesicShrinkageCovariance, ThresholdedCovariance, GraphicalLassoCovariance}; kwargs...)
+    forecast_location(ce::WindowedCovariance{<:Any, <:Any, <:Any, <:SeedWindow}; kwargs...)
+    forecast_location(ce::CorrelationCovariance{<:Any, Nothing}; kwargs...)
+    forecast_location(ce::AbstractCovarianceEstimator; kwargs...)
+    forecast_location(pe::AbstractPriorEstimator, rd::ReturnsResult; kwargs...)
+    forecast_location(pe::AbstractPriorEstimator; kwargs...)
 
 Read the location that a covariance forecast is about, off the estimator that formed it.
 
@@ -259,16 +267,34 @@ A second moment is always taken about some centre, ``\\mathbb{E}[(\\boldsymbol{z
 
 Each family has two arities. The data form answers for a batch fit over `X`. The data-less form answers for the state that the estimator carries after [`partial_fit!`](@ref), so a refit fold and a stepped fold centre on the same quantity. For a family state, the data-less form returns the vector of the state itself, which the next fold writes in place.
 
-  - [`Covariance`](@ref) answers the centre that [`weighted_centre`](@ref) resolves from `ce.me` and `ce.w`, or `state.mu`. Under a [`CoveragePolicy`](@ref) the batch fit and the fold are one computation, so the data form folds the window and reads the same `state.mu`. That fold runs under [`FullMoment`](@ref) whatever `ce.alg` is, because the centre does not depend on the moment algorithm, and the fold refuses every other algorithm. That vector is the diagonal of the per-pair centre, the available-case mean of each asset. The forecast centres each off-diagonal product on the mean of the observations that the pair shares, and one vector cannot carry that centre. The per-asset ratios read the diagonal only.
+  - [`Covariance`](@ref) answers the centre that [`weighted_centre`](@ref) resolves from `ce.me` and `ce.w`, or `state.mu`. Under a [`CoveragePolicy`](@ref) the batch fit and the fold are one computation, so the data form folds the window and reads the same `state.mu`. That fold runs under [`FullMoment`](@ref) whatever `ce.alg` is, because the centre does not depend on the moment algorithm, and the fold refuses every other algorithm. A weighted estimator does not fold, so it answers the weighted available-case mean of each asset, [`weighted_coverage_centres`](@ref). That vector is the diagonal of the per-pair centre, the available-case mean of each asset. The forecast centres each off-diagonal product on the mean of the observations that the pair shares, and one vector cannot carry that centre. The per-asset ratios read the diagonal only.
   - [`GeneralCovariance`](@ref) answers the sample mean, weighted by `ce.w` when it carries observation weights, or `state.mu`.
   - [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref) answer `state.location` under [`EstimatedCentring`](@ref), or zero for every asset under [`PreCentred`](@ref), because the estimator then assumes a zero mean. The data form runs over the window the same pass that the batch fit runs, and reads the location at the end of the pass.
-  - [`PortfolioOptimisersCovariance`](@ref) and [`CorrelationCovariance`](@ref) answer what the estimator that they hold answers, because a matrix transform moves no centre. A `StatsBase.CovarianceEstimator` that they hold is read as a [`GeneralCovariance`](@ref), as `cov` reads it.
+  - [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref), [`ThresholdedCovariance`](@ref), [`GraphicalLassoCovariance`](@ref) and [`ImpliedVolatility`](@ref) answer what the estimator that they hold answers. A matrix transform moves no centre. A [`GeneralCovariance`](@ref) that holds an estimator of the library does the same. A `StatsBase.CovarianceEstimator` that they hold is read as a [`GeneralCovariance`](@ref), as `cov` reads it.
+  - [`WindowedCovariance`](@ref) cuts the sample, the panel, the masks and the observation weights to its window, as its `cov` does. It answers what its inner estimator answers over those rows. Under a [`SeedWindow`](@ref) the inner estimator holds the state of the fold, so the data-less form reads it there.
   - [`BlockDiagonalCovariance`](@ref) answers what its inner estimator answers, because the blocks move no variance and no centre. It drops the keyword `groups`.
+  - An [`AbstractRobustCovarianceEstimator`](@ref) answers the `mu` of its fit, the location that its scatter is about. A caller that reads the matrix too gets the two moments of one fit from [`covariance_and_location`](@ref) or from [`prior_and_location`](@ref).
+  - The rank, Gerber, Smyth-Broby, Gerber IQ, lower tail dependence and mutual information estimators answer the location of their `ve`. They scale a correlation by the deviations of `ve`, so each variance of their matrix is the one of `ve`.
+  - [`SimpleVariance`](@ref), [`ExpWeightedVariance`](@ref), [`RegimeAdjustedExpWeightedVariance`](@ref) and [`WindowedVariance`](@ref) answer as the covariance estimators of the same rule do.
   - Any other [`AbstractCovarianceEstimator`](@ref) answers the sample mean of the window, over the finite rows of each column. Its data-less form reads the state through the state methods of this function, which refuse a state of a shape that they do not know.
   - Under [`Online`](@ref), every family answers its data form over the rows and masks of the buffer, because a buffer means the batch verb over its rows each time the estimate is made from the state.
   - An [`AbstractPriorEstimator`](@ref) answers the centre of its `sigma` through [`prior_forecast_location`](@ref). That is the `mu` it publishes for a family that forms both moments about one mean. An [`EmpiricalPrior`](@ref) whose `me` shrinks the mean publishes the shrunk `mu`, but its `ce` centres the covariance on its own estimate of the mean, so it answers the location of its `ce`. A factor prior and a high-order prior answer the centre of the prior that they lift or wrap. The keyword `strict` reaches [`prior`](@ref) alone. The location reads the returns in the frame that the prior fits on, the source that `pe` states through [`returns_source`](@ref). Before the fit and before the location, [`shared_series_fit`](@ref) drops the observations of a gap in a vector benchmark under [`ExcessSource`](@ref), and the observations at which a factor return is not finite when the tree of the prior reads the factor returns. It drops the fixed observation weights of the same observations from the tree of the prior. So the fit and the location read the same observations.
 
-The Asset Panel form follows the Asset Panel method of the estimator's own `cov`. It reads the policy with [`coverage_policy`](@ref), which answers `nothing` for an estimator that holds no policy. Under no policy it reduces the window to its Coverage Universe and frames the answer with `NaN` outside it. Under a policy, and for the two mask-aware exponentially weighted families, it hands the active mask of the panel to the estimator. A [`PortfolioOptimisersCovariance`](@ref) hands the panel to the estimator that it holds, as its `cov` does.
+The Asset Panel form follows the Asset Panel method of the estimator's own `cov`. It reads the policy with [`coverage_policy`](@ref), which answers `nothing` for an estimator that holds no policy. Under no policy it reduces the window to its Coverage Universe and frames the answer with `NaN` outside it. Under a policy, and for the two mask-aware exponentially weighted families, it hands the active mask of the panel to the estimator. A [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`ThresholdedCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) and a [`WindowedCovariance`](@ref) hand the panel to the estimator that they hold. Their `cov` does the same.
+
+# Interfaces
+
+An estimator of your own that centres on the sample mean needs no method. A subtype of [`AbstractRobustCovarianceEstimator`](@ref) needs none either, because the method of the family reads the `mu` of its fit. Any other [`AbstractCovarianceEstimator`](@ref) of your own adds the first method below:
+
+  - `forecast_location(ce::MyCovariance, X::MatNum; dims::Int = 1, kwargs...) -> VecNum`: The location of a batch fit over `X`.
+  - `forecast_location(ce::MyCovariance, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...) -> VecNum`: The location over an Asset Panel. Add it only when `cov` of the estimator has a method for a panel. The default reduces the window to its Coverage Universe and calls the first method, as the default of `cov` does.
+  - `forecast_location(ce::MyCovariance; kwargs...) -> VecNum`: The location of the state that `ce` holds after [`partial_fit!`](@ref). Add it only when the estimator has a state type of its own, because the default raises an `ArgumentError` there. Over a [`SampleBufferState`](@ref), which [`Online`](@ref) gives, the default calls the first method on the rows of the buffer.
+
+Each method returns one entry for each asset, and `NaN` for an asset with no location. The evaluation does not score such an asset.
+
+The library passes to each method the keywords that it passes to `cov` in the same form. They can be `dims`, `iv`, `ivpa`, `active_mask`, `estimation_mask`, and the `robust_fits` of [`robust_fit_keywords`](@ref). A method takes `kwargs...` and ignores the keywords that it does not read. It states `X::PortfolioOptimisers.MatNum`, because a wider type makes the call ambiguous with the default. The method of a wrapper passes `kwargs...` to the estimator that the wrapper holds.
+
+A `StatsBase.CovarianceEstimator` that is not an [`AbstractCovarianceEstimator`](@ref) is read as a [`GeneralCovariance`](@ref). The library calls no method of this function for it, and its location is the sample mean.
 
 # Arguments
 
@@ -279,7 +305,7 @@ The Asset Panel form follows the Asset Panel method of the estimator's own `cov`
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
   - `active_mask`: The active mask of the window, `observations × assets`, or `nothing`.
-  - `kwargs...`: Additional keyword arguments passed to the centring estimator.
+  - `kwargs...`: Additional keyword arguments passed to the centring estimator. The data-less form passes them to the read of a buffer.
 
 # Validation
 
@@ -332,7 +358,10 @@ function forecast_location(ce::Union{ExpWeightedCovariance,
     return forecast_location(partial_fit!(ce, X; dims = dims, active_mask = active_mask,
                                           kwargs...))
 end
-function forecast_location(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance},
+function forecast_location(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
+                                     GeodesicShrinkageCovariance, ThresholdedCovariance,
+                                     GraphicalLassoCovariance, ImpliedVolatility,
+                                     GeneralCovariance{<:AbstractCovarianceEstimator}},
                            X::MatNum; kwargs...)
     return forecast_location(library_covariance_estimator(ce.ce), X; kwargs...)
 end
@@ -356,7 +385,9 @@ function forecast_location(ce::Union{ExpWeightedCovariance,
     amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
     return forecast_location(ce, X; dims = dims, active_mask = amsk, kwargs...)
 end
-function forecast_location(ce::PortfolioOptimisersCovariance, X::MatNum,
+function forecast_location(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
+                                     GeodesicShrinkageCovariance, ThresholdedCovariance,
+                                     GraphicalLassoCovariance}, X::MatNum,
                            pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     return forecast_location(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
                              kwargs...)
@@ -367,30 +398,26 @@ function forecast_location(ce::BlockDiagonalCovariance, X::MatNum,
     return forecast_location(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
                              kwargs...)
 end
-function forecast_location(ce::Covariance)
-    return forecast_location(ce, ce.cache)
-end
-function forecast_location(ce::GeneralCovariance)
-    return forecast_location(ce, ce.cache)
+function forecast_location(ce::Union{Covariance, GeneralCovariance}; kwargs...)
+    return forecast_location(ce, ce.cache; kwargs...)
 end
 function forecast_location(ce::Union{ExpWeightedCovariance,
                                      RegimeAdjustedExpWeightedCovariance})
     return centring_report_location(ce.centring, forecast_location(ce, ce.cache))
 end
-function forecast_location(ce::PortfolioOptimisersCovariance)
-    return forecast_location(ce, ce.cache)
+function forecast_location(ce::Union{PortfolioOptimisersCovariance,
+                                     GeodesicShrinkageCovariance, ThresholdedCovariance,
+                                     GraphicalLassoCovariance}; kwargs...)
+    return forecast_location(ce, ce.cache; kwargs...)
 end
-function forecast_location(ce::CorrelationCovariance{<:Any, Nothing})
-    return forecast_location(ce.ce)
+function forecast_location(ce::CorrelationCovariance{<:Any, Nothing}; kwargs...)
+    return forecast_location(ce.ce; kwargs...)
 end
-function forecast_location(pe::AbstractPriorEstimator, rd::ReturnsResult;
-                           strict::Bool = false, kwargs...)
-    pe, rd = shared_series_fit(pe, rd, returns_source(pe), reads_factor_returns(pe))
-    return prior_forecast_location(pe, prior(pe, rd; strict = strict, kwargs...), rd;
-                                   kwargs...)
+function forecast_location(pe::AbstractPriorEstimator, rd::ReturnsResult; kwargs...)
+    return last(prior_and_location(pe, rd; kwargs...))
 end
-function forecast_location(pe::AbstractPriorEstimator; strict::Bool = false, kwargs...)
-    return prior_forecast_location(pe, prior(pe; strict = strict, kwargs...); kwargs...)
+function forecast_location(pe::AbstractPriorEstimator; kwargs...)
+    return last(prior_and_location(pe; kwargs...))
 end
 """
     prior_forecast_location(pe::AbstractPriorEstimator, pr::AbstractPriorResult, rd::ReturnsResult; kwargs...)
@@ -410,7 +437,7 @@ The rule is the same for every family. The location is the `mu` that the prior w
   - [`HighOrderPriorEstimator`](@ref) and [`HighOrderFactorPriorEstimator`](@ref) answer the location of the prior that they wrap, because they publish its `mu` and `sigma` unchanged.
   - Every other family answers `pr.mu`. The Black–Litterman and entropy pooling families and [`OpinionPoolingPrior`](@ref) form `sigma` about their posterior or pooled `mu`. [`CrossSectionalFactorPrior`](@ref) and [`LowDimensionEnsemblePrior`](@ref) publish a forecast of the next return as `mu`.
 
-For the default [`EmpiricalPrior`](@ref), the mean estimator is the centring estimator of `ce`, so every family answers `pr.mu`. The returns data form reads the asset returns in the frame that `pe` fits on, through [`benchmark_relative_returns`](@ref) under the source of `pe`, as [`prior`](@ref) reads them. The data-less form reads the state as [`prior`](@ref) does, through [`prior_state_location`](@ref).
+For the default [`EmpiricalPrior`](@ref), the mean estimator is the centring estimator of `ce`, so every family answers `pr.mu`. The returns data form reads the asset returns in the frame that `pe` fits on, through [`benchmark_relative_returns`](@ref) under the source of `pe`, as [`prior`](@ref) reads them. The data-less form answers `pr.mu` for a `NaN` estimate of every family. Otherwise it reads the state as [`prior`](@ref) does, through [`prior_state_location`](@ref).
 
 # Arguments
 
@@ -420,6 +447,7 @@ For the default [`EmpiricalPrior`](@ref), the mean estimator is the centring est
   - `X`: Asset returns matrix, `observations × assets`.
   - `F`: Factor returns matrix, `observations × factors`, or `nothing`.
   - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:robust_fits])
   - `kwargs...`: Additional keyword arguments, passed to the centring estimator as [`prior`](@ref) passes them to `ce`.
 
 # Returns
@@ -466,7 +494,9 @@ function prior_forecast_location(pe::EmpiricalPrior{<:Any, <:Any, <:Number},
     return horizon_location(c, pr, pe.horizon)
 end
 function prior_forecast_location(pe::FactorPrior, pr::AbstractPriorResult, ::MatNum,
-                                 F::MatNum, ::Option{<:AssetPanel}; kwargs...)
+                                 F::MatNum, ::Option{<:AssetPanel};
+                                 robust_fits::Option{<:RobustFitRecord} = nothing,
+                                 kwargs...)
     # The factor prior is fitted on `F` alone, so its location is read over `F` alone.
     fpr = pr.fpr
     # The `NaN` estimate of a factor prior that prices no factor holds no factor block, and
@@ -474,7 +504,8 @@ function prior_forecast_location(pe::FactorPrior, pr::AbstractPriorResult, ::Mat
     if isnothing(fpr)
         return pr.mu
     end
-    c = prior_forecast_location(pe.pe, fpr, F, nothing, nothing)
+    c = prior_forecast_location(pe.pe, fpr, F, nothing, nothing;
+                                robust_fit_keywords(robust_fits)...)
     return c === fpr.mu ? pr.mu : pr.mu + pr.rr.M * (c - fpr.mu)
 end
 function prior_forecast_location(pe::Union{HighOrderPriorEstimator,
@@ -485,8 +516,9 @@ function prior_forecast_location(pe::Union{HighOrderPriorEstimator,
 end
 function prior_forecast_location(pe::AbstractPriorEstimator, pr::AbstractPriorResult;
                                  kwargs...)
+    # As in the data form, the `NaN` estimate is about its own `mu`, whatever the state is.
     cache = hasfield(typeof(pe), :cache) ? getfield(pe, :cache) : nothing
-    return prior_state_location(pe, pr, cache; kwargs...)
+    return prices_no_asset(pr) ? pr.mu : prior_state_location(pe, pr, cache; kwargs...)
 end
 function prior_forecast_location(pe::HighOrderPriorEstimator, pr::HighOrderPrior; kwargs...)
     # `pe` owns no buffer, and `prior(pe)` reads the prior that it wraps.
@@ -499,7 +531,7 @@ end
 
 Read the location of a prior out of the state that its estimator carries, by the type of the state.
 
-This is the data-less arm of [`prior_forecast_location`](@ref), and it takes the routes that the data-less [`prior`](@ref) takes. Each route reads the rows of [`shared_series_buffer`](@ref), which drops the observations of a Shared Series gap, as the data-less [`prior`](@ref) does:
+This is the data-less arm of [`prior_forecast_location`](@ref) for a `pr` that prices an asset, and it takes the routes that the data-less [`prior`](@ref) takes. Each route reads the rows of [`shared_series_buffer`](@ref), which drops the observations of a Shared Series gap, as the data-less [`prior`](@ref) does:
 
   - A [`SampleBufferState`](@ref) is a refit, so the method answers the data form over the rows, the factor rows and the masks of the buffer.
   - The [`PriorCarryState`](@ref) of an [`EmpiricalPrior`](@ref) answers the location of `ce`. A `ce` that folds answers [`forecast_location`](@ref) of its state. A `ce` that does not fold answers the data form over the carried rows, as [`read_member`](@ref) refits it. The horizon arm reads the log-returns of the rows, and maps the location as the data form does.
@@ -559,7 +591,7 @@ This is [`read_member`](@ref) for [`forecast_location`](@ref). A `StatsBase.Cova
   - $(arg_dict[:ce])
   - `X`: The rows that the prior carries, `observations × assets`.
   - `pnl`: The Asset Panel that [`buffer_asset_panel`](@ref) rebuilds from the carried buffer, or `nothing`.
-  - `kwargs...`: Additional keyword arguments, passed to the refit alone.
+  - `kwargs...`: Additional keyword arguments, passed to the refit alone. A `ce` that folds reads its state, so it gets no `robust_fits` either.
 
 # Returns
 
@@ -623,7 +655,8 @@ end
     forecast_location(ce, state::CovarianceState)
     forecast_location(ce, state::Union{ExpWeightedCovarianceState, RegimeAdjustedCovarianceState})
     forecast_location(ce, state::SampleBufferState)
-    forecast_location(ce::PortfolioOptimisersCovariance, state::Nothing)
+    forecast_location(ce::Union{PortfolioOptimisersCovariance, GeodesicShrinkageCovariance, ThresholdedCovariance, GraphicalLassoCovariance}, state::Nothing)
+    forecast_location(ce::WindowedCovariance{<:Any, <:Any, <:Any, <:SeedWindow}, state::Nothing)
     forecast_location(ce, state::Nothing)
     forecast_location(ce, state::AbstractPartialFitState = partial_fit_cache(ce))
 
@@ -633,8 +666,8 @@ These are the state methods of [`forecast_location`](@ref). The data-less form c
 
   - A [`CovarianceState`](@ref) carries `mu`.
   - The two exponentially weighted states carry `location`.
-  - A [`SampleBufferState`](@ref) carries the rows, the masks and the implied volatilities that it folded. The method answers the data form of the estimator over them, because a buffer means the batch verb over its rows each time the estimate is made from the state.
-  - A [`PortfolioOptimisersCovariance`](@ref) whose own `cache` is `nothing` forwards to the estimator that it holds, which carries the state.
+  - A [`SampleBufferState`](@ref) carries the rows, the masks and the implied volatilities that it folded. The method answers the data form of the estimator over them with [`buffer_refit`](@ref), as `cov` does, because a buffer means the batch verb over its rows each time the estimate is made from the state.
+  - A [`PortfolioOptimisersCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`ThresholdedCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) or a [`WindowedCovariance`](@ref) under a [`SeedWindow`](@ref) forwards to its inner estimator when its own `cache` is `nothing`. That estimator carries the state.
 
 The first two methods return the vector of the state itself, and the next fold writes that vector in place. A caller that keeps the location across a fold must copy it, as [`covariance_forecast_evaluation`](@ref) does when it stores the forecasts.
 
@@ -656,18 +689,20 @@ function forecast_location(::Any,
                                         RegimeAdjustedCovarianceState})
     return state.location
 end
-function forecast_location(ce, state::SampleBufferState)
-    return forecast_location(ce, sample_buffer(state); sample_buffer_kwargs(state)...,
-                             implied_volatility_buffer_kwargs(state)...)
+function forecast_location(ce, state::SampleBufferState; kwargs...)
+    return buffer_refit(forecast_location, ce, state, sample_buffer_panel(state); kwargs...)
 end
-function forecast_location(ce::PortfolioOptimisersCovariance, ::Nothing)
-    return forecast_location(ce.ce)
+function forecast_location(ce::Union{PortfolioOptimisersCovariance,
+                                     GeodesicShrinkageCovariance, ThresholdedCovariance,
+                                     GraphicalLassoCovariance}, ::Nothing; kwargs...)
+    return forecast_location(ce.ce; kwargs...)
 end
-function forecast_location(ce, ::Nothing)
+function forecast_location(ce, ::Nothing; kwargs...)
     return throw(ArgumentError("`$(typeof(ce).name.name)` holds no partial-fit state, so there is no location to read. Call `partial_fit!(ce, X)` first, or `forecast_location(ce, X)` for a fit over a whole sample."))
 end
-function forecast_location(ce, state::AbstractPartialFitState = partial_fit_cache(ce))
-    return throw(ArgumentError("`$(typeof(ce).name.name)` carries a `$(typeof(state).name.name)`, and `forecast_location` has no method that reads a location out of it. Add `forecast_location(ce::$(typeof(ce).name.name))`, or wrap the estimator in `Online` so its state is a sample buffer whose column mean is the location."))
+function forecast_location(ce, state::AbstractPartialFitState = partial_fit_cache(ce);
+                           kwargs...)
+    return throw(ArgumentError("`$(typeof(ce).name.name)` carries a `$(typeof(state).name.name)`, and `forecast_location` has no method that reads a location out of it. Add `forecast_location(ce::$(typeof(ce).name.name))`, or wrap the estimator in `Online`, whose state is a buffer of rows that `forecast_location(ce, X)` reads."))
 end
 """
     finite_column_mean(X::MatNum)
@@ -988,7 +1023,8 @@ function unscored_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum,
 end
 """
     resolve_forecast_weights(w::Nothing, a::VecInt, sa::MatNum, N::Integer)
-    resolve_forecast_weights(w::VecNum, a::VecInt, sa::MatNum, N::Integer)
+    resolve_forecast_weights(w::VecNum, a::VecInt, sa::MatNum, N::Integer,
+                             k::Option{<:Integer} = nothing)
     resolve_forecast_weights(w::VecVecNum, a::VecInt, sa::MatNum, N::Integer)
 
 Resolve the test portfolios of a step over its active subset.
@@ -1001,10 +1037,12 @@ Resolve the test portfolios of a step over its active subset.
   - `a`: The active subset.
   - `sa`: The forecast on the active subset.
   - `N`: The width of the universe.
+  - `k`: The position of the portfolio in a vector of portfolios, or `nothing` for a portfolio that stands alone. Only the error messages read it.
 
 # Validation
 
-  - Every portfolio has `N` entries. A `DimensionMismatch` is thrown otherwise.
+  - Every portfolio has `N` entries. A `DimensionMismatch` that names the portfolio is thrown otherwise.
+  - Every entry of a portfolio is finite, also at an asset that is not active. An [`IsNonFiniteError`](@ref) that names the portfolio and its first bad asset is thrown otherwise. A `NaN` diagnostic at a scored step then means that the portfolio holds no active asset.
 
 # Returns
 
@@ -1018,14 +1056,19 @@ function resolve_forecast_weights(::Nothing, ::VecInt, sa::MatNum, ::Integer)
     iv = inv.(sqrt.(LinearAlgebra.diag(sa)))
     return [iv ./ sum(iv)]
 end
-function resolve_forecast_weights(w::VecNum, a::VecInt, ::MatNum, N::Integer)
+function resolve_forecast_weights(w::VecNum, a::VecInt, ::MatNum, N::Integer,
+                                  k::Option{<:Integer} = nothing)
+    # A message is built on a failure alone, so the name of the portfolio costs a valid one
+    # nothing.
     @argcheck(length(w) == N,
-              DimensionMismatch("the test portfolio has $(length(w)) weights and the universe $(N) assets; a portfolio is given on the full universe and cut to the active subset per step."))
+              DimensionMismatch("the test portfolio `$(isnothing(k) ? "w" : "w[$k]")` has $(length(w)) weights and the universe $(N) assets; a portfolio is given on the full universe and cut to the active subset per step."))
+    @argcheck(all(isfinite, w),
+              IsNonFiniteError("every weight of the test portfolio `$(isnothing(k) ? "w" : "w[$k]")` must be finite, and the weight of asset $(findfirst(!isfinite, w)) is not. Give a weight of zero to an asset that the portfolio does not hold."))
     wa = w[a]
     return [wa ./ sum(abs, wa)]
 end
 function resolve_forecast_weights(w::VecVecNum, a::VecInt, sa::MatNum, N::Integer)
-    return [only(resolve_forecast_weights(wk, a, sa, N)) for wk in w]
+    return [only(resolve_forecast_weights(w[k], a, sa, N, k)) for k in eachindex(w)]
 end
 """
     partial_fit!(ce::AbstractCovarianceEstimator, rd::ReturnsResult)
@@ -1144,13 +1187,13 @@ end
 
 Read the forecast of a fold and the location that it is about, by whether the fold carries a training window.
 
-These are the two arms of the callback of [`covariance_forecast_evaluation`](@ref). Dispatch on the `train` of the fold chooses the arm, as it does for the optimiser in [`fit_fold_result`](@ref). A training window means a refit, which every batch fold runs. `nothing` means that the estimator holds its window, so the fold reads the moments out of the state. The method reads a prior once for both moments.
+These are the two arms of the callback of [`covariance_forecast_evaluation`](@ref). Dispatch on the `train` of the fold chooses the arm, as it does for the optimiser in [`fit_fold_result`](@ref). A training window means a refit, which every batch fold runs. `nothing` means that the estimator holds its window, so the fold reads the moments out of the state. The method fits an estimator or a prior once for both moments.
 
 # Algorithm
 
- 1. With a training window, take the view of `rd` on its rows, giving `rdt`. Fit a covariance estimator through the Asset Panel methods of the moment verbs, `cov(ce, rdt.X, rdt.pnl)` and [`forecast_location`](@ref)`(ce, rdt.X, rdt.pnl)`. Both calls take `iv = rdt.iv` and `ivpa = rdt.ivpa`, as [`prior`](@ref) gives them to its members, so an [`ImpliedVolatility`](@ref) reads its surface and every other estimator ignores it. Fit a prior once over the view, giving `pr`.
- 2. With `nothing`, read `cov(ce)` and `forecast_location(ce)` out of the state of a covariance estimator, or `pr = prior(pe)` out of the state of a prior.
- 3. Return the forecast and the location. For a prior they are `pr.sigma` and [`prior_forecast_location`](@ref) of `pr`, which reads the centre of `pr.sigma` without a second fit.
+ 1. With a training window, take the view of `rd` on its rows. Fit a covariance estimator with [`covariance_and_location`](@ref), which gives its Asset Panel moments. The call takes the `iv` and the `ivpa` of the view, as [`prior`](@ref) gives them to its members. An [`ImpliedVolatility`](@ref) then reads its surface, and every other estimator ignores it. Fit a prior with [`prior_and_location`](@ref) over the view, giving `pr` and the location.
+ 2. With `nothing`, call the form of the same function with no data, which reads the state of the estimator or of the prior.
+ 3. Return the forecast and the location. The forecast of a prior is `pr.sigma`.
 
 # Arguments
 
@@ -1168,6 +1211,8 @@ These are the two arms of the callback of [`covariance_forecast_evaluation`](@re
 
   - [`covariance_forecast_evaluation`](@ref)
   - [`forecast_location`](@ref)
+  - [`covariance_and_location`](@ref)
+  - [`prior_and_location`](@ref)
   - [`fit_fold_result`](@ref)
   - [`Fold`](@ref)
 """
@@ -1177,8 +1222,7 @@ function forecast_moments(ce::AbstractCovarianceEstimator, rd::ReturnsResult,
     # A fit that cannot fit the values of the window forecasts nothing, so the step is
     # unscored, as over the `NaN` estimate of a prior (#2647, #2707).
     return try
-        Statistics.cov(ce, rdt.X, rdt.pnl; dims = 1, iv = rdt.iv, ivpa = rdt.ivpa),
-        forecast_location(ce, rdt.X, rdt.pnl; dims = 1, iv = rdt.iv, ivpa = rdt.ivpa)
+        covariance_and_location(ce, rdt.X, rdt.pnl; dims = 1, iv = rdt.iv, ivpa = rdt.ivpa)
     catch err
         if !isa(err, SingularFitError)
             rethrow()
@@ -1188,7 +1232,7 @@ function forecast_moments(ce::AbstractCovarianceEstimator, rd::ReturnsResult,
 end
 function forecast_moments(ce::AbstractCovarianceEstimator, rd::ReturnsResult, ::Nothing)
     return try
-        Statistics.cov(ce), forecast_location(ce)
+        covariance_and_location(ce)
     catch err
         if !isa(err, SingularFitError)
             rethrow()
@@ -1230,13 +1274,12 @@ function singular_fit_forecast(ce::AbstractCovarianceEstimator, err::SingularFit
     return fill(nan, N, N), fill(nan, N)
 end
 function forecast_moments(pe::AbstractPriorEstimator, rd::ReturnsResult, train_idx::VecInt)
-    rdt = port_opt_view(rd, train_idx, :)
-    pr = prior(pe, rdt)
-    return pr.sigma, prior_forecast_location(pe, pr, rdt)
+    pr, c = prior_and_location(pe, port_opt_view(rd, train_idx, :))
+    return pr.sigma, c
 end
 function forecast_moments(pe::AbstractPriorEstimator, ::ReturnsResult, ::Nothing)
-    pr = prior(pe)
-    return pr.sigma, prior_forecast_location(pe, pr)
+    pr, c = prior_and_location(pe)
+    return pr.sigma, c
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1476,5 +1519,6 @@ end
 export RealisedCovariance, HorizonReturn, covariance_forecast_step,
        CovarianceForecastStepResult, covariance_forecast_evaluation,
        CovarianceForecastEvaluationResult
-# The `# Interfaces`-marked type and verbs of #1138 (ADR 0154).
-public AbstractRealisedTarget, realised_target, target_dof, target_step_dof
+# The names that a type of a user extends (ADR 0154).
+public AbstractRealisedTarget, realised_target, target_dof, target_step_dof,
+       forecast_location

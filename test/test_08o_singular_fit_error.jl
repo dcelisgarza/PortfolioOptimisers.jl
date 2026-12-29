@@ -946,6 +946,10 @@ end
     @test_throws PO.SingularFitError PO.checked_quadratic_form([1.0, -1.0],
                                                                [1.0 1.0; 1.0 0.9])
     @test isnan(PO.checked_quadratic_form([NaN, 1.0], A))
+    # The form of rational numbers is exact, so each negative one is beyond rounding (#3161).
+    w = [1 // 1, -1 // 1]
+    @test PO.checked_quadratic_form(w, [1//1 1//1; 1//1 1//1]) === 0 // 1
+    @test_throws PO.SingularFitError PO.checked_quadratic_form(w, [1//1 2//1; 2//1 1//1])
 end
 
 @testset "The variance scan of a Schur complement and a variance-fraction radius read the checked form (#2740)" begin

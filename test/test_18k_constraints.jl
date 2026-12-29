@@ -442,6 +442,70 @@ end
         @test iszero(res.w[6]) && held(S3 * res.w) == 1
     end
 
+    # The thresholds of that call keep one number for each sub-group, for an asset of each of
+    # them (#3139). `g2` holds 0.7 or nothing, and it holds less with no threshold.
+    # A threshold on each side makes the net weight of the sub-group at least 0.7 in size.
+    long_short = (; wb = WeightBounds(; lb = -1, ub = 1), sbgt = 1, bgt = 1)
+    grps = AssetSetsMatrixEstimator(; val = "nx_grp")
+    lce2 = LinearConstraintEstimator(; key = "ux_grp", val = "g2 == 1")
+    th2 = ThresholdEstimator(; val = ["g2" => 0.7], key = "ux_grp")
+    for j in (1, 3, 6), side in ((;), long_short)
+        Xj = copy(Xc)
+        Xj[5, j] = NaN
+        rdj = ReturnsResult(; nx = nxc, X = Xj)
+        for (t, sgm) in ((th2, grps), (Threshold([0.0, 0.7, 0.0]), S3))
+            res = solve_c(rdj; sgcarde = lce2, sglt = t, sgst = t, sgmtx = sgm, side...)
+            @test iszero(res.w[j]) && abs(sum(res.w[3:4])) >= 0.7 - 1e-7
+        end
+        if isempty(side)
+            @test sum(solve_c(rdj; sgcarde = lce2, sgmtx = grps).w[3:4]) < 0.7
+        end
+    end
+
+    # With names in `on`, each number acts on the sub-group that it names (#3139). Before, the
+    # number of `g1` acted on `g2`, because `on` dropped the row of `g1`.
+    on = AssetSetsMatrixEstimator(; val = "nx_grp", on = ["c", "d", "e", "f"])
+    for side in ((;), long_short), g in (2, 3)
+        t = ThresholdEstimator(; val = ["g$g" => 0.7], key = "ux_grp")
+        res = solve_c(; sglt = t, sgst = t, sgmtx = on,
+                      sgcarde = LinearConstraintEstimator(; val = "g$g == 1",
+                                                          key = "ux_grp"), side...)
+        @test abs(dot(S3[g, :], res.w)) >= 0.7 - 1e-7
+    end
+    # A sub-group that `on` leaves out has a row with no asset, so its number limits nothing.
+    w_all = solve_c().w
+    res = solve_c(; sglt = ThresholdEstimator(; val = ["g1" => 0.9], key = "ux_grp"),
+                  sgmtx = on)
+    @test isapprox(res.w, w_all; rtol = 1e-6)
+    # A vector with a number too many has no meaning, and the held rows refuse it.
+    @test_throws DimensionMismatch solve_c(; sglt = Threshold([0.0, 0.7, 0.0]), sgmtx = S2)
+
+    # A sorted unique-entry group limits the sector that each number names, and gives the
+    # answer of the group in the order of the first use, also in a view that drops a sector
+    # and in one that changes the first use (#3139).
+    grp = ["g2", "g1", "g3", "g1", "g2", "g3"]
+    ord_sets(ux) = UniverseSets(; dict = Dict("nx" => nxc, "nx_grp" => grp, "ux_grp" => ux))
+    s_sort, s_use = ord_sets(["g1", "g2", "g3"]), ord_sets(["g2", "g1", "g3"])
+    for (i, whole) in ((1:6, true), ([2, 3, 4, 6], false), (2:6, false))
+        rdi = ReturnsResult(; nx = nxc[i], X = Xc[:, i])
+        for g in ("g1", "g3")
+            ws = map((s_sort, s_use)) do s
+                si = whole ? s : PortfolioOptimisers.port_opt_view(s, i)
+                res = solve_c(rdi; sets = si,
+                              sgcarde = LinearConstraintEstimator(; val = "$g == 1",
+                                                                  key = "ux_grp"),
+                              sglt = ThresholdEstimator(; val = [g => 0.7], key = "ux_grp"),
+                              sgmtx = AssetSetsMatrixEstimator(; val = "nx_grp"))
+                @test sum(res.w[grp[i] .== g]) >= 0.7 - 1e-7
+                return res.w
+            end
+            @test isapprox(ws[1], ws[2]; rtol = 1e-6)
+        end
+    end
+    # The threshold binds: without it the sector holds less.
+    w_free = solve_c().w
+    @test all(g -> sum(w_free[grp .== g]) < 0.7, ("g1", "g3"))
+
     # Each sub-group method with nothing to add returns before it reads the model.
     m = JuMP.Model()
     wbc = WeightBounds(; lb = 0.0, ub = 1.0)
@@ -1176,11 +1240,23 @@ end
     @test val == [0.25, 0.25, 0.75]
     @test dup_sets.dict["Tech"] == ["A", "B", "A"]
 
-    # An asset name takes precedence over a group of the same spelling.
-    clash_sets = UniverseSets(; xkey = "nx",
-                              dict = Dict("nx" => ["A", "B", "C"], "A" => ["B", "C"]))
-    val = PortfolioOptimisers.estimator_to_val("A" => 1.0, clash_sets)
-    @test val == [1.0, 0.0, 0.0]
+    # A group with the name of an asset is refused (#3139). A weight bound read the asset, and
+    # a linear constraint read the group, so `"A <= 0.3"` gave the row of `B + C <= 0.3`.
+    clash = Dict("nx" => ["A", "B", "C"], "A" => ["B", "C"])
+    @test_throws ArgumentError UniverseSets(; xkey = "nx", dict = clash)
+    # `estimator_to_val` keeps its order, the axis first, on a plain dictionary.
+    @test PortfolioOptimisers.resolve_axis_name("A", clash["nx"], clash) == ["A"]
+    # A group of the one asset of its own name reads the same in each input.
+    own_sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "A" => ["A"]))
+    @test PortfolioOptimisers.estimator_to_val("A" => 0.3, own_sets) == [0.3, 0.0, 0.0]
+    own = linear_constraints(LinearConstraintEstimator(; val = "A <= 0.3"), own_sets)
+    @test own.ineq.A == [1.0 0.0 0.0] && own.ineq.B == [0.3]
+    # The group under a name of its own keeps the row that the clash gave.
+    ren_sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "A_group" => ["B", "C"]))
+    ren = linear_constraints(LinearConstraintEstimator(;
+                                                       val = ["A <= 0.3", "A_group <= 0.3"]),
+                             ren_sets)
+    @test ren.ineq.A == [1.0 0.0 0.0; 0.0 1.0 1.0]
 
     # An unknown name warns when `strict` is false and throws when it is true. Both branches
     # now run through `strict_diagnostic`, so the policy is one function.

@@ -332,3 +332,12 @@ reads the estimate. So the choice goes to the caller, behind a type.
   `FoldOnly()` still refuses a step that grows.
 - The state of a `CrossSectionalFactorPrior` has no merge and no view of the assets, and an outer prior
   over it under `FoldOnStep()` has neither.
+
+## Amendment (2026-12-25, #3142)
+
+**A column takes a zero coefficient when the factorisation finds it collinear, not whenever it is
+collinear.** The sums in `X'X` round, and the default tolerance of the factorisation with pivots
+does not bound that rounding. So an exact combination of the other columns can pass the rank test,
+and each column of the combination then takes a coefficient. The coefficients differ from those of
+a fit that drops the column, and the forecasts agree up to rounding, because each row holds the same
+combination. The tolerance does not change.

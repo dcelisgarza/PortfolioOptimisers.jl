@@ -31,7 +31,7 @@ The prior `pe` takes what the `pe` of a head takes. The fold loop treats it as i
 # The objective
 
   - A [`JuMPWeightFinaliserFormulation`](@ref), such as [`ErrorWeightFinaliser`](@ref), minimises a norm of the deviation from the input. A [`RelativeWeightDeviation`](@ref), the default, divides by the input weights, so an input weight at or near zero gives a coefficient of up to `1 / eps`, and some solvers refuse it. Give a sparse book an [`AbsoluteWeightDeviation`](@ref) or a geometry. An asset of zero risk makes the other weights of [`InverseVolatility`](@ref) and of [`HierarchicalEqualRiskContribution`](@ref) exactly zero. The programme then gives the limit of its answer as that risk goes to zero, see [`divides_by_target`](@ref). Bounds alone that cut the asset of zero risk have an exact answer, and no solver runs. With a slot, the programme has one solve when the assets of zero risk can hold the budget. It has a few more when they cannot, or when a floor stands beside a penalty, see [`solve_finaliser_programme!`](@ref). With a slot that needs an integer variable, such as `card`, the answer is not always the limit.
-  - An [`AbstractProjectionGeometry`](@ref) minimises the divergence of [`set_projection_objective!`](@ref). [`EntropicProjection`](@ref) keeps the ratios of the free weights of a long-only book, and it refuses a negative input weight and a negative lower bound. [`GramProjection`](@ref) with `A` the covariance matrix gives the book that is nearest to the input in tracking variance. It needs its `A`, and it solves on its own `slv` and not on the solver of the finaliser.
+  - An [`AbstractProjectionGeometry`](@ref) minimises the divergence of [`set_projection_objective!`](@ref). [`EntropicProjection`](@ref) keeps the ratios of the free weights of a long-only book, and it refuses a negative input weight and a negative lower bound. An absent lower bound is zero there, see [`geometry_weight_bounds`](@ref). [`GramProjection`](@ref) with `A` the covariance matrix gives the book that is nearest to the input in tracking variance. It needs its `A`, and it solves on its own `slv` and not on the solver of the finaliser.
 
 # A failed solve
 
@@ -690,7 +690,7 @@ end
 
 Adds the objective of a [`JuMPWeightFinaliser`](@ref) to its programme.
 
-[`opt_weight_bounds`](@ref) adds the weights `w` and the rows before it calls this function. A [`RelativeWeightDeviation`](@ref) divides by `wi`, so [`weight_deviation`](@ref) replaces each zero entry of a copy of `wi` with `eps(eltype(wi))`. It does not change `wi`. The method for a geometry is [`set_projection_objective!`](@ref), which states its rows.
+[`opt_weight_bounds`](@ref) adds the weights `w` and the rows before it calls this function. A [`RelativeWeightDeviation`](@ref) divides by `wi`, so [`weight_deviation`](@ref) replaces each zero entry of a copy of `wi` with the `eps` of its floating-point type. It does not change `wi`. The method for a geometry is [`set_projection_objective!`](@ref), which states its rows.
 
 # JuMP formulation
 
@@ -715,7 +715,7 @@ Where:
   - $(math_dict[:w_port])
   - $(math_dict[:w_0_finaliser])
   - ``\\boldsymbol{d}``: The residual of [`weight_deviation`](@ref) for `alg.dev`, ``\\boldsymbol{w} \\oslash \\tilde{\\boldsymbol{w}}_{0} - \\boldsymbol{1}`` for a [`RelativeWeightDeviation`](@ref), and ``\\boldsymbol{w} - \\boldsymbol{w}_{0}`` for an [`AbsoluteWeightDeviation`](@ref).
-  - ``\\tilde{\\boldsymbol{w}}_{0}``: ``\\boldsymbol{w}_{0}`` with each zero entry replaced by `eps(eltype(wi))`, so that the division is defined.
+  - ``\\tilde{\\boldsymbol{w}}_{0}``: ``\\boldsymbol{w}_{0}`` with each zero entry replaced by the `eps` of its floating-point type, so that the division is defined.
   - ``t``: Bound on the norm of the deviation, or on its square.
   - ``\\pi``: The Objective Penalty of the block, zero when the model holds none.
   - ``\\mathcal{K}_{\\mathrm{RSOC}}``: Rotated second-order cone.
@@ -857,7 +857,7 @@ Resolves the block of a [`JuMPWeightFinaliser`](@ref), and adds its rows and its
 # Algorithm
 
  1. Refuse a gross budget that the net budget and the bounds do not admit, with [`assert_gross_budget_admissible`](@ref).
- 2. Expand a scalar or an absent bound to one bound for each asset. Put the bounds and the sets of the call into the block, and resolve both stages of it, giving `cbr`. A head already resolved the names on its full universe, with [`investable_finaliser`](@ref), and a resolved slot comes back unchanged. Bind a data benchmark of the tracking slot to `rd`, and resolve the risk contribution rows of each tracked variance over `sets`, with [`resolve_tracked_risk_rows`](@ref).
+ 2. Expand a scalar or an absent bound to one bound for each asset. Read an absent lower bound as zero where the geometry has no negative weight, with [`geometry_weight_bounds`](@ref). Put the bounds and the sets of the call into the block, and resolve both stages of it, giving `cbr`. A head already resolved the names on its full universe, with [`investable_finaliser`](@ref), and a resolved slot comes back unchanged. Bind a data benchmark of the tracking slot to `rd`, and resolve the risk contribution rows of each tracked variance over `sets`, with [`resolve_tracked_risk_rows`](@ref).
  3. When the bounds admit a short weight and the block states no `sbgt`, write the row of the net budget here, and give the block builder no net budget. The builder would pin the long part at the net budget, which forbids a short.
  4. Add both phases of the block with the block builder [`set_block_constraints!`](@ref), with the finaliser as the owner. The builder gets the fees only beside a tracking error, so a fixed fee makes no other programme mixed-integer.
  5. Add the custom objective terms of the block with [`set_block_objective_terms!`](@ref).
@@ -884,6 +884,7 @@ Resolves the block of a [`JuMPWeightFinaliser`](@ref), and adds its rows and its
   - [`resolve_constraint_block_names`](@ref)
   - [`resolve_constraint_block`](@ref)
   - [`set_block_constraints!`](@ref)
+  - [`geometry_weight_bounds`](@ref)
 """
 function set_finaliser_block!(model::JuMP.Model, wf::JuMPWeightFinaliser, wb::WeightBounds,
                               bgt::Number, pr::Option{<:AbstractPriorResult},
@@ -891,6 +892,8 @@ function set_finaliser_block!(model::JuMP.Model, wf::JuMPWeightFinaliser, wb::We
                               fees::Option{<:Fees}, strict::Bool)::ResolvedConstraintBlock
     # A mixed-integer builder reads one bound for each asset.
     wb = weight_bounds_constraints(wb; N = length(get_w(model)), datatype = typeof(bgt))
+    # The expansion gives an absent lower bound as `-Inf`.
+    wb = geometry_weight_bounds(wf.alg, wb)
     assert_gross_budget_admissible(bgt, wf.sbgt, wf.gbgt, wb)
     cbe = resolve_constraint_block_names(rebuild_struct(wf.cbe, (; wb = wb, sets = sets)),
                                          strict, typeof(bgt))
@@ -921,7 +924,7 @@ Builds and solves the programme of a [`JuMPWeightFinaliser`](@ref).
 
  1. Return `wi` with no solve when an entry is not finite, or when the block holds no slot and `wi` breaks no bound.
  2. Replace a [`TimeDependent`](@ref) schedule in `wf.pe` with its value outside every fold loop, with [`reset_time_dependent_estimator`](@ref). A fold loop resolves the schedule before the call, through the head. When `pr` is `nothing`, first refuse a schedule with no `default` under a block that reads a prior, with [`assert_prior_free_finaliser`](@ref).
- 3. Take the prior that the block reads with [`finaliser_prior`](@ref). It is the fit of `wf.pe` on `rd` when a slot of the block reads a prior, and `pr` otherwise. It refuses a slot that reads a prior when both are `nothing`. Refuse a lower bound that the geometry does not admit, with [`assert_geometry_admits_bounds`](@ref).
+ 3. Take the prior that the block reads with [`finaliser_prior`](@ref). It is the fit of `wf.pe` on `rd` when a slot of the block reads a prior, and `pr` otherwise. It refuses a slot that reads a prior when both are `nothing`. Read an absent lower bound as zero where the geometry has no negative weight, with [`geometry_weight_bounds`](@ref). Refuse a lower bound that the geometry does not admit, with [`assert_geometry_admits_bounds`](@ref).
  4. Build an empty model with the scales of `wf`, the row count of the prior, `k = 1` and the weights `w`.
  5. With a slot, add the resolved block with [`set_finaliser_block!`](@ref). With none, add the bounds and the budget with [`set_finaliser_bounds!`](@ref).
  6. Add the objective of `wf.alg` and solve with [`solve_finaliser_programme!`](@ref) on [`projection_solver`](@ref). Return the answer of [`programme_answer`](@ref) when the solve succeeds.
@@ -970,6 +973,7 @@ Where:
   - [`opt_weight_bounds`](@ref)
   - [`finalise_weight_bounds`](@ref)
   - [`set_block_constraints!`](@ref)
+  - [`geometry_weight_bounds`](@ref)
 """
 function programme_finalised_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, wi::VecNum,
                                      pr::Option{<:AbstractPriorResult},
@@ -988,7 +992,9 @@ function programme_finalised_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, 
     end
     wf = reset_time_dependent_estimator(wf)
     pr = finaliser_prior(wf, pr, rd)
-    assert_geometry_admits_bounds(alg, wb)
+    # The fallback of a failed solve keeps `wb`, in which an absent lower bound is no bound.
+    wbg = geometry_weight_bounds(alg, wb)
+    assert_geometry_admits_bounds(alg, wbg)
     model = JuMP.Model()
     set_model_scales!(model, wf.sc, wf.so)
     set_model_observations!(model, isnothing(pr) ? 0 : size(pr.X, 1))
@@ -997,14 +1003,14 @@ function programme_finalised_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, 
                JuMP.@variable(model, [1:length(wi)], base_name = "w"))
     bgt = finaliser_budget(wi, cbe.gbgt)
     cbr = if slotted
-        set_finaliser_block!(model, wf, wb, bgt, pr, rd, sets, fees, strict)
+        set_finaliser_block!(model, wf, wbg, bgt, pr, rd, sets, fees, strict)
     else
-        set_finaliser_bounds!(model, wb, bgt)
+        set_finaliser_bounds!(model, wbg, bgt)
     end
-    res, w = solve_finaliser_programme!(model, alg, wi, wb, wl, cbr,
+    res, w = solve_finaliser_programme!(model, alg, wi, wbg, wl, cbr,
                                         projection_solver(alg, wf))
     if !isnothing(w)
-        return programme_answer(alg, w, wb), res
+        return programme_answer(alg, w, wbg), res
     end
     @warn("The weight finalisation model of $(alg) could not be solved, so the weights are finalised with IterativeWeightFinaliser() instead, which reads the bounds and no slot of the block.",
           maxlog = log_limit(:warn), _id = @log_id(typeof(alg)))

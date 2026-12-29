@@ -557,3 +557,34 @@ rule. The summary is still the comparison: a vector of evaluations is one call, 
 wants a table of one evaluation passes `[fe]`. Issue
 [#1934](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1934) made the change. It
 breaks the two released methods for one item, because a length-1 vector became a scalar.
+
+## Amendment (2026-12-28)
+
+**A book and a spread are annualised by the length of their window.** A forward target is the mean
+of `horizon` returns, and the books read it as the return of one observation. So the annualised
+volatility was too small by `sqrt(horizon)`, and each ratio too large by the same factor, in the
+books, the spreads, the summary and the two forward-window tables. The oracle has the same rule.
+We leave it, because the ratio of a book of independent returns must not depend on the window that
+the evaluation reads. A fixture of the parity suite states the oracle's figures at `sqrt(horizon)`.
+
+`forecast_book_summary` summarises the series at `ppy / horizon` windows in a year and scales the
+figures by `horizon`. It does not scale the series before the call, because the rule of a constant
+series reads the round-off of a return, and a scaled constant book would get a volatility of
+round-off and a ratio without meaning.
+
+The number of windows in a year does not depend on `step`. Two figures do. The path of the drawdown
+and of the two cumulative figures adds `min(horizon, step)` observations for each date, so
+overlapping windows count no return twice. The standard error of the Sharpe ratio reads the count
+of dates divided by `forecast_overlap_factor`, the inflation of the variance of the mean of
+overlapping windows. In a simulation of 6000 paths of independent returns, with a window of 21
+observations at each observation, the spread of the Sharpe ratio was `0.323`. The standard error
+was `0.071` with the count of dates and `0.326` with the corrected count.
+
+The factor sums the overlap of the pairs of dates that are present. It is exact for each number of
+dates, and a date with no score shares no window. A factor from `horizon` and `step` alone counts the
+windows of the missing dates. With a window of two observations and each second date missing, the
+spread was `0.358`. The standard error is `0.356` with the pairs, and `0.504` with that factor.
+
+A horizon of one keeps every bit. `summary.ppy` of a book is the number of windows in a year, and
+`ppy` of the evaluation and of its summary keeps the observations in a year. Issue
+[#3186](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3186) made the change.

@@ -348,9 +348,59 @@ moves by `2 log(net / gross)`, which a comparison of two forecasts on one portfo
 oracle gives the old level for such a portfolio.
 
 A portfolio that holds no active asset at a step has no reading there. Its two values are `NaN`,
-and the step stays scored.
+and the step stays scored. The summary, the comparison and the figures read each portfolio over
+the steps at which it has a reading, so a gap of one portfolio removes no reading of another, and
+a stated portfolio with an entry that is not finite is refused
+([#3138](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3138)).
 
 The other options were rejected. The absolute net exposure, with the gross exposure below a
 tolerance, jumps at the tolerance: at `1e-6`, the QLIKE of one portfolio jumps by about 28. The
 two scales side by side give no more information than one, because their difference comes from the
 weights alone.
+
+## Amendment (2026-12-23, #3031)
+
+**Each wrapper answers the location of the estimator that it holds.** The decision above names the
+sample mean "for an estimator that keeps no location". `GeodesicShrinkageCovariance`,
+`GraphicalLassoCovariance`, `WindowedCovariance` and `ImpliedVolatility` took that fallback, although the second moment that
+they give is about the centre of their inner estimator. A `PreCentred` estimator inside one of them
+was then judged at the column means and not at zero. They now forward, as
+`PortfolioOptimisersCovariance` does, and so does a `GeneralCovariance` over an estimator of the
+library. A `WindowedCovariance` first cuts the sample, the panel and the masks to its window,
+because the rows before the window are not in its forecast. Under a `SeedWindow`, its data-less form
+reads the state of the inner estimator.
+
+## Amendment (2026-12-28, #3187)
+
+**An estimator that holds no covariance estimator states its own centre too.** The amendment above
+covers the wrappers. The robust family still took the sample mean of the fallback, which the
+outliers move and which its scatter does not read. On a window with 5 % of outliers, a right matrix
+then had a Mahalanobis ratio of 3.2, and it has 0.94 at the location of its fit. The robust family
+now answers the `mu` of its fit. The estimators that scale a correlation by the deviations of a
+`ve` answer the location of that `ve`, and each variance estimator answers its own centre.
+
+A robust fit is the whole cost of a robust estimator, and an unseeded random search gives another
+answer at each fit. So the matrix and the location must come from one fit. `forecast_moments` reads
+both through `covariance_and_location`, or through `prior_and_location` for a prior, in the batch arm
+and in the online arm. Each of them makes one `RobustFitRecord` and passes it to the two verbs as the
+keyword `robust_fits`. A wrapper and a prior pass the keyword on, as they pass `iv`, so the record
+reaches the robust estimator at any depth. The first verb writes its fit there, and the second verb
+reads it. An `OpinionPoolingPrior` passes no record to an opinion, because it can fit its opinions in
+parallel and a record takes one writer. An estimator with no robust part makes no record. A member of a prior that
+folds gets none, because it reads its state. An estimator that centres on its `me`
+gets the record too when that `me` holds a robust fit, as `RobustExpectedReturns` does. A
+`PriorExpectedReturns` gives the answer of its prior. An `EmpiricalPrior` makes the record when its
+`me` or its `ce` holds a robust fit, because its mean reads the variances of `ce` under a horizon.
+
+The state of an online prior follows the data form: a prior that prices no asset answers its own
+`mu`, because the fit that its `NaN` estimate stands for can raise again.
+
+We rejected a memo in the estimator, because an estimator is configuration and holds no result. We
+rejected a method of `covariance_and_location` for each wrapper, because each of them would repeat
+the steps of the `cov` of that wrapper.
+
+The fallback keeps the sample mean, because an estimator of a user can state no centre and must
+keep working. An error there would find each gap, but it would break each such estimator. The test
+suite finds a gap of the library in its place: a census lists the two estimators for which the
+sample mean is right, `RankOneCovariance` and `DistanceCovariance`, and each other one needs a
+method.

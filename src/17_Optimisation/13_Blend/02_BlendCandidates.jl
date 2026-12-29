@@ -166,7 +166,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Gives a kept candidate a weight in proportion to its score.
 
-The rule needs a positive score for each candidate. The search negates the score of a risk measure, so such a score is negative, and the rule refuses it. Use it with a Search Scorer whose value is positive, such as a ratio of return to risk.
+The rule needs a finite and positive score for each candidate. A score of `Inf`, the ratio of a gain to a risk of exactly zero, gives no proportion, and the rule refuses it. The search negates the score of a risk measure, so such a score is negative, and the rule refuses it. Use it with a Search Scorer whose value is positive, such as a ratio of return to risk.
 
 # Mathematical definition
 
@@ -218,7 +218,7 @@ Give the Combination Weight of the kept candidates of a search that a [`Blend`](
 
   - A vector holds one entry for each entry of `r`. The method throws a `DimensionMismatch` otherwise. The constructor of the `Blend` checks the values.
   - A rule that reads the scores needs scores. It throws an [`IsNothingError`](@ref) when `s` is `nothing`, which a Search Scorer that gives the index of one winner makes.
-  - [`ExponentialScoreWeight`](@ref) needs finite scores, and [`ProportionalScoreWeight`](@ref) needs positive scores. Each throws a `DomainError` that holds the scores otherwise.
+  - [`ExponentialScoreWeight`](@ref) needs finite scores, and [`ProportionalScoreWeight`](@ref) needs finite and positive scores. Each throws a `DomainError` that holds the scores otherwise.
 
 # Returns
 
@@ -255,9 +255,9 @@ function candidate_weights(alg::ExponentialScoreWeight, s::VecNum, ::VecInt, ::I
     return exp.(alg.eta .* (s .- maximum(s)))
 end
 function candidate_weights(::ProportionalScoreWeight, s::VecNum, ::VecInt, ::Integer)
-    @argcheck(all(x -> x > zero(x), s),
+    @argcheck(all(x -> isfinite(x) && x > zero(x), s),
               DomainError(s,
-                          "`ProportionalScoreWeight` gives each candidate a weight equal to its score, so each score must be positive. The search negates the score of a risk measure, so use `ExponentialScoreWeight` for such a score."))
+                          "`ProportionalScoreWeight` gives each candidate a weight equal to its score, so each score must be finite and positive. The search negates the score of a risk measure, so use `ExponentialScoreWeight` for such a score."))
     return s
 end
 """
@@ -360,14 +360,14 @@ With `pred = false`, the members are the configurations of the kept candidates, 
 
 ## The weight of a candidate
 
-| `scale =`                                 | Weight of the candidate of rank ``r`` | Refuses                                                        |
-|:----------------------------------------- |:------------------------------------- |:-------------------------------------------------------------- |
-| `nothing` (default)                       | ``1``, the equal mean                 | -                                                              |
-| a vector                                  | its entry ``k`` for member ``k``      | a length other than `length(ranks)`, and the checks of `Blend` |
-| [`InverseRankWeight`](@ref)`()`           | ``1 / r``                             | -                                                              |
-| [`LinearRankWeight`](@ref)`()`            | ``n - r + 1``                         | -                                                              |
-| [`ExponentialScoreWeight`](@ref)`(; eta)` | ``\\exp(\\eta (s_r - \\max_j s_j))``  | a score that is not finite, and a search with no score         |
-| [`ProportionalScoreWeight`](@ref)`()`     | ``s_r``                               | a score that is not positive, and a search with no score       |
+| `scale =`                                 | Weight of the candidate of rank ``r`` | Refuses                                                             |
+|:----------------------------------------- |:------------------------------------- |:------------------------------------------------------------------- |
+| `nothing` (default)                       | ``1``, the equal mean                 | -                                                                   |
+| a vector                                  | its entry ``k`` for member ``k``      | a length other than `length(ranks)`, and the checks of `Blend`      |
+| [`InverseRankWeight`](@ref)`()`           | ``1 / r``                             | -                                                                   |
+| [`LinearRankWeight`](@ref)`()`            | ``n - r + 1``                         | -                                                                   |
+| [`ExponentialScoreWeight`](@ref)`(; eta)` | ``\\exp(\\eta (s_r - \\max_j s_j))``  | a score that is not finite, and a search with no score              |
+| [`ProportionalScoreWeight`](@ref)`()`     | ``s_r``                               | a score that is not finite and positive, and a search with no score |
 
 The equal mean is the default. The gap between the best scores of a search is often inside the noise of the folds. The equal mean of the candidates then reduces the estimation error of each, as the combination of [tu2011](@cite) does.
 

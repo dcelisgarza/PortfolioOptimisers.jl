@@ -12,14 +12,10 @@ UnionAllSOCRiskExpression
 UnionSOCRiskExpression
 UnionRSOCSOCRiskExpression
 EntropyFormulation
-OWA_Func_VecNum
-OrderedWeightsArrayFormulation
-assert_owa_formulation_weights(::OrderedWeightsArrayFormulation, ::VecNum)
-OWA_RevFunc
-OWA_CalOccupant
 owa_constraint_scale
 owa_objective_scale
 owa_l_moment_crm_sumsq_obj
+assert_tail_gini_levels
 tail_gini_levels
 ncrra_coefficients
 ncrra_weights

@@ -320,6 +320,29 @@ end
         Wof = load("Hrp", "FoldW")
         @test_broken all(maxabs(p.res.w, Wof[:, k]) <= 1e-10
                          for (k, p) in enumerate(hcv.pred))
+        # The same run over every asset, which the oracle refuses. Asset 2 lists late and asset 4
+        # leaves and comes back: their scenarios used to hold `NaN`, so the clustering left them
+        # out of the tree (#3116). Each investable asset is a leaf now.
+        pr = prior(est(), fx.rd)
+        i = findall(PO.investable_mask(pr))
+        @test [2, 4] ⊆ i && 3 ∉ i
+        full = optimise(hrp, fx.rd)
+        @test findall(!iszero, full.w) == i
+        @test all(>=(0), full.w) && sum(full.w) ≈ 1
+        # The run equals the run on the prior of the investable assets alone.
+        hrpv = HierarchicalRiskParity(;
+                                      opt = HierarchicalOptimiser(;
+                                                                  pe = PO.port_opt_view(pr,
+                                                                                        i)),
+                                      ser = HierarchicalSeriation(; cle = cleh))
+        @test optimise(hrpv).w ≈ full.w[i]
+        # Each fold weighs every asset that a prior of its train rows can price.
+        train = split(wf, fx.rd).train_idx
+        for (idx, p) in zip(train, cross_val_predict(hrp, fx.rd, wf).pred)
+            m = PO.investable_mask(prior(est(), PO.port_opt_view(fx.rd, idx, :)))
+            @test findall(!iszero, p.res.w) ==
+                  (isnothing(m) ? collect(axes(fx.rd.X, 2)) : findall(m))
+        end
     end
 
     @testset "Observed factors through a walk-forward and the meta-optimisers" begin

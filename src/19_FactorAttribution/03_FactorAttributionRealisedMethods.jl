@@ -1,6 +1,7 @@
 """
     attribution_net_returns(w::VecNum, X::MatNum, fees::Option{<:Fees}, strict::Bool,
-                            amsk::Option{<:AbstractMatrix{Bool}} = nothing)
+                            amsk::Option{<:AbstractMatrix{Bool}} = nothing;
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing)
 
 Return the net portfolio return series over the finite entries of the asset returns.
 
@@ -30,6 +31,7 @@ Where:
   - `fees`: Fees the net series is formed against, or `nothing`.
   - `strict`: Whether a non-finite return at an inactive held pair raises rather than warns.
   - `amsk`: The active mask of the asset returns, `observations × assets`, or `nothing` when the returns carry none.
+  - `nx`: The name that the message gives to each column of `X`, a string or a position, or `nothing` for its position in `X`.
 
 # Validation
 
@@ -48,13 +50,15 @@ Where:
   - [`held_gap_pairs`](@ref)
 """
 function attribution_net_returns(w::VecNum, X::MatNum, fees::Option{<:Fees}, strict::Bool,
-                                 amsk::Option{<:AbstractMatrix{Bool}} = nothing)
+                                 amsk::Option{<:AbstractMatrix{Bool}} = nothing;
+                                 nx::Option{<:Union{VecStr, VecInt}} = nothing)
     if all(isfinite, X)
         return calc_net_returns(w, X, fees)
     end
     held = filter(p -> isnothing(amsk) || !amsk[p[1], p[2]], held_gap_pairs(w, X))
     if !isempty(held)
-        assets = unique(last.(held))
+        cols = unique(last.(held))
+        assets = isnothing(nx) ? cols : nx[cols]
         strict_diagnostic("a factor attribution cannot decompose a holding that earns no return. Assets $(assets) carry a non-finite return at $(length(held)) held (observation, asset) pair(s) outside their active span, the first at observation $(first(held)[1]). Those pairs contribute zero to the net series, so the total understates the portfolio by whatever they earned. A pair inside the active span is a holiday and fills zero with no message, which only returns that carry an active mask can show. Pass `strict = true` to refuse instead, zero the weights over the observations the asset is inactive, or pass a weight history.",
                           strict; id = @log_id())
     end
@@ -63,17 +67,18 @@ function attribution_net_returns(w::VecNum, X::MatNum, fees::Option{<:Fees}, str
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult, X::MatNum,
                             fees::Option{<:Fees} = nothing; strict::Bool = false,
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing,
                             kwargs...)::FactorAttributionResult
     assert_attribution_assets(w, length(pr.mu))
-    ret = attribution_net_returns(w, X, fees, strict)
-    return factor_attribution(w, pr, ret; strict = strict, kwargs...)
+    ret = attribution_net_returns(w, X, fees, strict; nx = nx)
+    return factor_attribution(w, pr, ret; strict = strict, nx = nx, kwargs...)
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult, X::MatNum,
                             fees::Option{<:Fees}, window::Integer; strict::Bool = false,
-                            kwargs...)
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing, kwargs...)
     assert_attribution_assets(w, length(pr.mu))
-    ret = attribution_net_returns(w, X, fees, strict)
-    return factor_attribution(w, pr, ret, window; strict = strict, kwargs...)
+    ret = attribution_net_returns(w, X, fees, strict; nx = nx)
+    return factor_attribution(w, pr, ret, window; strict = strict, nx = nx, kwargs...)
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult, X::MatNum, window::Integer;
                             kwargs...)
@@ -81,46 +86,59 @@ function factor_attribution(w::VecNum, pr::AbstractPriorResult, X::MatNum, windo
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult, rd::ReturnsResult,
                             fees::Option{<:Fees} = nothing; strict::Bool = false,
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing,
                             kwargs...)::FactorAttributionResult
     assert_attribution_assets(w, length(pr.mu))
-    ret = attribution_net_returns(w, rd.X, fees, strict, panel_active_cells(rd.pnl))
-    return factor_attribution(w, pr, ret; strict = strict, kwargs...)
+    ret = attribution_net_returns(w, rd.X, fees, strict, panel_active_cells(rd.pnl);
+                                  nx = nx)
+    return factor_attribution(w, pr, ret; strict = strict, nx = nx, kwargs...)
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult, rd::ReturnsResult,
                             fees::Option{<:Fees}, window::Integer; strict::Bool = false,
-                            kwargs...)
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing, kwargs...)
     assert_attribution_assets(w, length(pr.mu))
-    ret = attribution_net_returns(w, rd.X, fees, strict, panel_active_cells(rd.pnl))
-    return factor_attribution(w, pr, ret, window; strict = strict, kwargs...)
+    ret = attribution_net_returns(w, rd.X, fees, strict, panel_active_cells(rd.pnl);
+                                  nx = nx)
+    return factor_attribution(w, pr, ret, window; strict = strict, nx = nx, kwargs...)
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult, rd::ReturnsResult,
                             window::Integer; kwargs...)
     return factor_attribution(w, pr, rd, nothing, window; kwargs...)
 end
 function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR}, rd::ReturnsResult;
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing,
                             kwargs...)::FactorAttributionResult
     # The caller's `rd` is on the universe of `res.w`, as a caller's `pr` is, so it takes
-    # the same view the prior and the weights take, its Asset Panel with it.
-    imsk, w, pr, fees = result_investable_view(res, pr)
-    return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees; kwargs...)
-end
-function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR}, rd::ReturnsResult,
-                            window::Integer; kwargs...)
-    imsk, w, pr, fees = result_investable_view(res, pr)
-    return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees, window;
+    # the same view the prior and the weights take, its Asset Panel with it. The view moves
+    # each asset, so the names of a message take the same view.
+    imsk, w, pr, fees, nx = result_investable_view(res, pr, nothing,
+                                                   something(nx, eachindex(res.w)))
+    return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees; nx = nx,
                               kwargs...)
 end
+function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR}, rd::ReturnsResult,
+                            window::Integer; nx::Option{<:Union{VecStr, VecInt}} = nothing,
+                            kwargs...)
+    imsk, w, pr, fees, nx = result_investable_view(res, pr, nothing,
+                                                   something(nx, eachindex(res.w)))
+    return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees, window;
+                              nx = nx, kwargs...)
+end
 function factor_attribution(W::VecNum_MatNum, pr::AbstractPriorResult, ret::VecNum;
-                            strict::Bool = false, kwargs...)::FactorAttributionResult
+                            strict::Bool = false,
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing,
+                            kwargs...)::FactorAttributionResult
     rr, _ = attribution_prior_block(pr)
-    attribution_investable_diagnostic(W, pr, strict)
-    return attribution_realised_entry(W, attribution_block_arrays(rr, pr), ret; kwargs...)
+    attribution_investable_diagnostic(W, pr, strict; nx = nx)
+    return attribution_realised_entry(W, attribution_block_arrays(rr, pr, nx), ret;
+                                      kwargs...)
 end
 function factor_attribution(W::VecNum_MatNum, pr::AbstractPriorResult, ret::VecNum,
-                            window::Integer; strict::Bool = false, kwargs...)
+                            window::Integer; strict::Bool = false,
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing, kwargs...)
     rr, _ = attribution_prior_block(pr)
-    attribution_investable_diagnostic(W, pr, strict)
-    return attribution_rolling_entry(W, attribution_block_arrays(rr, pr), ret, window;
+    attribution_investable_diagnostic(W, pr, strict; nx = nx)
+    return attribution_rolling_entry(W, attribution_block_arrays(rr, pr, nx), ret, window;
                                      kwargs...)
 end
 function factor_attribution(pred::MultiPeriodPredictionResult, pr::AbstractPriorResult;
@@ -309,8 +327,8 @@ function attribution_unknown_kinds(rule::KindwiseUnknown)
     return rule
 end
 """
-    attribution_block_arrays(rr::AbstractLoadingsRegressionResult, pr::AbstractPriorResult)
-        -> AttributionBlock
+    attribution_block_arrays(rr::AbstractLoadingsRegressionResult, pr::AbstractPriorResult,
+                             nx::Option{<:Union{VecStr, VecInt}} = nothing) -> AttributionBlock
 
 Return a factor model block as the bare arrays a realised attribution reads.
 
@@ -320,10 +338,11 @@ The block states its histories through the reads of [`factor_attribution`](@ref)
 
   - `rr`: The factor model block.
   - `pr`: The prior result the block travels on, which carries the two return series of a block that stores none.
+  - `nx`: The name of each asset in a message, a string or a position. `nothing` gives its position in the block.
 
 # Returns
 
-  - `blk::AttributionBlock`: The fields `B`, `f`, `eps`, `lag`, `rw`, `vs`, `fcb`, `unseen`, `no` and `fam`, from [`attribution_exposures`](@ref), [`attribution_factor_returns`](@ref), [`attribution_idiosyncratic_returns`](@ref), [`attribution_lag`](@ref), [`attribution_regression_weights`](@ref), [`attribution_idiosyncratic_variances`](@ref), [`attribution_family_basis`](@ref), [`attribution_unseen_rule`](@ref), [`attribution_observed_count`](@ref) and [`attribution_families`](@ref), the fields `h1` and `dc` from [`attribution_leverage_marks`](@ref) and [`attribution_dropped_columns`](@ref), and the row key `key` from [`attribution_row_key`](@ref).
+  - `blk::AttributionBlock`: The fields `B`, `f`, `eps`, `lag`, `rw`, `vs`, `fcb`, `unseen`, `no` and `fam`, from [`attribution_exposures`](@ref), [`attribution_factor_returns`](@ref), [`attribution_idiosyncratic_returns`](@ref), [`attribution_lag`](@ref), [`attribution_regression_weights`](@ref), [`attribution_idiosyncratic_variances`](@ref), [`attribution_family_basis`](@ref), [`attribution_unseen_rule`](@ref), [`attribution_observed_count`](@ref) and [`attribution_families`](@ref), the fields `h1` and `dc` from [`attribution_leverage_marks`](@ref) and [`attribution_dropped_columns`](@ref), and the row key `key` from [`attribution_row_key`](@ref). The field `nx` is the argument.
 
 # Related
 
@@ -331,7 +350,8 @@ The block states its histories through the reads of [`factor_attribution`](@ref)
   - [`attribution_array_block`](@ref)
 """
 function attribution_block_arrays(rr::AbstractLoadingsRegressionResult,
-                                  pr::AbstractPriorResult)
+                                  pr::AbstractPriorResult,
+                                  nx::Option{<:Union{VecStr, VecInt}} = nothing)
     return AttributionBlock(attribution_exposures(rr), attribution_factor_returns(rr, pr),
                             attribution_idiosyncratic_returns(rr, pr), attribution_lag(rr),
                             attribution_regression_weights(rr),
@@ -339,7 +359,7 @@ function attribution_block_arrays(rr::AbstractLoadingsRegressionResult,
                             attribution_family_basis(rr), attribution_unseen_rule(rr),
                             attribution_observed_count(rr), attribution_families(rr),
                             attribution_leverage_marks(rr), attribution_dropped_columns(rr),
-                            attribution_row_key(rr))
+                            attribution_row_key(rr), nx)
 end
 """
     attribution_leverage_marks(rr::AbstractLoadingsRegressionResult) -> Nothing
@@ -664,13 +684,74 @@ function attribution_mask_nan(A::AbstractArray, m::AbstractArray{Bool})
     return map((x, b) -> b ? oftype(x, NaN) : x, A, m)
 end
 """
+    assert_attribution_variances(vs::AbstractMatrix, reg::AbstractMatrix{Bool},
+                                 rw::AbstractMatrix, rows::AbstractVector{<:Integer},
+                                 nx::Union{VecStr, VecInt}) -> nothing
+
+Refuse a negative idiosyncratic variance that a standard error of a realised attribution reads.
+
+A variance is not negative, so such an entry is a defect of the model that states it. The sandwich reads the variance of a pair of the regression whose weight is positive. Any other pair reads none, and a variance that the model does not state is `NaN`, so neither is refused.
+
+# Arguments
+
+  - `vs`: The aligned idiosyncratic variances, after the rule of the `unstated` kind.
+  - `reg`: Whether each pair is in the regression: active, with a regression weight that is not zero.
+  - `rw`: The aligned regression weights.
+  - `rows`: The rows of the caller's return series that the aligned observations describe.
+  - `nx`: The name of each asset. A method on an optimisation result gives the names of the assets that its Investable Mask keeps. The message then names the asset of the caller.
+
+# Validation
+
+  - `vs[t, i] >= 0` or `vs[t, i]` is `NaN` at every pair that the sandwich reads, else a `DomainError` names the observation of the return series and the asset.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`attribution_standard_errors`](@ref)
+  - [`attribution_error_pass`](@ref)
+"""
+function assert_attribution_variances(vs::AbstractMatrix, reg::AbstractMatrix{Bool},
+                                      rw::AbstractMatrix, rows::AbstractVector{<:Integer},
+                                      nx::Union{VecStr, VecInt})::Nothing
+    for k in eachindex(IndexCartesian(), vs, reg, rw)
+        v = vs[k]
+        @argcheck(!(v < zero(v) && reg[k] && rw[k] > zero(rw[k])),
+                  DomainError(v,
+                              "the idiosyncratic variance at observation $(rows[k[1]]) of the return series and asset $(nx[k[2]]) is negative, and a standard error reads it. A variance is not negative: correct the entry, or state `NaN` where the variance is unknown."))
+    end
+    return nothing
+end
+"""
     attribution_error_pass(s2::AbstractMatrix, g::MatNum, al::AlignedAttributionBlock,
                            red::ErrorRegressionBasis, fam::Option{<:VecStr}, s1::Number)
         -> AttributionErrorsResult
 
 Return the standard errors of the mean return contributions for one matrix of idiosyncratic variances.
 
-The sandwich of each observation reads `s2`, and the function sums it over the observations through the portfolio exposure. [`attribution_standard_errors`](@ref) calls it with the variances of the regression pairs. [`attribution_leverage_errors`](@ref) calls it with an indicator in place of the variances, so one reduction gives the answer and the weight that each output puts on a set of pairs. At an observation with an Unseen Member, [`attribution_changed_covariance`](@ref) maps the sandwich of the changed design to the covariance of the factor returns. At an observation where [`DependentColumnDrop`](@ref) dropped a column, [`attribution_dropped_observation`](@ref) takes the sandwich on the kept columns, so a dropped factor has no estimation error.
+The sandwich of each observation reads `s2`, and the function sums it over the observations through the portfolio exposure. It reads the return map ``\\mathbf{L}_{t}`` from [`attribution_return_map`](@ref) and applies the exposure to it, which gives the coefficient of the answer on each asset. The variance of the answer is the sum of the squared coefficients times the variances. A sum over two factors that nearly cancel keeps its digits, and the answer is not negative. The function takes no root of an entry of `s2`, because a root has no derivative at a variance of zero. It reduces each observation in turn, so it holds the map of one observation alone.
+
+[`attribution_standard_errors`](@ref) calls it with the variances of the regression pairs. [`attribution_leverage_errors`](@ref) calls it with an indicator in place of the variances, so one reduction gives the answer and the weight that each output puts on a set of pairs. At an observation with an Unseen Member, [`attribution_changed_map`](@ref) carries the map of the changed design to the factor returns. At an observation where [`DependentColumnDrop`](@ref) dropped a column, [`attribution_dropped_observation`](@ref) takes the sandwich on the kept columns, so a dropped factor has no estimation error.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\boldsymbol{g}_{t}^{\\intercal} \\mathbf{V}_{t} \\boldsymbol{g}_{t} &= \\sum_{i} c_{ti}^{2}\\, \\Omega_{t,ii}\\,, \\quad \\boldsymbol{c}_{t} = \\mathbf{L}_{t}^{\\intercal} \\boldsymbol{g}_{t}\\,, \\\\
+g_{tk}^{2}\\, V_{t,kk} &= g_{tk}^{2} \\sum_{i} L_{t,ki}^{2}\\, \\Omega_{t,ii}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``V_{t,kk}``, ``L_{t,ki}``, ``\\Omega_{t,ii}``: Entries of ``\\mathbf{V}_{t}``, ``\\mathbf{L}_{t}`` and ``\\boldsymbol{\\Omega}_{t}``, for factors ``k`` and assets ``i``.
+  - ``\\boldsymbol{c}_{t}``: Coefficient of the systematic return on the return of each asset, one entry ``c_{ti}`` per asset.
+  - $(math_dict[:g_t_att])
+  - $(math_dict[:V_t_att])
+  - $(math_dict[:L_t_att])
+  - $(math_dict[:Omega_t_att])
 
 # Arguments
 
@@ -688,7 +769,9 @@ The sandwich of each observation reads `s2`, and the function sums it over the o
 # Related
 
   - [`attribution_standard_errors`](@ref)
-  - [`attribution_sandwich`](@ref)
+  - [`attribution_return_map`](@ref)
+  - [`attribution_raw_map`](@ref)
+  - [`attribution_family_terms`](@ref)
   - [`attribution_family_errors`](@ref)
 """
 function attribution_error_pass(s2::AbstractMatrix, g::MatNum, al::AlignedAttributionBlock,
@@ -697,24 +780,34 @@ function attribution_error_pass(s2::AbstractMatrix, g::MatNum, al::AlignedAttrib
     T, K = size(g)
     cur = attribution_observed_indices(al.no, K)
     keep = findall(!, red.observed)
-    se(v) = s1 * sqrt(max(zero(v), v)) / T
-    function obs_covariance(t)
+    fidx = isnothing(fam) ? nothing : last(attribution_family_index(fam))
+    se(v) = s1 * sqrt(v) / T
+    # The variances of the systematic return, of each factor and of each family at `t`.
+    function obs_terms(t)
         ob = attribution_dropped_observation(al.dc, view(red.B, :, :, t),
                                              unseen_member_change_at(red.P, t), keep,
                                              red.nr, t)
-        Vt = attribution_sandwich(ob.B, view(al.rw, t, :), view(s2, t, :), keep)
-        return attribution_changed_covariance(ob.P, Vt, keep)
+        Lc, idx = attribution_return_map(ob.B, view(al.rw, t, :), keep)
+        L = attribution_changed_map(ob.P, Lc, keep)
+        Lf = attribution_raw_map(al.fcb, L, keep, red.nr, t)
+        S2 = LinearAlgebra.Diagonal(view(s2, t, idx))
+        gt = view(g, t, :)
+        # The variance of a return with the coefficient `c` on each asset.
+        variance(c) = LinearAlgebra.dot(c, S2, c)
+        return variance(transpose(L) * view(red.g, t, keep)),
+               [abs2(gt[k]) * variance(view(Lf, k, :)) for k in 1:K],
+               attribution_family_terms(fidx, gt, Lf, S2)
     end
-    V = [obs_covariance(t) for t in 1:T]
-    sys = se(sum(LinearAlgebra.dot(view(red.g, t, keep), V[t], view(red.g, t, keep))
-                 for t in 1:T))
-    Vf = expand_factor_covariance(al.fcb, attribution_scatter(V, keep, red.nr))
-    factor = [se(sum(g[t, k]^2 * Vf[k, k, t] for t in 1:T)) for k in 1:K]
+    terms = [obs_terms(t) for t in 1:T]
+    sys = se(sum(first, terms))
+    factor = se.(sum(x -> x[2], terms))
     for k in cur
         factor[k] = oftype(factor[k], NaN)
     end
     return AttributionErrorsResult(sys, factor,
-                                   attribution_family_errors(fam, g, Vf, s1, T, cur))
+                                   attribution_family_errors(fidx,
+                                                             Iterators.map(last, terms), se,
+                                                             cur))
 end
 """
     attribution_leverage_errors(rule::ZeroUnknown, h1, reg, ses, pass)
@@ -729,7 +822,7 @@ Return the standard errors with `NaN` at every output whose sandwich reads a Lev
 
 The sandwich reads the idiosyncratic variance of a marked pair, and that variance is not identified: every own variance from zero upwards fits the data equally well. An output reads the pair when its sandwich gives the pair a coefficient that is not zero. The function runs the reduction of `pass` twice more, once with the indicator of the marked pairs and once with the indicator of every regression pair. The first sum is the leverage index of each output, and the second is its scale. An output is `NaN` when its leverage index exceeds ``\\varepsilon`` times its scale.
 
-A coefficient of round-off gives a ratio far below ``\\varepsilon``, of the order of ``10^{-19}`` on a panel of 40 assets, because the quadratic form adds round-off of its own to the square of the coefficient. This is the case of an output that the fit separates from the pair, a style factor or a portfolio that holds no marked pair. A real coefficient, through the zero-sum constraint of a family or through a holding of the pair, gives a ratio far above ``\\varepsilon``, of the order of ``10^{-3}`` or more. The pair stays in the sandwich: without it the Gram matrix is singular in the direction of the level, and the pseudo-inverse gives a minimum-norm number that is not an error.
+A coefficient of round-off gives a ratio far below ``\\varepsilon``, because each sum squares the coefficients themselves. The ratio is of the order of ``10^{-28}`` on a panel of 100 assets, also where two factors are collinear up to their storage precision. This is the case of an output that the fit separates from the pair, a style factor or a portfolio that holds no marked pair. A real coefficient, through the zero-sum constraint of a family or through a holding of the pair, gives a ratio far above ``\\varepsilon``, of the order of ``10^{-3}`` or more. The pair stays in the sandwich: without it the Gram matrix is singular in the direction of the level, and the pseudo-inverse gives a minimum-norm number that is not an error.
 
 [`ZeroUnknown`](@ref) reads the plug-in variance of the pair, so it changes nothing. `h1 = nothing` marks no pair.
 
@@ -751,7 +844,7 @@ Where:
   - ``\\ell``, ``S``: Leverage index and scale of the output.
   - ``h_{ti}``: Whether pair ``(t, i)`` is a Leverage-One Pair in the regression.
   - ``a_{ti}``: Whether pair ``(t, i)`` is in the regression: active, with a regression weight that is not zero.
-  - ``\\mathbf{G}_{t}^{+}``: Inverse of the Gram matrix of observation ``t``, or its pseudo-inverse, as [`attribution_sandwich`](@ref) states it.
+  - ``\\mathbf{G}_{t}^{+}``: Inverse of the Gram matrix of observation ``t``, or its pseudo-inverse, as [`attribution_return_map`](@ref) states it.
   - $(math_dict[:Q_t_att])
   - $(math_dict[:B_t_att])
   - $(math_dict[:g_t_att])

@@ -368,7 +368,7 @@ with lags as without them, because the statistic reads the state with no lags (A
     R = randn(rng, nr, na) * U .* 0.01
     plain = (; decay = lam, min_obs = 5, regime_method = nothing, centring = PreCentred(),
              hac_lags = 2)
-    v = var(RegimeAdjustedExpWeightedVariance(; plain...), R)
+    v = vec(var(RegimeAdjustedExpWeightedVariance(; plain...), R))
     @test isapprox(v, diag(cov(RegimeAdjustedExpWeightedCovariance(; plain...), R));
                    rtol = 1e-12)
     # The separate path runs its variances at `decay`, so its diagonal is the same.
@@ -379,7 +379,7 @@ with lags as without them, because the statistic reads the state with no lags (A
     base = (; decay = lam, min_obs = 5, regime_lohi_mult = nothing, hac_lags = 2,
             regime_decay = 2.0^(-1 / 500), regime_min_obs = 1, centring = PreCentred())
     RMS = PO.RootMeanSquaredAdjusted()
-    on = var(RegimeAdjustedExpWeightedVariance(; base..., regime_method = RMS), R)
+    on = vec(var(RegimeAdjustedExpWeightedVariance(; base..., regime_method = RMS), R))
     @test 0.97 < mean(on ./ v) < 1.03
     for target in (PO.PortfolioTarget(; w = fill(1 / na, na)), PO.MahalanobisTarget())
         ce = RegimeAdjustedExpWeightedCovariance(; base..., regime_target = target,
@@ -433,7 +433,7 @@ apart, and its variance left the diagonal of the covariance, which kept the row.
     R[[60, 61], 2] .= NaN
     plain = (; decay = 2.0^(-1 / 20), min_obs = 5, regime_method = nothing,
              centring = PreCentred(), hac_lags = 2)
-    @test isapprox(var(RegimeAdjustedExpWeightedVariance(; plain...), R),
+    @test isapprox(vec(var(RegimeAdjustedExpWeightedVariance(; plain...), R)),
                    diag(cov(RegimeAdjustedExpWeightedCovariance(; plain...), R));
                    rtol = 1e-12)
 end

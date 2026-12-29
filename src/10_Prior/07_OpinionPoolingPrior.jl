@@ -161,8 +161,8 @@ Keywords correspond to the struct's fields. All arguments are validated for type
 ## Validation
 
   - `pes` must be a non-empty vector of prior estimators.
-  - If `w` is not `nothing`, `!isempty(w)`, `length(w) == length(pes)`, `all(x -> 0 <= x <= 1, w)`, and `sum(w) <= 1`.
-  - The last is an inequality on purpose. When `sum(w) < 1`, [`prior`](@ref) gives the remaining weight to a uniform prior over the observations. That prior is one more opinion. It takes a column of `pw`, and the pool penalises and pools it with the other opinions.
+  - If `w` is not `nothing`, `!isempty(w)`, `length(w) == length(pes)`, `all(x -> 0 <= x <= 1, w)`, and `sum(w) <= 1` up to the rounding of the sum, [`budget_rounding`](@ref).
+  - The last is an inequality on purpose. When `sum(w)` is below one by more than that rounding, [`prior`](@ref) gives the remaining weight to a uniform prior over the observations. That prior is one more opinion. It takes a column of `pw`, and the pool penalises and pools it with the other opinions.
   - If `p` is not `nothing`, `p > 0` and `isfinite(p)`. The bound is strict, so `p = 0` raises an error. Set `p = nothing` for no penalty.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pes`, `pe1`, `pe2` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
@@ -322,9 +322,10 @@ This prior has no exact incremental recursion, so it takes the online step by **
                       DimensionMismatch("length(w) ($(length(w))) must match length(pes) ($(length(pes)))"))
             @argcheck(all(x -> zero(x) <= x <= one(x), w),
                       DomainError(w, "every entry of w must be in [0, 1]"))
-            @argcheck(sum(w) <= one(eltype(w)),
-                      DomainError(sum(w),
-                                  "`OpinionPoolingPrior.w` sums to $(sum(w)), and the weights of the pooled priors leave the remainder to the uniform prior, so they sum to at most one. State weights with `sum(w) <= 1`."))
+            s = sum(w)
+            @argcheck(s <= one(s) + budget_rounding(typeof(s), length(w)),
+                      DomainError(s,
+                                  "`OpinionPoolingPrior.w` sums to $s, and the weights of the pooled priors leave the remainder to the uniform prior, so they sum to at most one. State weights with `sum(w) <= 1`."))
         end
         return new{typeof(pes), typeof(pe1), typeof(pe2), typeof(p), typeof(w), typeof(alg),
                    typeof(ex), typeof(cache), typeof(x_src)}(pes, pe1, pe2, p, w, alg, ex,
@@ -531,7 +532,7 @@ Compute opinion pooling prior moments for asset returns.
 
 # Algorithm
 
- 1. Orient `X` and `F` by `dims`.
+ 1. Orient `X` and `F` by `dims`. Orient the keywords with [`dims_oriented_keywords`](@ref).
  2. When `pe.pe1` is not `nothing`, replace `X` with the returns of that estimator's prior.
  3. Pool the opinions of `pe.pes` over `X` with [`opinion_pooling_weights`](@ref), which returns the consensus weights `w`, the penalised opinion probabilities `ow` and the weights `pw` of each opinion.
  4. Refit `pe.pe2` under `w` through [`factory`](@ref). The moments of the result come from this refit. Check that the refit answered on the observation axis of the pool, see `# Validation`.
@@ -577,6 +578,7 @@ function prior(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, strict::Bool = false,
                cache_reg::Bool = false, kwargs...)
     X, F = dims_oriented(dims, X, F)
+    kwargs = dims_oriented_keywords(dims; kwargs...)
     X1 = if isnothing(pe.pe1)
         nothing
     else
@@ -663,7 +665,8 @@ function opinion_pooling_cache(res::LowOrderPrior, pc::Option{<:NamedTuple})
 end
 """
     opinion_pooling_weights(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum},
-                            pnl::Option{<:AssetPanel}; strict::Bool = false, kwargs...)
+                            pnl::Option{<:AssetPanel}; strict::Bool = false,
+                            robust_fits::Option{<:RobustFitRecord} = nothing, kwargs...)
 
 Pools the opinions of an [`OpinionPoolingPrior`](@ref) into the consensus weights of the observations.
 
@@ -672,7 +675,7 @@ Pools the opinions of an [`OpinionPoolingPrior`](@ref) into the consensus weight
 # Algorithm
 
  1. Read the opinion probabilities `ow`, from `pe.w` when it is set and from a uniform `range` over `length(pe.pes)` when it is `nothing`.
- 2. Compute the remainder `rw = 1 - sum(ow)`. When `rw` is more than `eps`, append it to `ow`, and fill a last column of `pw` with `1/T`, the uniform prior over the observations.
+ 2. Compute the remainder `rw = 1 - sum(ow)`. When `rw` is more than the rounding of the sum, [`budget_rounding`](@ref), append it to `ow`. Then fill a last column of `pw` with `1/T`, the uniform prior over the observations.
  3. Fit every estimator of `pe.pes` with the executor `pe.ex`. Check that each one answered on the observation axis of the pool, and write its weights into a column of `pw`.
  4. Penalise `ow` through [`robust_probabilities`](@ref), which returns `ow` as it is when `pe.p` is `nothing`.
  5. Pool the columns of `pw` under `pe.alg` through [`compute_pooling`](@ref) into the consensus weights `w`.
@@ -684,6 +687,7 @@ Pools the opinions of an [`OpinionPoolingPrior`](@ref) into the consensus weight
   - `F`: Optional factor returns matrix.
   - $(arg_dict[:pnl_prior])
   - `strict`: Passed to every opinion. If `true`, an opinion with a view that names an asset that its `sets` does not hold raises an error. If `false`, the opinion drops that view with a warning. Default is `false`.
+  - `robust_fits`: The [`RobustFitRecord`](@ref) of the caller, or `nothing`. The method does not read it. The opinions can run in parallel, and a record takes one writer, so no opinion gets it.
   - `kwargs...`: More keyword arguments, passed to every opinion.
 
 # Validation
@@ -704,12 +708,14 @@ Pools the opinions of an [`OpinionPoolingPrior`](@ref) into the consensus weight
   - [`pin_prior_choice`](@ref)
 """
 function opinion_pooling_weights(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum},
-                                 pnl::Option{<:AssetPanel}; strict::Bool = false, kwargs...)
+                                 pnl::Option{<:AssetPanel}; strict::Bool = false,
+                                 robust_fits::Option{<:RobustFitRecord} = nothing,
+                                 kwargs...)
     T = size(X, 1)
     M = length(pe.pes)
     ow = isnothing(pe.w) ? range(inv(M), inv(M); length = M) : pe.w
     rw = one(eltype(ow)) - sum(ow)
-    if rw > eps(typeof(rw))
+    if rw > budget_rounding(typeof(rw), length(ow))
         pw = Matrix{eltype(X)}(undef, T, M + 1)
         # `ow` may alias the struct's `pe.w`; build a new vector instead of `push!`ing
         # into it so repeated `prior` calls do not grow the stored weights (and so the

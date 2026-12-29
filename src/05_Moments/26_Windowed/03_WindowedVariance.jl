@@ -18,6 +18,13 @@
         rule ┴ RollingWindow()
     """
 end
+# `forecast_location` documents every method. The fit takes `mean` by name, so the window does
+# not read it.
+function forecast_location(ve::WindowedVariance, X::MatNum; dims::Int = 1, mean = nothing,
+                           kwargs...)
+    inner, X, iv, kw = windowed_preamble(ve.ve, ve.w, ve.window, X; dims = dims, kwargs...)
+    return forecast_location(inner, X; dims = dims, mean = mean, iv = iv, kw...)
+end
 function variance_count(ve::WindowedVariance, X::MatNum,
                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     inner, Xw, _ = windowed_preamble(ve.ve, ve.w, ve.window, X)
@@ -91,4 +98,10 @@ Row `t` is the fit of the estimator on the observations `1` to `t` of the return
 function variance_series(ve::WindowedVariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
     return variance_series(ve.ve, ve.w, ve.window, X, pnl; dims = dims, kwargs...)
+end
+# With no panel, a window drops an asset at its gap, as the panel method of `var` does.
+function variance_series(ve::WindowedVariance, X::MatNum, ::Nothing; dims::Int = 1,
+                         kwargs...)
+    return variance_series(ve.ve, ve.w, ve.window, X, nothing; dims = dims,
+                           series_row = panel_series_row, kwargs...)
 end

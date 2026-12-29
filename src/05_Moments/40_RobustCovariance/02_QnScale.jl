@@ -327,16 +327,23 @@ function observation_quantile(x::VecNum, w::StatsBase.AbstractWeights, a::Number
     return Statistics.quantile(x, w, a)
 end
 """
-    quantile_scale(z::VecNum, w::Option{<:StatsBase.AbstractWeights}) -> Number
+    quantile_scale(z::VecNum, w::Option{<:StatsBase.AbstractWeights}, centre::Number) -> Number
 
 Returns the scale of a normal distribution that has the first positive quantile of the absolute values of `z`, or zero.
 
 The function follows the rule of the R package `robustbase`, version 0.99-7, for a column whose ``Q_n`` is zero. It reads the quantiles at the probabilities ``0.5, 0.55, \\ldots, 0.95`` and ``0.9875``. It takes the first quantile ``q_a`` that is not zero, and returns ``q_a / \\Phi^{-1}((a + 1)/2)``. The quantile at ``0.5`` is the median, so the scale is the median absolute deviation when at most half of the values are at the centre. When every quantile is zero, almost every value is at the centre, and the column has no robust scale. The function then returns zero.
 
+Values that equal the centre can differ from it by the rounding of the values themselves. This occurs when each is a product or a quotient. The function thus reads a quantile as zero when it is at most ``8 \\epsilon |c|``. Here ``c`` is the centre and ``\\epsilon`` is the [`round_off_unit`](@ref) of the type of `z`.
+
+The centre and such a value are each at most about one unit ``\\epsilon |c|`` from the exact number. Their difference is thus at most about two units. It contains no sum, so the limit does not grow with the number of values. The largest value of the column does not enter the limit, because one outlier can have any size.
+
+The limit does not hold the rounding of a price ratio less one. A return that comes from two prices carries the rounding of their ratio, which has the size of one and not of the return. When more than half of the returns of a column are one rate that comes from prices, the function returns that rounding as the scale.
+
 # Arguments
 
   - `z`: The values, centred by their median or by a fixed centre.
   - `w`: The observation weights, or `nothing`.
+  - `centre`: The centre, in the units of `z`. The function reads its absolute value alone, as the size of the values, so a caller can add the size of an earlier centre.
 
 # Returns
 
@@ -346,12 +353,14 @@ The function follows the rule of the R package `robustbase`, version 0.99-7, for
 
   - [`robust_column_scale`](@ref)
   - [`observation_quantile`](@ref)
+  - [`round_off_unit`](@ref)
 """
-function quantile_scale(z::VecNum, w::Option{<:StatsBase.AbstractWeights})
+function quantile_scale(z::VecNum, w::Option{<:StatsBase.AbstractWeights}, centre::Number)
     a = abs.(z)
+    lim = 8 * round_off_unit(eltype(a)) * abs(centre)
     for alpha in ((10:19) ./ 20..., 0.9875)
         qa = observation_quantile(a, w, alpha)
-        if !iszero(qa)
+        if qa > lim
             return oftype(first(a),
                           qa /
                           Distributions.quantile(Distributions.Normal(), (alpha + 1) / 2))
@@ -360,15 +369,22 @@ function quantile_scale(z::VecNum, w::Option{<:StatsBase.AbstractWeights})
     return zero(eltype(a))
 end
 """
-    robust_column_scale(z::VecNum) -> Number
+    robust_column_scale(z::VecNum, centre::Number) -> Number
 
 Returns the robust scale of a column of the data, with a positive value for a column whose ``Q_n`` is zero.
 
 ``Q_n`` is zero when more than half of the values of a column are equal. A division by it then fails. The method takes the [`quantile_scale`](@ref) in that case, and one when that scale is zero too, as the R package `robustbase`, version 0.99-7, does.
 
+Such values can differ by the rounding of the values themselves, and ``Q_n`` is then a rounding error too. The method reads it as zero when it is at most ``8 \\epsilon m``, for the [`round_off_unit`](@ref) ``\\epsilon`` of its type. The size ``m`` is the absolute value of `centre` plus the one of the median of `z`. It bounds the median of the column. That median is the shared value when more than half of the values are equal, and an outlier does not move it.
+
+Two such values are at most about two units ``\\epsilon m`` apart. The constant of ``Q_n``, 2.22, multiplies that difference.
+
+The limit does not hold the rounding of a price ratio less one, which has the size of one and not of the return. For equal returns that come from prices, the method can thus return that rounding as the scale.
+
 # Arguments
 
   - `z`: The column, centred by its median or by a fixed centre.
+  - `centre`: The centre, in the units of `z`. The function reads its absolute value alone, as the size of the values, so a caller can add the size of an earlier centre.
 
 # Returns
 
@@ -378,12 +394,16 @@ Returns the robust scale of a column of the data, with a positive value for a co
 
   - [`qn_scale`](@ref)
   - [`mcd_standardise`](@ref)
+  - [`round_off_unit`](@ref)
 """
-function robust_column_scale(z::VecNum)
+function robust_column_scale(z::VecNum, centre::Number)
     s = qn_scale(z)
-    if !iszero(s)
+    u = 8 * round_off_unit(typeof(s))
+    # The largest value bounds the median, and it costs no sort. Few columns pass it.
+    if s > u * (abs(centre) + maximum(abs, z)) ||
+       s > u * (abs(centre) + abs(Statistics.median(z)))
         return s
     end
-    q = quantile_scale(z, nothing)
+    q = quantile_scale(z, nothing, centre)
     return iszero(q) ? one(s) : oftype(s, q)
 end

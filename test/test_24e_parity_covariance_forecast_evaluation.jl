@@ -328,6 +328,49 @@ using Dates, StatsPlots, GraphRecipes, Statistics
         @test p.series_list[1][:y][t] ≈ mean(r.portfolio_qlike[k, 1]) rtol = 1e-14
     end
 
+    @testset "A gap of one test portfolio leaves the others in the figure (#3138)" begin
+        # Asset 5 leaves at row 131. The first portfolio holds it alone, so it has no reading
+        # at the last steps, and the other two do.
+        W = [[0, 0, 0, 0, 1.0, 0, 0, 0], fill(1 / 8, 8), collect(1.0:8.0)]
+        rd = cp_panel(; gap = true)
+        cv = IndexWalkForward(62, 5; purged_size = 2)
+        ev(w) = covariance_forecast_evaluation(cp_estimator(20), rd, cv;
+                                               target = HorizonReturn(), w = w)
+        r = ev(W)
+        M = length(r.dates)
+        u = findall(isnan, r.portfolio_qlike[:, 1])
+        n = length(u)
+        @test 2 < n < M - 2 && u == (M - n + 1):M
+        @test all(>(0), r.n_valid) && all(isfinite, r.portfolio_qlike[:, 2:3])
+        s = covariance_forecast_summary(r)
+        point(l, t) = (l[:y][t], l[:fillrange][1][t], l[:fillrange][2][t])
+        # A window as wide as the run ends at the summary, the band included.
+        b = plot_covariance_calibration(r; window = M, diagnostics = (:bias,))
+        @test all(isapprox.(point(b.series_list[1], M),
+                            (s.bias_statistic, s.bias_p5, s.bias_p95); rtol = 1e-12))
+        q = plot_covariance_qlike(r; window = M)
+        @test q.series_list[1][:y][M] ≈ s.portfolio_qlike_mean rtol = 1e-12
+        # Under a window of three steps, each point reads the portfolios with a reading in its
+        # window: the QLIKE needs one step, and the bias statistic needs two.
+        for (p, stat, V, least) in
+            ((plot_covariance_calibration(r; window = 3, diagnostics = (:bias,)), std,
+              r.standardised_return, 2),
+             (plot_covariance_qlike(r; window = 3), mean, r.portfolio_qlike, 1))
+            l = p.series_list[1]
+            @test all(isnan, l[:y][1:2])
+            for t in 3:M
+                xs = [filter(!isnan, V[(t - 2):t, j]) for j in 1:3]
+                x = [stat(v) for v in xs if length(v) >= least]
+                @test all(isapprox.(point(l, t),
+                                    (median(x), quantile(x, 0.05), quantile(x, 0.95));
+                                    rtol = 1e-12))
+            end
+        end
+        # One portfolio alone draws a blank where it has no reading in the window.
+        y = plot_covariance_qlike(ev(W[1]); window = 1).series_list[1][:y]
+        @test findall(isnan, y) == u
+    end
+
     @testset "The refusals" begin
         r, b = cp_evaluations(CP_CASES.Holiday)
         M = length(r.dates)

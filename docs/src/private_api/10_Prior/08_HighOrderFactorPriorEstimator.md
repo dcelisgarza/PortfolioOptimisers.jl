@@ -12,4 +12,5 @@ PortfolioOptimisers.assert_cokurtosis_processor
 PortfolioOptimisers.assert_factor_comoment_residuals
 PortfolioOptimisers.factor_comoment_rows_message
 PortfolioOptimisers.show_fields(::HighOrderFactorPriorEstimator)
+PortfolioOptimisers.prior_and_location
 ```

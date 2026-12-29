@@ -345,4 +345,8 @@ unique_key_dict!(ref_dict, :ref_dict,
                  :harveyliu2020 => "[harveyliu2020](@cite) C. R. Harvey and Y. Liu. *False (and missed) discoveries in financial economics*. The Journal of Finance 75, 2503–2553 (2020).",#
                  :ledoitwolf2020 => "[ledoitwolf2020](@cite) O. Ledoit and M. Wolf. *Analytical nonlinear shrinkage of large-dimensional covariance matrices*. The Annals of Statistics 48, 3043–3065 (2020).",#
                  :ledoitwolf2022 => "[ledoitwolf2022](@cite) O. Ledoit and M. Wolf. *Quadratic shrinkage for large covariance matrices*. Bernoulli 28, 1519–1547 (2022).",#
-                 :oriol2024 => "[oriol2024](@cite) B. Oriol. *Asymptotic non-linear shrinkage and eigenvector overlap for weighted sample covariance*. arXiv preprint arXiv:2410.14420 (2024).")
+                 :oriol2024 => "[oriol2024](@cite) B. Oriol. *Asymptotic non-linear shrinkage and eigenvector overlap for weighted sample covariance*. arXiv preprint arXiv:2410.14420 (2024).",#
+                 :white2000 => "[white2000](@cite) H. White. *A reality check for data snooping*. Econometrica 68, 1097–1126 (2000).",#
+                 :chernozhukov2013 => "[chernozhukov2013](@cite) V. Chernozhukov, D. Chetverikov and K. Kato. *Gaussian approximations and multiplier bootstrap for maxima of sums of high-dimensional random vectors*. The Annals of Statistics 41, 2786–2819 (2013).",#
+                 :liji2005 => "[liji2005](@cite) J. Li and L. Ji. *Adjusting multiple testing in multilocus analyses using the eigenvalues of a correlation matrix*. Heredity 95, 221–227 (2005).",#
+                 :halle2016 => "[halle2016](@cite) K. K. Halle, S. Djurovic, O. A. Andreassen and M. Langaas. *Is the familywise error rate in genomics controlled by methods based on the effective number of independent tests?* arXiv preprint arXiv:1612.04535 (2016).")

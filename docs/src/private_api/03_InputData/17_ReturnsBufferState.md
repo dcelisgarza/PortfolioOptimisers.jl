@@ -20,6 +20,7 @@ PortfolioOptimisers.assert_column_presence
 PortfolioOptimisers.capped_count
 PortfolioOptimisers.fold_graphs
 PortfolioOptimisers.fold_column
+PortfolioOptimisers.column_backing
 PortfolioOptimisers.fold_column_masked
 PortfolioOptimisers.returns_result(state::PortfolioOptimisers.ReturnsBufferState, rows::PortfolioOptimisers.SampleBufferState)
 PortfolioOptimisers.context_asset_panel

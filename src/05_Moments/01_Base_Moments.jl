@@ -63,6 +63,12 @@ To implement a new covariance estimator, subtype `AbstractCovarianceEstimator`. 
 
   - $(ret_dict[:ce])
 
+## `forecast_location` (optional)
+
+  - `forecast_location(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...) -> VecNum`: Returns the location that the estimate is about, one entry for each asset.
+
+The fallback returns the sample mean, so an estimator that centres on another vector adds the method. A covariance forecast evaluation reads the location. [`forecast_location`](@ref) states the full contract. A wrapper around another estimator also adds a method of [`robust_fit_keywords`](@ref).
+
 # Examples
 
 This example defines a minimal covariance estimator.
@@ -126,6 +132,8 @@ MyCovarianceEstimator
 
   - [`StatsBase.CovarianceEstimator`](https://juliastats.org/StatsBase.jl/stable/cov/)
   - [`AbstractMomentAlgorithm`](@ref)
+  - [`forecast_location`](@ref)
+  - [`robust_fit_keywords`](@ref)
 """
 abstract type AbstractCovarianceEstimator <: StatsBase.CovarianceEstimator end
 """
@@ -141,8 +149,8 @@ To implement a new variance estimator, subtype `AbstractVarianceEstimator`. Keep
 
 ## Variance and standard deviation
 
-  - `Statistics.var(ve::AbstractVarianceEstimator, X::MatNum; kwargs...) -> ArrNum`: Estimates the variance of each asset.
-  - `Statistics.std(ve::AbstractVarianceEstimator, X::MatNum; kwargs...) -> ArrNum`: Estimates the standard deviation of each asset.
+  - `Statistics.var(ve::AbstractVarianceEstimator, X::MatNum; dims::Int = 1, kwargs...) -> ArrNum`: Estimates the variance of each asset, with the shape of `Statistics.var(X; dims = dims)`.
+  - `Statistics.std(ve::AbstractVarianceEstimator, X::MatNum; dims::Int = 1, kwargs...) -> ArrNum`: Estimates the standard deviation of each asset, with the same shape.
   - `Statistics.var(ve::AbstractVarianceEstimator, X::VecNum; kwargs...) -> Number`: Estimates the variance of the vector.
   - `Statistics.std(ve::AbstractVarianceEstimator, X::VecNum; kwargs...) -> Number`: Estimates the standard deviation of the vector.
 
@@ -185,6 +193,12 @@ A slot of the library that calls `cov` or `cor` refuses a variance estimator in 
 ### Returns
 
   - $(ret_dict[:ve])
+
+## `forecast_location` (optional)
+
+  - `forecast_location(ve::AbstractVarianceEstimator, X::MatNum; dims::Int = 1, kwargs...) -> VecNum`: Returns the location that the estimate is about, one entry for each asset.
+
+The fallback returns the sample mean, so an estimator that centres on another vector adds the method. A covariance forecast evaluation reads the location. [`forecast_location`](@ref) states the full contract. A wrapper around another estimator also adds a method of [`robust_fit_keywords`](@ref).
 
 # Examples
 
@@ -266,6 +280,8 @@ MyVarianceEstimator
   - [`AbstractCovarianceEstimator`](@ref)
   - [`Statistics.cov(ve::AbstractVarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
   - [`Statistics.cor(ve::AbstractVarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
+  - [`forecast_location`](@ref)
+  - [`robust_fit_keywords`](@ref)
 """
 abstract type AbstractVarianceEstimator <: AbstractCovarianceEstimator end
 """
@@ -440,7 +456,7 @@ The buffer also keeps the masks of each observation that it folded. The method g
 
 # Returns
 
-  - `sigma2::ArrNum`: Variance of the observations the buffer holds, one entry per asset.
+  - `sigma2::ArrNum`: Variance of the observations the buffer holds, `1 × assets`.
 
 # Related
 
@@ -470,7 +486,7 @@ The buffer also keeps the masks of each observation that it folded. The method g
 
 # Returns
 
-  - `sigma::ArrNum`: Standard deviation of the observations the buffer holds, one entry per asset.
+  - `sigma::ArrNum`: Standard deviation of the observations the buffer holds, `1 × assets`.
 
 # Related
 
@@ -587,7 +603,7 @@ The buffer also keeps the masks of each observation that it folded. The method g
 
 # Returns
 
-  - `mu::VecNum`: Expected returns of the observations the buffer holds, `assets × 1`.
+  - `mu::MatNum`: Expected returns of the observations the buffer holds, `1 × assets`.
 
 # Related
 
@@ -970,7 +986,7 @@ The fallback value is zero. A plain moment estimator refuses a gapped sample, an
 
 A covariance estimator can hold another covariance estimator, so the value is recursive:
 
-  - An estimator that gives the sample and its keywords to its inner estimator with no change returns the value of its inner estimator. [`PortfolioOptimisersCovariance`](@ref) and [`CorrelationCovariance`](@ref) are two of them. So a wrapper around an estimator that accepts gaps keeps the gaps.
+  - An estimator that gives the sample and its keywords to its inner estimator with no change returns the value of its inner estimator. [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref), [`ThresholdedCovariance`](@ref), [`GraphicalLassoCovariance`](@ref) and [`BlockDiagonalCovariance`](@ref) are such estimators. A [`WindowedCovariance`](@ref) selects the observations of its window and reads no cell of them, so it is one too. So a wrapper around an estimator that accepts gaps keeps the gaps.
   - An estimator that reads the sample before it calls its inner estimator keeps the fallback. [`Covariance`](@ref) is one of them, because its expected returns estimator reads the sample. It refuses the gap itself, whatever its inner estimator returns.
   - A [`Covariance`](@ref) with a [`CoveragePolicy`](@ref) reads the gaps itself, over the observations of each pair, so it returns `NaN`. A wrapper around it keeps the gaps.
 
@@ -1063,20 +1079,22 @@ function moment_window_and_weights(X::VecNum, w::Option{<:ObsWeights}, window::V
     return X, w
 end
 """
-    asset_axis_mean(mu::Option{<:Num_ArrNum}, dims::Int) -> Option{<:Num_ArrNum}
+    asset_axis_moment(val::Option{<:Num_ArrNum}, dims::Int) -> Option{<:Num_ArrNum}
 
-Shape a mean that is a vector along the axis of the assets, so that a broadcast subtracts it from the returns.
+Shape a moment that is a vector along the axis of the assets, so that a broadcast pairs it with the returns by asset.
 
-A vector holds one value for each asset. Most expected returns estimators return a matrix with one row or one column. [`ExpWeightedExpectedReturns`](@ref), [`EquilibriumExpectedReturns`](@ref) and an estimator of a user can return a vector for both values of `dims`. A broadcast reads a vector as a column. Under `dims = 1`, it then subtracts the value of one asset from one observation of every asset. The sizes agree when the sample has as many observations as assets, so the result is wrong with no error.
+Each mean, variance and standard deviation of an estimator of the library is a matrix with one row or one column. `Statistics.mean(X; dims = dims)` and `Statistics.var(X; dims = dims)` give the same shape. The estimators that compute a vector shape it with this function. An estimator of a user and the `mean` keyword of a caller can still give a vector.
+
+A broadcast reads a vector as a column. Under `dims = 1`, it then pairs the value of one asset with one observation of every asset. The sizes agree when the sample has as many observations as assets, so the result is wrong with no error.
 
 # Arguments
 
-  - `mu`: The mean, an array or a number. It is `nothing` when a caller gives no mean.
+  - `val`: The mean, the variance or the standard deviation, an array or a number. It is `nothing` when a caller gives no mean.
   - $(arg_dict[:dims])
 
 # Returns
 
-  - `mu::Option{<:Num_ArrNum}`: A `(1, N)` matrix if `mu` is a vector and `dims == 1`, and an `(N, 1)` matrix if `mu` is a vector and `dims == 2`. Every other `mu` is the input without change.
+  - `val::Option{<:Num_ArrNum}`: A `(1, N)` matrix if `val` is a vector and `dims == 1`, and an `(N, 1)` matrix if `val` is a vector and `dims == 2`. The matrix shares its memory with the vector. Every other `val` is the input without change.
 
 # Related
 
@@ -1084,9 +1102,10 @@ A vector holds one value for each asset. Most expected returns estimators return
   - [`GeneralCovariance`](@ref)
   - [`ShrunkExpectedReturns`](@ref)
   - [`AbstractExpectedReturnsEstimator`](@ref)
+  - [`AbstractVarianceEstimator`](@ref)
 """
-function asset_axis_mean(mu::Option{<:Num_ArrNum}, dims::Int)
-    return isa(mu, AbstractVector) ? insertdims(mu; dims = dims) : mu
+function asset_axis_moment(val::Option{<:Num_ArrNum}, dims::Int)
+    return isa(val, AbstractVector) ? insertdims(val; dims = dims) : val
 end
 """
     weighted_centre(X::MatNum, me::AbstractExpectedReturnsEstimator,
@@ -1102,7 +1121,7 @@ The observation weights of a moment estimator apply to its centre, and not only 
  1. When `mean` is not `nothing`, take it as the centre. Use the keyword for a centre that `w` does not describe.
  2. When `w` is `nothing`, take `Statistics.mean(me, X; dims = dims, kwargs...)`.
  3. Otherwise, rebuild `me` with `w` through [`factory`](@ref), so that the centre has the weights of the deviations. Take the mean of the rebuilt estimator.
- 4. Shape a centre that is a vector along the axis of the assets with [`asset_axis_mean`](@ref), and return it. Every other centre keeps its shape.
+ 4. Shape a centre that is a vector along the axis of the assets with [`asset_axis_moment`](@ref), and return it. Every other centre keeps its shape.
 
 Step 2 makes the function faster and does not change the value. `w` comes from a field, so its type selects the branch. Without step 2, a windowed loop rebuilds the estimator tree of `me` once for each window.
 
@@ -1122,7 +1141,7 @@ Step 2 makes the function faster and does not change the value. `w` comes from a
 # Related
 
   - [`AbstractExpectedReturnsEstimator`](@ref)
-  - [`asset_axis_mean`](@ref)
+  - [`asset_axis_moment`](@ref)
   - [`demean_returns`](@ref)
   - [`covariance_centre_and_estimator`](@ref)
   - [`factory`](@ref)
@@ -1136,7 +1155,7 @@ function weighted_centre(X::MatNum, me::AbstractExpectedReturnsEstimator,
     else
         Statistics.mean(factory(me, w), X; dims = dims, kwargs...)
     end
-    return asset_axis_mean(mu, dims)
+    return asset_axis_moment(mu, dims)
 end
 """
     covariance_centre(ce::StatsBase.SimpleCovariance, X::MatNum,
@@ -1868,7 +1887,7 @@ function windowed_method_def(gen, field::Symbol, name::Symbol, input::Symbol,
     args, cargs, cut, pre = if input === :AssetPanel
         push!(kws, :(kwargs...))
         Any[self, :(X::MatNum), :(pnl::Option{<:AssetPanel})], Any[:inner, :X, :pnl],
-        :(pnl = windowed_panel(pnl, get_window($window, X, dims))),
+        :(pnl = windowed_panel(pnl, get_window($window, X, dims), X, dims)),
         :(windowed_preamble($inner, $w, $window, X; dims = dims, kwargs...))
     else
         push!(kws, Expr(:kw, :(iv::Option{<:MatNum}), nothing), :(kwargs...))

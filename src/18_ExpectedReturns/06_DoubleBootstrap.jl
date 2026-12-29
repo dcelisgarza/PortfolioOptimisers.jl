@@ -961,7 +961,7 @@ julia> round.(res.t_stats; digits = 4)
   - [`DoubleBootstrap`](@ref)
   - [`DoubleBootstrapResult`](@ref)
   - [`mean_test`](@ref)
-  - [`deflated_sharpe_ratio`](@ref)
+  - [`deflated_sharpe_ratio`](@ref): The test of the best trial of a search alone.
 
 # References
 

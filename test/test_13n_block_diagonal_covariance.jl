@@ -5,7 +5,7 @@ inside blocks alone.
 The reference of each check is a direct computation in this file: the blocks from the definition
 of the links, and each correlation from a fit of the inner estimator on the shared rows.
 =#
-using Clarabel
+using Clarabel, Statistics
 const BDC = PortfolioOptimisers
 
 # Returns of `length(load)` assets. Asset `i` holds the factor `load[i]` and noise of scale `e`.
@@ -29,6 +29,9 @@ function bdc_shared(X, i, j)
 end
 
 struct BDCThreshold <: BDC.AbstractLinkThreshold end
+# The least that an estimator of a user can define: `cov` of a matrix, with no keyword.
+struct BDCMatrixOnly <: BDC.AbstractCovarianceEstimator end
+Statistics.cov(::BDCMatrixOnly, X::BDC.MatNum) = cov(Matrix(X); dims = 1)
 # A rule of a user for the variances of a pair, which divides each covariance by one number.
 struct BDCStatedVariance <: BDC.AbstractPairVarianceRule
     val::Float64
@@ -459,23 +462,46 @@ end
     w = WindowedCovariance(; ce = only, window = 150)
     @test cov(w, X; groups = G) ≈ cov(only, X[51:T, :]; groups = G[51:T, :])
     @test cov(w, X; groups = g) ≈ cov(only, X[51:T, :]; groups = g)
-    # Codes that start later than the returns: a row before them has no fit, so it is `NaN`, with
-    # a panel and without one.
-    H = repeat(g', T)
-    H[1:60, :] .= 0
-    po = PortfolioOptimisersCovariance(; ce = only)
-    V = BDC.variance_series(po, X; groups = H)
-    @test all(isnan, V[1:60, :]) && all(isfinite, V[61:T, :])
-    @test V[T, :] ≈ vec(var(po, X; groups = H))
-    @test isapprox(V, BDC.variance_series(po, X, nothing; groups = H); nans = true)
-    # A wrapper that leaves an asset out of the fit cuts the codes with the returns.
+    # A wrapper that leaves an asset out of the fit cuts the codes with the returns, and one
+    # that gives the panel to its inner estimator gives it the codes too.
     A = trues(T, 6)
     A[1:90, 1] .= false
     pnl = AssetPanel(; amsk = A, emsk = A)
-    for cc in (CorrelationCovariance(; ce = only), Covariance(; ce = only)), h in (g, G)
+    cv = Covariance(; ce = only)
+    cc = CorrelationCovariance(; ce = only)
+    for h in (g, G)
         hc = isa(h, AbstractVector) ? h[2:6] : h[:, 2:6]
-        S = cov(cc, X, pnl; groups = h)
-        @test all(isnan, S[1, :]) && S[2:6, 2:6] ≈ cov(cc, X[:, 2:6]; groups = hc)
+        S = cov(cv, X, pnl; groups = h)
+        @test all(isnan, S[1, :]) && S[2:6, 2:6] ≈ cov(cv, X[:, 2:6]; groups = hc)
+        @test all(isfinite, cov(cc, X, pnl; groups = h))
+        @test cov(cc, X, pnl; groups = h) == cor(only, X, pnl; groups = h)
+    end
+    # A wrapper that turns the returns turns codes that change, and keeps codes that do not.
+    for wrap in (c -> PortfolioOptimisersCovariance(; ce = c),
+                 c -> GeodesicShrinkageCovariance(; ce = c), c -> CorrelationCovariance(; ce = c),
+                 c -> Covariance(; ce = c))
+        ce = wrap(only)
+        @test cov(ce, collect(X'); dims = 2, groups = collect(G')) ≈ cov(ce, X; groups = G)
+        @test cov(ce, collect(X'); dims = 2, groups = g) ≈ cov(ce, X; groups = g)
+    end
+    # A row before the first code of a matrix has no fit with no link, so a series is `NaN`
+    # there, also with a mask-aware inner estimator.
+    H = copy(G)
+    H[1:60, :] .= 0
+    for wrap in (c -> PortfolioOptimisersCovariance(; ce = c),
+                 c -> GeodesicShrinkageCovariance(; ce = c), c -> CorrelationCovariance(; ce = c)),
+        inner in (ew, Covariance())
+
+        ce = wrap(BlockDiagonalCovariance(; ce = inner, links = nothing, weak = nothing))
+        Y, h = X[1:70, :], H[1:70, :]
+        V = BDC.variance_series(ce, Y, nothing; groups = h)
+        @test all(isnan, V[1:60, :])
+        @test V[70, :] ≈ vec(var(ce, Y, nothing; groups = h))
+        @test all(isfinite, V[70, :])
+        # The matrix form gives the same rows, and turns the codes with the returns.
+        @test isapprox(BDC.variance_series(ce, Y; groups = h), V; nans = true)
+        @test isapprox(BDC.variance_series(ce, collect(Y'); dims = 2, groups = collect(h')),
+                       V'; nans = true)
     end
     # The same route cuts the implied volatilities of an inner estimator.
     IV = 0.2 .+ 0.01 .* abs.(randn(StableRNG(66), T, 6))
@@ -483,6 +509,102 @@ end
     S = cov(cv, X, pnl; iv = IV, ivpa = 1.1)
     @test all(isnan, S[1, :])
     @test S[2:6, 2:6] ≈ cov(cv, X[:, 2:6]; iv = IV[:, 2:6], ivpa = 1.1)
+    # An estimator that gives the codes to an inner estimator asks that estimator too. The inner
+    # estimator is its `ce`, its `me`, or its `ve`, and a `ve` reads the variance alone.
+    b, po = only, PortfolioOptimisersCovariance(; ce = only)
+    eq = EquilibriumExpectedReturns(; ce = b)
+    function fits(e, t; kw...)
+        return BDC.fits_a_variance(e, X[1:t, :], nothing; groups = H[1:t, :], kw...)
+    end
+    for e in (Covariance(; ce = b), Covariance(; ce = b, alg = SemiMoment()),
+              Covariance(; ce = GeneralCovariance(; ce = b)), GeneralCovariance(; ce = b),
+              GerberCovariance(; ve = po), Covariance(; me = eq),
+              Covariance(; me = StandardDeviationExpectedReturns(; ce = po)),
+              SimpleVariance(; me = ExcessExpectedReturns(; me = eq)))
+        @test !fits(e, 60) && fits(e, 61)
+        @test_throws ArgumentError var(e, X[1:60, :]; groups = H[1:60, :])
+    end
+    premium = ImpliedVolatility(; ce = b, ppy = 252, alg = ImpliedVolatilityPremium())
+    @test !fits(premium, 60) && fits(premium, 61)
+    for e in (GerberCovariance(; ve = b),
+              GerberCovariance(; ve = ThresholdedCovariance(; ce = b)),
+              Covariance(; me = VarianceExpectedReturns(; ce = b)))
+        @test fits(e, 60) && all(isfinite, var(e, X[1:60, :]; groups = H[1:60, :]))
+    end
+    # A fit at the `mean` of the caller reads no `me`, and `SmythBrobyCovariance` reads it anyway.
+    # A `Covariance` gives its centre to its `ce`, so the `me` of that `ce` is not read.
+    centre = (; mean = zeros(1, 6))
+    for (e, kw) in ((Covariance(; me = eq), centre), (SimpleVariance(; me = eq), centre),
+                    (GerberCovariance(; me = eq), centre),
+                    (Covariance(; ce = Covariance(; me = eq)), (;)))
+        @test fits(e, 60; kw...)
+        @test all(isfinite, var(e, X[1:60, :]; groups = H[1:60, :], kw...))
+    end
+    # A `TylerCovariance` keeps the `mean` for its own centre, so its `ve` fits its own `me`.
+    # The `me` gives a row, because a `SimpleVariance` cannot fit at the vector of an `eq`.
+    ve = SimpleVariance(; me = StandardDeviationExpectedReturns(; ce = po))
+    for (e, kw) in ((Covariance(; ce = TylerCovariance(; ve = ve)), (;)),
+                    (TylerCovariance(; ve = ve), centre))
+        @test !fits(e, 60; kw...) && fits(e, 61; kw...)
+        @test_throws ArgumentError var(e, X[1:60, :]; groups = H[1:60, :], kw...)
+        @test all(isfinite, var(e, X[1:61, :]; groups = H[1:61, :], kw...))
+    end
+    e = TylerCovariance(; me = eq)
+    @test !fits(e, 60) && fits(e, 60; centre...)
+    @test all(isfinite, var(e, X[1:60, :]; groups = H[1:60, :], centre...))
+    V = BDC.variance_series(Covariance(; me = eq), X[1:70, :]; groups = H[1:70, :],
+                            centre...)
+    @test V[60, :] ≈
+          vec(var(Covariance(; me = eq), X[1:60, :]; groups = H[1:60, :], centre...))
+    e = SmythBrobyCovariance(; me = eq)
+    @test !fits(e, 60; centre...) && fits(e, 61; centre...)
+    @test_throws ArgumentError var(e, X[1:60, :]; groups = H[1:60, :], centre...)
+    # A window of indices can end before the codes start, and the question reads its rows.
+    e = Covariance(; me = WindowedExpectedReturns(; me = eq, window = collect(1:60)))
+    @test !fits(e, 70)
+    @test_throws ArgumentError var(e, X[1:70, :]; groups = H[1:70, :])
+    @test fits(Covariance(;
+                          me = WindowedExpectedReturns(; me = eq, window = collect(1:65))),
+               70)
+    Y, h, iv = X[1:70, :], H[1:70, :], IV[1:70, :]
+    for (e, kw) in ((Covariance(; ce = b), (;)), (GeneralCovariance(; ce = b), (;)),
+                    (premium, (; iv = iv, ivpa = 1.1)),
+                    (PortfolioOptimisersCovariance(; ce = Covariance(; ce = b)), (;)),
+                    (WindowedCovariance(; ce = Covariance(; ce = b), window = 65), (;)))
+        V = BDC.variance_series(e, Y; groups = h, kw...)
+        @test all(isnan, V[1:60, :]) && all(isfinite, V[70, :])
+        @test V[70, :] ≈ vec(var(e, Y; groups = h, kw...))
+    end
+    # Over a panel, the wrapper leaves out the asset with no listing and cuts its codes.
+    e = PortfolioOptimisersCovariance(; ce = Covariance(; ce = b))
+    late = BDC.windowed_panel(pnl, 1:70)
+    V = BDC.variance_series(e, Y, late; groups = h)
+    @test all(isnan, V[1:60, :]) && all(isnan, V[:, 1]) && all(isfinite, V[70, 2:6])
+    @test V[70, 2:6] ≈ vec(var(e, Y[:, 2:6]; groups = h[:, 2:6]))
+    # A plain estimator does the same on its reduce-and-expand route, in the series and in one
+    # fit. Asset 3 has a gap in the last rows too.
+    Z = copy(Y)
+    Z[68, 3] = NaN
+    keep = [2, 4, 5, 6]
+    for (e, kw, kwc) in
+        ((Covariance(; ce = b), (;), (;)), (GeneralCovariance(; ce = b), (;), (;)),
+         (premium, (; iv = iv, ivpa = 1.1), (; iv = iv[:, keep], ivpa = 1.1)))
+        V = BDC.variance_series(e, Z, late; groups = h, kw...)
+        @test all(isnan, V[1:60, :]) && all(isnan, V[:, 1]) && isnan(V[70, 3])
+        @test all(isfinite, V[61:67, 2:6]) && all(isfinite, V[70, keep])
+        @test V[70, keep] ≈ vec(var(e, Y[:, keep]; groups = h[:, keep], kwc...))
+        for codes in (h, h[70, :])
+            C = cov(e, Z, late; groups = codes, kw...)
+            cut = isa(codes, Matrix) ? codes[:, keep] : codes[keep]
+            @test C[keep, keep] ≈ cov(e, Y[:, keep]; groups = cut, kwc...)
+            @test all(isnan, C[[1, 3], :])
+        end
+    end
+    # An estimator of a user whose `cov` takes the matrix alone fits and refits.
+    ce = BlockDiagonalCovariance(; ce = BDCMatrixOnly(), links = nothing, weak = nothing)
+    R = cor(ce, X; groups = G)
+    @test R[1, 2] ≈ cor(X[121:T, 1], X[121:T, 2]) && iszero(R[3, 4])
+    @test cor(ce, collect(X'); dims = 2, groups = collect(G')) ≈ R
 end
 
 @testset "7. Known Groups from a Panel Field" begin
@@ -537,6 +659,12 @@ end
     # Refusals: no panel, another kind of field, and no such field.
     @test_throws ArgumentError cov(ce, X)
     @test_throws ArgumentError cov(ce, X, nothing)
+    # An estimator that fits the covered assets alone passes no panel, and the error says so.
+    for wrap in (Covariance(; ce = ce), GeneralCovariance(; ce = ce))
+        @test_throws "gives none to the estimator that it holds" cov(wrap, X, pnl(M))
+        @test cov(wrap, X, pnl(M); groups = [1, 1, 2, 3]) ≈
+              cov(wrap, X; groups = [1, 1, 2, 3])
+    end
     @test_throws ArgumentError cov(ce, X,
                                    asset_panel([NumericPanelInput(; name = "issuer",
                                                                   vals = ones(T, 4))];
@@ -585,6 +713,47 @@ end
           cov(ce, X[21:T, :]; groups = [1, 1, 2, 3])
     rd = ReturnsResult(; nx = ["A", "B", "C", "D"], X = X, pnl = pnl(M))
     @test prior(EmpiricalPrior(; ce = pce), rd).sigma ≈ cov(ce, X, pnl(M))
+    # An `ImpliedVolatility` gives the estimator the panel of the covered assets, so the field
+    # gives the matrix of the same codes.
+    IV = 0.2 .+ 0.01 .* abs.(randn(StableRNG(77), T, 4))
+    kw = (; iv = IV, ivpa = 1.1)
+    ive = ImpliedVolatility(; ce = ce, ppy = 252, alg = ImpliedVolatilityPremium())
+    Z = copy(X)
+    Z[50, 3] = NaN
+    keep = [1, 2, 4]
+    for f in (cov, cor, var, std)
+        a = f(ive, Z, pnl(M); kw...)
+        @test isequal(a, f(ive, Z, pnl(M); groups = [1, 1, 2, 3], kw...))
+        @test all(isnan, a[:, 3])
+    end
+    C = cov(ive, Z, pnl(M); kw...)
+    @test C[keep, keep] ≈
+          cov(ive, X[:, keep]; groups = [1, 1, 3], iv = IV[:, keep], ivpa = 1.1)
+    @test !iszero(C[1, 2]) && iszero(C[1, 4])
+    @test isapprox(cov(ive, collect(Z'), pnl(M); dims = 2, iv = collect(IV'), ivpa = 1.1),
+                   C; nans = true)
+    # The keyword takes the place of the active mask of the panel, and a panel can be static.
+    B = trues(T, 4)
+    B[1:5, 4] .= false
+    f = CategoricalPanelField(; name = "issuer", levels = ["a", "b", "c"],
+                              codes = repeat([1 1 2 3], T))
+    pb = AssetPanel(; pf = [f], amsk = B, emsk = B)
+    @test all(isnan, cov(ive, X, pb; kw...)[:, 4])
+    @test cov(ive, X, pb; active_mask = trues(T, 4), kw...) ≈
+          cov(ive, X; groups = [1, 1, 2, 3], kw...)
+    st = CategoricalPanelField(; name = "issuer", levels = ["a", "b"], codes = [1, 1, 2, 2])
+    @test isequal(cov(ive, Z, AssetPanel(; pf = [st]); kw...),
+                  cov(ive, Z, nothing; groups = [1, 1, 2, 2], kw...))
+    @test_throws ArgumentError cov(ive, X, nothing; kw...)
+    # The series passes the field at each row, and a row before the first label is `NaN`.
+    S = copy(M)
+    S[1:60, :] .= missing
+    for e in (ive, PortfolioOptimisersCovariance(; ce = ive))
+        V = BDC.variance_series(e, Z, pnl(S); kw...)
+        @test all(isnan, V[1:60, :]) && all(isnan, V[61:T, 3])
+        @test all(isfinite, V[61:T, keep])
+        @test isapprox(V[T, :], vec(var(e, Z, pnl(S); kw...)); nans = true)
+    end
 end
 
 @testset "8. Zero variance, no variance, a flat pair, and the weak groups" begin
@@ -683,6 +852,38 @@ end
     @test cor(cg, Y)[1, 2] ≈ bdc_refit(Covariance(; w = w[31:100]), Y, 31:100, 1:2)[1, 2]
     @test BDC.port_opt_view(ce, 1:2).links === ce.links
     @test BDC.factory(BlockDiagonalCovariance(; ce = Covariance()), w).ce.w == w
+    # A wrapper answers for the scale, the mean and the row limit of its inner estimator.
+    ce = BlockDiagonalCovariance(; ce = Covariance())
+    @test BDC.standardisation_mean(ce, nothing) === ce.ce.me
+    @test !BDC.fits_correlation(ce)
+    cc = BlockDiagonalCovariance(; ce = CorrelationCovariance())
+    @test BDC.fits_correlation(cc) &&
+          BDC.fits_correlation(PortfolioOptimisersCovariance(; ce = cc))
+    @test_throws ArgumentError ExpWeightedVolatility(; ce = cc)
+    win(n) = BlockDiagonalCovariance(;
+                                     ce = WindowedCovariance(; ce = Covariance(),
+                                                             window = n))
+    @test isnothing(BDC.assert_mask_aware_variance(win(30), 60))
+    @test_throws ArgumentError BDC.assert_mask_aware_variance(ce, 60)
+    rob = MinimumCovarianceDeterminant()
+    Xs = X[1:3, :]
+    msg = BDC.fixed_centre_rows_message(rob, Xs, nothing, nothing, false)
+    @test !isnothing(msg)
+    bl = BlockDiagonalCovariance(; ce = rob)
+    @test BDC.fixed_centre_rows_message(bl, Xs, nothing, nothing, false) == msg
+    @test_throws DomainError BDC.assert_centre_rows(bl, Xs, 1, false)
+    @test_throws DomainError cov(Covariance(; ce = bl), Xs)
+    # A centre of the caller reaches the fit and a refit with the observations on the columns.
+    G = [ones(Int, 100, 2) zeros(Int, 100)]
+    G[1:40, 2] .= 2
+    m = [0.001 -0.002 0.003]
+    gc = BlockDiagonalCovariance(; ce = GeneralCovariance(), links = nothing,
+                                 weak = nothing)
+    S = cov(gc, X; groups = G, mean = m)
+    @test !(S ≈ cov(gc, X; groups = G))
+    for mu in (m, vec(m), collect(m'))
+        @test cov(gc, collect(X'); dims = 2, groups = collect(G'), mean = mu) ≈ S
+    end
     # The estimator does not fold on its own. The buffer of `Online` refits it.
     @test !BDC.supports_partial_fit(BlockDiagonalCovariance())
     @test_throws ArgumentError partial_fit!(BlockDiagonalCovariance(), X)
@@ -718,10 +919,9 @@ end
                                              alg = ForwardPanelFill(; val = "none"))];
                       amsk = A, emsk = A)
     ew = ExpWeightedCovariance(; decay = 0.95, min_obs = 5)
-    # `var` of a window over a panel drops an asset for a gap that lies before the window, and
-    # `cov` keeps it, so the inner window reads a sample with no gap.
     for (inner, X) in ((ew, gapped), (Covariance(), gapped),
-                       (WindowedCovariance(; ce = ew, window = 30), full))
+                       (WindowedCovariance(; ce = ew, window = 30), full),
+                       (WindowedCovariance(; ce = ew, window = 30), gapped))
         ref(t) = diag(cov(inner, X[1:t, :], BDC.windowed_panel(pnl, 1:t)))
         gr = BlockDiagonalCovariance(; ce = inner, group = "issuer", weak = nothing)
         no = BlockDiagonalCovariance(; ce = inner, weak = nothing)
@@ -746,9 +946,32 @@ end
                                 weak = nothing)
     V = BDC.variance_series(PortfolioOptimisersCovariance(; ce = c), X, pnl)
     @test all(isnan, V[1:10, :]) && all(isfinite, V[12:T, :])
-    gs = GeodesicShrinkageCovariance(; ce = c)
-    V = BDC.variance_series(gs, X, pnl)
-    @test all(isnan, V[1:10, :]) && V[T, :] ≈ vec(var(gs, X, pnl))
+    # The variance of a window over the block estimator is the variance of `ew`, which reads no
+    # group. So its series has a number at those rows too, and the last row is `var`.
+    ten = BDC.windowed_panel(pnl, 1:10)
+    codes = repeat([1 1 2 2], T)
+    codes[1:10, :] .= 0
+    nog = BlockDiagonalCovariance(; ce = ew, links = nothing, weak = nothing)
+    for wrap in (b -> WindowedCovariance(; ce = b, window = 30),
+                 b -> WindowedCovariance(; ce = WindowedCovariance(; ce = b, window = 20), window = 30))
+        w = wrap(c)
+        V = BDC.variance_series(w, X, pnl)
+        @test all(isfinite, V[10, :])
+        @test V[10, :] ≈ vec(var(w, X[1:10, :], ten)) ≈ vec(var(wrap(ew), X[1:10, :], ten))
+        @test V[T, :] ≈ vec(var(w, X, pnl))
+        n = wrap(nog)
+        @test isapprox(BDC.variance_series(n, X, pnl; groups = codes), V; nans = true)
+        @test isapprox(BDC.variance_series(n, X; groups = codes), V; nans = true)
+        # The composite reads the diagonal of the covariance, which has no fit there.
+        po = PortfolioOptimisersCovariance(; ce = w)
+        @test all(isnan, BDC.variance_series(po, X, pnl)[1:10, :])
+    end
+    # The codes of the panel reach the block estimator through each of these wrappers.
+    for gs in (GeodesicShrinkageCovariance(; ce = c), CorrelationCovariance(; ce = c))
+        @test BDC.reads_panel_fields(gs)
+        V = BDC.variance_series(gs, X, pnl)
+        @test all(isnan, V[1:10, :]) && V[T, :] ≈ vec(var(gs, X, pnl))
+    end
     # A graphical lasso with a penalty of the diagonal fits each row, and each row reads its own
     # groups. The second asset leaves the plain estimator at its gap, and its code leaves too.
     lasso(c) = GraphicalLassoCovariance(; ce = c, penalty = FullMatrixPenalty())
@@ -1187,7 +1410,7 @@ end
                   c -> CorrelationCovariance(; ce = c), c -> GeneralCovariance(; ce = c),
                   c -> ImpliedVolatility(; ce = c, ppy = 252),
                   c -> GeodesicShrinkageCovariance(; ce = c),
-                  c -> GraphicalLassoCovariance(; ce = c),
+                  c -> ThresholdedCovariance(; ce = c), c -> GraphicalLassoCovariance(; ce = c),
                   c -> BlockDiagonalCovariance(; ce = c),
                   c -> PortfolioOptimisersCovariance(; ce = WindowedCovariance(; ce = c)))
             @test BDC.restarts_history(w(ce)) === flag
@@ -1546,6 +1769,7 @@ end
     for (est, kw) in
         ((PortfolioOptimisersCovariance(; ce = ce), (; groups = H, active_mask = A)),
          (GeodesicShrinkageCovariance(; ce = ce), (; groups = H, active_mask = A)),
+         (ThresholdedCovariance(; ce = ce), (; groups = H, active_mask = A)),
          (GraphicalLassoCovariance(; ce = ce), (; groups = H, active_mask = A)),
          (ImpliedVolatility(; ce = ce, alg = ImpliedVolatilityPremium(), ppy = 252),
           (; groups = H, iv = iv, ivpa = 1.2)))

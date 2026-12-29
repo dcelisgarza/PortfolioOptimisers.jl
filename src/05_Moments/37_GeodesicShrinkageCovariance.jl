@@ -836,7 +836,7 @@ Computes the covariance matrix with `ce.ce`, and shrinks it towards `ce.tgt` alo
 # Algorithm
 
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
- 2. Compute `sigma` with `Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...)`.
+ 2. Compute `sigma` with `Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...)`. The call names no `dims`, so `ce.ce` can be an estimator whose `cov` takes the matrix alone.
  3. Copy `sigma` into a new `Matrix`, because step 4 writes in place and the inner estimator can return an immutable matrix.
  4. Repair and shrink the finite block of `sigma` with [`geodesic_shrinkage!`](@ref).
  5. `cov` returns `sigma`. `cor` rescales it to a correlation matrix with [`cov2cor_nan!`](@ref) and returns it, so the correlation is that of the shrunk covariance.
@@ -865,8 +865,8 @@ Computes the covariance matrix with `ce.ce`, and shrinks it towards `ce.tgt` alo
 function Statistics.cov(ce::GeodesicShrinkageCovariance, X::MatNum; dims::Int = 1,
                         kwargs...)
     X = dims_oriented(dims, X)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X;
-                                  dims_oriented_keywords(dims; kwargs...)...))
+    kw = dims_oriented_keywords(dims; kwargs...)
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X; kw...))
     return geodesic_shrinkage!(ce, sigma)
 end
 function Statistics.cor(ce::GeodesicShrinkageCovariance, X::MatNum; dims::Int = 1,
@@ -886,7 +886,7 @@ This method overrides the reduce-and-expand root. The inner estimator does the r
 
 # Algorithm
 
- 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref).
+ 1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), and the keywords with [`dims_oriented_keywords`](@ref). The masks of `pnl` have that orientation already.
  2. Compute `sigma` with the inner estimator, forwarding `pnl` as its third positional argument.
  3. Copy `sigma` into a new `Matrix`, because step 4 writes in place and the inner estimator can return an immutable matrix.
  4. Repair and shrink the finite block of `sigma` with [`geodesic_shrinkage!`](@ref).
@@ -918,8 +918,9 @@ This method overrides the reduce-and-expand root. The inner estimator does the r
 function Statistics.cov(ce::GeodesicShrinkageCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
+    kw = dims_oriented_keywords(dims; kwargs...)
     sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = 1,
-                                  dims_oriented_keywords(dims; kwargs...)...))
+                                  kw...))
     return geodesic_shrinkage!(ce, sigma)
 end
 function Statistics.cor(ce::GeodesicShrinkageCovariance, X::MatNum,
@@ -951,24 +952,24 @@ function gap_fill_value(ce::GeodesicShrinkageCovariance)
     return gap_fill_value(ce.ce)
 end
 """
-    Statistics.var(ce::GeodesicShrinkageCovariance, X::MatNum,
+    Statistics.var(ce::Union{CorrelationCovariance, GeodesicShrinkageCovariance}, X::MatNum,
                    pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...) -> MatNum
-    Statistics.std(ce::GeodesicShrinkageCovariance, X::MatNum,
+    Statistics.std(ce::Union{CorrelationCovariance, GeodesicShrinkageCovariance}, X::MatNum,
                    pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...) -> MatNum
 
-Take the variance or the standard deviation of the estimator over an Asset Panel from the diagonal of its shrunk covariance over the same panel.
+Take the variance or the standard deviation of the estimator over an Asset Panel from the diagonal of its covariance over the same panel.
 
-The variance of the estimator is the diagonal of its covariance, as the matrix method of `var` states. Over an Asset Panel, the covariance gives the panel to `ce.ce`, which reads the gaps of the sample when it is mask-aware. The reduce-and-expand root of `var` would reduce the window to its Coverage Universe whatever `ce.ce` is, so this method overrides it.
+The variance of the estimator is the diagonal of its covariance, as the matrix method of `var` states. The covariance of a [`CorrelationCovariance`](@ref) is a correlation matrix, so its diagonal holds ones. Over an Asset Panel, the covariance gives the panel to `ce.ce`, which reads the gaps of the sample when it is mask-aware. The reduce-and-expand root of `var` would reduce the window to its Coverage Universe whatever `ce.ce` is, so this method overrides it.
 
 # Algorithm
 
- 1. Compute the shrunk covariance with the panel method of [`Statistics.cov`](@ref) of the estimator, with `dims` and the keywords.
+ 1. Compute the covariance with the panel method of [`Statistics.cov`](@ref) of the estimator, with `dims` and the keywords.
  2. Read its diagonal, and take its square root for `std`.
  3. Reshape it to a `1 × N` row vector when `dims == 1`, and to an `N × 1` column vector otherwise.
 
 # Arguments
 
-  - `ce`: The geodesic shrinkage covariance estimator.
+  - `ce`: The geodesic shrinkage or the correlation covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
@@ -977,7 +978,7 @@ The variance of the estimator is the diagonal of its covariance, as the matrix m
 # Validation
 
   - $(val_dict[:dims])
-  - Every check of [`geodesic_shrinkage!`](@ref) applies.
+  - Every check of [`geodesic_shrinkage!`](@ref) applies to a [`GeodesicShrinkageCovariance`](@ref).
 
 # Returns
 
@@ -986,27 +987,28 @@ The variance of the estimator is the diagonal of its covariance, as the matrix m
 # Related
 
   - [`GeodesicShrinkageCovariance`](@ref)
+  - [`CorrelationCovariance`](@ref)
   - [`reads_active_mask`](@ref)
 """
-function Statistics.var(ce::GeodesicShrinkageCovariance, X::MatNum,
-                        pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+function Statistics.var(ce::Union{CorrelationCovariance, GeodesicShrinkageCovariance},
+                        X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     val = LinearAlgebra.diag(Statistics.cov(ce, X, pnl; dims = dims, kwargs...))
     return isone(dims) ? reshape(val, 1, length(val)) : reshape(val, length(val), 1)
 end
-function Statistics.std(ce::GeodesicShrinkageCovariance, X::MatNum,
-                        pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+function Statistics.std(ce::Union{CorrelationCovariance, GeodesicShrinkageCovariance},
+                        X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     return sqrt.(Statistics.var(ce, X, pnl; dims = dims, kwargs...))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Compute the point-in-time variance series of a [`GeodesicShrinkageCovariance`](@ref) over an Asset Panel.
+Compute the point-in-time variance series of a [`GeodesicShrinkageCovariance`](@ref) or a [`CorrelationCovariance`](@ref) over an Asset Panel.
 
-When `ce.ce` is mask-aware, by [`reads_active_mask`](@ref), each row fits the panel method of `var` on the observations `1` to `t`, so it reads the gaps of the window. When `ce.ce` is plain, the series is the reduce-and-expand series of [`coverage_variance_series`](@ref). A call with the keyword `groups` reads each row with [`expanding_panel_series`](@ref), because each row reads its own Known Groups.
+When `ce.ce` is plain, by [`reduces_each_window`](@ref), the series is the reduce-and-expand series of [`coverage_variance_series`](@ref). When `ce.ce` is mask-aware or windowed, each row fits the panel method of `var` on the observations `1` to `t`, with [`expanding_panel_series`](@ref). A mask-aware `ce.ce` then reads the gaps of the window, and a gap before the window of a windowed one removes no asset. A call with `groups`, the codes of the Known Groups of a [`BlockDiagonalCovariance`](@ref), takes that series too, because each row reads its own Known Groups.
 
 # Arguments
 
-  - `ce`: The geodesic shrinkage covariance estimator.
+  - `ce`: The geodesic shrinkage or the correlation covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
@@ -1019,21 +1021,25 @@ When `ce.ce` is mask-aware, by [`reads_active_mask`](@ref), each row fits the pa
 # Related
 
   - [`GeodesicShrinkageCovariance`](@ref)
-  - [`reads_active_mask`](@ref)
-  - [`variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})`](@ref)
+  - [`CorrelationCovariance`](@ref)
+  - [`reduces_each_window`](@ref)
+  - [`expanding_panel_series`](@ref)
 """
-function variance_series(ce::GeodesicShrinkageCovariance, X::MatNum,
-                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    return if !isnothing(get(kwargs, :groups, nothing))
-        expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
-    elseif reads_active_mask(ce) || reads_panel_fields(ce)
-        variance_series(ce, nothing, nothing, X, pnl; dims = dims, kwargs...)
-    else
+function variance_series(ce::Union{CorrelationCovariance, GeodesicShrinkageCovariance},
+                         X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+    return if reduces_each_window(ce)
         coverage_variance_series(ce, X, pnl; dims = dims, kwargs...)
+    else
+        expanding_panel_series(ce, X, pnl; dims = dims, kwargs...)
     end
 end
+# The estimator reads no cell of the sample, of the panel or of the keywords, so `ce.ce`
+# answers each question about a gap, a window or a mask.
 function reads_active_mask(ce::GeodesicShrinkageCovariance)
     return reads_active_mask(ce.ce)
+end
+function reduces_each_window(ce::GeodesicShrinkageCovariance)
+    return reduces_each_window(ce.ce)
 end
 function restarts_history(ce::GeodesicShrinkageCovariance)
     return restarts_history(ce.ce)
@@ -1041,6 +1047,20 @@ end
 function covers_an_asset(ce::GeodesicShrinkageCovariance, X::MatNum,
                          pnl::Option{<:AssetPanel}; kwargs...)
     return covers_an_asset(library_covariance_estimator(ce.ce), X, pnl; kwargs...)
+end
+function coverage_floor(ce::GeodesicShrinkageCovariance)
+    return coverage_floor(ce.ce)
+end
+function assert_mask_aware_variance(ce::GeodesicShrinkageCovariance,
+                                    beta_min_obs::Integer)::Nothing
+    return assert_mask_aware_variance(ce.ce, beta_min_obs)
+end
+function fits_correlation(ce::GeodesicShrinkageCovariance)
+    return fits_correlation(ce.ce)
+end
+# The shrinkage of the matrix moves no mean.
+function standardisation_mean(ce::GeodesicShrinkageCovariance, w::Option{<:ObsWeights})
+    return standardisation_mean(ce.ce, w)
 end
 function fold_mask_keywords(ce::GeodesicShrinkageCovariance, amsk, emsk)
     return fold_mask_keywords(ce.ce, amsk, emsk)
@@ -1086,6 +1106,12 @@ end
 function partial_fit!(ce::GeodesicShrinkageCovariance{<:Any, <:Any, <:Any, <:Any, Nothing},
                       x::VecNum; kwargs...)
     inner = partial_fit!(ce.ce, x; kwargs...)
+    return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner))
+end
+# The estimator keeps no state of its own, so `ce.ce` takes the Spare State.
+function fold_spare(ce::GeodesicShrinkageCovariance{<:Any, <:Any, <:Any, <:Any, Nothing},
+                    spare, X::VecNum_MatNum; kwargs...)
+    inner = fold_spare(ce.ce, isa(spare, typeof(ce)) ? spare.ce : nothing, X; kwargs...)
     return inner === ce.ce ? ce : rebuild_struct(ce, (; ce = inner))
 end
 """

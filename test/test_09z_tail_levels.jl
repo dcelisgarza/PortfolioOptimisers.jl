@@ -1,0 +1,295 @@
+# The levels zero and one of the tail measures (#2901, #2903). Each expected value is computed by
+# hand from the definition of the measure on five observations.
+using PortfolioOptimisers, StatsBase, Clarabel, HiGHS, JuMP, Test
+# A formulation of a user, with no method of `assert_quantile_level`.
+struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
+@testset "The tail measures at the levels zero and one" begin
+    PO = PortfolioOptimisers
+    x = [0.02, -0.03, 0.01, 0.05, -0.01]     # drawdowns 0, -0.03, -0.02, 0, -0.01
+    y = [-0.02, -0.03, 0.01, 0.02, -0.01]    # drawdowns -0.02, -0.05, -0.04, -0.02, -0.03
+    wb0 = pweights([1.0, 2, 1, 0, 1])        # no weight on the best return of each series
+    w1 = pweights([1.0, 0, 1, 1, 2])         # no weight on the worst return
+    wt = pweights([1.0, 2, 1, 3, 1])
+    cases = [(z, w) for z in (x, y) for w in (nothing, wb0, w1, wt)]
+    function check(f, vals)
+        for ((z, w), val) in zip(cases, vals)
+            @test isapprox(f(w)(z), val; atol = 1e-12)
+        end
+        return nothing
+    end
+    @testset "The quantile at level one is the best case" begin
+        check(w -> ValueatRisk(; alpha = 1, w = w),
+              (-0.05, -0.02, -0.05, -0.05, -0.02, -0.01, -0.02, -0.02))
+        check(w -> ValueatRiskRange(; alpha = 1, beta = 1, w = w),
+              (-0.08, -0.05, -0.06, -0.08, -0.05, -0.04, -0.04, -0.05))
+        for R in (DrawdownatRisk, RelativeDrawdownatRisk)
+            check(w -> R(; alpha = 1, w = w), (0, 0, 0, 0, 0.02, 0.02, 0.02, 0.02))
+        end
+        # A level below one reaches the last observation too. The index was clamped to it, also
+        # when its weight was zero.
+        @test ValueatRisk(; alpha = 1 - 1e-10, w = wb0)(x) == -0.02
+        # The best return has a zero weight, so the second best one sets the value.
+        @test PO.best_positive_weight_loss(x, wb0) == -0.02
+    end
+    @testset "Level zero is the largest loss of positive weight" begin
+        ref = (0.03, 0.03, 0.01, 0.03, 0.03, 0.03, 0.02, 0.03)
+        for f in (w -> ValueatRisk(; alpha = 0, w = w),
+                  # The slack exempts no observation at level zero.
+                  w -> ValueatRisk(; alpha = 0, w = w, alg = MIPValueatRisk(; s = 0.3)),
+                  w -> RelativisticValueatRisk(; alpha = 0, w = w),
+                  w -> PowerNormValueatRisk(; alpha = 0, w = w),
+                  w -> OWA_CVaR(; alpha = 0, w = w), w -> OWA_TG(; alpha = 0, w = w))
+            check(f, ref)
+        end
+        ranges = (ValueatRiskRange, ConditionalValueatRiskRange, EntropicValueatRiskRange,
+                  RelativisticValueatRiskRange, PowerNormValueatRiskRange)
+        for R in ranges
+            check(w -> R(; alpha = 0, beta = 0, w = w),
+                  (0.08, 0.05, 0.06, 0.08, 0.05, 0.04, 0.04, 0.05))
+        end
+        check(w -> OWA_CVaR_RG(; alpha = 0, beta = 0, w = w),
+              (0.08, 0.05, 0.06, 0.08, 0.05, 0.04, 0.04, 0.05))
+        for R in ranges[2:end]
+            check(w -> R(; alpha = 1, beta = 0, w = w),
+                  (0.042, 0.028, 0.038, 0.03625, 0.026, 0.026, 0.022, 0.0225))
+        end
+        for R in (DrawdownatRisk, RelativisticDrawdownatRisk, PowerNormDrawdownatRisk)
+            check(w -> R(; alpha = 0, w = w),
+                  (0.03, 0.03, 0.02, 0.03, 0.05, 0.05, 0.04, 0.05))
+        end
+        for R in (RelativeDrawdownatRisk, RelativeRelativisticDrawdownatRisk,
+                  RelativePowerNormDrawdownatRisk)
+            check(w -> R(; alpha = 0, w = w),
+                  (0.03, 0.03, 0.0203, 0.03, 0.0494, 0.0494, 0.039894, 0.0494))
+        end
+    end
+    @testset "One observation is the whole tail at every level" begin
+        w = pweights([2.0])
+        for l in (0, 0.5, 1), v in (nothing, w)
+            @test ConditionalValueatRisk(; alpha = l, w = v)([-0.1]) == 0.1
+            @test ConditionalValueatRiskRange(; alpha = l, beta = l, w = v)([-0.1]) == 0
+            for R in (ConditionalDrawdownatRisk, RelativeConditionalDrawdownatRisk)
+                @test isapprox(R(; alpha = l, w = v)([-0.1]), 0.1; atol = 1e-15)
+            end
+        end
+    end
+    @testset "The grid of the tail Gini keeps the number type at level zero" begin
+        for (l, T) in ((0 // 1, Rational{Int}), (0, Float64), (0.0f0, Float32))
+            alphas, v = PO.tail_gini_levels(zero(l), l, 9)
+            @test eltype(alphas) == eltype(v) == T
+            @test iszero(only(alphas)) && isone(only(v))
+        end
+        @test typeof(PO.tail_gini_levels(1 // 10000, 0 // 1, 9)) ==
+              typeof(PO.tail_gini_levels(1 // 10000, 1 // 20, 9))
+    end
+    @testset "A tail inside the sample, and a range with one tail at level zero" begin
+        check(w -> ConditionalValueatRiskRange(; alpha = 0, beta = 0.4, w = w),
+              (0.065, 0.045, 0.045, 0.078125, 0.045, 0.03, 0.035, 0.049375))
+        check(w -> ConditionalValueatRiskRange(; alpha = 0.4, beta = 0, w = w),
+              (0.07, 0.05, 0.06, 0.07125, 0.045, 0.04, 0.035, 0.045625))
+        # A weighted tail ends inside the weight of one observation, and takes a part of it.
+        check(w -> ConditionalDrawdownatRisk(; alpha = 0.4, w = w),
+              (0.025, 0.03, 0.015, 0.025625, 0.045, 0.05, 0.035, 0.045625))
+        # The functor sorts a copy.
+        z = copy(x)
+        ConditionalValueatRiskRange(; alpha = 0.4, beta = 0.4)(z)
+        @test z == x
+    end
+    @testset "The Worst-Case Distribution at level zero" begin
+        # All the mass is on the worst return of positive weight, and in the gain tail on the best.
+        unit(t) = Float64.(1:5 .== t)
+        for (w, lo, hi) in ((nothing, 2, 4), (wb0, 2, 1), (w1, 5, 4))
+            for R in (RelativisticValueatRisk, PowerNormValueatRisk)
+                @test PO.worst_case_distribution(R(; alpha = 0, w = w), x) == unit(lo)
+            end
+            for R in (EntropicValueatRiskRange, RelativisticValueatRiskRange,
+                      PowerNormValueatRiskRange)
+                r = R(; alpha = 0, beta = 0, w = w)
+                @test PO.worst_case_distribution(r, x) == (unit(lo), unit(hi))
+            end
+        end
+    end
+    @testset "The ordered weights at level zero" begin
+        worst = [-1.0, 0, 0, 0, 0]
+        @test owa_cvar(5, 0) == worst
+        @test OrderedWeightsArrayConditionalValueatRisk(; alpha = 0)(5) == worst
+        # The default `alpha_i` is above zero, and level zero does not read it.
+        @test owa_tg(5; alpha = 0) == worst
+        # The grid keeps the type of a positive level.
+        @test typeof(PO.tail_gini_levels(1e-4, 0.0f0, 9)) ===
+              typeof(PO.tail_gini_levels(1e-4, 0.05f0, 9))
+        @test OrderedWeightsArrayTailGini(; alpha = 0)(5) == worst
+        # The levels are 0, 0.4 and 0.8, with the weights 0, 1/2 and 1/2.
+        tg = OrderedWeightsArrayTailGini(; alpha_i = 0, alpha = 0.8, a_sim = 3)
+        @test tg(5) ≈ [-3 / 8, -3 / 8, -1 / 8, -1 / 8, 0]
+        for (w, val) in ((nothing, 0.01125), (wt, 0.00828125), (w1, 0.00375))
+            @test isapprox(OrderedWeightsArray(; owa = tg, w = w)(x), val; atol = 1e-12)
+        end
+    end
+    @testset "A level with no value is refused" begin
+        for R in
+            (ValueatRisk, DrawdownatRisk, RelativeDrawdownatRisk, ConditionalValueatRisk,
+             RelativisticValueatRisk, RelativisticDrawdownatRisk,
+             RelativeRelativisticDrawdownatRisk, PowerNormValueatRisk,
+             PowerNormDrawdownatRisk, RelativePowerNormDrawdownatRisk, ValueatRiskRange,
+             ConditionalValueatRiskRange, EntropicValueatRiskRange,
+             RelativisticValueatRiskRange, PowerNormValueatRiskRange,
+             DistributionallyRobustConditionalValueatRisk,
+             DistributionallyRobustConditionalValueatRiskRange,
+             DistributionallyRobustConditionalDrawdownatRisk,
+             OrderedWeightsArrayConditionalValueatRisk, OrderedWeightsArrayTailGini)
+            @test_throws DomainError R(; alpha = 1 + eps())
+            @test_throws DomainError R(; alpha = -eps())
+        end
+        # The parametric quantile is infinite at both ends.
+        alg = DistributionValueatRisk()
+        for a in (0, 1)
+            @test_throws DomainError ValueatRisk(; alpha = a, alg = alg)
+            @test_throws DomainError ValueatRiskRange(; alpha = 0.05, beta = a, alg = alg)
+        end
+        # A rule has no number to check until it resolves.
+        @test isnothing(PO.assert_quantile_level(alg, nothing, :alpha))
+        # A formulation of a user keeps the open interval until it adds a method.
+        user = OpenLevelFormulation()
+        @test ValueatRisk(; alpha = 0.05, alg = user).alg === user
+        for a in (0, 1)
+            @test_throws DomainError ValueatRisk(; alpha = a, alg = user)
+            @test_throws DomainError ValueatRiskRange(; alpha = 0.05, beta = a, alg = user)
+        end
+        @test_throws DomainError OrderedWeightsArrayTailGini(; alpha_i = 0.05, alpha = 0.05)
+        @test_throws DomainError owa_tg(5; alpha_i = -eps(), alpha = 0.05)
+    end
+    X = [-0.04 0.02; 0.03 -0.02; 0.01 0.01; -0.01 0.04; 0.02 -0.05]
+    v5 = pweights([1.0, 1, 1, 1, 0])         # no weight on the last row
+    @testset "A rule in the outer level of the tail Gini" begin
+        # The rule has no number at construction, so the inner level is checked alone.
+        rule = CountOf(4)
+        @test_throws DomainError OrderedWeightsArrayTailGini(; alpha_i = 1, alpha = rule)
+        @test_throws DomainError OrderedWeightsArrayTailGini(; alpha_i = -eps(),
+                                                             alpha = rule)
+        tg = OrderedWeightsArrayTailGini(; alpha_i = 0, alpha = rule, a_sim = 3)
+        @test tg.alpha === rule
+        # Four of the five observations are the level 0.8, with the levels 0, 0.4 and 0.8.
+        tg = PO.resolve_deferred_quantities(tg, prior(EmpiricalPrior(), X))
+        @test tg.alpha ≈ 0.8
+        @test tg(5) ≈ [-3 / 8, -3 / 8, -1 / 8, -1 / 8, 0]
+        # Three of the five are the level 0.6, below the inner level 0.7.
+        late = OrderedWeightsArrayTailGini(; alpha_i = 0.7, alpha = CountOf(3))
+        @test_throws DomainError PO.resolve_deferred_quantities(late,
+                                                                prior(EmpiricalPrior(), X))
+    end
+    clarabel = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                      check_sol = (; allow_local = true, allow_almost = true),
+                      settings = Dict("verbose" => false))
+    highs = Solver(; name = :highs, solver = HiGHS.Optimizer,
+                   settings = Dict("log_to_console" => false, "mip_rel_gap" => 0.0))
+    function solved(r, slv; X = X)
+        rd = ReturnsResult(; nx = ["A", "B"], X = X)
+        pr = prior(EmpiricalPrior(), rd)
+        res = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
+                                opt = JuMPOptimiser(; pe = pr, slv = slv)), rd)
+        @test isa(res.retcode, OptimisationSuccess)
+        risk = JuMP.value(res.model[:risk])
+        # The model gives the value of the functor.
+        @test isapprox(risk, expected_risk(factory(r, pr, slv), res.w, pr); atol = 1e-6)
+        return risk, res.w[1], res.model
+    end
+    @testset "The programmes at level one" begin
+        for (w, val, a) in ((nothing, -0.04, 0), (wb0, -0.03, 1), (v5, -0.04, 0))
+            risk, wa, _ = solved(ValueatRisk(; alpha = 1, w = w), highs)
+            @test isapprox(risk, val; atol = 1e-6)
+            @test isapprox(wa, a; atol = 1e-5)
+        end
+        # Both assets have the range 0.07 on the rows of `wb0`, so the weight is not unique there.
+        for (w, val, a) in ((nothing, -0.09, 0), (wb0, -0.07, nothing), (v5, -0.07, 1))
+            risk, wa, _ = solved(ValueatRiskRange(; alpha = 1, beta = 1, w = w), highs)
+            @test isapprox(risk, val; atol = 1e-6)
+            @test isnothing(a) || isapprox(wa, a; atol = 1e-5)
+        end
+        # The slack reaches the whole sample at a level below one, and the best case holds.
+        risk, _, _ = solved(ValueatRisk(; alpha = 0.95, alg = MIPValueatRisk(; s = 0.1)),
+                            highs)
+        @test isapprox(risk, -0.04; atol = 1e-6)
+        # Every row of the first asset has a drawdown, and the least one of the second is 0.01.
+        Xd = [-0.02 -0.01; -0.03 -0.04; 0.01 0.02; 0.02 0.0; -0.01 0.01]
+        risk, wa, _ = solved(DrawdownatRisk(; alpha = 1), highs; X = Xd)
+        @test isapprox(risk, 0.01; atol = 1e-6)
+        @test isapprox(wa, 0; atol = 1e-5)
+    end
+    @testset "The programmes at level zero" begin
+        exact = ExactOrderedWeightsArray()
+        for (w, val, a) in ((nothing, 0.16 / 13, 7 / 13), (wb0, 0.16 / 13, 7 / 13),
+                            (v5, 0.02 / 11, 4 / 11))
+            for (r, slv) in ((ValueatRisk(; alpha = 0, w = w), highs),
+                             (RelativisticValueatRisk(; alpha = 0, w = w), clarabel),
+                             (PowerNormValueatRisk(; alpha = 0, w = w), clarabel),
+                             (OWA_CVaR(; alpha = 0, w = w), clarabel),
+                             (OWA_CVaR(; alpha = 0, w = w, alg = exact), clarabel),
+                             (OWA_TG(; alpha = 0, w = w, alg = exact), clarabel))
+                risk, wa, _ = solved(r, slv)
+                @test isapprox(risk, val; atol = 1e-6)
+                @test isapprox(wa, a; atol = 1e-5)
+            end
+        end
+        for (w, val, a) in ((nothing, 0.33 / 13, 7 / 13), (wb0, 0.29 / 13, 7 / 13),
+                            (v5, 0.26 / 11, 4 / 11))
+            for R in (ConditionalValueatRiskRange, EntropicValueatRiskRange,
+                      RelativisticValueatRiskRange, PowerNormValueatRiskRange)
+                risk, wa, _ = solved(R(; alpha = 0, beta = 0, w = w), clarabel)
+                @test isapprox(risk, val; atol = 1e-6)
+                @test isapprox(wa, a; atol = 1e-5)
+            end
+            for (r, slv) in ((ValueatRiskRange(; alpha = 0, beta = 0, w = w), highs),
+                             (OWA_CVaR_RG(; alpha = 0, beta = 0, w = w, alg = exact), clarabel))
+                risk, wa, _ = solved(r, slv)
+                @test isapprox(risk, val; atol = 1e-6)
+                @test isapprox(wa, a; atol = 1e-5)
+            end
+        end
+        # The sorting network takes no weights that differ.
+        network = SortingNetworkOrderedWeightsArray()
+        for (r, val) in ((OWA_CVaR(; alpha = 0, alg = network), 0.16 / 13),
+                         (OWA_CVaR_RG(; alpha = 0, beta = 0, alg = network), 0.33 / 13))
+            risk, wa, _ = solved(r, clarabel)
+            @test isapprox(risk, val; atol = 1e-6)
+            @test isapprox(wa, 7 / 13; atol = 1e-5)
+        end
+        for w in (nothing, w1), R in (RelativisticDrawdownatRisk, PowerNormDrawdownatRisk)
+            risk, _, _ = solved(R(; alpha = 0, w = w), clarabel)
+            @test isapprox(risk, solved(DrawdownatRisk(; alpha = 0, w = w), highs)[1];
+                           atol = 1e-6)
+        end
+    end
+    @testset "The form of the programmes" begin
+        # Level zero needs neither a cone nor a binary.
+        for r in (ValueatRisk(; alpha = 0), DrawdownatRisk(; alpha = 0))
+            @test !any(JuMP.is_binary, JuMP.all_variables(solved(r, highs)[3]))
+        end
+        for R in (RelativisticValueatRisk, PowerNormValueatRisk)
+            types = JuMP.list_of_constraint_types(solved(R(; alpha = 0), clarabel)[3])
+            @test !any(((_, S),) -> S <: Union{MOI.PowerCone, MOI.SecondOrderCone}, types)
+        end
+        # The scaled coefficients of the binaries in the cardinality row, and its bound.
+        function cardinality_row(r)
+            m = solved(r, highs)[3]
+            con = JuMP.constraint_object(m[:csvar_1])
+            c = [JuMP.coefficient(con.func, z) for z in m[:z_var_1]]
+            return c / c[1], con.set.upper / c[1]
+        end
+        s = 1e-5
+        alg = MIPValueatRisk(; s = s)
+        # One binary of positive weight stays off at level one, and the binary of the row with
+        # weight zero does not count.
+        for (w, on) in ((nothing, ones(5)), (wb0, [1.0, 1, 1, 0, 1]))
+            c, ub = cardinality_row(ValueatRisk(; alpha = 1, w = w, alg = alg))
+            @test c ≈ on
+            @test ub ≈ sum(on) - 1
+        end
+        # A lower level keeps the bound on the exempt weight.
+        for w in (nothing, wb0), a in (0.05, 0.4)
+            c, ub = cardinality_row(ValueatRisk(; alpha = a, w = w, alg = alg))
+            @test c ≈ (isnothing(w) ? ones(5) : wb0)
+            @test ub ≈ 5 * (a + s)
+        end
+    end
+end

@@ -102,3 +102,10 @@ Result through one internal function, `search_result`. The score loops do not ch
   earlier keyword, and the new keywords of the Result have defaults.
 - A scorer that ranks by spread, for example the mean less a multiple of the standard deviation,
   is one more subtype that defines `candidate_scores`.
+
+## Amendment (2026-12-28, #3173)
+
+**A column enters the order when it holds no `NaN`.** The decision above asks that every entry is
+finite. The amendment of ADR 0120 of this date makes an infinite score a true value. A candidate
+whose value is `NaN` for its infinite scores is left out of the order, so the cap is the count of
+the candidates that have a value.

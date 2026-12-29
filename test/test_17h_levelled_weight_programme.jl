@@ -861,4 +861,20 @@ end
             end
         end
     end
+
+    @testset "The answer meets a long-only row of the block (#2981)" begin
+        # The model holds no such row, so the violation that the entry states is known: 0.05.
+        model = JuMP.Model()
+        PO.set_model_scales!(model, 1.0, 1.0)
+        model[:k] = JuMP.@expression(model, 1)
+        model[:w] = w = JuMP.@variable(model, [1:3])
+        c, k, wb = [0.6, 0.4, 1], [0, 0, 1], free(3)
+        PO.set_finaliser_bounds!(model, wb, 1.0)
+        PO.register_long_only_row!(model, JuMP.@expression(model, w - [0.5, 0.45, 0]))
+        res, x = PO.solve_finaliser_programme!(model, rel(L2Norm()), limit(c, k), wb,
+                                               WL(c, k), nothing, clarabel)
+        @test res.success
+        @test x ≈ [0.6, 0.45, 0] atol = 1e-6
+        @test iszero(x[3])
+    end
 end

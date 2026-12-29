@@ -23,7 +23,7 @@ Where:
 
  1. Compute the covariance matrix with `Statistics.cov(ce, X; dims = dims, kwargs...)`.
  2. Read its diagonal into `val`, the variance of each asset.
- 3. Reshape `val` to a `1 × N` row vector when `dims == 1`, and to an `N × 1` column vector otherwise.
+ 3. Shape `val` with [`asset_axis_moment`](@ref): a `1 × N` row vector when `dims == 1`, and an `N × 1` column vector when `dims == 2`.
 
 # Arguments
 
@@ -55,7 +55,7 @@ function Statistics.var(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 
                         kwargs...)
     val = LinearAlgebra.diag(Statistics.cov(own_row_estimator(ce), X; dims = dims,
                                             kwargs...))
-    return isone(dims) ? reshape(val, 1, length(val)) : reshape(val, length(val), 1)
+    return asset_axis_moment(val, dims)
 end
 """
     Statistics.std(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)
@@ -82,7 +82,7 @@ Where:
 
  1. Compute the covariance matrix with `Statistics.cov(ce, X; dims = dims, kwargs...)`.
  2. Read its diagonal, take the element-wise square root, and store the result in `val`.
- 3. Reshape `val` to a `1 × N` row vector when `dims == 1`, and to an `N × 1` column vector otherwise.
+ 3. Shape `val` with [`asset_axis_moment`](@ref): a `1 × N` row vector when `dims == 1`, and an `N × 1` column vector when `dims == 2`.
 
 # Arguments
 
@@ -114,7 +114,7 @@ function Statistics.std(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 
                         kwargs...)
     val = sqrt.(LinearAlgebra.diag(Statistics.cov(own_row_estimator(ce), X; dims = dims,
                                                   kwargs...)))
-    return isone(dims) ? reshape(val, 1, length(val)) : reshape(val, length(val), 1)
+    return asset_axis_moment(val, dims)
 end
 """
     Statistics.cov(ve::AbstractVarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)
@@ -312,7 +312,10 @@ end
                                  WindowedExpectedReturns, WindowedCoskewness,
                                  WindowedCokurtosis}) -> Bool
     reads_active_mask(ce::PortfolioOptimisersCovariance) -> Bool
+    reads_active_mask(ce::CorrelationCovariance) -> Bool
     reads_active_mask(ce::GeodesicShrinkageCovariance) -> Bool
+    reads_active_mask(ce::BlockDiagonalCovariance) -> Bool
+    reads_active_mask(ce::ThresholdedCovariance) -> Bool
     reads_active_mask(ce::GraphicalLassoCovariance) -> Bool
     reads_active_mask(re::AbstractTimeSeriesRegressionEstimator) -> Bool
     reads_active_mask(re::Union{StepwiseRegression, DimensionReductionRegression,
@@ -324,7 +327,7 @@ An expected returns estimator or a co-moment estimator with a [`CoveragePolicy`]
 
 A time-series regression estimator answers whether its method `regression(re, X, F)` takes the keyword `active_mask`. [`regression(re::AbstractTimeSeriesRegressionEstimator, rd::ReturnsResult)`](@ref) gives the active mask of the Asset Panel of `rd` only to such an estimator. The fallback answers `false`, so a regression of your own with no keyword fits a panel with a mask as before. [`StepwiseRegression`](@ref), [`DimensionReductionRegression`](@ref) and [`TargetRegression`](@ref) answer `true`. They fit each asset on the cells that [`asset_fit_rows`](@ref) gives.
 
-A plain estimator takes the reduce-and-expand root of [`Statistics.cov(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref), so it answers `false`, which is the fallback. Each mask-aware family overrides the panel method and answers `true` with a method in its own file: a [`Covariance`](@ref) or a [`SimpleVariance`](@ref) with a [`CoveragePolicy`](@ref), the exponentially weighted family and the regime-adjusted family. A windowed estimator, a [`PortfolioOptimisersCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref) and a [`GraphicalLassoCovariance`](@ref) give the panel to their inner estimator, so they answer for it.
+A plain estimator takes the reduce-and-expand root of [`Statistics.cov(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref), so it answers `false`, which is the fallback. Each mask-aware family overrides the panel method and answers `true` with a method in its own file: a [`Covariance`](@ref) or a [`SimpleVariance`](@ref) with a [`CoveragePolicy`](@ref), the exponentially weighted family and the regime-adjusted family. The other methods of the list are those of wrappers, which give the panel to their inner estimator and answer for it.
 
 [`panel_series_row`](@ref), [`covers_an_asset`](@ref), [`assert_mask_aware_variance`](@ref) and [`cross_sectional_fold_variance`](@ref) read the answer. A variance estimator of your own whose panel method of `var` and whose [`variance_series`](@ref) over an Asset Panel read the active mask adds a method that returns `true`. Then an [`ExpWeightedResidualVolatility`](@ref) admits it as its `ce`, and a windowed series and a [`PortfolioOptimisersCovariance`](@ref) give it the whole window.
 
@@ -563,6 +566,8 @@ end
                                                      <:MatrixProcessing{<:Any, <:Any, <:Any,
                                                                         Nothing}}, X::MatNum,
                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    variance_count(ve::ThresholdedCovariance, X::MatNum,
+                   amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     variance_count(ve::GraphicalLassoCovariance{<:Any, <:Any, <:Any, <:Any,
                                                 <:OffDiagonalPenalty}, X::MatNum,
                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
@@ -608,6 +613,7 @@ On an unweighted sample of ``T`` observations, ``n_{i} = T``. Then ``m_{i}`` is 
  7. On [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref), take the count of step 3 at the `decay` and the `centring` of the estimator. The diagonal of the covariance weights the squares as the matching variance estimator does. The regime multiplier of the covariance can differ from the one of [`RegimeAdjustedExpWeightedVariance`](@ref), and the count ignores it, as step 3 states.
  8. On a [`PortfolioOptimisersCovariance`](@ref) whose [`MatrixProcessing`](@ref) has an `alg` step that reads no value of the sample, as [`reads_sample_values`](@ref) states, return the count of its `ce`. `nothing` and the default [`LoGo`](@ref) are such steps. The repair, the denoising, the detoning and such a step act on the fitted matrix and drop no observation, so the variance rests on the observations that `ce` counts. An `alg` step that reads the values of the sample can give a matrix that does not rest on those observations, so the composite then states no count.
  9. On a [`GraphicalLassoCovariance`](@ref) with an [`OffDiagonalPenalty`](@ref), return the count of its `ce`, because the penalty leaves the variances as they are. Under another penalty the variance is not that sum of squares, so step 1 gives `nothing`.
+10. On a [`ThresholdedCovariance`](@ref), return the count of its `ce`, because the threshold and the repair leave the variances as they are.
 
 # Arguments
 
@@ -659,7 +665,8 @@ end
     restarts_history(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
                                CorrelationCovariance, ImpliedVolatility}) -> Bool
     restarts_history(ce::Union{WindowedVariance, WindowedCovariance}) -> Bool
-    restarts_history(ce::Union{GeodesicShrinkageCovariance, GraphicalLassoCovariance}) -> Bool
+    restarts_history(ce::Union{GeodesicShrinkageCovariance, ThresholdedCovariance,
+                               GraphicalLassoCovariance}) -> Bool
     restarts_history(ce::BlockDiagonalCovariance) -> Bool
     restarts_history(cvg::Nothing) -> Bool
     restarts_history(cvg::CoveragePolicy) -> Bool
@@ -765,7 +772,7 @@ The method that Julia selects is the algorithm.
  3. On [`GerberIQCovariance`](@ref), return the count that the rule `ce.oc` states for the temporal weights of the decay, with one method for each form of `ce.oc`. The temporal weights are multiplied by the observation weights of the variance estimator. The keywords go to the centring, so a `mean` of the caller centres the returns that a rule of the decay reads. `ce.oc = nothing` gives the count of the observation weights, as in step 2.
  4. On [`ExpWeightedCovariance`](@ref), return the count of [`exp_weighted_covariance_count`](@ref) over the rows of `X`. On [`RegimeAdjustedExpWeightedCovariance`](@ref), do the same with the decay and the centring of its correlation. The denoising step processes the correlation, so it reads the count of the correlation.
  5. On [`WindowedCovariance`](@ref), [`WindowedExpectedReturns`](@ref), [`WindowedCoskewness`](@ref) and [`WindowedCokurtosis`](@ref), apply the window and the weights of the wrapper with [`windowed_preamble`](@ref). Then return the count of the inner estimator over the rows that the window keeps.
- 6. On [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref), [`GraphicalLassoCovariance`](@ref) and [`ImpliedVolatility`](@ref), return the count of the inner estimator, because these estimators pass `X` to it without change. [`ExcessExpectedReturns`](@ref) and [`ShrunkExpectedReturns`](@ref) return the count of their mean estimator `me.me`, and [`EquilibriumExpectedReturns`](@ref), [`StandardDeviationExpectedReturns`](@ref) and [`VarianceExpectedReturns`](@ref) return the count of their covariance estimator `me.ce`. [`RobustExpectedReturns`](@ref) does the same, and reads the count of `me.ce.me` when that estimator fixes the location of the fit. [`PriorExpectedReturns`](@ref) fits its prior, and returns the count of the mean of the prior result from [`moment_observation_count`](@ref). The form with no data reads the folded prior.
+ 6. On [`PortfolioOptimisersCovariance`](@ref), [`CorrelationCovariance`](@ref), [`GeodesicShrinkageCovariance`](@ref), [`ThresholdedCovariance`](@ref), [`GraphicalLassoCovariance`](@ref) and [`ImpliedVolatility`](@ref), return the count of the inner estimator, because these estimators pass `X` to it without change. [`ExcessExpectedReturns`](@ref) and [`ShrunkExpectedReturns`](@ref) return the count of their mean estimator `me.me`, and [`EquilibriumExpectedReturns`](@ref), [`StandardDeviationExpectedReturns`](@ref) and [`VarianceExpectedReturns`](@ref) return the count of their covariance estimator `me.ce`. [`RobustExpectedReturns`](@ref) does the same, and reads the count of `me.ce.me` when that estimator fixes the location of the fit. [`PriorExpectedReturns`](@ref) fits its prior, and returns the count of the mean of the prior result from [`moment_observation_count`](@ref). The form with no data reads the folded prior.
  7. With no data, read the state of `ce`, and return the count of the state. A composite that keeps no state of its own reads its inner estimator, as [`observation_count`](@ref) does. A windowed estimator under a [`SeedWindow`](@ref) reads its inner estimator too. The two exponentially weighted states return the count of step 4 over the folded rows.
 
 # Arguments
@@ -834,7 +841,7 @@ Reads a moment from the partial-fit state that a covariance or variance estimato
 
 This method is the call with no data for an estimator that has no such call of its own. It reads the state from the `cache` field with [`partial_fit_cache`](@ref). Then it gives the state to the method of the same verb that takes a state. For a [`SampleBufferState`](@ref), which [`Online`](@ref) seeds, that method runs the batch verb over the rows of the buffer. A family that folds exactly has its own call with no data, so this method serves the estimators that fold only through a buffer, for example [`GerberCovariance`](@ref) and [`WindowedCovariance`](@ref).
 
-The variance of a covariance estimator is the diagonal of its covariance, as the matrix method of `var` states. So `var(ce)` and `std(ce)` read the call `cov(ce)` with no data of the family.
+The variance of a covariance estimator is the diagonal of its covariance, as the matrix method of `var` states. So `var(ce)` and `std(ce)` read the call `cov(ce)` with no data of the family, and give the diagonal as one row, the shape of `var(ce, X)`.
 
 # Arguments
 
@@ -849,7 +856,7 @@ The variance of a covariance estimator is the diagonal of its covariance, as the
 # Returns
 
   - `sigma::MatNum`: The covariance matrix for `cov`, or the correlation matrix `rho` for `cor`.
-  - `sigma::ArrNum`: The variance for `var`, or the standard deviation for `std`, with one entry for each asset.
+  - `sigma::ArrNum`: The variance for `var`, or the standard deviation for `std`, `1 × assets`.
 
 # Related
 
@@ -865,7 +872,8 @@ function Statistics.cor(ce::AbstractCovarianceEstimator; kwargs...)
     return Statistics.cor(ce, partial_fit_cache(ce); kwargs...)
 end
 function Statistics.var(ce::AbstractCovarianceEstimator; kwargs...)
-    return LinearAlgebra.diag(Statistics.cov(own_row_estimator(ce); kwargs...))
+    return asset_axis_moment(LinearAlgebra.diag(Statistics.cov(own_row_estimator(ce);
+                                                               kwargs...)), 1)
 end
 function Statistics.std(ce::AbstractCovarianceEstimator; kwargs...)
     return sqrt.(Statistics.var(ce; kwargs...))
@@ -875,5 +883,55 @@ function Statistics.var(ve::AbstractVarianceEstimator)
 end
 function Statistics.std(ve::AbstractVarianceEstimator)
     return Statistics.std(ve, partial_fit_cache(ve))
+end
+"""
+    covariance_and_location(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel};
+                            dims::Int = 1, kwargs...) -> Tuple
+    covariance_and_location(ce::AbstractCovarianceEstimator; kwargs...) -> Tuple
+
+Returns the covariance matrix of a window and the location that it is about.
+
+The two values are those of `cov` and of [`forecast_location`](@ref). A robust estimator solves for both in one fit, and that fit is its whole cost. The keywords of [`robust_fit_keywords`](@ref) make the two verbs read one fit, also when a wrapper holds the robust estimator. A random search with no seed therefore gives a matrix and a location of the same fit.
+
+The form with no data reads the state that `ce` holds.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - `kwargs...`: More keyword arguments for the fit.
+
+# Returns
+
+  - `sigma::MatNum`: The covariance matrix, `assets × assets`.
+  - `c::VecNum`: The location, `assets × 1`.
+
+# Related
+
+  - [`forecast_location`](@ref)
+  - [`forecast_moments`](@ref)
+  - [`robust_fit_keywords`](@ref)
+  - [`prior_and_location`](@ref)
+"""
+function covariance_and_location(ce::AbstractCovarianceEstimator, X::MatNum,
+                                 pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+    kw = robust_fit_keywords(ce)
+    return Statistics.cov(ce, X, pnl; dims = dims, kw..., kwargs...),
+           forecast_location(ce, X, pnl; dims = dims, kw..., kwargs...)
+end
+function covariance_and_location(ce::AbstractCovarianceEstimator; kwargs...)
+    kw = robust_fit_keywords(ce)
+    return Statistics.cov(ce; kw..., kwargs...), forecast_location(ce; kw..., kwargs...)
+end
+# These estimators scale a correlation by the deviations of `ve`. So the diagonal of their matrix
+# is the variance of `ve`, and it is about the centre of `ve`.
+# `forecast_location` documents every method.
+function forecast_location(ce::Union{RankCovarianceEstimator, GerberCovariance,
+                                     SmythBrobyCovariance, GerberIQCovariance,
+                                     LowerTailDependenceCovariance,
+                                     MutualInformationCovariance}, X::MatNum; kwargs...)
+    return forecast_location(library_covariance_estimator(ce.ve), X; kwargs...)
 end
 public effective_observation_count, reads_active_mask, restarts_history, fit_rows_message

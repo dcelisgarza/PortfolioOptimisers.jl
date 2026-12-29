@@ -175,7 +175,9 @@ stretch, and the regime statistic read an active asset outside the estimation un
     i4 = at.relist[1]
 
     @testset "$(c)" for (c, wa) in (("MasksOnePass", MarketCapWeights()),
-                                    ("MasksTwoPass", BlendedInverseVarianceWeights(; lambda = 0.5)))
+                                    ("MasksTwoPass",
+                                     BlendedInverseVarianceWeights(; lambda = 0.5,
+                                                                   inverse_variance_fill = ZeroInverseVarianceFill())))
         pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors, minra = 5,
                                              wa = wa, pe = pe, ve = PARITY_VE), fx.rd)
         # The variance resets when the asset delists, and warms up again after it lists, so

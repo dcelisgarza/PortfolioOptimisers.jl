@@ -238,7 +238,7 @@ function set_tracking_error_constraints!(model::JuMP.Model, i::Integer,
     assert_declared_calibration_resolver(ri)
     wb = tr.tr.w
     err = tr.err
-    rb = expected_risk(factory(ri, pr, risk_constraint_solver(opt)), wb, pr.X, fees)
+    rb = tracked_benchmark_risk(ri, wb, opt, pr, fees)
     k = get_k(model)
     sc = get_constraint_scale(model)
     tr_dr = state_set!(model, prefix, :tr_dr_, i, JuMP.@variable(model))

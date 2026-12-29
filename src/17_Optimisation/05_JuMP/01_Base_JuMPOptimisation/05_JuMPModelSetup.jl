@@ -72,12 +72,93 @@ function set_w!(model::JuMP.Model, X::MatNum, wi::Option{<:VecNum_VecVecNum})
     return nothing
 end
 """
+    register_long_only_row!(model::JuMP.Model, w::AbstractVector)
+
+Register that a risk measure holds the weights `w` at zero or above by a row of the model.
+
+[`set_robust_worst_loss!`](@ref) calls it after it writes that row, because its measure has no finite value for a short position. A solver meets a row only to its tolerance, so [`solved_weights`](@ref) reads the entry after the solve.
+
+# JuMP formulation
+
+## Expressions
+
+  - `long_only_w`: the weights of every such row, one after the other, so ``N`` entries for each row.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `w::AbstractVector`: The weights that the row holds, ``N \\times 1``. They are the weights of the model, or those weights less a benchmark times ``k``.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`solved_weights`](@ref)
+  - [`set_robust_worst_loss!`](@ref)
+"""
+function register_long_only_row!(model::JuMP.Model, w::AbstractVector)
+    if shared_has(model, :long_only_w)
+        w = vcat(shared_get(model, :long_only_w), w)
+    end
+    shared_set!(model, :long_only_w, w)
+    return nothing
+end
+"""
+    solved_weights(model::JuMP.Model)
+
+Read the weights `w` of a solved model, with the violation of its long-only rows taken out.
+
+A solver meets a row to its feasibility tolerance. A weight that the model holds at zero can therefore solve to `-1e-7`. The measure that wrote the row is infinite there, although the model has a finite value. The function raises each weight by the violation of the rows that [`register_long_only_row!`](@ref) registered. A model with no such row gives the values of the solver as they are.
+
+The raise moves the sum of the weights by the same amount. There is no cap on it. The function does not redistribute it over the other weights, because that can break a row of an active weight.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+w'_{i} &= w_{i} - \\min\\left(0,\\, \\underset{m}{\\min}\\, v_{m,i}\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``w'_{i}``: Entry ``i`` of the answer.
+  - ``w_{i}``: Solved value of weight ``i``.
+  - ``v_{m,i}``: Solved value of entry ``i`` of long-only row ``m``, which is ``w_{i}`` or ``w_{i}`` less the benchmark.
+
+# Arguments
+
+  - `model::JuMP.Model`: The solved model.
+
+# Returns
+
+  - `w::Vector`: The weights, on the scale of the model, with no division by ``k``.
+
+# Related
+
+  - [`register_long_only_row!`](@ref)
+  - [`process_model`](@ref)
+  - [`solve_projection_programme!`](@ref)
+  - [`solve_finaliser_programme!`](@ref)
+"""
+function solved_weights(model::JuMP.Model)
+    w = JuMP.value.(get_w(model))
+    if !shared_has(model, :long_only_w)
+        return w
+    end
+    v = reshape(JuMP.value.(shared_get(model, :long_only_w)), length(w), :)
+    low = vec(minimum(v; dims = 2))
+    return w .- min.(low, zero(eltype(low)))
+end
+"""
     process_model(model::JuMP.Model, retcode::OptimisationSuccess)
     process_model(model::JuMP.Model, retcode::OptimisationFailure)
 
 Read the portfolio weights of a solved JuMP model into a [`JuMPOptimisationSolution`](@ref).
 
-After a success the weights are the solved `w` divided by the solved `k`. A ratio objective solves for ``k \\boldsymbol{w}``, so the division gives weights on the scale of the budget. When `k` solves to zero the weights are the solved `w` unchanged. After a failure the weights are a vector of `NaN`, one for each weight, in the value type of the model.
+After a success the weights are the `w` of [`solved_weights`](@ref) divided by the solved `k`. A ratio objective solves for ``k \\boldsymbol{w}``, so the division gives weights on the scale of the budget. When `k` solves to zero the weights are that `w` unchanged. After a failure the weights are a vector of `NaN`, one for each weight, in the value type of the model.
 
 # Arguments
 
@@ -90,6 +171,7 @@ After a success the weights are the solved `w` divided by the solved `k`. A rati
 
 # Related
 
+  - [`solved_weights`](@ref)
   - [`optimise_JuMP_model!`](@ref)
   - [`OptimisationSuccess`](@ref)
   - [`OptimisationFailure`](@ref)
@@ -97,7 +179,7 @@ After a success the weights are the solved `w` divided by the solved `k`. A rati
 function process_model(model::JuMP.Model, ::OptimisationSuccess)
     k = JuMP.value(model[:k])
     ik = !iszero(k) ? inv(k) : 1
-    w = JuMP.value.(model[:w]) * ik
+    w = solved_weights(model) * ik
     return JuMPOptimisationSolution(; w = w)
 end
 function process_model(model::JuMP.Model, ::OptimisationFailure)

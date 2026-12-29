@@ -243,7 +243,8 @@ function coverage_variance(f::F, ve::SimpleVariance{<:Any, <:ObsWeights},
               ArgumentError("an available-case variance centres each asset on that asset's own observations, so it cannot take a centre fitted over the whole window. Pass `mean = nothing`, or clear `cvg`."))
     obs = isfinite.(X)
     assert_weighted_assets(reshape(X, :, 1), reshape(obs, :, 1), ve.w)
-    v = if admits(cvg.alg, count(obs) / max(length(X), 1), true, 0, cvg.min_coverage)
+    share = count_share(count(obs), max(length(X), 1), cvg.min_coverage)
+    v = if admits(cvg.alg, share, true, 0, cvg.min_coverage)
         weighted_observed_variance(X, ve.w, obs, ve.corrected)
     else
         eltype(X)(NaN)
@@ -609,6 +610,25 @@ function coverage_covariance(f::F,
     sigma = coverage_pair_covariance(>(0), cvg.pair_variance,
                                      coverage_frame(sigma, nu, cmsk), V, nu)
     return coverage_correlation(f, sigma)
+end
+# A weighted fit does not fold, so the location is not in a state. It is the weighted mean of each
+# asset over its own valid observations, the diagonal of the centres of the pairs.
+# `forecast_location` documents every method.
+function forecast_location(ce::Covariance{<:Any, <:Any, <:Any, <:ObsWeights},
+                           cvg::CoveragePolicy, X::MatNum; dims::Int = 1,
+                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                           kwargs...)
+    Xo, msk = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
+    assert_weighted_assets(Xo, msk, ce.w)
+    return weighted_coverage_centres(Xo, msk, ce.w)
+end
+function forecast_location(ve::SimpleVariance{<:Any, <:ObsWeights}, cvg::CoveragePolicy,
+                           X::MatNum; dims::Int = 1,
+                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                           kwargs...)
+    Xo, msk = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
+    assert_weighted_assets(Xo, msk, ve.w)
+    return weighted_coverage_centres(Xo, msk, ve.w)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

@@ -1,0 +1,502 @@
+#=
+A step of `partial_fit!` that throws leaves the estimator that it started from as it was (#3086).
+
+Each part of the online step wrote into the arrays of the state that it got. When a later part of
+the step then threw, the caller kept an estimator that was half updated: its next read gave wrong
+numbers with no error, and a corrected retry counted the observation twice in one member and once
+in the other.
+
+A step now writes into no array that the estimator it started from reads. So each testset takes
+one verb, steps it over a warm block and over single rows, and makes a late part of the next step
+throw. It then compares three reads, bit for bit: the kept estimator with its read from before the
+step, the corrected retry with a stream that never failed, and one more step after the retry.
+=#
+using PortfolioOptimisers, LinearAlgebra, StableRNGs, Statistics, StatsBase, Clarabel,
+      Dates, Serialization, Test
+include(joinpath(@__DIR__, "test06c_setup.jl"))
+
+# Members that write their state as the library ones do, and then throw when the switch is on.
+# The error is an interrupt, which no check before the fold can refuse.
+const FAIL_LATE = Ref(false)
+function fail_late(est)
+    return FAIL_LATE[] ? throw(InterruptException()) : est
+end
+Base.@kwdef struct LateCovariance{C} <: PortfolioOptimisers.AbstractCovarianceEstimator
+    ce::C = PortfolioOptimisersCovariance()
+end
+Base.@kwdef struct LateVariance{C} <: PortfolioOptimisers.AbstractVarianceEstimator
+    ce::C = SimpleVariance()
+end
+Base.@kwdef struct LateCoskewness{C} <: PortfolioOptimisers.CoskewnessEstimator
+    ce::C = Coskewness()
+end
+const LateMember = Union{LateCovariance, LateVariance, LateCoskewness}
+PortfolioOptimisers.supports_partial_fit(::LateMember) = true
+function PortfolioOptimisers.partial_fit!(c::LateMember,
+                                          X::PortfolioOptimisers.VecNum_MatNum; kwargs...)
+    return fail_late(PortfolioOptimisers.rebuild_struct(c,
+                                                        (;
+                                                         ce = partial_fit!(c.ce, X;
+                                                                           kwargs...))))
+end
+Statistics.cov(c::LateCovariance; kwargs...) = cov(c.ce; kwargs...)
+function Statistics.cov(c::LateCovariance, X::PortfolioOptimisers.MatNum; kwargs...)
+    return cov(c.ce, X; kwargs...)
+end
+Statistics.var(c::LateVariance; kwargs...) = var(c.ce; kwargs...)
+function Statistics.var(c::LateVariance, X::PortfolioOptimisers.MatNum; kwargs...)
+    return var(c.ce, X; kwargs...)
+end
+PortfolioOptimisers.coskewness(c::LateCoskewness; kwargs...) = coskewness(c.ce; kwargs...)
+
+# A covariance of a caller that keeps its state outside a tree of library states: the state is
+# its own type, and the fold writes it in place.
+struct OwnState{M} <: PortfolioOptimisers.AbstractPartialFitState
+    n::Int
+    S::M
+end
+Base.copy(x::OwnState) = OwnState(x.n, copy(x.S))
+Base.@kwdef struct OwnCovariance{C} <: PortfolioOptimisers.AbstractCovarianceEstimator
+    cache::C = nothing
+end
+PortfolioOptimisers.supports_partial_fit(::OwnCovariance) = true
+function PortfolioOptimisers.partial_fit!(c::OwnCovariance,
+                                          X::PortfolioOptimisers.VecNum_MatNum; kwargs...)
+    Y = X isa AbstractVector ? permutedims(X) : X
+    st = something(c.cache, OwnState(0, zeros(size(Y, 2), size(Y, 2))))
+    st.S .+= transpose(Y) * Y
+    return fail_late(OwnCovariance(OwnState(st.n + size(Y, 1), st.S)))
+end
+Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
+
+@testset "A failed step keeps the state of the estimator (#3086)" begin
+    PO = PortfolioOptimisers
+    T, N = 60, 3
+    X = 0.01 .* randn(StableRNG(3_086), T, N) .+ 0.002
+    nx = ["a", "b", "c"]
+    ts = Date(2_024, 1, 1) .+ Day.(0:(T - 1))
+    rd = ReturnsResult(; nx = nx, X = X, ts = ts)
+    rows(r) = PO.port_opt_view(rd, r, :)
+    # The first asset at the end and the last at the front: the Fold Context refuses the names.
+    renamed(r) = ReturnsResult(; nx = nx[[3, 1, 2]], X = X[r, [3, 1, 2]], ts = ts[r])
+    late(step) = est -> begin
+        FAIL_LATE[] = true
+        try
+            step(est)
+        finally
+            FAIL_LATE[] = false
+        end
+    end
+    moments(pe) = (pr = prior(pe); (pr.mu, pr.sigma, pr.X))
+    weights(opt) = optimise(opt).w
+    # The rows that a selection head keeps for a fallback with a schedule.
+    function fallback_rows(opt)
+        kept = PO.returns_result(opt.cache.fbr, opt.cache.fbr.X)
+        return copy(kept.X), copy(kept.ts)
+    end
+    # `kept` took a warm block and `more` single rows, so its Spare State is filled.
+    function holds(est, read, step, bad, err; warm = 46, more = 3,
+                   fold = (e, r) -> partial_fit!(e, step(r)))
+        stream(k) = foldl((e, t) -> fold(e, t:t), (warm + 1):k; init = fold(est, 1:warm))
+        same(a, b) = isequal(read(a), read(b))
+        t = warm + more + 1
+        kept = stream(t - 1)
+        before = deepcopy(read(kept))
+        @test_throws err bad(kept, t)
+        @test isequal(read(kept), before)
+        # A second failure from the same estimator, over a Spare State that the first one wrote.
+        @test_throws err bad(kept, t)
+        @test isequal(read(kept), before)
+        again = fold(kept, t:t)
+        @test isequal(read(kept), before)
+        @test same(again, stream(t))
+        @test same(fold(again, (t + 1):(t + 1)), stream(t + 1))
+        return kept
+    end
+    permuted(est, t) = partial_fit!(est, renamed(t:t))
+
+    @testset "Optimiser" begin
+        for pe in (EmpiricalPrior(), EmpiricalPrior(; horizon = 1),
+                   EmpiricalPrior(; ce = Covariance()),
+                   EmpiricalPrior(; me = PriorExpectedReturns(; rule = FoldOnStep())))
+            holds(InverseVolatility(; pe = pe), weights, rows, permuted, ArgumentError)
+        end
+        # The mean and the covariance of the kept prior too, which the weights hide.
+        holds(InverseVolatility(), o -> moments(o.pe), rows, permuted, ArgumentError)
+        # The estimator that a walk-forward with a scheduled prior gives back steps its entry.
+        opt = InverseVolatility()
+        holds(PO.ScheduledOnlineEstimator(; est = opt, entries = (), step = opt), weights,
+              rows, permuted, ArgumentError)
+        # Under a cap no co-moment folds, and each read fits both over the rows of the buffer.
+        pe = HighOrderPriorEstimator(; pe = Online(EmpiricalPrior(); max_history = 20))
+        holds(PO.update_online_estimator(InverseVolatility(; pe = pe)),
+              o -> (pr = prior(o.pe); (pr.mu, pr.sigma, pr.kt, pr.sk)), rows, permuted,
+              ArgumentError)
+    end
+
+    @testset "A covariance that reads a Panel Field" begin
+        # The carry keeps the labels of each row, and asset 1 moves to another group at row 48.
+        M = Matrix{Union{Missing, String}}(repeat(["x" "x" "y"], T))
+        M[48:T, 1] .= "y"
+        pnl = asset_panel([CategoricalPanelInput(; name = "issuer", vals = M,
+                                                 alg = ForwardPanelFill(; val = "none"))];
+                          amsk = trues(T, N), emsk = trues(T, N))
+        rdp = ReturnsResult(; nx = nx, X = X, ts = ts, pnl = pnl)
+        prows(r) = PO.port_opt_view(rdp, r, :)
+        function pbad(opt, t)
+            rd1 = prows(t:t)
+            return partial_fit!(opt,
+                                ReturnsResult(; nx = nx[[3, 1, 2]], X = rd1.X, ts = rd1.ts,
+                                              pnl = rd1.pnl))
+        end
+        ce = BlockDiagonalCovariance(; group = "issuer", links = nothing, weak = nothing)
+        kept = holds(InverseVolatility(; pe = EmpiricalPrior(; ce = ce)),
+                     o -> moments(o.pe), prows, pbad, ArgumentError)
+        @test size(PO.sample_buffer(kept.pe.cache)) == (49, N)
+    end
+
+    @testset "Pipeline" begin
+        holds(Pipeline(; steps = [EmpiricalPrior(), InverseVolatility()]),
+              p -> fit(p).ctx.opt.w, rows, permuted, ArgumentError)
+    end
+
+    @testset "EmpiricalPrior, every family that writes its state in place" begin
+        ces = (PortfolioOptimisersCovariance(), Covariance(), GeneralCovariance(),
+               Covariance(; cvg = CoveragePolicy()), ExpWeightedCovariance(),
+               RegimeAdjustedExpWeightedCovariance(), GeodesicShrinkageCovariance(),
+               GraphicalLassoCovariance(), ThresholdedCovariance(; t = 0.1))
+        mat(r) = X[r, :]
+        bad = (pe, t) -> late(e -> partial_fit!(e, mat(t:t)))(pe)
+        for ce in ces
+            pe = EmpiricalPrior(; ce = LateCovariance(; ce = ce))
+            kept = holds(pe, moments, mat, bad, InterruptException)
+            @test isequal(prior(kept).sigma, cov(kept.ce.ce))
+        end
+        # The state of a caller, which the step copies.
+        holds(EmpiricalPrior(; ce = OwnCovariance()), moments, mat, bad, InterruptException)
+        # The mean families, before a covariance that throws.
+        for me in
+            (SimpleExpectedReturns(), SimpleExpectedReturns(; cvg = CoveragePolicy()),
+             ExpWeightedExpectedReturns())
+            holds(EmpiricalPrior(; me = me, ce = LateCovariance()), moments, mat, bad,
+                  InterruptException)
+        end
+        # A single observation, and the logarithms of a horizon.
+        for pe in (EmpiricalPrior(; ce = LateCovariance()),
+                   EmpiricalPrior(; ce = LateCovariance(), horizon = 1))
+            obs(r) = length(r) == 1 ? X[only(r), :] : X[r, :]
+            holds(pe, moments, obs, (e, t) -> late(p -> partial_fit!(p, obs(t:t)))(e),
+                  InterruptException)
+        end
+    end
+
+    @testset "The states that a gap makes" begin
+        # The squares over the shared observations start at the first observation that splits the
+        # assets. They lie in a `Ref`, and the lags of a HAC adjustment lie in buffers. `held`
+        # gives every number of a state, those behind a `Ref` and in a buffer too.
+        held(x::Union{AbstractArray{<:Number}, AbstractDict}) = x
+        held(x::AbstractArray) = map(held, x)
+        held(x::Base.RefValue) = held(x[])
+        held(x) = ntuple(i -> held(getfield(x, i)), nfields(x))
+        held(x::Union{Nothing, Number}) = x
+        squares(c) =
+            if c.cache isa PO.CovarianceState
+                c.cache.cvg.shared[]
+            else
+                c.cache.shared[]
+            end
+        function read(pe)
+            c = pe.ce.ce
+            return held(pe.me.cache), held(c.cache), mean(pe.me), cov(c)
+        end
+        # Step 50 throws. Each stream gives the holidays as (row, asset), and the active mask.
+        listed = trues(T, N)
+        unlisted = trues(T, N)
+        unlisted[1:15, 3] .= false
+        delisted = copy(unlisted)
+        delisted[50:T, 3] .= false
+        streams = ((; holidays = [(50, 2)], active = listed, split = false),
+                   (; holidays = [(20, 2), (48, 2), (50, 2)], active = unlisted,
+                    split = true),
+                   (; holidays = [(20, 2), (48, 2)], active = delisted, split = true))
+        ew = (; decay = 0.9, min_obs = 3)
+        ces = (Covariance(; cvg = CoveragePolicy(; alg = DecayCoverage())),
+               Covariance(; cvg = CoveragePolicy(; alg = ResetCoverage())),
+               ExpWeightedCovariance(; ew...),
+               ExpWeightedCovariance(; ew..., holiday = ScaleHolidayPairs()),
+               RegimeAdjustedExpWeightedCovariance(; ew..., hac_lags = 3,
+                                                   regime_method = nothing),
+               RegimeAdjustedExpWeightedCovariance(; ew..., hac_lags = 3, cor_decay = 0.95,
+                                                   holiday = ScaleHolidayPairs(),
+                                                   regime_method = nothing))
+        for ce in ces, (; holidays, active, split) in streams
+            G = ifelse.(active, X, NaN)
+            for (t, i) in holidays
+                G[t, i] = NaN
+            end
+            step(pe, r) = partial_fit!(pe, G[r, :]; active_mask = active[r, :])
+            pe = EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = CoveragePolicy()),
+                                ce = LateCovariance(; ce = ce))
+            kept = holds(pe, read, nothing, (e, t) -> late(p -> step(p, t:t))(e),
+                         InterruptException; fold = step)
+            # In the first stream the step that throws is the one that makes the squares.
+            @test isnothing(squares(kept.ce.ce)) == !split
+            @test !isnothing(squares(step(kept, 50:50).ce.ce))
+        end
+    end
+
+    @testset "HighOrderPrior, a co-moment that throws" begin
+        pe = HighOrderPriorEstimator(; ske = LateCoskewness())
+        bad = (e, t) -> late(p -> partial_fit!(p, X[t:t, :]))(e)
+        holds(pe, e -> (pr = prior(e); (pr.mu, pr.sigma, pr.kt, pr.sk)), r -> X[r, :], bad,
+              InterruptException)
+        bad = (e, t) -> late(p -> partial_fit!(p, rows(t:t)))(e)
+        holds(pe, e -> (pr = prior(e); (pr.mu, pr.sigma, pr.kt, pr.sk)), rows, bad,
+              InterruptException)
+    end
+
+    @testset "Blend, the second member throws" begin
+        ms = [InverseVolatility(),
+              InverseVolatility(; pe = EmpiricalPrior(; ce = LateCovariance()))]
+        holds(Blend(; members = ms), weights, rows,
+              (b, t) -> late(o -> partial_fit!(o, rows(t:t)))(b), InterruptException)
+        # The first member keeps every row for a fallback with a schedule, and it steps before
+        # the member that throws.
+        fb = TimeDependent([InverseVolatility()]; default = EqualWeighted())
+        ms = [OnlinePortfolioSelection(; alg = NewtonStep(), fb = fb), ms[2]]
+        kept = holds(Blend(; members = ms), b -> (weights(b), fallback_rows(b.members[1])),
+                     rows, (b, t) -> late(o -> partial_fit!(o, rows(t:t)))(b),
+                     InterruptException)
+        @test fallback_rows(kept.members[1]) == (X[1:49, :], ts[1:49])
+    end
+
+    @testset "A finaliser with a prior of its own" begin
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer)
+        cte = CentralityConstraint(; x_src = PriorSource())
+        # A step folds the prior of a finaliser only when that prior holds a state.
+        cold(; kw...) = EmpiricalPrior(; cache = PO.PriorCarryState(), kw...)
+        for (pe, fpe) in ((EmpiricalPrior(), cold(; ce = LateCovariance())),
+                          (EmpiricalPrior(; ce = LateCovariance()), cold()))
+            wf = JuMPWeightFinaliser(; slv = slv, cte = cte, pe = fpe)
+            holds(InverseVolatility(; pe = pe, wf = wf),
+                  o -> (moments(o.pe), moments(o.wf.pe)), rows,
+                  (o, t) -> late(p -> partial_fit!(p, rows(t:t)))(o), InterruptException)
+        end
+    end
+
+    @testset "Online selection head, a row of a block throws" begin
+        # The second row of the block has a gap at every asset, so at each one that the book holds.
+        function gap(opt, t)
+            G = X[t:(t + 2), :]
+            G[2, :] .= NaN
+            return partial_fit!(opt, ReturnsResult(; nx = nx, X = G, ts = ts[t:(t + 2)]))
+        end
+        fme = SimpleExpectedReturns()
+        for alg in (ExponentiatedGradient(), NewtonStep(), TopK(; k = 2),
+                    ForecastReversion(; me = fme), ExpectationMaximisation(),
+                    ConfidenceWeightedMeanReversion(), AdaptiveSubgradient(),
+                    FollowTheLeadingHistory(; alg = NewtonStep()),
+                    ExpertMixture(; experts = [NewtonStep(), ForecastReversion(; me = fme)]))
+            opt = OnlinePortfolioSelection(; alg = alg, strict = true)
+            kept = holds(opt, weights, rows, gap, ArgumentError; warm = 4)
+            @test PO.held_timestamps(kept) == ts[1:kept.cache.n]
+        end
+        # The head keeps every row for a fallback with a schedule.
+        fb = TimeDependent([InverseVolatility()]; default = EqualWeighted())
+        opt = OnlinePortfolioSelection(; alg = NewtonStep(), strict = true, fb = fb)
+        kept = holds(opt, o -> (weights(o), fallback_rows(o)), rows, gap, ArgumentError;
+                     warm = 4)
+        @test fallback_rows(kept) == (X[1:7, :], ts[1:7])
+    end
+
+    @testset "CrossSectionalFactorPrior, the last part throws" begin
+        # The idiosyncratic correlation folds after the variance and after the factor prior.
+        base = synthetic_asset_panel(; n_assets = 12, n_observations = 70, n_industries = 2,
+                                     rng = StableRNG(3_063), late_listing_proba = 0.0,
+                                     delisting_proba = 0.0, missing_ratio = 0.0).rd
+        fac = ["size" =>
+                   CompositeExposure(; descriptors = [LogMarketCap()], family = "style")]
+        crows(r) = PO.port_opt_view(base, r, :)
+        # The two variance histories of the state too, which the correlation can hide.
+        function read(pe)
+            pr = prior(pe)
+            return pr.mu, pr.sigma, copy(pe.cache.vs), copy(pe.cache.vp)
+        end
+        bad = (e, t) -> late(p -> partial_fit!(p, crows(t:t)))(e)
+        thr(ce) = ThresholdedCovariance(; ce = ce, t = 0.2)
+        late_ce = LateCovariance(; ce = Covariance())
+        # Under `PreCentred` the correlation reads the variance of the warm-up too.
+        early = ExpWeightedVariance(; centring = PreCentred())
+        for (ce, ve) in
+            ((thr(late_ce), SimpleVariance()), (thr(late_ce), ExpWeightedVariance()),
+             (late_ce, early), (thr(Covariance()), LateVariance()))
+            pe = CrossSectionalFactorPrior(; minra = 5, factors = fac, ce = ce, ve = ve)
+            holds(pe, read, crows, bad, InterruptException)
+        end
+    end
+
+    @testset "A compaction under `max_history`" begin
+        # A cap of 8 rows moves the rows of the buffer to the front every few steps. Every
+        # estimator of the stream keeps its window until the step after its own.
+        opt = InverseVolatility(; pe = Online(EmpiricalPrior(); max_history = 8))
+        cap = PO.update_online_estimator(opt)
+        window(o) = (b = o.pe.cache; (copy(PO.sample_buffer(b)), copy(o.cache.ts)))
+        o = partial_fit!(cap, rows(1:10))
+        n = 0
+        for t in 11:50
+            before = window(o)
+            @test_throws ArgumentError permuted(o, t)
+            o1 = partial_fit!(o, rows(t:t))
+            @test isequal(window(o), before)
+            @test window(o1) == (X[(t - 7):t, :], ts[(t - 7):t])
+            n += o1.pe.cache.off < o.pe.cache.off
+            o = o1
+        end
+        @test n > 2
+        @test isequal(weights(o), weights(partial_fit!(cap, rows(43:50))))
+    end
+
+    @testset "The Spare State" begin
+        mat(r) = X[r, :]
+        # Each stream starts from a copy, because the second step of a stream writes over the
+        # arrays of the estimator that the stream started from.
+        steps(pe, r) = foldl((e, t) -> partial_fit!(e, mat(t:t)), r;
+                             init = PO.copy_states(pe))
+        warm = partial_fit!(EmpiricalPrior(), mat(1:40))
+        a, b = steps(warm, 41:44), steps(warm, 41:45)
+        # The first steps do not change the type of the prior, so no step compiles again.
+        @test typeof(warm) === typeof(a) === typeof(b)
+        # Two sets of arrays swap roles.
+        M(e) = e.ce.ce.cache.M
+        c = partial_fit!(b, mat(46:46))
+        @test M(partial_fit!(c, mat(47:47))) === M(b)
+        @test M(c) !== M(b)
+        @test all(!isnothing, c.cache.spare)
+        # `copy`, `merge_states`, a view and the display act the same with and without it.
+        bare = copy(c.cache)
+        @test isnothing(bare.spare) && isequal(PO.sample_buffer(bare), X[1:46, :])
+        @test isnothing(PO.copy_states(c).cache.spare)
+        @test isequal(moments(PO.copy_states(c)), moments(c))
+        v = PO.port_opt_view(c, [1, 3])
+        @test isnothing(v.cache.spare)
+        @test isequal(moments(partial_fit!(v, X[47:47, [1, 3]]))[1],
+                      moments(partial_fit!(PO.port_opt_view(PO.copy_states(c), [1, 3]),
+                                           X[47:47, [1, 3]]))[1])
+        other = partial_fit!(EmpiricalPrior(), mat(47:50))
+        m1 = PO.merge_states(c.cache, other.cache)
+        m2 = PO.merge_states(bare, copy(other.cache))
+        @test isnothing(m1.spare) && isnothing(m2.spare)
+        @test isequal(PO.sample_buffer(m1), PO.sample_buffer(m2)) && m1.cmsk == m2.cmsk
+        @test sprint(show, c.cache) == sprint(show, bare)
+        # A saved state goes on as the state that it was saved from.
+        for e in (c, PO.copy_states(c))
+            io = IOBuffer()
+            serialize(io, e)
+            back = deserialize(seekstart(io))
+            @test isequal(moments(back), moments(c))
+            @test isequal(moments(partial_fit!(back, mat(47:47))),
+                          moments(steps(warm, 41:47)))
+        end
+        # A caller can put a member of the record back into the prior. The step then has the
+        # arrays of the member as the spare ones too, and it writes into new ones.
+        d = PO.rebuild_struct(c, (; ce = c.cache.spare[2]))
+        before = deepcopy(moments(d))
+        partial_fit!(d, mat(47:47))
+        @test isequal(moments(d), before)
+        # A prior that holds a prior keeps no chain of the earlier ones.
+        inner = EmpiricalPrior(; me = PriorExpectedReturns(; rule = FoldOnStep()))
+        p = foldl((e, t) -> partial_fit!(e, rows(t:t)), 41:45;
+                  init = partial_fit!(inner, rows(1:40)))
+        @test isnothing(p.cache.spare[1]) && !isnothing(p.cache.spare[2])
+        # The other states of the library fold on their own arrays.
+        for est in (Coskewness(), Cokurtosis())
+            e = partial_fit!(est, mat(1:20))
+            @test PO.spare_states(e, nothing) === e
+        end
+        # A buffer appends after the rows that it holds, and a prior keeps the promise itself.
+        buf = partial_fit!(PO.SampleBufferState(), mat(1:5))
+        me = PriorExpectedReturns()
+        @test PO.spare_state(buf, nothing) === buf && PO.spare_states(me, nothing) === me
+        @test PO.spare_states(1, nothing) == 1
+        @test isnothing(PO.fold_comoment(nothing, PO.SampleBufferState(), mat(1:2)))
+        # The tables of bias factors of a regime covariance go into the spare ones too.
+        tables(store::AbstractVector) = (store,)
+        tables(store) = filter(v -> isa(v, AbstractVector),
+                               ntuple(i -> getfield(store, i), nfields(store)))
+        for target in (PortfolioTarget(), MahalanobisTarget(), DiagonalTarget())
+            ce = RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay = 0.95,
+                                                     min_obs = 3, regime_target = target)
+            old = partial_fit!(ce, mat(1:48))
+            now = partial_fit!(PO.copy_states(old), mat(49:49))
+            before = deepcopy(tables(now.cache.bias))
+            next = PO.fold_spare(now, old, mat(50:50))
+            @test isequal(tables(now.cache.bias), before) && any(!isempty, before)
+            @test all(splat(===), zip(tables(next.cache.bias), tables(old.cache.bias)))
+            @test isequal(cov(next), cov(partial_fit!(ce, mat(1:50))))
+        end
+        # A fold of no row returns the estimator, and a step after it changes no array of it.
+        ce = partial_fit!(Covariance(), mat(1:20))
+        @test PO.fold_spare(ce, nothing, X[1:0, :]) === ce
+        ref = deepcopy(cov(ce))
+        ce1 = PO.fold_spare(ce, ce, mat(21:23))
+        @test isequal(cov(ce), ref)
+        @test isequal(cov(ce1), cov(partial_fit!(Covariance(), mat(1:23))))
+        @test_throws DimensionMismatch PO.fold_spare(ce, nothing, X[1, 1:2])
+        @test_throws DimensionMismatch PO.fold_spare(ce, nothing, mat(1:2);
+                                                     active_mask = trues(1, N))
+    end
+
+    @testset "A steady stream makes no new accumulator" begin
+        # An accumulator is one number for each pair of assets, so a step that makes a new one
+        # costs the bytes of that matrix at least. The other arrays of a step hold one number for
+        # each asset, or for each asset and lag. So the bound is the size of one accumulator.
+        W = 0.01 .* randn(StableRNG(1), 90, 200)
+        accumulator = sizeof(eltype(W)) * size(W, 2)^2
+        # The gap splits the assets, so the state holds the squares over the shared observations.
+        G = copy(W)
+        G[50, 1:20] .= NaN
+        # The least bytes of a step, which holds no compilation and no growth of a buffer.
+        function least_bytes(step, est, rows)
+            return minimum(rows) do t
+                r = @timed step(est, t)
+                est = r.value
+                return r.bytes
+            end
+        end
+        cvg = CoveragePolicy()
+        for (ce, Y) in
+            ((PortfolioOptimisersCovariance(), W), (GeodesicShrinkageCovariance(), W),
+             (GraphicalLassoCovariance(), W),
+             (ThresholdedCovariance(; ce = Covariance()), W), (Covariance(; cvg = cvg), W),
+             (Covariance(; cvg = cvg), G))
+            step(pe, t) = partial_fit!(pe, view(Y, t:t, :))
+            me = SimpleExpectedReturns(; cvg = cvg)
+            pe = foldl(step, 61:65;
+                       init = partial_fit!(EmpiricalPrior(; me = me, ce = ce), Y[1:60, :]))
+            @test least_bytes(step, pe, 66:85) < accumulator
+        end
+        # A fold of the exponentially weighted families makes matrices of its own. The Spare
+        # State takes the arrays of the state, so it adds no matrix to those of a fold in place.
+        # An asset lists late, one leaves the universe, and the gap is a holiday of the others.
+        active = trues(size(G))
+        active[1:30, 21] .= false
+        active[55:90, 22] .= false
+        ew = (; decay = 0.9, min_obs = 3)
+        hac = (; ew..., hac_lags = 3, regime_method = nothing)
+        for ce in (Covariance(; cvg = cvg), ExpWeightedCovariance(; ew...),
+                   RegimeAdjustedExpWeightedCovariance(; ew...),
+                   RegimeAdjustedExpWeightedCovariance(; hac...),
+                   RegimeAdjustedExpWeightedCovariance(; hac..., cor_decay = 0.95,
+                                                       holiday = ScaleHolidayPairs()))
+            row(t) = (view(G, t, :), (; active_mask = view(active, t, :)))
+            in_place(c, t) = ((x, kw) = row(t); partial_fit!(c, x; kw...))
+            # The pair holds the estimator and the one before it, which gives its arrays.
+            spare((c, old), t) = ((x, kw) = row(t); (PO.fold_spare(c, old, x; kw...), c))
+            warm = partial_fit!(ce, G[1:60, :]; active_mask = active[1:60, :])
+            both = foldl(spare, 61:65; init = (warm, nothing))
+            alone = foldl(in_place, 61:65; init = PO.copy_states(warm))
+            extra = least_bytes(spare, both, 66:85) - least_bytes(in_place, alone, 66:85)
+            @test extra < accumulator
+        end
+    end
+end

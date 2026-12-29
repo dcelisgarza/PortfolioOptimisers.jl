@@ -56,7 +56,7 @@ With observation weights:
 
  1. Read the weights `w` with [`get_observation_weights`](@ref), and their sum `sw`, which is ``W_{T}``.
  2. Sort `x` with `sortperm`, giving `order`, and accumulate the sorted weights, giving `cum_w`.
- 3. Set `alpha` to `sw * r.alpha`, and find `idx`, the first position at which `cum_w` exceeds `alpha`. A rounding error in `cum_w` can put `idx` one past the end, and then `idx` moves back to the last position.
+ 3. Set `alpha` to `sw * r.alpha`, and find `idx`, the first position at which `cum_w` exceeds `alpha`. When none does, as at level one, `idx` is the last position.
  4. If `idx` is one, return minus the smallest return.
  5. Otherwise, return minus the weighted sum of the `idx - 1` smallest returns plus the boundary return times `alpha - cum_w[idx - 1]`, divided by `alpha`.
 
@@ -165,6 +165,8 @@ Selects how the compact form of a Wasserstein-robust tail programme writes its e
 [`DistributionallyRobustConditionalValueatRisk`](@ref), [`DistributionallyRobustConditionalDrawdownatRisk`](@ref) and [`DistributionallyRobustConditionalValueatRiskRange`](@ref) hold one in the field `alg`. The compact form keeps one dual vector ``\\boldsymbol{\\gamma}_{k}`` of ``N`` entries for each piece ``k`` of the loss. Its exceedance row ``t`` reads row ``t`` of the ambiguity matrix times the difference ``\\boldsymbol{\\gamma}_{2} - \\boldsymbol{\\gamma}_{1}``. A formulation states that difference.
 
 All formulations give the same optimal value, and they differ in the size of the model. The time of the solve moves in opposite directions on an interior-point solver and on a simplex solver. An entry of the ambiguity matrix below zero puts its observation outside the support of the ball. The model then projects the sample onto the support first, see [`robust_tail_support_distance`](@ref), so the compact form and its formulation apply to every sample.
+
+At the significance levels zero and one the programme reads no difference of dual vectors. [`set_robust_mean_loss!`](@ref) and [`set_robust_worst_loss!`](@ref) write it, and the model does not read the formulation.
 
 A concrete type that states the difference of the dual vectors must subtype `RobustTailFormulation`.
 
@@ -339,6 +341,16 @@ Three consequences follow. The first two contradict a reading of the measure as 
   - The loss carries a mean term that ``l`` does not scale. At ``r = 0`` the ball holds ``\\hat{\\mathbb{P}}`` alone, and the measure is ``-\\mathbb{E}_{\\hat{\\mathbb{P}}}[\\boldsymbol{w}^{\\intercal} \\boldsymbol{\\xi}] + l \\, \\mathrm{CVaR}_{\\alpha}(\\boldsymbol{w}^{\\intercal} \\boldsymbol{\\xi})``, not ``\\mathrm{CVaR}_{\\alpha}`` alone.
   - As ``r`` grows, the long-only, fully invested portfolio of minimum measure goes to the equally weighted portfolio. This is Proposition 7.2 of [drcvar](@cite), for this support.
 
+At ``\\alpha = 1`` the loss is linear, and the measure is ``1 + l`` times the worst mean loss of the ball. [`robust_mean_loss`](@ref) gives it in closed form.
+
+At ``\\alpha = 0`` the measure is the limit of the definition as ``\\alpha`` falls, which [`robust_worst_case_value`](@ref) gives. The tail then reads one point of the distribution. The ball moves a vanishing mass to the corner of its support, where each asset loses all of its value.
+
+  - For ``r > \\bar{d}`` and no short position, the measure is the worst mean loss of the ball plus ``l`` times the tail term. The tail term is the sum of the weights plus the largest fee of a scenario with positive weight.
+  - For ``r > \\bar{d}`` and a short position, the measure is infinite, because an asset can rise with no limit. The model holds each weight at zero or above. A budget that forces a short makes it infeasible. This is also so for a measure with `rke = false` and no bound, which no objective reads. Take the measure out of the model when a short must stay legal.
+  - For ``r = \\bar{d}``, the ball holds the projected sample alone. The measure is the mean loss plus ``l`` times the largest loss, for each sign of the weights.
+
+The value jumps where ``r`` reaches ``\\bar{d}``. Under a fixed budget and no fee the tail term is a constant, and ``l`` does not change the portfolio. The measure of the active weights of an [`IndependentVariableTracking`](@ref) is finite only where no asset is below the benchmark.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -358,7 +370,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`.
+  - If `alpha` is a number: `0 <= alpha <= 1`.
   - If `l` is a number: `l > 0` and finite.
   - If `r` is a number: `r >= 0` and finite.
   - $(val_dict[:oow_rm])
@@ -453,7 +465,7 @@ DistributionallyRobustConditionalValueatRisk
                                                           r::Num_AmbRadCal,
                                                           w::Option{<:ObsWeights},
                                                           alg::RobustTailFormulation)
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_gt0_finite_val(l, :l)
         assert_nonempty_nonneg_finite_val(r, :r)
         assert_nonempty_nonneg_finite_val(w, :w)
@@ -548,11 +560,11 @@ function (r::ConditionalValueatRisk{<:Any, <:Any, <:ObsWeights})(x::VecNum)
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
     alpha = sw * r.alpha
-    idx = searchsortedlast(cum_w, alpha)::Int + 1
+    # No entry of `cum_w` exceeds level one, so the last position takes it.
+    idx = min(searchsortedlast(cum_w, alpha)::Int + 1, length(x))
     return if idx == 1
         zero_safe_neg(sorted_x[1])
     else
-        idx = ifelse(idx > length(x), idx - 1, idx)
         k = idx - 1
         ord = view(order, 1:k)
         zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
@@ -592,15 +604,16 @@ The functor has one method for each kind of `w`. Each tail follows the steps of 
 Without observation weights:
 
  1. Copy `x`, so that the caller's vector keeps its order.
- 2. Partially sort the copy ascending, and compute `loss`, the CVaR at level `alpha` of the returns.
- 3. Negate the copy and partially sort it ascending, which orders the returns descending, and compute `gain`, minus the CVaR at level `beta` of the negated returns.
- 4. Return `loss - gain`.
+ 2. Compute `loss`, the CVaR at level `alpha` of the returns, with [`conditional_tail_loss!`](@ref), which partially sorts the copy.
+ 3. Negate the copy, and add its CVaR at level `beta`, from the same function, to `loss`.
 
 With observation weights:
 
  1. Sort `x` with `sortperm`, giving `order`, and compute `loss` from the ascending returns.
  2. Reverse `order`, and compute `gain` from the descending returns with the same weights. The method reverses the permutation and never a view, because a view writes through into `x` and into the stored weights.
  3. Return `loss - gain`.
+
+At level zero, each tail of the method without weights is [`worst_positive_weight_loss`](@ref) of its series. The method with weights reads `loss` from the same function, and `gain` from [`best_positive_weight_loss`](@ref), because it subtracts `gain`.
 
 # Fields
 
@@ -619,8 +632,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`.
-  - If `beta` is a number: `0 < beta <= 1`. At `alpha = beta = 1` the range is zero.
+  - $(val_dict[:alpha_beta_tail0])
   - $(val_dict[:oow_rm])
 
 ## Propagated parameters
@@ -639,7 +651,7 @@ Keywords correspond to the struct's fields.
 
     (r::ConditionalValueatRiskRange)(x::VecNum)
 
-Computes the CVaR Range of a portfolio returns vector `x`, as the sum of the two tail averages, and leaves `x` unchanged. The method holds the upper tail in the negated convention of [`ConditionalValueatRisk`](@ref), so it writes the sum as `loss - gain`.
+Computes the CVaR Range of a portfolio returns vector `x`, as the sum of the two tail averages, and leaves `x` unchanged. The method with observation weights holds the upper tail in the negated convention of [`ConditionalValueatRisk`](@ref), so it writes the sum as `loss - gain`.
 
 ## Arguments
 
@@ -695,8 +707,8 @@ ConditionalValueatRiskRange
     @pprop @wprop w
     function ConditionalValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
                                          beta::Num_SigCal, w::Option{<:ObsWeights})
-        assert_half_open_unit_interval(alpha, :alpha)
-        assert_half_open_unit_interval(beta, :beta)
+        assert_closed_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(beta, :beta)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(beta), typeof(w)}(settings,
                                                                              alpha, beta, w)
@@ -746,6 +758,10 @@ Each radius is in the units of the returns, as the radius of [`DistributionallyR
 
 As both radii go to zero, the two mean terms cancel, and the measure goes to ``l_a \\, \\mathrm{CVaR}_{\\alpha}(\\boldsymbol{x}) + l_b \\, \\mathrm{CVaR}_{\\beta}(-\\boldsymbol{x})``, with ``\\boldsymbol{x}`` the portfolio returns of the scenarios.
 
+A tail at the level one is ``1 + l`` times the worst mean loss of its ball, with the ``l`` of the tail.
+
+A tail at the level zero is the limit that [`DistributionallyRobustConditionalValueatRisk`](@ref) states, on the scenarios of the tail. The tail term of the loss tail is the sum of the weights plus the largest fee. The tail term of the gain tail is that sum less the smallest fee, because a fee lowers the gain. One tail at the level zero with a radius above its distance refuses each short position of the portfolio. This is also so for a range with `rke = false` and no bound, which no objective reads.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -768,8 +784,8 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`.
-  - If `beta` is a number: `0 < beta <= 1`. At `alpha = beta = 1` the range is zero.
+  - If `alpha` is a number: `0 <= alpha <= 1`.
+  - If `beta` is a number: `0 <= beta <= 1`. At `alpha = beta = 1` the range is `1 + l_a` times the worst mean loss of its ball plus `1 + l_b` times the largest mean gain of its ball. It is not zero in general.
   - Each of `l_a` and `l_b` that is a number: `> 0` and finite.
   - Each of `r_a` and `r_b` that is a number: `>= 0` and finite.
   - $(val_dict[:oow_rm])
@@ -881,8 +897,8 @@ DistributionallyRobustConditionalValueatRiskRange
                                                                r_b::Num_AmbRadCal,
                                                                w::Option{<:ObsWeights},
                                                                alg::RobustTailFormulation)
-        assert_half_open_unit_interval(alpha, :alpha)
-        assert_half_open_unit_interval(beta, :beta)
+        assert_closed_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(beta, :beta)
         assert_nonempty_gt0_finite_val(l_a, :l_a)
         assert_nonempty_nonneg_finite_val(r_a, :r_a)
         assert_nonempty_gt0_finite_val(l_b, :l_b)
@@ -984,33 +1000,13 @@ function range_tails(r::DistributionallyRobustConditionalValueatRiskRange)
 end
 function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, Nothing})(x::VecNum)
     x = copy(x)
-    alpha = r.alpha
-    aT = alpha * length(x)
-    idx1 = min(floor(Int, aT) + 1, length(x))
-    partialsort!(x, 1:idx1)
-    var1 = zero_safe_neg(x[idx1])
-    sum_var1 = zero(eltype(x))
-    for i in 1:(idx1 - 1)
-        sum_var1 += x[i] + var1
-    end
-    loss = var1 - sum_var1 / aT
-
-    beta = r.beta
-    bT = beta * length(x)
-    idx2 = min(floor(Int, bT) + 1, length(x))
+    loss = conditional_tail_loss!(x, r.alpha, nothing)
     # Negate the copy and sort it ascending, rather than sort it with `rev = true`. The two
-    # orders give the same values bit for bit, because negation is exact and `var2 - x[i]` is
-    # `var2 + (-x[i])`. The reverse ordering leads JET, over an abstract `x`, into a `StepRange`
-    # of an unknown index type, and from there into `Dates` (issue #1341).
+    # orders give the same values bit for bit, because negation is exact. The reverse
+    # ordering leads JET, over an abstract `x`, into a `StepRange` of an unknown index type,
+    # and from there into `Dates` (issue #1341).
     x .= .-x
-    partialsort!(x, 1:idx2)
-    var2 = x[idx2]
-    sum_var2 = zero(eltype(x))
-    for i in 1:(idx2 - 1)
-        sum_var2 += var2 - x[i]
-    end
-    gain = var2 - sum_var2 / bT
-    return loss - gain
+    return loss + conditional_tail_loss!(x, r.beta, nothing)
 end
 function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::VecNum)
     w = checked_observation_weights(r.w, x)
@@ -1020,11 +1016,13 @@ function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
     alpha = sw * r.alpha
-    idx = searchsortedlast(cum_w, alpha)::Int + 1
-    loss = if idx == 1
+    # No entry of `cum_w` exceeds level one, so the last position takes it.
+    idx = min(searchsortedlast(cum_w, alpha)::Int + 1, length(x))
+    loss = if iszero(r.alpha)
+        worst_positive_weight_loss(x, w)
+    elseif idx == 1
         zero_safe_neg(sorted_x[1])
     else
-        idx = ifelse(idx > length(x), idx - 1, idx)
         k = idx - 1
         ord = view(order, 1:k)
         zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
@@ -1041,11 +1039,14 @@ function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
     beta = sw * r.beta
-    idx = searchsortedlast(cum_w, beta)::Int + 1
-    gain = if idx == 1
+    # No entry of `cum_w` exceeds level one, so the last position takes it.
+    idx = min(searchsortedlast(cum_w, beta)::Int + 1, length(x))
+    # `gain` is subtracted, so at level zero it is minus the best return.
+    gain = if iszero(r.beta)
+        best_positive_weight_loss(x, w)
+    elseif idx == 1
         zero_safe_neg(sorted_x[1])
     else
-        idx = ifelse(idx > length(x), idx - 1, idx)
         k = idx - 1
         ord = view(order, 1:k)
         zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
@@ -1082,7 +1083,7 @@ Where:
   - $(math_dict[:W_T_total])
   - $(math_dict[:nu_ru])
 
-The running peak starts at ``c_0 = 0``, so a series that falls from its first period is in drawdown from the start. The minimum has the sorted closed form that [`conditional_drawdown_at_risk`](@ref) states.
+The running peak starts at ``c_0 = 0``, so a series that falls from its first period is in drawdown from the start. The minimum has the sorted closed form that [`conditional_tail_loss!`](@ref) states.
 
 Definition 3.4 of [cdar](@cite) defines the measure on one sample path, and Proposition 3.1 of that work states the convexity and the positive homogeneity of the drawdown. That work weighs each drawdown equally, so the observation weights follow Proposition 8 of [rockafellar2002](@cite).
 
@@ -1090,7 +1091,7 @@ Definition 3.4 of [cdar](@cite) defines the measure on one sample path, and Prop
 
  1. Compute the drawdown series with [`absolute_drawdown_vec`](@ref).
  2. Read the observation weights with [`get_observation_weights`](@ref).
- 3. Reduce the drawdown series to its tail average with [`conditional_drawdown_at_risk`](@ref).
+ 3. Reduce the drawdown series to its tail average with [`conditional_tail_loss!`](@ref).
 
 # Fields
 
@@ -1153,7 +1154,7 @@ ConditionalDrawdownatRisk
   - [`DrawdownatRisk`](@ref)
   - [`DistributionallyRobustConditionalDrawdownatRisk`](@ref)
   - [`RelativeConditionalDrawdownatRisk`](@ref)
-  - [`conditional_drawdown_at_risk`](@ref)
+  - [`conditional_tail_loss!`](@ref)
   - [`factory`](@ref)
   - [`obs_weights_view`](@ref)
 
@@ -1231,6 +1232,10 @@ Three consequences follow.
   - The rows read ``d_{t}(\\boldsymbol{w})``, and the robust premium reads the linear function ``-\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``. For long-only weights ``d_{t}(\\boldsymbol{w}) \\leq -\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``, with equality when every asset with a positive weight has its peak in the same period as the portfolio.
   - The sample lies inside the support when no asset's cumulative return falls more than one below its running peak. Otherwise the measure projects the asset drawdowns onto the support, with the radius ``r - \\bar{d}``, and refuses ``r < \\bar{d}``, as [`DistributionallyRobustConditionalValueatRisk`](@ref) does.
 
+At ``\\alpha = 1`` the loss is linear, and the measure is ``1 + l`` times the worst mean loss of the ball. [`robust_mean_loss`](@ref) gives it in closed form.
+
+At ``\\alpha = 0`` the measure is the limit of the program as ``\\alpha`` falls, with the three cases of [`DistributionallyRobustConditionalValueatRisk`](@ref). The tail term is the largest ``d_{t}(\\boldsymbol{w}) + \\boldsymbol{w}^{\\intercal} (\\mathbf{D}_{t} + \\boldsymbol{1})`` over the periods with positive weight. A short position has no finite value when ``r > \\bar{d}``. The model then holds each weight at zero or above, also for a measure with `rke = false` and no bound, which no objective reads.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -1250,7 +1255,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `alpha` is a number: `0 < alpha <= 1`.
+  - If `alpha` is a number: `0 <= alpha <= 1`.
   - If `l` is a number: `l > 0` and finite.
   - If `r` is a number: `r >= 0` and finite.
   - $(val_dict[:oow_rm])
@@ -1345,7 +1350,7 @@ DistributionallyRobustConditionalDrawdownatRisk
                                                              r::Num_AmbRadCal,
                                                              w::Option{<:ObsWeights},
                                                              alg::RobustTailFormulation)
-        assert_half_open_unit_interval(alpha, :alpha)
+        assert_closed_unit_interval(alpha, :alpha)
         assert_nonempty_gt0_finite_val(l, :l)
         assert_nonempty_nonneg_finite_val(r, :r)
         assert_nonempty_nonneg_finite_val(w, :w)
@@ -1415,33 +1420,33 @@ function calibration_series(::DistributionallyRobustConditionalDrawdownatRisk)
     return AbsoluteDrawdownSeries()
 end
 """
-    conditional_drawdown_at_risk(dd::VecNum, alpha::Real, ::Nothing) -> Number
-    conditional_drawdown_at_risk(dd::VecNum, alpha::Real, w::VecNum) -> Number
+    conditional_tail_loss!(x::VecNum, alpha::Real, ::Nothing) -> Number
+    conditional_tail_loss!(x::VecNum, alpha::Real, w::VecNum) -> Number
 
-Reduces a drawdown series to its Conditional Drawdown-at-Risk at level `alpha`.
+Reduces a return or drawdown series to its conditional tail loss at level `alpha`.
 
-[`ConditionalDrawdownatRisk`](@ref) and [`RelativeConditionalDrawdownatRisk`](@ref) call it. They differ only in the drawdown series they pass, from [`absolute_drawdown_vec`](@ref) or [`relative_drawdown_vec`](@ref). The unweighted method reorders `dd` in place, so a caller passes a vector it computed for the call.
+[`ConditionalDrawdownatRisk`](@ref) and [`RelativeConditionalDrawdownatRisk`](@ref) call it on the drawdown series of [`absolute_drawdown_vec`](@ref) and [`relative_drawdown_vec`](@ref), and the value is then the Conditional Drawdown-at-Risk. The method of [`ConditionalValueatRiskRange`](@ref) without weights calls it on the returns and on the negated returns. The unweighted method reorders `x` in place, so a caller passes a vector it computed for the call. The weighted method does not modify `x`.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\mathrm{CDaR}_{\\alpha}(\\boldsymbol{d}) &= -\\frac{1}{\\alpha W_{T}} \\left( \\sum_{k=1}^{k^{\\star} - 1} w_{(k)} d_{(k)} + \\left(\\alpha W_{T} - W_{k^{\\star} - 1}\\right) d_{(k^{\\star})} \\right)\\,.
+\\rho_{\\alpha}(\\boldsymbol{x}) &= -\\frac{1}{\\alpha W_{T}} \\left( \\sum_{k=1}^{k^{\\star} - 1} w_{(k)} x_{(k)} + \\left(\\alpha W_{T} - W_{k^{\\star} - 1}\\right) x_{(k^{\\star})} \\right)\\,.
 \\end{align}
 ```
 
 Where:
 
-  - ``\\mathrm{CDaR}_{\\alpha}(\\boldsymbol{d})``: Conditional Drawdown-at-Risk of the drawdown series, a non-negative loss.
-  - ``\\boldsymbol{d}``: Drawdown series ``T \\times 1``, each entry ``\\leq 0``.
+  - ``\\rho_{\\alpha}(\\boldsymbol{x})``: Conditional tail loss of the series.
+  - ``\\boldsymbol{x}``: Return or drawdown series ``T \\times 1``.
   - $(math_dict[:alpha_rm])
   - $(math_dict[:T])
   - $(math_dict[:w_t_obs]) Every ``w_{t}`` is one when `w` is `nothing`, and then ``W_{T} = T`` and ``k^{\\star} = \\lfloor \\alpha T \\rfloor + 1``.
-  - $(math_dict[:x_k_sorted]) Here the series is ``\\boldsymbol{d}``, so the entry is ``d_{(k)}``.
+  - $(math_dict[:x_k_sorted])
   - $(math_dict[:W_k_cum])
   - $(math_dict[:k_star_tail])
 
-It is the closed form of the Rockafellar-Uryasev minimum in the definition of [`ConditionalValueatRisk`](@ref), with the drawdowns in place of the returns.
+It is the closed form of the Rockafellar-Uryasev minimum in the definition of [`ConditionalValueatRisk`](@ref). At `alpha = 0` it has no value, and both methods return [`worst_positive_weight_loss`](@ref), its limit.
 
 # Algorithm
 
@@ -1450,27 +1455,27 @@ The third argument selects the method.
 `nothing`:
 
  1. Compute `aT`, which is ``\\alpha T``, and `idx`, which is ``\\lfloor \\alpha T \\rfloor + 1``, capped at ``T``.
- 2. Partially sort `dd` in place, so that its `idx` smallest entries come first, in ascending order.
- 3. Set `var` to minus the entry at `idx`, the Drawdown-at-Risk.
- 4. Sum `dd[i] + var` over the `idx - 1` entries before it, giving `sum_var`.
+ 2. Partially sort `x` in place, so that its `idx` smallest entries come first, in ascending order.
+ 3. Set `var` to minus the entry at `idx`, the empirical quantile.
+ 4. Sum `x[i] + var` over the `idx - 1` entries before it, giving `sum_var`.
  5. Return `var - sum_var / aT`.
 
 A weights vector `w`:
 
- 1. Sort `dd` with `sortperm`, giving `order`, and accumulate the sorted weights, giving `cum_w`.
- 2. Set `alpha` to `sum(w) * alpha`, and find `idx`, the first position at which `cum_w` exceeds it. A rounding error in `cum_w` can put `idx` one past the end, and then `idx` moves back to the last position.
- 3. If `idx` is one, return minus the smallest drawdown.
- 4. Otherwise, return minus the weighted sum of the `idx - 1` smallest drawdowns plus the boundary drawdown times `alpha - cum_w[idx - 1]`, divided by `alpha`.
+ 1. Sort `x` with `sortperm`, giving `order`, and accumulate the sorted weights, giving `cum_w`.
+ 2. Set `alpha` to `sum(w) * alpha`, and find `idx`, the first position at which `cum_w` exceeds it. When none does, as at level one, `idx` is the last position.
+ 3. If `idx` is one, return minus the smallest entry.
+ 4. Otherwise, return minus the weighted sum of the `idx - 1` smallest entries plus the boundary entry times `alpha - cum_w[idx - 1]`, divided by `alpha`.
 
 # Arguments
 
-  - `dd::VecNum`: Drawdown series, each entry ``\\leq 0``. The unweighted method reorders it.
+  - `x::VecNum`: Return or drawdown series. A loss is a negative entry. The unweighted method reorders it.
   - `alpha::Real`: Significance level, `0 <= alpha <= 1`.
   - `w`: Observation weights from [`get_observation_weights`](@ref), or `nothing` for the unweighted method.
 
 # Returns
 
-  - `Number`: Conditional Drawdown-at-Risk, returned as a positive loss.
+  - `Number`: Conditional tail loss, positive when the tail average is a loss.
 
 # Related
 
@@ -1478,46 +1483,47 @@ A weights vector `w`:
   - [`RelativeConditionalDrawdownatRisk`](@ref)
   - [`absolute_drawdown_vec`](@ref)
   - [`relative_drawdown_vec`](@ref)
+  - [`ConditionalValueatRiskRange`](@ref)
   - [`empirical_value_at_risk`](@ref)
 """
-function conditional_drawdown_at_risk(dd::VecNum, alpha::Real, ::Nothing)
+function conditional_tail_loss!(x::VecNum, alpha::Real, ::Nothing)
     if iszero(alpha)
-        return worst_positive_weight_loss(dd, nothing)
+        return worst_positive_weight_loss(x, nothing)
     end
-    aT = alpha * length(dd)
-    idx = min(floor(Int, aT) + 1, length(dd))
-    partialsort!(dd, 1:idx)
-    var = zero_safe_neg(dd[idx])
-    sum_var = zero(eltype(dd))
+    aT = alpha * length(x)
+    idx = min(floor(Int, aT) + 1, length(x))
+    partialsort!(x, 1:idx)
+    var = zero_safe_neg(x[idx])
+    sum_var = zero(eltype(x))
     for i in 1:(idx - 1)
-        sum_var += dd[i] + var
+        sum_var += x[i] + var
     end
     return var - sum_var / aT
 end
-function conditional_drawdown_at_risk(dd::VecNum, alpha::Real, w::VecNum)
+function conditional_tail_loss!(x::VecNum, alpha::Real, w::VecNum)
     if iszero(alpha)
-        return worst_positive_weight_loss(dd, w)
+        return worst_positive_weight_loss(x, w)
     end
     sw = sum(w)
-    order = sortperm(dd)
-    sorted_dd = view(dd, order)
+    order = sortperm(x)
+    sorted_x = view(x, order)
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
     alpha = sw * alpha
-    idx = searchsortedlast(cum_w, alpha)::Int + 1
+    # No entry of `cum_w` exceeds level one, so the last position takes it.
+    idx = min(searchsortedlast(cum_w, alpha)::Int + 1, length(x))
     return if idx == 1
-        zero_safe_neg(sorted_dd[1])
+        zero_safe_neg(sorted_x[1])
     else
-        idx = ifelse(idx > length(dd), idx - 1, idx)
         k = idx - 1
         ord = view(order, 1:k)
-        zero_safe_neg((LinearAlgebra.dot(view(dd, ord), view(w, ord)) +
-                       sorted_dd[idx] * (alpha - cum_w[k])) / alpha)
+        zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
+                       sorted_x[idx] * (alpha - cum_w[k])) / alpha)
     end
 end
 function (r::ConditionalDrawdownatRisk)(x::VecNum)
-    return conditional_drawdown_at_risk(absolute_drawdown_vec(x), r.alpha,
-                                        checked_observation_weights(r.w, x))
+    return conditional_tail_loss!(absolute_drawdown_vec(x), r.alpha,
+                                  checked_observation_weights(r.w, x))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1548,7 +1554,7 @@ Where:
   - $(math_dict[:W_T_total])
   - $(math_dict[:nu_ru])
 
-The running peak starts at ``C_0 = 1``, the initial wealth. The minimum has the sorted closed form that [`conditional_drawdown_at_risk`](@ref) states.
+The running peak starts at ``C_0 = 1``, the initial wealth. The minimum has the sorted closed form that [`conditional_tail_loss!`](@ref) states.
 
 Section 3 of [cdar](@cite) defines the drawdown of the uncompounded cumulative return only. It names the relative drawdown and states that it lacks the properties of the absolute drawdown, but it defines no measure on it. The relative drawdown series above, and the measure of Definition 3.4 of that work on it, are the library's extension.
 
@@ -1556,7 +1562,7 @@ Section 3 of [cdar](@cite) defines the drawdown of the uncompounded cumulative r
 
  1. Compute the relative drawdown series with [`relative_drawdown_vec`](@ref).
  2. Read the observation weights with [`get_observation_weights`](@ref).
- 3. Reduce the series to its tail average with [`conditional_drawdown_at_risk`](@ref).
+ 3. Reduce the series to its tail average with [`conditional_tail_loss!`](@ref).
 
 # Fields
 
@@ -1616,7 +1622,7 @@ RelativeConditionalDrawdownatRisk
   - [`HierarchicalRiskMeasureSettings`](@ref)
   - [`ConditionalDrawdownatRisk`](@ref)
   - [`RelativeDrawdownatRisk`](@ref)
-  - [`conditional_drawdown_at_risk`](@ref)
+  - [`conditional_tail_loss!`](@ref)
   - [`factory`](@ref)
   - [`obs_weights_view`](@ref)
 
@@ -1654,8 +1660,8 @@ end
 # Calibration slots — see `calibration_slots`.
 calibration_slots(x::RelativeConditionalDrawdownatRisk) = (; alpha = x.alpha)
 function (r::RelativeConditionalDrawdownatRisk)(x::VecNum)
-    return conditional_drawdown_at_risk(relative_drawdown_vec(x), r.alpha,
-                                        checked_observation_weights(r.w, x))
+    return conditional_tail_loss!(relative_drawdown_vec(x), r.alpha,
+                                  checked_observation_weights(r.w, x))
 end
 
 # Expected-risk input kind — see `risk_input_kind`.

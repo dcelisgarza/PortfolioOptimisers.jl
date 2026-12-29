@@ -987,7 +987,7 @@ A risk ceiling of a programme set fits its Deferred Quantity on the rows of the 
 
 # Algorithm
 
- 1. Reduce the geometry and `q` to the mask with [`investable_geometry_view`](@ref).
+ 1. Reduce the geometry and `q` to the mask with [`investable_geometry_view`](@ref). Read an absent floor of the block as zero where the geometry has no negative weight, with [`geometry_weight_bounds`](@ref).
  2. Make a bare model with the set's two scales and the row count of the rows `X` of `step`, zero when there are no rows. Register `k = 1`, and the vector `w` of weight variables.
  3. Add the set's constraints with the three-argument form of [`set_allocation_set_constraints!`](@ref). This gives the weight bounds `wb` of the step. When the build raises a [`NoInvestableAssetError`](@ref) or a [`SingularFitError`](@ref), record the Held Step with the message of the error, and return a copy of `w`. Rethrow every other error.
  4. Refuse a floor of `wb` that the geometry does not admit, with [`assert_geometry_admits_bounds`](@ref).
@@ -1037,6 +1037,8 @@ function project(proj::AbstractProjectionGeometry, e::Tuple, q::AbstractVector,
                  w::AbstractVector, step::Option{<:ProjectionStep})
     imsk, set, cbr = e
     projr, qr = investable_geometry_view(imsk, proj, q)
+    # Before the build, so each row of the block that reads the bounds reads a floor.
+    cbr = geometry_weight_bounds(projr, cbr)
     model = JuMP.Model()
     set_model_scales!(model, projection_scale(set, :sc), projection_scale(set, :so))
     X = projection_step_rows(step)
@@ -1200,7 +1202,8 @@ function project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
         return copy(w)
     end
     projr, qr = investable_geometry_view(imsk, proj, q)
-    setr = port_opt_view(set, findall(imsk))
+    # The view of a set is a set, which the fallback for an abstract type does not state.
+    setr = port_opt_view(set, findall(imsk))::AbstractAllocationSet
     if !feasible_bounds(setr)
         record_held_step!(step, infeasible_mask_msg(imsk), nothing)
         return copy(w)
@@ -1208,7 +1211,7 @@ function project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
     # The unmasked entry records the hold of the projection on the viewed set, so a held
     # answer here records nothing more.
     wn = project(projr, setr, qr, w[imsk], nothing, step)
-    return if isapprox(sum(wn), one(eltype(wn)))
+    return if meets_budget(wn, projr, setr)
         expand_investable_weights(imsk, wn)
     else
         copy(w)
@@ -1393,7 +1396,7 @@ Where:
 function solve_projection_programme!(model::JuMP.Model, ::WfF_ProjG, ::AbstractVector,
                                      slv::Slv_VecSlv)
     res = optimise_JuMP_model!(model, slv)
-    return res, res.success ? JuMP.value.(get_w(model)) : nothing
+    return res, res.success ? solved_weights(model) : nothing
 end
 """
     projection_scale(set::ProgrammeAllocationSet, f::Symbol)

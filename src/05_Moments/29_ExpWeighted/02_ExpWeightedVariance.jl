@@ -254,13 +254,13 @@ function exp_weighted_pass!(f, est::ExpWeightedVariance, X::MatNum, dims::Int,
                             active_mask::Option{<:AbstractMatrix{<:Bool}},
                             state::Option{<:ExpWeightedVarianceState} = nothing)
     assert_dims(dims)
-    act_flag = !isnothing(active_mask)
     itr, v = ifelse(isone(dims), (eachrow, (x, y) -> view(x, y, :)),
                     (eachcol, (x, y) -> view(x, :, y)))
-    if act_flag
+    if !isnothing(active_mask)
         @argcheck(size(X) == size(active_mask),
                   DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
     end
+    amsk = excluding_mask(active_mask)
     N = size(X, setdiff((1, 2), (dims,))[1])
 
     # The state takes the type of `X`, so a `Float32` panel keeps a `Float32` state.
@@ -274,7 +274,7 @@ function exp_weighted_pass!(f, est::ExpWeightedVariance, X::MatNum, dims::Int,
         state
     end
     for (i, Xi) in enumerate(itr(X))
-        ami = act_flag ? v(active_mask, i) : nothing
+        ami = isnothing(amsk) ? nothing : v(amsk, i)
         cache = process_observation!(cache, est, Xi, ami)
         f(i, cache)
     end
@@ -334,11 +334,11 @@ end
         dims::Int = 1,
         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
-    ) -> Vector{<:Number}
+    ) -> Matrix{<:Number}
 
 Compute the exponentially weighted variance of each asset.
 
-Runs the recursion over the observations of `X` in one forward pass. Then it applies the cold-start bias correction and sets every asset that is not ready to `NaN`.
+Runs the recursion over the observations of `X` in one forward pass. Then it applies the cold-start bias correction and sets every asset that is not ready to `NaN`. [`asset_axis_moment`](@ref) shapes the vector of the variances along the axis of the assets.
 
 # Arguments
 
@@ -355,7 +355,7 @@ Runs the recursion over the observations of `X` in one forward pass. Then it app
 
 # Returns
 
-  - `var::Vector{<:Number}`: Per-asset variance vector of length `assets`. An asset with fewer than `ce.min_obs` valid observations since its last reset is `NaN`, and so is an asset that is inactive at the last observation.
+  - `var::Matrix{<:Number}`: The variance of each asset, a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`. An asset with fewer than `ce.min_obs` valid observations since its last reset is `NaN`, and so is an asset that is inactive at the last observation.
 
 # Examples
 
@@ -364,8 +364,11 @@ julia> X = [0.01 -0.02; -0.015 0.03; 0.02 -0.01; -0.005 0.012];
 
 julia> ce = ExpWeightedVariance(; decay = 0.9, min_obs = 2);
 
-julia> length(var(ce, X))
-2
+julia> size(var(ce, X))
+(1, 2)
+
+julia> size(var(ce, X'; dims = 2))
+(2, 1)
 ```
 
 # Related
@@ -377,7 +380,7 @@ julia> length(var(ce, X))
 function Statistics.var(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1,
                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     cache = exp_weighted_pass!(Returns(nothing), ce, X, dims, active_mask)
-    return exp_weighted_moment(cache, ce)
+    return asset_axis_moment(exp_weighted_moment(cache, ce), dims)
 end
 """
     Statistics.std(
@@ -386,7 +389,7 @@ end
         dims::Int = 1,
         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
-    ) -> Vector{<:Number}
+    ) -> Matrix{<:Number}
 
 Compute the exponentially weighted volatility of each asset.
 
@@ -402,7 +405,7 @@ This is the square root of the variance of the same call.
 
 # Returns
 
-  - `std::Vector{<:Number}`: Per-asset volatility vector of length `assets`.
+  - `std::Matrix{<:Number}`: The volatility of each asset, a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`.
 
 # Related
 
@@ -472,7 +475,7 @@ end
         pnl::Option{<:AssetPanel};
         dims::Int = 1,
         kwargs...
-    ) -> Vector{<:Number}
+    ) -> Matrix{<:Number}
 
 Compute the exponentially weighted variance from a window of an Asset Panel.
 
@@ -488,7 +491,7 @@ This estimator reads the active mask of the panel itself, so it overrides the re
 
 # Returns
 
-  - `var::Vector{<:Number}`: Per-asset variance vector of length `assets`.
+  - `var::Matrix{<:Number}`: The variance of each asset, a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`.
 
 # Related
 
@@ -508,7 +511,7 @@ end
         pnl::Option{<:AssetPanel};
         dims::Int = 1,
         kwargs...
-    ) -> Vector{<:Number}
+    ) -> Matrix{<:Number}
 
 Compute the exponentially weighted volatility from a window of an Asset Panel.
 
@@ -524,7 +527,7 @@ This is the square root of the variance of the same call, and it reads the panel
 
 # Returns
 
-  - `std::Vector{<:Number}`: Per-asset volatility vector of length `assets`.
+  - `std::Matrix{<:Number}`: The volatility of each asset, a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`.
 
 # Related
 
@@ -675,7 +678,7 @@ function partial_fit!(ce::ExpWeightedVariance{<:Any, <:Any, <:Any,
                         end)
 end
 """
-    Statistics.var(ce::ExpWeightedVariance, state::ExpWeightedVarianceState; kwargs...) -> Vector{<:Number}
+    Statistics.var(ce::ExpWeightedVariance, state::ExpWeightedVarianceState; kwargs...) -> Matrix{<:Number}
 
 Read the exponentially weighted variance out of a state the caller holds.
 
@@ -687,7 +690,7 @@ Read the exponentially weighted variance out of a state the caller holds.
 
 # Returns
 
-  - `var::Vector{<:Number}`: Per-asset variance vector.
+  - `var::Matrix{<:Number}`: The variance of each asset, a `(1, N)` matrix, the shape of `var(ce, X)`.
 
 # Related
 
@@ -695,10 +698,10 @@ Read the exponentially weighted variance out of a state the caller holds.
   - [`exp_weighted_moment`](@ref)
 """
 function Statistics.var(ce::ExpWeightedVariance, state::ExpWeightedVarianceState; kwargs...)
-    return exp_weighted_moment(state, ce)
+    return asset_axis_moment(exp_weighted_moment(state, ce), 1)
 end
 """
-    Statistics.var(ce::ExpWeightedVariance; kwargs...) -> Vector{<:Number}
+    Statistics.var(ce::ExpWeightedVariance; kwargs...) -> Matrix{<:Number}
 
 Read the exponentially weighted variance out of the estimator's own state.
 
@@ -715,7 +718,7 @@ The one-argument form is what an incremental fit answers: [`partial_fit!`](@ref)
 
 # Returns
 
-  - `var::Vector{<:Number}`: Per-asset variance vector of length `assets`.
+  - `var::Matrix{<:Number}`: The variance of each asset, a `(1, N)` matrix, the shape of `var(ce, X)`.
 
 # Examples
 
@@ -724,8 +727,8 @@ julia> X = [0.01 -0.02; -0.015 0.03; 0.02 -0.01; -0.005 0.012];
 
 julia> ce = partial_fit!(ExpWeightedVariance(; decay = 0.9, min_obs = 2), X);
 
-julia> length(var(ce))
-2
+julia> size(var(ce))
+(1, 2)
 
 julia> var(ExpWeightedVariance())
 ERROR: ArgumentError: `ce` holds no partial-fit state, so there is nothing to read. Call `partial_fit!(ce, X)` first, or `var(ce, X)` for a fit over a whole sample.
@@ -744,7 +747,7 @@ function Statistics.var(ce::ExpWeightedVariance; kwargs...)
     return var(ce, state)
 end
 """
-    Statistics.std(ce::ExpWeightedVariance, state::ExpWeightedVarianceState; kwargs...) -> Vector{<:Number}
+    Statistics.std(ce::ExpWeightedVariance, state::ExpWeightedVarianceState; kwargs...) -> Matrix{<:Number}
 
 Read the exponentially weighted volatility out of a state the caller holds.
 
@@ -756,7 +759,7 @@ Read the exponentially weighted volatility out of a state the caller holds.
 
 # Returns
 
-  - `std::Vector{<:Number}`: Per-asset volatility vector.
+  - `std::Matrix{<:Number}`: The volatility of each asset, a `(1, N)` matrix, the shape of `std(ce, X)`.
 
 # Related
 
@@ -767,7 +770,7 @@ function Statistics.std(ce::ExpWeightedVariance, state::ExpWeightedVarianceState
     return sqrt.(var(ce, state; kwargs...))
 end
 """
-    Statistics.std(ce::ExpWeightedVariance; kwargs...) -> Vector{<:Number}
+    Statistics.std(ce::ExpWeightedVariance; kwargs...) -> Matrix{<:Number}
 
 Read the exponentially weighted volatility out of the estimator's own state.
 
@@ -782,7 +785,7 @@ Read the exponentially weighted volatility out of the estimator's own state.
 
 # Returns
 
-  - `std::Vector{<:Number}`: Per-asset volatility vector of length `assets`.
+  - `std::Matrix{<:Number}`: The volatility of each asset, a `(1, N)` matrix, the shape of `std(ce, X)`.
 
 # Related
 

@@ -113,6 +113,31 @@ end
     end
 end
 
+@testset "A relative deviation reads a rational book with a zero (#3161)" begin
+    rel = RelativeWeightDeviation()
+    x = [1 // 2, 1 // 2]
+    for w0 in ([1 // 1, 0 // 1], [1, 0])
+        wc = copy(w0)
+        d = PO.weight_deviation(rel, x, w0, 1)
+        @test d == [-0.5, 2.0^51 - 1] && eltype(d) == Float64
+        @test w0 == wc && eltype(w0) == eltype(wc)
+    end
+    # The rows of a programme are the ones of the same book in `Float64`.
+    model = JuMP.Model()
+    JuMP.@variable(model, w[1:2])
+    @test PO.weight_deviation(rel, w, [1 // 1, 0 // 1], 1 // 1) ==
+          PO.weight_deviation(rel, w, [1.0, 0.0], 1.0)
+    # A book with no zero stays exact.
+    d = PO.weight_deviation(rel, x, [1 // 4, 3 // 4], 1)
+    @test d == [1 // 1, -1 // 3] && eltype(d) == Rational{Int}
+    # A floating-point book keeps its type and each bit.
+    for T in (Float32, Float64)
+        d = PO.weight_deviation(rel, T[0.3, 0.7], T[0.9, 0], T(3))
+        @test d == [T(0.3) / (T(0.9) * 3) - 1, T(0.7) / (eps(T) * 3) - 1]
+        @test eltype(d) == T
+    end
+end
+
 @testset "The constructors refuse what the block cannot hold" begin
     @test_throws r"State `wb` on the optimiser" JuMPWeightFinaliser(; slv = cslv,
                                                                     wb = WeightBounds())
@@ -263,6 +288,47 @@ end
                    PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = cslv, lcse = lin,
                                                             alg = EuclideanProjection()),
                                         WeightBounds(), w0); atol = 1e-5)
+end
+
+@testset "An absent lower bound is zero under a geometry with no negative weight (#3101)" begin
+    # Each head resolves an absent lower bound to `-Inf`, which the geometry refused.
+    lin = LinearConstraint(;
+                           ineq = PartialLinearConstraint(; A = [-ones(1, 3) zeros(1, 7)],
+                                                          B = [-0.45]))
+    iv = InverseVolatility()
+    heads = (kw -> InverseVolatility(; kw...), kw -> EqualWeighted(; kw...),
+             kw -> hrp(; kw...),
+             kw -> HierarchicalEqualRiskContribution(; opt = hopt(; kw...)),
+             kw -> NestedClustered(; opti = iv, opto = iv, kw...),
+             kw -> Stacking(; opti = [iv, EqualWeighted()], opto = iv, kw...),
+             kw -> Blend(; members = [iv, EqualWeighted()], kw...),
+             kw -> RandomWeighted(; seed = 3, rng = StableRNG(1), kw...))
+    for alg in (EntropicProjection(), TsallisProjection(), LogBarrierProjection())
+        wf = JuMPWeightFinaliser(; slv = cslv, lcse = lin, alg = alg)
+        for h in heads,
+            (free, zero) in ((nothing, WeightBounds(; lb = 0, ub = nothing)),
+                             (WeightBounds(; lb = nothing, ub = 0.2), WeightBounds(; lb = 0, ub = 0.2)))
+
+            res = optimise(h((; wb = free, wf)), rd)
+            @test success(res)
+            @test sum(res.w[1:3]) >= 0.45 - tol
+            @test isapprox(res.w, optimise(h((; wb = zero, wf)), rd).w; atol = 1e-6)
+        end
+        # A stated negative bound is still refused, and so is a bound that shorts an asset.
+        for wb in (WeightBounds(; lb = -1.0, ub = 0.2),
+                   WeightBounds(; lb = nothing, ub = [-0.1; fill(0.2, 9)]))
+            @test_throws DomainError optimise(InverseVolatility(; wb, wf), rd)
+        end
+        # A direct call gives the bound as `nothing`, and each row of the block reads zero.
+        model = JuMP.Model()
+        PO.set_model_scales!(model, wf.sc, wf.so)
+        PO.set_model_observations!(model, 0)
+        JuMP.@expression(model, k, 1)
+        PO.state_set!(model, Symbol(""), :w, JuMP.@variable(model, [1:N], base_name = "w"))
+        cbr = PO.set_finaliser_block!(model, wf, WeightBounds(; lb = nothing, ub = 0.2),
+                                      1.0, nothing, nothing, nothing, nothing, false)
+        @test cbr.wb.lb == zeros(N)
+    end
 end
 
 @testset "A penalty of the block weighs against the deviation" begin

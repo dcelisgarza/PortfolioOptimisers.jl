@@ -18,6 +18,7 @@ solved_weight_levels
 outer_optimisation_finaliser
 combination_weights
 combination_levels
+synthetic_asset_names
 prepare_outer_rd
 outer_prior_rows
 assert_fold_alignment
