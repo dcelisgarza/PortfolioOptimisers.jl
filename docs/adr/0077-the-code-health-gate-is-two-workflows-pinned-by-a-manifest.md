@@ -256,3 +256,19 @@ The size, complexity, expansion, performance, prose and JET baselines were refre
 in the commit that moved the Manifest. That commit changes no file under `src/` or `ext/`. Only
 the size baseline moved rows, because `dev` carried drift under the threshold. The provenance
 lines of the docstring and coverage baselines were moved by hand.
+
+## Amendment (2026-12-28)
+
+The pin is **Julia 1.13.6**. The juliaup `release` channel moved from 1.13.5 to 1.13.6, and the
+maintainer asked to update every dependency. `code_health/Manifest.toml` took `Pkg.update()` under
+1.13.6. JET stays at 0.13.7, CodeComplexity at 0.2.0 and JuliaSyntax at 1.0.2. No compat bound of
+the package, of `test/` or of `docs/` holds back a direct dependency that another package does not
+hold back too.
+
+The JET and expansion baselines were refreshed under 1.13.6 in the commit that moved the Manifest.
+That commit changes no file under `src/` or `ext/`. No reviewed count of JET rises, one falls, and
+no row of the expansion bound moves. The size, complexity and performance baselines
+were measured on one tree under both versions, and no row differs between them. The commit
+therefore moves only the provenance line `julia` of these three, and of the docstring, prose and
+coverage baselines. The rows keep the drift that `main` carries under the threshold, so that the
+commit makes no conflict with an open branch.
