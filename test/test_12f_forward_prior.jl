@@ -674,8 +674,9 @@ end
 
     # The set is frozen: no flat name is ever added. Catching a fourteenth here is
     # the point — the freeze is a decision (ADR 0046), not an accident of which
-    # names happened to be written.
-    flat_names(T) = filter(n -> startswith(string(n), "f_"), propertynames(T))
+    # names happened to be written. The block itself is the field `f_pr`, and no flat name.
+    flat_names(x) = filter(n -> startswith(string(n), "f_") && !hasfield(typeof(x), n),
+                           propertynames(x))
     @test Set(flat_names(pr)) == Set(first.(low_flat))
     @test Set(flat_names(hop)) == Set(first.(low_flat)) ∪ Set(first.(high_flat))
 
