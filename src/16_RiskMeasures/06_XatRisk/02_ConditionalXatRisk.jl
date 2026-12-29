@@ -625,12 +625,14 @@ $(DocStringExtensions.FIELDS)
 
     ConditionalValueatRiskRange(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        alpha::Num_SigCal = 0.05,
-        beta::Num_SigCal = alpha,
+        alpha::Counterpart_Option{Num_SigCal} = 0.05,
+        beta::Counterpart_Option{Num_SigCal} = alpha,
         w::Option{<:ObsWeights} = nothing
     ) -> ConditionalValueatRiskRange
 
 Keywords correspond to the struct's fields.
+
+$(val_dict[:counterpart_tails])
 
 ## Validation
 
@@ -675,6 +677,7 @@ ConditionalValueatRiskRange
 
 # Related
 
+  - [`SameAsCounterpart`](@ref)
   - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`ConditionalValueatRisk`](@ref)
@@ -696,19 +699,21 @@ ConditionalValueatRiskRange
     """
     settings
     """
-    $(field_dict[:alpha])
+    $(field_dict[:alpha]) $(val_dict[:counterpart_opt])
     """
     alpha
     """
-    $(field_dict[:beta])
+    $(field_dict[:beta]) $(val_dict[:counterpart_copy])
     """
     beta
     """
     $(field_dict[:oow])
     """
     @pprop @wprop w
-    function ConditionalValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
-                                         beta::Num_SigCal, w::Option{<:ObsWeights})
+    function ConditionalValueatRiskRange(settings::RiskMeasureSettings,
+                                         alpha::Counterpart_Option{Num_SigCal},
+                                         beta::Counterpart_Option{Num_SigCal},
+                                         w::Option{<:ObsWeights})
         assert_closed_unit_interval(alpha, :alpha)
         assert_closed_unit_interval(beta, :beta)
         assert_nonempty_nonneg_finite_val(w, :w)
@@ -716,21 +721,30 @@ ConditionalValueatRiskRange
                                                                              alpha, beta, w)
     end
 end
+# The default level of each tail, see `counterpart_default`.
+function counterpart_default(::Type{<:ConditionalValueatRiskRange},
+                             ::Union{Val{:alpha}, Val{:beta}})
+    return 0.05
+end
 function ConditionalValueatRiskRange(;
                                      settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                     alpha::Num_SigCal = 0.05, beta::Num_SigCal = alpha,
+                                     alpha::Counterpart_Option{Num_SigCal} = counterpart_default(ConditionalValueatRiskRange,
+                                                                                                 Val(:alpha)),
+                                     beta::Counterpart_Option{Num_SigCal} = alpha,
                                      w::Option{<:ObsWeights} = nothing)::ConditionalValueatRiskRange
     return ConditionalValueatRiskRange(settings, alpha, beta, w)
 end
 # Calibration slots — see `calibration_slots`. One slot per tail, each with its own role.
-calibration_slots(x::ConditionalValueatRiskRange) = (; alpha = x.alpha, beta = x.beta)
+function calibration_slots(x::ConditionalValueatRiskRange)
+    return (; alpha = slot_value(x, Val(:alpha)), beta = slot_value(x, Val(:beta)))
+end
 # Tail decomposition — see `range_tails`.
 function range_tails(r::ConditionalValueatRiskRange)
     settings = RiskMeasureSettings(; rke = false)
-    return RangeTails(ConditionalValueatRisk(; settings = settings, alpha = r.alpha,
-                                             w = r.w),
-                      ConditionalValueatRisk(; settings = settings, alpha = r.beta,
-                                             w = r.w))
+    return RangeTails(ConditionalValueatRisk(; settings = settings,
+                                             alpha = slot_value(r, Val(:alpha)), w = r.w),
+                      ConditionalValueatRisk(; settings = settings,
+                                             alpha = slot_value(r, Val(:beta)), w = r.w))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -772,17 +786,19 @@ $(DocStringExtensions.FIELDS)
 
     DistributionallyRobustConditionalValueatRiskRange(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        alpha::Num_SigCal = 0.05,
-        l_a::Num_AmbTwtCal = 1.0,
-        r_a::Num_AmbRadCal = 0.02,
-        beta::Num_SigCal = alpha,
-        l_b::Num_AmbTwtCal = 1.0,
-        r_b::Num_AmbRadCal = 0.02,
+        alpha::Counterpart_Option{Num_SigCal} = 0.05,
+        l_a::Counterpart_Option{Num_AmbTwtCal} = 1.0,
+        r_a::Counterpart_Option{Num_AmbRadCal} = 0.02,
+        beta::Counterpart_Option{Num_SigCal} = alpha,
+        l_b::Counterpart_Option{Num_AmbTwtCal} = 1.0,
+        r_b::Counterpart_Option{Num_AmbRadCal} = 0.02,
         w::Option{<:ObsWeights} = nothing,
         formulation::AbstractRobustTailFormulation = InlineDifferenceRobustTail()
     ) -> DistributionallyRobustConditionalValueatRiskRange
 
 Keywords correspond to the struct's fields.
+
+$(val_dict[:counterpart_tails])
 
 ## Validation
 
@@ -840,6 +856,7 @@ DistributionallyRobustConditionalValueatRiskRange
 
 # Related
 
+  - [`SameAsCounterpart`](@ref)
   - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`ConditionalValueatRiskRange`](@ref)
@@ -859,27 +876,27 @@ DistributionallyRobustConditionalValueatRiskRange
     """
     settings
     """
-    $(field_dict[:alpha])
+    $(field_dict[:alpha]) $(val_dict[:counterpart_opt])
     """
     alpha
     """
-    $(field_dict[:l_a])
+    $(field_dict[:l_a]) $(val_dict[:counterpart_opt])
     """
     l_a
     """
-    $(field_dict[:r_a])
+    $(field_dict[:r_a]) $(val_dict[:counterpart_opt])
     """
     r_a
     """
-    $(field_dict[:beta])
+    $(field_dict[:beta]) $(val_dict[:counterpart_copy])
     """
     beta
     """
-    $(field_dict[:l_b])
+    $(field_dict[:l_b]) $(val_dict[:counterpart_opt])
     """
     l_b
     """
-    $(field_dict[:r_b])
+    $(field_dict[:r_b]) $(val_dict[:counterpart_opt])
     """
     r_b
     """
@@ -891,12 +908,12 @@ DistributionallyRobustConditionalValueatRiskRange
     """
     formulation
     function DistributionallyRobustConditionalValueatRiskRange(settings::RiskMeasureSettings,
-                                                               alpha::Num_SigCal,
-                                                               l_a::Num_AmbTwtCal,
-                                                               r_a::Num_AmbRadCal,
-                                                               beta::Num_SigCal,
-                                                               l_b::Num_AmbTwtCal,
-                                                               r_b::Num_AmbRadCal,
+                                                               alpha::Counterpart_Option{Num_SigCal},
+                                                               l_a::Counterpart_Option{Num_AmbTwtCal},
+                                                               r_a::Counterpart_Option{Num_AmbRadCal},
+                                                               beta::Counterpart_Option{Num_SigCal},
+                                                               l_b::Counterpart_Option{Num_AmbTwtCal},
+                                                               r_b::Counterpart_Option{Num_AmbRadCal},
                                                                w::Option{<:ObsWeights},
                                                                formulation::AbstractRobustTailFormulation)
         assert_closed_unit_interval(alpha, :alpha)
@@ -914,14 +931,37 @@ DistributionallyRobustConditionalValueatRiskRange
                                                                              formulation)
     end
 end
+# The ambiguity pairs of the two tails, see `counterpart`.
+counterpart(::Type{<:DistributionallyRobustConditionalValueatRiskRange}, ::Val{:l_a}) = :l_b
+counterpart(::Type{<:DistributionallyRobustConditionalValueatRiskRange}, ::Val{:l_b}) = :l_a
+counterpart(::Type{<:DistributionallyRobustConditionalValueatRiskRange}, ::Val{:r_a}) = :r_b
+counterpart(::Type{<:DistributionallyRobustConditionalValueatRiskRange}, ::Val{:r_b}) = :r_a
+# The default level, tail weight and radius of each tail, see `counterpart_default`.
+function counterpart_default(::Type{<:DistributionallyRobustConditionalValueatRiskRange},
+                             ::Union{Val{:alpha}, Val{:beta}})
+    return 0.05
+end
+function counterpart_default(::Type{<:DistributionallyRobustConditionalValueatRiskRange},
+                             ::Union{Val{:l_a}, Val{:l_b}})
+    return 1.0
+end
+function counterpart_default(::Type{<:DistributionallyRobustConditionalValueatRiskRange},
+                             ::Union{Val{:r_a}, Val{:r_b}})
+    return 0.02
+end
 function DistributionallyRobustConditionalValueatRiskRange(;
                                                            settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                                           alpha::Num_SigCal = 0.05,
-                                                           l_a::Num_AmbTwtCal = 1.0,
-                                                           r_a::Num_AmbRadCal = 0.02,
-                                                           beta::Num_SigCal = alpha,
-                                                           l_b::Num_AmbTwtCal = 1.0,
-                                                           r_b::Num_AmbRadCal = 0.02,
+                                                           alpha::Counterpart_Option{Num_SigCal} = counterpart_default(DistributionallyRobustConditionalValueatRiskRange,
+                                                                                                                       Val(:alpha)),
+                                                           l_a::Counterpart_Option{Num_AmbTwtCal} = counterpart_default(DistributionallyRobustConditionalValueatRiskRange,
+                                                                                                                        Val(:l_a)),
+                                                           r_a::Counterpart_Option{Num_AmbRadCal} = counterpart_default(DistributionallyRobustConditionalValueatRiskRange,
+                                                                                                                        Val(:r_a)),
+                                                           beta::Counterpart_Option{Num_SigCal} = alpha,
+                                                           l_b::Counterpart_Option{Num_AmbTwtCal} = counterpart_default(DistributionallyRobustConditionalValueatRiskRange,
+                                                                                                                        Val(:l_b)),
+                                                           r_b::Counterpart_Option{Num_AmbRadCal} = counterpart_default(DistributionallyRobustConditionalValueatRiskRange,
+                                                                                                                        Val(:r_b)),
                                                            w::Option{<:ObsWeights} = nothing,
                                                            formulation::AbstractRobustTailFormulation = InlineDifferenceRobustTail())::DistributionallyRobustConditionalValueatRiskRange
     return DistributionallyRobustConditionalValueatRiskRange(settings, alpha, l_a, r_a,
@@ -964,8 +1004,9 @@ function resolve_deferred_quantities(x::DistributionallyRobustConditionalValueat
                                      pr::AbstractPriorResult, slv = nothing)
     ws = sel(x.w, pr.w)
     se = calibration_series(x)
-    alpha = resolve_calibration_slot(x.alpha, :alpha, pr, ws, slv)
-    beta = resolve_calibration_slot(x.beta, :beta, pr, ws, slv)
+    slots = calibration_slots(x)
+    alpha = resolve_calibration_slot(slots.alpha, :alpha, pr, ws, slv)
+    beta = resolve_calibration_slot(slots.beta, :beta, pr, ws, slv)
     # Each tail weight reads the probability of its OWN end, and the two radii read
     # neither, so the four slots take three contexts. Both ends price one series over the
     # same rows, so the same marker and the same count stand in all three. The occupant
@@ -977,8 +1018,8 @@ function resolve_deferred_quantities(x::DistributionallyRobustConditionalValueat
     cb = CalibrationContext(; alpha = beta, series = se, n = n)
     l_a, r_a, l_b, r_b = map((slot, key, ctx) -> resolve_calibration_slot(slot, key, pr, ws,
                                                                           slv, ctx),
-                             (x.l_a, x.r_a, x.l_b, x.r_b), (:l_a, :r_a, :l_b, :r_b),
-                             (ca, cs, cb, cs))
+                             (slots.l_a, slots.r_a, slots.l_b, slots.r_b),
+                             (:l_a, :r_a, :l_b, :r_b), (ca, cs, cb, cs))
     return rebuild_with_slots(x,
                               (; alpha = alpha, l_a = l_a, r_a = r_a, beta = beta,
                                l_b = l_b, r_b = r_b))
@@ -986,33 +1027,42 @@ end
 # Calibration slots — see `calibration_slots`. Each tail carries its own significance level
 # and its own ambiguity pair.
 function calibration_slots(x::DistributionallyRobustConditionalValueatRiskRange)
-    return (; alpha = x.alpha, l_a = x.l_a, r_a = x.r_a, beta = x.beta, l_b = x.l_b,
-            r_b = x.r_b)
+    return (; alpha = slot_value(x, Val(:alpha)), l_a = slot_value(x, Val(:l_a)),
+            r_a = slot_value(x, Val(:r_a)), beta = slot_value(x, Val(:beta)),
+            l_b = slot_value(x, Val(:l_b)), r_b = slot_value(x, Val(:r_b)))
 end
 # Tail decomposition — see `range_tails`. Each tail keeps its own ambiguity parameters:
 # `l_a`/`r_a` describe the loss-side Wasserstein ball, `l_b`/`r_b` the gain-side one.
 function range_tails(r::DistributionallyRobustConditionalValueatRiskRange)
     settings = RiskMeasureSettings(; rke = false)
     return RangeTails(DistributionallyRobustConditionalValueatRisk(; settings = settings,
-                                                                   alpha = r.alpha,
-                                                                   l = r.l_a, r = r.r_a,
+                                                                   alpha = slot_value(r,
+                                                                                      Val(:alpha)),
+                                                                   l = slot_value(r,
+                                                                                  Val(:l_a)),
+                                                                   r = slot_value(r,
+                                                                                  Val(:r_a)),
                                                                    w = r.w,
                                                                    formulation = r.formulation),
                       DistributionallyRobustConditionalValueatRisk(; settings = settings,
-                                                                   alpha = r.beta,
-                                                                   l = r.l_b, r = r.r_b,
+                                                                   alpha = slot_value(r,
+                                                                                      Val(:beta)),
+                                                                   l = slot_value(r,
+                                                                                  Val(:l_b)),
+                                                                   r = slot_value(r,
+                                                                                  Val(:r_b)),
                                                                    w = r.w,
                                                                    formulation = r.formulation))
 end
 function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, Nothing})(x::VecNum)
     x = copy(x)
-    loss = conditional_tail_loss!(x, r.alpha, nothing)
+    loss = conditional_tail_loss!(x, slot_value(r, Val(:alpha)), nothing)
     # Negate the copy and sort it ascending, rather than sort it with `rev = true`. The two
     # orders give the same values bit for bit, because negation is exact. The reverse
     # ordering leads JET, over an abstract `x`, into a `StepRange` of an unknown index type,
     # and from there into `Dates` (issue #1341).
     x .= .-x
-    return loss + conditional_tail_loss!(x, r.beta, nothing)
+    return loss + conditional_tail_loss!(x, slot_value(r, Val(:beta)), nothing)
 end
 function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::VecNum)
     w = checked_observation_weights(r.w, x)
@@ -1021,10 +1071,10 @@ function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::
     sorted_x = view(x, order)
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
-    alpha = sw * r.alpha
+    alpha = sw * slot_value(r, Val(:alpha))
     # No entry of `cum_w` exceeds level one, so the last position takes it.
     idx = min(searchsortedlast(cum_w, alpha)::Int + 1, length(x))
-    loss = if iszero(r.alpha)
+    loss = if iszero(slot_value(r, Val(:alpha)))
         worst_positive_weight_loss(x, w)
     elseif idx == 1
         zero_safe_neg(sorted_x[1])
@@ -1044,11 +1094,11 @@ function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::
     sorted_x = view(x, order)
     sorted_w = view(w, order)
     cum_w = cumsum(sorted_w)
-    beta = sw * r.beta
+    beta = sw * slot_value(r, Val(:beta))
     # No entry of `cum_w` exceeds level one, so the last position takes it.
     idx = min(searchsortedlast(cum_w, beta)::Int + 1, length(x))
     # `gain` is subtracted, so at level zero it is minus the best return.
-    gain = if iszero(r.beta)
+    gain = if iszero(slot_value(r, Val(:beta)))
         best_positive_weight_loss(x, w)
     elseif idx == 1
         zero_safe_neg(sorted_x[1])

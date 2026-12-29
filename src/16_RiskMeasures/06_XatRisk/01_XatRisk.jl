@@ -898,13 +898,15 @@ $(DocStringExtensions.FIELDS)
 
     ValueatRiskRange(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        alpha::Num_SigCal = 0.05,
-        beta::Num_SigCal = alpha,
+        alpha::Counterpart_Option{Num_SigCal} = 0.05,
+        beta::Counterpart_Option{Num_SigCal} = alpha,
         w::Option{<:ObsWeights} = nothing,
         formulation::AbstractValueatRiskFormulation = MIPValueatRisk()
     ) -> ValueatRiskRange
 
 Keywords correspond to the struct's fields.
+
+$(val_dict[:counterpart_tails])
 
 ## Validation
 
@@ -963,6 +965,7 @@ ValueatRiskRange
 
 # Related
 
+  - [`SameAsCounterpart`](@ref)
   - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`ValueatRisk`](@ref)
@@ -983,11 +986,11 @@ ValueatRiskRange
     """
     settings
     """
-    $(field_dict[:alpha])
+    $(field_dict[:alpha]) $(val_dict[:counterpart_opt])
     """
     alpha
     """
-    $(field_dict[:beta])
+    $(field_dict[:beta]) $(val_dict[:counterpart_copy])
     """
     beta
     """
@@ -998,8 +1001,9 @@ ValueatRiskRange
     $(field_dict[:alg])
     """
     @fprop @vprop formulation
-    function ValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
-                              beta::Num_SigCal, w::Option{<:ObsWeights},
+    function ValueatRiskRange(settings::RiskMeasureSettings,
+                              alpha::Counterpart_Option{Num_SigCal},
+                              beta::Counterpart_Option{Num_SigCal}, w::Option{<:ObsWeights},
                               formulation::AbstractValueatRiskFormulation)
         assert_quantile_level(formulation, alpha, :alpha)
         assert_quantile_level(formulation, beta, :beta)
@@ -1008,8 +1012,15 @@ ValueatRiskRange
                    typeof(formulation)}(settings, alpha, beta, w, formulation)
     end
 end
+# The two tails of a range measure are the counterparts of each other, see `counterpart`.
+counterpart(::Type{<:AbstractRangeRiskMeasure}, ::Val{:alpha}) = :beta
+counterpart(::Type{<:AbstractRangeRiskMeasure}, ::Val{:beta}) = :alpha
+# The default level of each tail, see `counterpart_default`.
+counterpart_default(::Type{<:ValueatRiskRange}, ::Union{Val{:alpha}, Val{:beta}}) = 0.05
 function ValueatRiskRange(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                          alpha::Num_SigCal = 0.05, beta::Num_SigCal = alpha,
+                          alpha::Counterpart_Option{Num_SigCal} = counterpart_default(ValueatRiskRange,
+                                                                                      Val(:alpha)),
+                          beta::Counterpart_Option{Num_SigCal} = alpha,
                           w::Option{<:ObsWeights} = nothing,
                           formulation::AbstractValueatRiskFormulation = MIPValueatRisk())::ValueatRiskRange
     return ValueatRiskRange(settings, alpha, beta, w, formulation)
@@ -1041,13 +1052,16 @@ This method is more specific than the derived recursion, so it takes over the `f
 function resolve_deferred_quantities(x::ValueatRiskRange, pr::AbstractPriorResult,
                                      slv = nothing)
     ws = sel(x.w, pr.w)
-    alpha = resolve_calibration_slot(x.alpha, :alpha, pr, ws, slv)
-    beta = resolve_calibration_slot(x.beta, :beta, pr, ws, slv)
+    slots = calibration_slots(x)
+    alpha = resolve_calibration_slot(slots.alpha, :alpha, pr, ws, slv)
+    beta = resolve_calibration_slot(slots.beta, :beta, pr, ws, slv)
     alg = resolve_deferred_quantities(x.formulation, pr, slv)
     return rebuild_with_slots(x, (; alpha = alpha, beta = beta, formulation = alg))
 end
 # Calibration slots — see `calibration_slots`. One slot per tail, each with its own role.
-calibration_slots(x::ValueatRiskRange) = (; alpha = x.alpha, beta = x.beta)
+function calibration_slots(x::ValueatRiskRange)
+    return (; alpha = slot_value(x, Val(:alpha)), beta = slot_value(x, Val(:beta)))
+end
 # Deferrable slots — see `deferred_slots`. The formulation carries them, so both the check and
 # the derived recursion in `resolve_deferred_quantities` reach them through `formulation`.
 # `MIPValueatRisk` defers nothing, so the recursion is the identity for it.
@@ -1059,10 +1073,10 @@ deferred_slots(r::ValueatRiskRange) = (; formulation = r.formulation)
 # rather than duplicating, and has no two sub-models to build.
 function range_tails(r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:MIPValueatRisk})
     settings = RiskMeasureSettings(; rke = false)
-    return RangeTails(ValueatRisk(; settings = settings, alpha = r.alpha, w = r.w,
-                                  formulation = r.formulation),
-                      ValueatRisk(; settings = settings, alpha = r.beta, w = r.w,
-                                  formulation = r.formulation))
+    return RangeTails(ValueatRisk(; settings = settings, alpha = slot_value(r, Val(:alpha)),
+                                  w = r.w, formulation = r.formulation),
+                      ValueatRisk(; settings = settings, alpha = slot_value(r, Val(:beta)),
+                                  w = r.w, formulation = r.formulation))
 end
 # The empirical order statistic is the `MIPValueatRisk` estimand, so the functor below names
 # that formulation. Leaving `formulation` free makes it overlap the parametric method further down,
@@ -1071,8 +1085,9 @@ end
 function (r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:MIPValueatRisk})(x::VecNum)
     _, s = mip_var_bounds(r.formulation.big_m, r.formulation.s)
     w = checked_observation_weights(r.w, x)
-    loss = empirical_value_at_risk(isnothing(w) ? copy(x) : x, r.alpha, s, w)
-    gain = empirical_value_at_risk(-x, r.beta, s, w)
+    loss = empirical_value_at_risk(isnothing(w) ? copy(x) : x, slot_value(r, Val(:alpha)),
+                                   s, w)
+    gain = empirical_value_at_risk(-x, slot_value(r, Val(:beta)), s, w)
     return loss + gain
 end
 # The parametric twin of the two functors above. The model's two legs share one mean term,
@@ -1082,8 +1097,8 @@ function (r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:DistributionValueatR
                                                                                       ::Any = nothing,
                                                                                       ::Any = nothing)
     alg = r.formulation
-    z_l = compute_value_at_risk_z(alg.dist, r.alpha)
-    z_h = compute_value_at_risk_cz(alg.dist, r.beta)
+    z_l = compute_value_at_risk_z(alg.dist, slot_value(r, Val(:alpha)))
+    z_h = compute_value_at_risk_cz(alg.dist, slot_value(r, Val(:beta)))
     v = (z_l - z_h) * sqrt(checked_quadratic_form(w, alg.sigma))
     # A zero range is `+0.0`, as the empirical range gives it: `v + zero(v)` turns `-0.0` into
     # `+0.0`, and leaves every other value as it is.

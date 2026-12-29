@@ -624,14 +624,16 @@ $(DocStringExtensions.FIELDS)
 
     PowerNormValueatRiskRange(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        alpha::Num_SigCal = 0.05,
-        beta::Num_SigCal = alpha,
-        p_a::Number = 2.0,
-        p_b::Number = p_a,
+        alpha::Counterpart_Option{Num_SigCal} = 0.05,
+        beta::Counterpart_Option{Num_SigCal} = alpha,
+        p_a::Counterpart_Option{Number} = 2.0,
+        p_b::Counterpart_Option{Number} = p_a,
         w::Option{<:ObsWeights} = nothing
     ) -> PowerNormValueatRiskRange
 
 Keywords correspond to the struct's fields.
+
+$(val_dict[:counterpart_tails])
 
 ## Validation
 
@@ -679,6 +681,7 @@ PowerNormValueatRiskRange
 
 # Related
 
+  - [`SameAsCounterpart`](@ref)
   - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`PowerNormValueatRisk`](@ref)
@@ -699,57 +702,102 @@ PowerNormValueatRiskRange
     """
     settings
     """
-    $(field_dict[:alpha])
+    $(field_dict[:alpha]) $(val_dict[:counterpart_opt])
     """
     alpha
     """
-    $(field_dict[:beta])
+    $(field_dict[:beta]) $(val_dict[:counterpart_copy])
     """
     beta
     """
-    $(field_dict[:pa_rm])
+    $(field_dict[:pa_rm]) $(val_dict[:counterpart_opt])
     """
     p_a
     """
-    $(field_dict[:pb_rm])
+    $(field_dict[:pb_rm]) $(val_dict[:counterpart_copy])
     """
     p_b
     """
     $(field_dict[:oow])
     """
     @pprop @wprop w
-    function PowerNormValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
-                                       beta::Num_SigCal, p_a::Number, p_b::Number,
+    function PowerNormValueatRiskRange(settings::RiskMeasureSettings,
+                                       alpha::Counterpart_Option{Num_SigCal},
+                                       beta::Counterpart_Option{Num_SigCal},
+                                       p_a::Counterpart_Option{Number},
+                                       p_b::Counterpart_Option{Number},
                                        w::Option{<:ObsWeights})
         assert_closed_unit_interval(alpha, :alpha)
         assert_closed_unit_interval(beta, :beta)
-        @argcheck(p_a > one(p_a), DomainError(p_a, "p_a must be > 1"))
-        @argcheck(p_b > one(p_b), DomainError(p_b, "p_b must be > 1"))
+        assert_norm_order(p_a, :p_a)
+        assert_norm_order(p_b, :p_b)
         assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(beta), typeof(p_a), typeof(p_b),
                    typeof(w)}(settings, alpha, beta, p_a, p_b, w)
     end
 end
+"""
+    assert_norm_order(p::Number, sym::Symbol) -> Nothing
+    assert_norm_order(::SameAsCounterpart, ::Symbol) -> Nothing
+
+Refuse a norm order of a tail that is not above one. The rule [`SameAsCounterpart`](@ref) states no number, so nothing is checked for it.
+
+# Validation
+
+  - `p > 1`. Raises a `DomainError` that names `sym`.
+
+# Related
+
+  - [`PowerNormValueatRiskRange`](@ref)
+"""
+function assert_norm_order(p::Number, sym::Symbol)::Nothing
+    @argcheck(p > one(p), DomainError(p, "$(sym) must be > 1"))
+    return nothing
+end
+function assert_norm_order(::SameAsCounterpart, ::Symbol)::Nothing
+    return nothing
+end
+# The norm order of each tail, see `counterpart`.
+counterpart(::Type{<:PowerNormValueatRiskRange}, ::Val{:p_a}) = :p_b
+counterpart(::Type{<:PowerNormValueatRiskRange}, ::Val{:p_b}) = :p_a
+# The default level and norm order of each tail, see `counterpart_default`.
+function counterpart_default(::Type{<:PowerNormValueatRiskRange},
+                             ::Union{Val{:alpha}, Val{:beta}})
+    return 0.05
+end
+function counterpart_default(::Type{<:PowerNormValueatRiskRange},
+                             ::Union{Val{:p_a}, Val{:p_b}})
+    return 2.0
+end
 function PowerNormValueatRiskRange(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                   alpha::Num_SigCal = 0.05, beta::Num_SigCal = alpha,
-                                   p_a::Number = 2.0, p_b::Number = p_a,
+                                   alpha::Counterpart_Option{Num_SigCal} = counterpart_default(PowerNormValueatRiskRange,
+                                                                                               Val(:alpha)),
+                                   beta::Counterpart_Option{Num_SigCal} = alpha,
+                                   p_a::Counterpart_Option{Number} = counterpart_default(PowerNormValueatRiskRange,
+                                                                                         Val(:p_a)),
+                                   p_b::Counterpart_Option{Number} = p_a,
                                    w::Option{<:ObsWeights} = nothing)::PowerNormValueatRiskRange
     return PowerNormValueatRiskRange(settings, alpha, beta, p_a, p_b, w)
 end
 # Calibration slots — see `calibration_slots`. One slot per tail, each with its own role.
-calibration_slots(x::PowerNormValueatRiskRange) = (; alpha = x.alpha, beta = x.beta)
+function calibration_slots(x::PowerNormValueatRiskRange)
+    return (; alpha = slot_value(x, Val(:alpha)), beta = slot_value(x, Val(:beta)))
+end
 # Tail decomposition — see `range_tails`. Each tail carries its own norm order: `p_a` shapes
 # the loss side, `p_b` the gain side. The functor below is the value-level twin, and it is
 # what pins that pairing.
 function range_tails(r::PowerNormValueatRiskRange)
     settings = RiskMeasureSettings(; rke = false)
-    return RangeTails(PowerNormValueatRisk(; settings = settings, alpha = r.alpha,
-                                           p = r.p_a, w = r.w),
-                      PowerNormValueatRisk(; settings = settings, alpha = r.beta, p = r.p_b,
-                                           w = r.w))
+    return RangeTails(PowerNormValueatRisk(; settings = settings,
+                                           alpha = slot_value(r, Val(:alpha)),
+                                           p = slot_value(r, Val(:p_a)), w = r.w),
+                      PowerNormValueatRisk(; settings = settings,
+                                           alpha = slot_value(r, Val(:beta)),
+                                           p = slot_value(r, Val(:p_b)), w = r.w))
 end
 function (r::PowerNormValueatRiskRange)(x::VecNum)
-    return PRM(x, r.alpha, r.p_a, r.w) + PRM(-x, r.beta, r.p_b, r.w)
+    return PRM(x, slot_value(r, Val(:alpha)), slot_value(r, Val(:p_a)), r.w) +
+           PRM(-x, slot_value(r, Val(:beta)), slot_value(r, Val(:p_b)), r.w)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1084,8 +1132,10 @@ function worst_case_distribution(r::PowerNormValueatRisk, x::VecNum)
     return PRM_worst_case(x, r.alpha, r.p, r.w)
 end
 function worst_case_distribution(r::PowerNormValueatRiskRange, x::VecNum)
-    return worst_case_pair(PRM_worst_case(x, r.alpha, r.p_a, r.w),
-                           PRM_worst_case(-x, r.beta, r.p_b, r.w))
+    return worst_case_pair(PRM_worst_case(x, slot_value(r, Val(:alpha)),
+                                          slot_value(r, Val(:p_a)), r.w),
+                           PRM_worst_case(-x, slot_value(r, Val(:beta)),
+                                          slot_value(r, Val(:p_b)), r.w))
 end
 function worst_case_distribution(r::PowerNormDrawdownatRisk, x::VecNum)
     return PRM_worst_case(absolute_drawdown_vec(x), r.alpha, r.p, r.w)
