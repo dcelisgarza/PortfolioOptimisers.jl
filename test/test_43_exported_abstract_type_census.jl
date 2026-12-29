@@ -218,6 +218,10 @@
     `ZeroInverseVarianceFill` subtype it, and the field `inverse_variance_fill` of a
     `BlendedInverseVarianceWeights` holds one of them.
     They are held to their own list for the same reason — public is API too.
+    `AbstractOffFactorAlgorithm` joined with its `# Interfaces` section on 2026-12-29 (issue
+    #2948, the maintainer's ruling on its question 3): `FreeOffFactor` and `HedgedOffFactor`
+    subtype it, and the field `off_factor` of a `FactorRiskContribution` and of a
+    `FactorRiskBudgeting` holds one of them or `nothing`.
     =#
     #! format: off
     allowed_public = Set([
@@ -330,6 +334,7 @@
         :AbstractNormCeilingCalibrationAlgorithm,
         :AbstractObservationCountAlgorithm,
         :AbstractObservedExposureEstimator,
+        :AbstractOffFactorAlgorithm,
         :AbstractOnlineObjective,
         :AbstractOnlinePortfolioSelectionAlgorithm,
         :AbstractOptimisationEstimator,

@@ -256,7 +256,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add the positive semidefinite (PSD) cone that lifts the decision vector of a [`FactorRiskContribution`](@ref) to a matrix variable.
 
-It is [`set_sdp_constraints!`](@ref) on the decision vector ``\\boldsymbol{z}``. That vector is the factor weights ``\\boldsymbol{w}_1`` when `flag = false`, and the factor weights followed by the off-factor weights ``\\boldsymbol{w}_2`` when `flag = true`. A second call returns the first call's matrix and adds nothing.
+It is [`set_sdp_constraints!`](@ref) on the decision vector ``\\boldsymbol{z}``. That vector is the factor weights ``\\boldsymbol{w}_1`` when `off_factor = nothing`, and the factor weights followed by the off-factor weights ``\\boldsymbol{w}_2`` otherwise. A second call returns the first call's matrix and adds nothing.
 
 The lift covers the whole decision vector because the asset weights are ``\\mathbf{P} \\boldsymbol{z}``, with ``\\mathbf{P}`` the basis of [`set_factor_risk_contribution_constraints!`](@ref). So ``\\mathrm{tr}(\\mathbf{P}^\\intercal \\mathbf{\\Sigma} \\mathbf{P} \\mathbf{W}_z)`` is the variance of the asset weights at rank one. A lift of ``\\boldsymbol{w}_1`` alone gives the variance of ``\\mathbf{B}_1 \\boldsymbol{w}_1`` only, and omits the off-factor weights. The leading ``N_f \\times N_f`` block of ``\\mathbf{W}_z`` is a lift of ``\\boldsymbol{w}_1`` by itself, because a principal submatrix of a PSD matrix is PSD. The factor phylogeny reads that block.
 
@@ -274,7 +274,7 @@ Where:
 
   - ``\\mathbf{M}_z``: The bordered ``(N_z + 1) \\times (N_z + 1)`` matrix.
   - ``\\mathbf{W}_z``: The symmetric ``N_z \\times N_z`` lifted matrix of the decision vector.
-  - ``\\boldsymbol{z}``: The decision vector, of length ``N_z``. ``N_z = N_f`` when `flag = false`, and ``N_z = N`` when `flag = true`.
+  - ``\\boldsymbol{z}``: The decision vector, of length ``N_z``. ``N_z = N_f`` when `off_factor = nothing`, and ``N_z = N`` otherwise.
   - $(math_dict[:w_1_factor])
   - $(math_dict[:w_2_off_factor])
   - $(math_dict[:k_budget])
@@ -549,7 +549,7 @@ Where:
 
   - ``\\mathbf{M}_c``: The bordered ``(N_z + 1) \\times (N_z + 1)`` matrix.
   - ``\\mathbf{W}_c``: The symmetric ``N_z \\times N_z`` lifted matrix of the objective.
-  - ``\\boldsymbol{z}``: The decision vector, the factor weights, followed by the off-factor weights when `flag = true`.
+  - ``\\boldsymbol{z}``: The decision vector, the factor weights, followed by the off-factor weights when `off_factor` is not `nothing`.
   - ``c``: The corner, `corner` when it is a number and the `sdp_corner` of [`set_sdp_lift_corner!`](@ref) when it is `nothing`.
 
 # JuMP formulation
@@ -741,7 +741,7 @@ It is [`set_sdp_phylogeny_constraints!`](@ref) on the factor weights, with the s
 
 Where:
 
-  - ``\\mathbf{W}_f``: The leading ``N_f \\times N_f`` block of `frc_W`, the lifted matrix of the factor weights, ``\\mathbf{W}_f \\succeq \\boldsymbol{w}_1\\boldsymbol{w}_1^\\intercal / k``. It is the whole of `frc_W` when `flag = false`.
+  - ``\\mathbf{W}_f``: The leading ``N_f \\times N_f`` block of `frc_W`, the lifted matrix of the factor weights, ``\\mathbf{W}_f \\succeq \\boldsymbol{w}_1\\boldsymbol{w}_1^\\intercal / k``. It is the whole of `frc_W` when `off_factor = nothing`.
   - $(math_dict[:w_1_factor])
   - ``\\mathbf{A}``: The relatedness matrix of the entry over the factors, symmetric with a zero diagonal.
   - ``p``: The penalty of the entry.
@@ -779,7 +779,7 @@ function set_sdp_frc_phylogeny_constraints!(model::JuMP.Model,
         return nothing
     end
     sc = get_constraint_scale(model)
-    # The lift covers the off-factor weights under `flag = true`. The rows and the penalty
+    # The lift covers the off-factor weights when the model has them. The rows and the penalty
     # read its factor block alone.
     Nf = length(shared_get(model, :w1))
     lp = nested_prefix(Symbol(""), :lift_)

@@ -1,10 +1,14 @@
 ```@meta
-Description = "Factor risk contribution, public API of PortfolioOptimisers.jl: FactorRiskContributionResult, FactorRiskContribution, factory, port_opt_view, _optimise, …"
+Description = "Factor risk contribution, public API of PortfolioOptimisers.jl: AbstractOffFactorAlgorithm, FreeOffFactor, HedgedOffFactor, set_off_factor_constraints!, …"
 ```
 
 # Factor risk contribution
 
 ```@docs
+AbstractOffFactorAlgorithm
+FreeOffFactor
+HedgedOffFactor
+set_off_factor_constraints!
 FactorRiskContributionResult
 FactorRiskContribution
 factory(res::FactorRiskContributionResult, fb::Option{<:OptE_Opt_FbChain})

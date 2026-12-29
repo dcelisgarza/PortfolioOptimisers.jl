@@ -203,7 +203,7 @@
         end
     end
     @testset "Factor Risk Budgeting prices the off-factor weights (#1351)" begin
-        # Under `flag = true` the asset weights are `b1 * w1 + b2 * w2`. The risk cone read
+        # Under `FreeOffFactor()` the asset weights are `b1 * w1 + b2 * w2`. The risk cone read
         # `b1 * w1` alone, so `psi` sat 3 % below the standard deviation of the returned
         # weights under the default long-only bounds.
         res = optimise(RelaxedRiskBudgeting(; opt = JuMPOptimiser(; pe = pr, slv = slv),
@@ -212,7 +212,7 @@
         @test isapprox(PortfolioOptimisers.JuMP.value(res.model[:psi]),
                        sqrt(dot(res.w, pr.sigma, res.w)); rtol = 1e-6)
 
-        # With `hedge = true` the off-factor weights are the minimum-variance hedge of the
+        # With `HedgedOffFactor()` the off-factor weights are the minimum-variance hedge of the
         # factor exposures. With no weight bound, the log-barrier optimum under the variance
         # meets those rows already, and the relaxation reaches it.
         opt = JuMPOptimiser(; pe = pr, slv = slv,
@@ -222,11 +222,13 @@
         rb = optimise(RiskBudgeting(; opt = opt, r = Variance(),
                                     rba = FactorRiskBudgeting(; re = rr)), rd)
         rbh = optimise(RiskBudgeting(; opt = opt, r = Variance(),
-                                     rba = FactorRiskBudgeting(; re = rr, hedge = true)),
+                                     rba = FactorRiskBudgeting(; re = rr,
+                                                               off_factor = HedgedOffFactor())),
                        rd)
         rrbh = optimise(RelaxedRiskBudgeting(; opt = opt,
                                              rba = FactorRiskBudgeting(; re = rr,
-                                                                       hedge = true)), rd)
+                                                                       off_factor = HedgedOffFactor())),
+                        rd)
         @test isa(rrbh.retcode, OptimisationSuccess)
         @test isapprox(rbh.w, rb.w; rtol = 1e-4)
         @test isapprox(rrbh.w, rb.w; rtol = 1e-4)

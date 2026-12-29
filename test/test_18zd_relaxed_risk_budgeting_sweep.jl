@@ -118,15 +118,15 @@ end
           wb = WeightBounds(; lb = nothing, ub = nothing))
     # The objective of RiskBudgeting is a variance of 2.4e-4, and Clarabel reads an
     # absolute gap on a cost below one. At so = 1 the solve stops 1.3e-5 short of the
-    # budget under flag = false (#1906). At so = 1000 the largest share error is below
+    # budget under off_factor = nothing (#1906). At so = 1000 the largest share error is below
     # 5e-7 in each form. The warning of RiskBudgeting states the measured grid.
     opt = JuMPOptimiser(; pe = RRS_PR, slv = RRS_SLV, so = 1000, kw...)
     rv = factory(Variance(), RRS_PR, RRS_SLV)
     algs = (BasicRelaxedRiskBudgeting(), RegularisedRelaxedRiskBudgeting(),
             RegularisedPenalisedRelaxedRiskBudgeting())
-    for (flag, hedge) in ((false, false), (true, false), (true, true))
-        rba = FactorRiskBudgeting(; re = rr, rkb = RiskBudget(; val = b), flag = flag,
-                                  hedge = hedge)
+    for off_factor in (nothing, FreeOffFactor(), HedgedOffFactor())
+        rba = FactorRiskBudgeting(; re = rr, rkb = RiskBudget(; val = b),
+                                  off_factor = off_factor)
         rb = optimise(RiskBudgeting(; opt = opt, r = Variance(), rba = rba), RRS_RD)
         for alg in algs
             res = rrs_solve(alg; rba = rba, kw...)
@@ -137,9 +137,9 @@ end
             zeta = value.(res.model[:zeta])
             # The factor terms x_j zeta_j are the Euler contributions of the factors. The
             # row crrp holds to the feasibility tolerance of the solver, 6.2e-8 on an entry
-            # of 9.2e-5 under hedge = true, so the shares agree to 4.7e-4 there.
+            # of 9.2e-5 under HedgedOffFactor(), so the shares agree to 4.7e-4 there.
             @test isapprox(x .* zeta / sigma2, rkc[1:2] / sigma2; atol = 1e-3)
-            if flag && !hedge
+            if isa(off_factor, FreeOffFactor)
                 # The off-factor contribution c_2 takes no budget, so the objective of
                 # Model (A) falls below zero, and the optimum is not the one of
                 # RiskBudgeting.

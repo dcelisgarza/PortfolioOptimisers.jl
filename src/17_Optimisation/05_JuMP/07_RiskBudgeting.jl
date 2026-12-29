@@ -41,7 +41,7 @@ Keywords correspond to the struct's fields.
     """
     rkb
     """
-    The factor basis ``(\\mathbf{B}^\\intercal)^{+}``, of size ``N \\times N_{f}``. The asset weights are `b1 * w1`, plus the off-factor block when `flag = true`.
+    The factor basis ``(\\mathbf{B}^\\intercal)^{+}``, of size ``N \\times N_{f}``. The asset weights are `b1 * w1`, plus the off-factor block when `off_factor` is not `nothing`.
     """
     b1
     """
@@ -414,7 +414,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Selects a risk budget over the factors of a loadings regression.
 
-Each factor takes the share of the risk that its entry of `rkb` states, and `rkb = nothing` gives every factor the same share. Problem 8 of [roncalliweisang2012](@cite) states the formulation, and the `# Mathematical definition` of [`RiskBudgeting`](@ref) states it in the notation of the library. `flag = false` keeps the weights in the span of the loadings. `flag = true` adds the off-factor weights, which the solve sets freely, and `hedge = true` holds their marginal variance at zero.
+Each factor takes the share of the risk that its entry of `rkb` states, and `rkb = nothing` gives every factor the same share. Problem 8 of [roncalliweisang2012](@cite) states the formulation, and the `# Mathematical definition` of [`RiskBudgeting`](@ref) states it in the notation of the library. `off_factor = nothing` keeps the weights in the span of the loadings. [`FreeOffFactor`](@ref) adds the off-factor weights, which the solve sets freely, and [`HedgedOffFactor`](@ref) holds their marginal variance at zero.
 
 A [`RiskBudgetEstimator`](@ref) states the budget by **factor** names. The names resolve against the factor axis that `re` names: [`factor_axis_key`](@ref) reads `sets.tfkey` for a time-series regression and `sets.cfkey` for a cross-sectional one. That axis must name the columns of `rr.L` in order, see [`risk_budget_universe_key`](@ref).
 
@@ -428,8 +428,7 @@ $(DocStringExtensions.FIELDS)
         re::RegE_Reg = StepwiseRegression(),
         rkb::Option{<:RkbE_Rkb} = nothing,
         sets::Option{<:UniverseSets} = nothing,
-        flag::Bool = true,
-        hedge::Bool = false
+        off_factor::Option{<:AbstractOffFactorAlgorithm} = FreeOffFactor()
     ) -> FactorRiskBudgeting
 
 Keywords correspond to the struct's fields.
@@ -456,6 +455,7 @@ Keywords correspond to the struct's fields.
   - [`RiskBudgetingAlgorithm`](@ref)
   - [`AssetRiskBudgeting`](@ref)
   - [`RiskBudgeting`](@ref)
+  - [`AbstractOffFactorAlgorithm`](@ref)
   - [`set_factor_risk_contribution_constraints!`](@ref)
   - [`risk_budget_universe_key`](@ref)
   - [`port_opt_view`](@ref)
@@ -480,31 +480,25 @@ Keywords correspond to the struct's fields.
     """
     @vprop sets
     """
-    $(field_dict[:flag])
+    $(field_dict[:off_factor])
     """
-    flag
-    """
-    $(field_dict[:hedge_frb])
-    """
-    hedge
+    off_factor
     function FactorRiskBudgeting(re::RegE_Reg, rkb::Option{<:RkbE_Rkb},
-                                 sets::Option{<:UniverseSets}, flag::Bool, hedge::Bool)
+                                 sets::Option{<:UniverseSets},
+                                 off_factor::Option{<:AbstractOffFactorAlgorithm})
         if isa(rkb, RiskBudgetEstimator)
             @argcheck(!isnothing(sets),
                       IsNothingError("sets cannot be nothing when rkb is a RiskBudgetEstimator: the budget is written in factor names and is resolved against the factor axis `re` names, `sets.dict[sets.tfkey]` or `sets.dict[sets.cfkey]`"))
         end
-        return new{typeof(re), typeof(rkb), typeof(sets), typeof(flag), typeof(hedge)}(re,
-                                                                                       rkb,
-                                                                                       sets,
-                                                                                       flag,
-                                                                                       hedge)
+        return new{typeof(re), typeof(rkb), typeof(sets), typeof(off_factor)}(re, rkb, sets,
+                                                                              off_factor)
     end
 end
 function FactorRiskBudgeting(; re::RegE_Reg = StepwiseRegression(),
                              rkb::Option{<:RkbE_Rkb} = nothing,
-                             sets::Option{<:UniverseSets} = nothing, flag::Bool = true,
-                             hedge::Bool = false)::FactorRiskBudgeting
-    return FactorRiskBudgeting(re, rkb, sets, flag, hedge)
+                             sets::Option{<:UniverseSets} = nothing,
+                             off_factor::Option{<:AbstractOffFactorAlgorithm} = FreeOffFactor())::FactorRiskBudgeting
+    return FactorRiskBudgeting(re, rkb, sets, off_factor)
 end
 """
     reader_frames(rba::FactorRiskBudgeting, path::AbstractString, refit::Bool) -> ReturnsFrames
@@ -615,7 +609,7 @@ Optimises the portfolio whose assets, or whose factors, take stated shares of th
 
 !!! warning
 
-    A small objective stops the solve short of the budget. Clarabel divides its duality gap by the larger of one and the cost, so on a cost far below one it reads an absolute gap. Measured on five assets with [`Variance`](@ref), a variance of `2.4e-4` at the optimum, and Clarabel at `tol_gap_abs = tol_gap_rel = tol_feas = 1e-11`: under [`FactorRiskBudgeting`](@ref) with `flag = false`, the largest gap between a share of the risk and its budget was `1.3e-5` at `so = 1`, `1.6e-6` at `so = 10`, `1.8e-7` at `so = 100` and `6.1e-10` at `so = 1000`. Under [`AssetRiskBudgeting`](@ref) it was `2.9e-6` at `so = 1` and `3.9e-8` at `so = 1000`. Tighter tolerances at `so = 1` stopped the solve at `ALMOST_OPTIMAL`, with a gap of `8.8e-6`. Scale the objective through the `so` field of [`JuMPOptimiser`](@ref).
+    A small objective stops the solve short of the budget. Clarabel divides its duality gap by the larger of one and the cost, so on a cost far below one it reads an absolute gap. Measured on five assets with [`Variance`](@ref), a variance of `2.4e-4` at the optimum, and Clarabel at `tol_gap_abs = tol_gap_rel = tol_feas = 1e-11`: under [`FactorRiskBudgeting`](@ref) with `off_factor = nothing`, the largest gap between a share of the risk and its budget was `1.3e-5` at `so = 1`, `1.6e-6` at `so = 10`, `1.8e-7` at `so = 100` and `6.1e-10` at `so = 1000`. Under [`AssetRiskBudgeting`](@ref) it was `2.9e-6` at `so = 1` and `3.9e-8` at `so = 1000`. Tighter tolerances at `so = 1` stopped the solve at `ALMOST_OPTIMAL`, with a gap of `8.8e-6`. Scale the objective through the `so` field of [`JuMPOptimiser`](@ref).
 
 # Mathematical definition
 
@@ -661,7 +655,7 @@ RC_{j}^{f}(\\boldsymbol{w}) &= \\left[ \\mathbf{B}^\\intercal \\boldsymbol{w} \\
 \\end{align}
 ```
 
-The off-factor term is present when `flag = true`. The solve sets ``\\tilde{\\boldsymbol{y}}_{af}`` freely, so at the optimum the marginal risk of each off-factor direction is zero, and the factor contributions ``RC_{j}^{f}`` take the shares ``\\boldsymbol{b}_{f}``. That is the separation principle of Section 4.1.1 of [roncalliweisang2012](@cite). With `hedge = true` the rows ``((\\tilde{\\mathbf{B}}^\\intercal)^{+})^\\intercal \\mathbf{\\Sigma} \\boldsymbol{y} = \\boldsymbol{0}`` hold that condition for the variance, also when a row of ``\\mathcal{W}`` binds.
+The off-factor term is present when `off_factor` is not `nothing`. With [`FreeOffFactor`](@ref) the solve sets ``\\tilde{\\boldsymbol{y}}_{af}`` freely, so at the optimum the marginal risk of each off-factor direction is zero, and the factor contributions ``RC_{j}^{f}`` take the shares ``\\boldsymbol{b}_{f}``. That is the separation principle of Section 4.1.1 of [roncalliweisang2012](@cite). With [`HedgedOffFactor`](@ref) the rows ``((\\tilde{\\mathbf{B}}^\\intercal)^{+})^\\intercal \\mathbf{\\Sigma} \\boldsymbol{y} = \\boldsymbol{0}`` hold that condition for the variance, also when a row of ``\\mathcal{W}`` binds.
 
 Where:
 
@@ -1313,8 +1307,7 @@ function set_risk_budgeting_constraints!(model::JuMP.Model,
                                          pr::AbstractPriorResult, wb::WeightBounds,
                                          rd::Option{<:ReturnsResult})
     b1, _, rr = set_factor_risk_contribution_constraints!(model, rb.rba.re, rd, pr,
-                                                          rb.rba.flag, rb.wi;
-                                                          hedge = rb.rba.hedge)
+                                                          rb.rba.off_factor, rb.wi)
     rkb = _set_risk_budgeting_constraints!(model, rb, shared_get(model, :w1);
                                            strict = rb.opt.strict)
     return ResolvedFactorRiskBudgeting(; rkb = rkb, b1 = b1, rr = rr)

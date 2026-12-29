@@ -441,7 +441,7 @@ end
                                          frc = IntegerPhylogeny(; A = Aa, B = 1))
     # With the off-factor block, the factor weights are still the loadings' image of the
     # asset weights, so the bounds of the gate still hold.
-    res = optimise(FactorRiskContribution(; flag = true,
+    res = optimise(FactorRiskContribution(; off_factor = FreeOffFactor(),
                                           opt = JuMPOptimiser(; pe = pr, slv = mip),
                                           frc_ple = IntegerPhylogeny(; A = A, B = 1)), rd)
     @test isa(res.retcode, OptimisationSuccess)
@@ -482,24 +482,24 @@ end
     wb = WeightBounds(; lb = -1.0, ub = 1.0)
     opt = JuMPOptimiser(; pe = pr, slv = slv, wb = wb)
     ret = ArithmeticReturn()
-    frc(r, obj, opt, flag) = FactorRiskContribution(; r = r, obj = obj, opt = opt,
-                                                    flag = flag)
+    frc(r, obj, opt, off_factor) = FactorRiskContribution(; r = r, obj = obj, opt = opt,
+                                                          off_factor = off_factor)
     ub_keys(m) = filter(k -> endswith(string(k), "_ub"),
                         collect(keys(JuMP.object_dictionary(m))))
-    # With `flag = true` the basis of the decision vector is square and invertible, so the
+    # With `FreeOffFactor()` the basis of the decision vector is square and invertible, so the
     # bounded problem is the bounded problem of `MeanRisk`.
     r = Variance()
     mkr(ub) = Variance(; settings = RiskMeasureSettings(; ub = ub))
-    for flag in (false, true)
-        rmax = optimise(frc(r, MaximumReturn(), opt, flag), rd)
-        rmin = optimise(frc(r, MinimumRisk(), opt, flag), rd)
+    for off_factor in (nothing, FreeOffFactor())
+        rmax = optimise(frc(r, MaximumReturn(), opt, off_factor), rd)
+        rmin = optimise(frc(r, MinimumRisk(), opt, off_factor), rd)
         risk_max = expected_risk(r, rmax.w, pr)
         risk_min = expected_risk(r, rmin.w, pr)
         @test risk_min < risk_max
         # A number bound between the two corners binds, and the model writes its row.
         ub = (risk_min + risk_max) / 2
         res = @test_logs min_level = Logging.Warn optimise(frc(mkr(ub), MaximumReturn(),
-                                                               opt, flag), rd)
+                                                               opt, off_factor), rd)
         @test isa(res.retcode, OptimisationSuccess)
         @test isapprox(expected_risk(r, res.w, pr), ub; rtol = 1e-4)
         @test !isempty(setdiff(ub_keys(res.model), ub_keys(rmax.model)))
@@ -509,10 +509,10 @@ end
                              ret = ArithmeticReturn(;
                                                     settings = JuMPReturnsSettings(;
                                                                                    lb = lb)))
-        resl = optimise(frc(r, MinimumRisk(), optl, flag), rd)
+        resl = optimise(frc(r, MinimumRisk(), optl, off_factor), rd)
         @test isa(resl.retcode, OptimisationSuccess)
         @test isapprox(expected_return(ret, resl.w, pr), lb; rtol = 1e-4)
-        if flag
+        if !isnothing(off_factor)
             mr = optimise(MeanRisk(; r = mkr(ub), obj = MaximumReturn(), opt = opt), rd)
             @test isapprox(res.w, mr.w; atol = 1e-5)
             mrl = optimise(MeanRisk(; r = r, obj = MinimumRisk(), opt = optl), rd)
@@ -520,10 +520,10 @@ end
         end
     end
     # A bound below the least risk that the constraints reach makes the model infeasible.
-    rmin = optimise(frc(Variance(), MinimumRisk(), opt, false), rd)
+    rmin = optimise(frc(Variance(), MinimumRisk(), opt, nothing), rd)
     ub = expected_risk(Variance(), rmin.w, pr) / 2
     res = optimise(frc(Variance(; settings = RiskMeasureSettings(; ub = ub)), MinimumRisk(),
-                       opt, false), rd)
+                       opt, nothing), rd)
     @test isa(res.retcode, OptimisationFailure)
     # A bounded measure whose bound needs a cone of its own: the row of the bound reads the
     # cone. The panel is short, because the measure lifts a matrix of size `T × T`.
@@ -533,11 +533,11 @@ end
     prs = prior(EmpiricalPrior(), rds)
     opts = JuMPOptimiser(; pe = prs, slv = slv, wb = wb)
     rb = BrownianDistanceVariance()
-    rbmax = optimise(frc(rb, MaximumReturn(), opts, true), rds)
-    rbmin = optimise(frc(rb, MinimumRisk(), opts, true), rds)
+    rbmax = optimise(frc(rb, MaximumReturn(), opts, FreeOffFactor()), rds)
+    rbmin = optimise(frc(rb, MinimumRisk(), opts, FreeOffFactor()), rds)
     ub = (expected_risk(rb, rbmax.w, prs) + expected_risk(rb, rbmin.w, prs)) / 2
     rbb = BrownianDistanceVariance(; settings = RiskMeasureSettings(; ub = ub))
-    res = optimise(frc(rbb, MaximumReturn(), opts, true), rds)
+    res = optimise(frc(rbb, MaximumReturn(), opts, FreeOffFactor()), rds)
     @test isa(res.retcode, OptimisationSuccess)
     @test isapprox(expected_risk(rb, res.w, prs), ub; rtol = 1e-4)
     @test setdiff(ub_keys(res.model), ub_keys(rbmax.model)) == [:bdvariance_risk_1_ub]

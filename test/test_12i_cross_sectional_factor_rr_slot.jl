@@ -218,11 +218,13 @@ end
         #    `17_Optimisation/05_JuMP/05_FactorRiskContribution.jl`.
         b1_c, _, rr_c = PO.set_factor_risk_contribution_constraints!(PO.JuMP.Model(),
                                                                      StepwiseRegression(),
-                                                                     rd, pr_csfm_reb, true,
+                                                                     rd, pr_csfm_reb,
+                                                                     FreeOffFactor(),
                                                                      nothing)
         b1_r, _, rr_r = PO.set_factor_risk_contribution_constraints!(PO.JuMP.Model(),
                                                                      StepwiseRegression(),
-                                                                     rd, pr_reg_reb, true,
+                                                                     rd, pr_reg_reb,
+                                                                     FreeOffFactor(),
                                                                      nothing)
         @test b1_c == b1_r
         @test rr_c === csfm_reb
@@ -230,7 +232,7 @@ end
 
         # 4. The expressions `set_relaxed_risk_budgeting_constraints!` forms from that `rr`,
         #    at `17_Optimisation/05_JuMP/08_RelaxedRiskBudgeting.jl`: the factor covariance
-        #    under `flag = false`, and the factor marginal risks under `flag = true`. They are
+        #    under `off_factor = nothing`, and the factor marginal risks under a rule. They are
         #    built here on the `rr` step 3 returned, so they are the same reads on the same
         #    object.
         @test Matrix(LinearAlgebra.Symmetric(rr_c.L \ pr_csfm_reb.sigma * b1_c)) ==

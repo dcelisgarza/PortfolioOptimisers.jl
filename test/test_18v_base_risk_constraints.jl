@@ -797,14 +797,14 @@ end
                    rtol = 1e-4, atol = 1e-10)
 end
 
-@testset "The factor variance prices the off-factor weights under flag = true" begin
+@testset "The factor variance prices the off-factor weights under FreeOffFactor()" begin
     F = 0.01 * randn(StableRNG(11), 150, 3)
     Xf = F * randn(StableRNG(12), 3, N_vc) + 0.005 * randn(StableRNG(13), 150, N_vc)
     rdf = ReturnsResult(; X = Xf, nx = string.("A", 1:N_vc), F = F, nf = ["F1", "F2", "F3"])
     prf = prior(EmpiricalPrior(), rdf)
     function frc_vc(; rc = nothing)
         r = optimise(FactorRiskContribution(; r = Variance(; rc = rc), obj = MinimumRisk(),
-                                            flag = true,
+                                            off_factor = FreeOffFactor(),
                                             opt = JuMPOptimiser(; pe = prf, slv = slv_vc)),
                      rdf)
         @test isa(r.retcode, OptimisationSuccess)

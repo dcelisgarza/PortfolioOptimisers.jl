@@ -188,14 +188,14 @@ With a [`FactorRiskBudgeting`](@ref) the budget is over the factor weights ``\\b
 
 ```math
 \\begin{align}
-\\boldsymbol{w} &= \\begin{cases} \\mathbf{B}_{1} \\boldsymbol{w}_{1} & \\text{if } \\texttt{flag} = \\texttt{false}\\,, \\\\ \\mathbf{B}_{1} \\boldsymbol{w}_{1} + \\mathbf{B}_{2} \\boldsymbol{w}_{2} & \\text{if } \\texttt{flag} = \\texttt{true}\\,, \\end{cases} \\\\
+\\boldsymbol{w} &= \\begin{cases} \\mathbf{B}_{1} \\boldsymbol{w}_{1} & \\text{if } \\texttt{off\\_factor} = \\texttt{nothing}\\,, \\\\ \\mathbf{B}_{1} \\boldsymbol{w}_{1} + \\mathbf{B}_{2} \\boldsymbol{w}_{2} & \\text{otherwise}\\,, \\end{cases} \\\\
 \\boldsymbol{\\zeta} &= \\mathbf{B}_{1}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}\\,, \\qquad \\psi \\geq \\lVert \\mathbf{G} \\boldsymbol{w} \\rVert_{2} \\quad \\text{in Model (A)}\\,.
 \\end{align}
 ```
 
-So ``[\\boldsymbol{w}_{1}]_{j} \\zeta_{j}`` is the Euler contribution of factor ``j`` to ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}``, the value that [`factor_risk_contribution`](@ref) reports. With `flag = true` the variance splits into the factor contributions and the off-factor contribution ``c_{2} = \\boldsymbol{w}_{2}^\\intercal \\mathbf{B}_{2}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}``, which takes no budget. The chain of Model (A) then gives ``\\gamma^{2} \\leq \\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} - c_{2}``. So the objective can fall below zero by the term ``c_{2}``, and in general its optimum is not the optimum of [`RiskBudgeting`](@ref). The penalty of Model (C) reads the decision vector, ``\\boldsymbol{w}_{1}``, or ``\\boldsymbol{w}_{1}`` followed by ``\\boldsymbol{w}_{2}``, with the covariance ``\\mathbf{P}^\\intercal \\mathbf{\\Sigma} \\mathbf{P}`` of its basis ``\\mathbf{P}``.
+So ``[\\boldsymbol{w}_{1}]_{j} \\zeta_{j}`` is the Euler contribution of factor ``j`` to ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}``, the value that [`factor_risk_contribution`](@ref) reports. When `off_factor` is not `nothing`, the variance splits into the factor contributions and the off-factor contribution ``c_{2} = \\boldsymbol{w}_{2}^\\intercal \\mathbf{B}_{2}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}``, which takes no budget. The chain of Model (A) then gives ``\\gamma^{2} \\leq \\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} - c_{2}``. So the objective can fall below zero by the term ``c_{2}``, and in general its optimum is not the optimum of [`RiskBudgeting`](@ref). The penalty of Model (C) reads the decision vector, ``\\boldsymbol{w}_{1}``, or ``\\boldsymbol{w}_{1}`` followed by ``\\boldsymbol{w}_{2}``, with the covariance ``\\mathbf{P}^\\intercal \\mathbf{\\Sigma} \\mathbf{P}`` of its basis ``\\mathbf{P}``.
 
-With `hedge = true` the model adds the rows ``\\mathbf{B}_{2}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} = \\boldsymbol{0}``. They are the first-order condition of the variance in ``\\boldsymbol{w}_{2}``, so ``c_{2} = 0``, and the model is the model above on the factor covariance ``(\\mathbf{B}^\\intercal \\mathbf{\\Sigma}^{-1} \\mathbf{B})^{-1}``. Model (A) is then exact: when no other row binds, its optimum is the optimum of [`RiskBudgeting`](@ref) under [`Variance`](@ref). The cost is that the weights lie in a subspace of dimension ``N_{f}``, so a weight bound that the free off-factor weights meet can make the model infeasible.
+With [`HedgedOffFactor`](@ref) the model adds the rows ``\\mathbf{B}_{2}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} = \\boldsymbol{0}``. They are the first-order condition of the variance in ``\\boldsymbol{w}_{2}``, so ``c_{2} = 0``, and the model is the model above on the factor covariance ``(\\mathbf{B}^\\intercal \\mathbf{\\Sigma}^{-1} \\mathbf{B})^{-1}``. Model (A) is then exact: when no other row binds, its optimum is the optimum of [`RiskBudgeting`](@ref) under [`Variance`](@ref). The cost is that the weights lie in a subspace of dimension ``N_{f}``, so a weight bound that the free off-factor weights meet can make the model infeasible.
 
 Where:
 
@@ -204,7 +204,7 @@ Where:
   - $(math_dict[:B_loadings]) It is `rr.L`.
   - ``\\mathbf{B}_{1}``: Factor basis, the pseudoinverse of ``\\mathbf{B}^\\intercal``.
   - ``\\mathbf{B}_{2}``: Off-factor basis, an orthonormal basis of the null space of ``\\mathbf{B}^\\intercal``.
-  - ``\\mathbf{P}``: Basis of the decision vector, ``\\mathbf{B}_{1}``, or ``[\\mathbf{B}_{1} \\; \\mathbf{B}_{2}]`` when `flag = true`.
+  - ``\\mathbf{P}``: Basis of the decision vector, ``\\mathbf{B}_{1}``, or ``[\\mathbf{B}_{1} \\; \\mathbf{B}_{2}]`` when `off_factor` is not `nothing`.
   - ``c_{2}``: Off-factor contribution to the variance.
 
 # Fields
@@ -511,7 +511,7 @@ Where:
   - $(arg_dict[:model])
   - `n`: Number of entries of the budget.
   - `Gw`: The covariance factor times the weights. Its norm is the standard deviation of the portfolio.
-  - `z`: The decision vector that the penalty of Model (C) reads. It is the weights for [`AssetRiskBudgeting`](@ref). For [`FactorRiskBudgeting`](@ref) it is the factor weights, followed by the off-factor weights when `flag = true`.
+  - `z`: The decision vector that the penalty of Model (C) reads. It is the weights for [`AssetRiskBudgeting`](@ref). For [`FactorRiskBudgeting`](@ref) it is the factor weights, followed by the off-factor weights when `off_factor` is not `nothing`.
   - `sigma_z`: Covariance matrix of `z`.
 
 # Returns
@@ -568,11 +568,11 @@ Add the variables, the cones of the budget and the cones on ``\\psi`` of a [`Rel
 
 Each budgeted weight ``x_{i}`` takes one cone with its marginal risk ``\\zeta_{i} = [\\mathbf{A} \\boldsymbol{w}]_{i}``, so ``x_{i} \\zeta_{i}`` is its contribution to the variance. The function then takes the covariance factor ``\\mathbf{G}`` of `sigma`, and adds the cones of `rrb.alg` through [`set_relaxed_risk_budgeting_alg_constraints!`](@ref). The callers pass these values:
 
-| Caller                                        | `x`            | `A`                                                          | `w`            | `sigma`                                                      |
-|:--------------------------------------------- |:-------------- |:------------------------------------------------------------ |:-------------- |:------------------------------------------------------------ |
-| [`AssetRiskBudgeting`](@ref)                  | asset weights  | ``\\mathbf{\\Sigma}``                                        | asset weights  | ``\\mathbf{\\Sigma}``                                        |
-| [`FactorRiskBudgeting`](@ref), `flag = false` | factor weights | ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma} \\mathbf{B}_1`` | factor weights | ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma} \\mathbf{B}_1`` |
-| [`FactorRiskBudgeting`](@ref), `flag = true`  | factor weights | ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma}``               | asset weights  | ``\\mathbf{\\Sigma}``                                        |
+| Caller                                                | `x`            | `A`                                                          | `w`            | `sigma`                                                      |
+|:----------------------------------------------------- |:-------------- |:------------------------------------------------------------ |:-------------- |:------------------------------------------------------------ |
+| [`AssetRiskBudgeting`](@ref)                          | asset weights  | ``\\mathbf{\\Sigma}``                                        | asset weights  | ``\\mathbf{\\Sigma}``                                        |
+| [`FactorRiskBudgeting`](@ref), `off_factor = nothing` | factor weights | ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma} \\mathbf{B}_1`` | factor weights | ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma} \\mathbf{B}_1`` |
+| [`FactorRiskBudgeting`](@ref), another `off_factor`   | factor weights | ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma}``               | asset weights  | ``\\mathbf{\\Sigma}``                                        |
 
 # JuMP formulation
 
@@ -617,7 +617,7 @@ $(val_dict[:relax])
   - `w::VecJuMPScalar`: The weights whose standard deviation the cones on ``\\psi`` read.
   - `sigma::MatNum`: Covariance matrix of `w`.
   - `chol::Option{<:MatNum}`: Covariance factor of `sigma`, with `chol' * chol == sigma`. When it is `nothing`, the function takes the transpose of the square root of `sigma` that [`matrix_square_root`](@ref) gives under `rrb.mtx_sqrt`.
-  - `z::VecJuMPScalar`: The decision vector that the penalty of [`RegularisedPenalisedRelaxedRiskBudgeting`](@ref) reads: `w`, or the factor weights followed by the off-factor weights when `flag = true`.
+  - `z::VecJuMPScalar`: The decision vector that the penalty of [`RegularisedPenalisedRelaxedRiskBudgeting`](@ref) reads: `w`, or the factor weights followed by the off-factor weights when `off_factor` is not `nothing`.
   - `sigma_z::MatNum`: Covariance matrix of `z`.
 
 # Validation
@@ -719,8 +719,7 @@ function set_relaxed_risk_budgeting_constraints!(model::JuMP.Model,
                                                  pr::AbstractPriorResult, wb::WeightBounds,
                                                  rd::Option{<:ReturnsResult})
     b1, b2, rr = set_factor_risk_contribution_constraints!(model, rrb.rba.re, rd, pr,
-                                                           rrb.rba.flag, rrb.wi;
-                                                           hedge = rrb.rba.hedge)
+                                                           rrb.rba.off_factor, rrb.wi)
     w1 = shared_get(model, :w1)
     rkb = if isnothing(b2)
         sigma_f = Matrix(LinearAlgebra.Symmetric(rr.L \ pr.sigma * b1))

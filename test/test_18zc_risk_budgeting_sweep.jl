@@ -468,13 +468,14 @@ end
 @testset "RiskBudgeting sweep: the default big-M reads the factor basis (#2758)" begin
     # Factor returns in percent give loadings one hundred times smaller, so the same book
     # has a `k` one hundred times larger. The gate rows cut it, and the solve failed.
-    cases = (; flag = (false, true), scale = (1, 100))
-    for flag in cases.flag
+    cases = (; off_factor = (nothing, FreeOffFactor()), scale = (1, 100))
+    for off_factor in cases.off_factor
         res1, res100 = map(cases.scale) do c
             rdf = ReturnsResult(; nx = RBS_RD.nx, X = RBS_X, nf = RBS_RD.nf, F = c * RBS_F)
             opt = JuMPOptimiser(; slv = RBS_MIP, so = 1e4, card = 5,
                                 wb = WeightBounds(; lb = -1.0, ub = 1.0), sbgt = 1.0)
-            rba = FactorRiskBudgeting(; rkb = RiskBudget(; val = [0.5, 0.5]), flag = flag)
+            rba = FactorRiskBudgeting(; rkb = RiskBudget(; val = [0.5, 0.5]),
+                                      off_factor = off_factor)
             return optimise(RiskBudgeting(; r = StandardDeviation(), opt = opt, rba = rba),
                             rdf)
         end
@@ -1331,7 +1332,8 @@ end
     te(w) = dot(w .- 0.2, RBS_PR.sigma, w .- 0.2)
     solve(obj, tr; sets = nothing) = optimise(FactorRiskContribution(;
                                                                      r = StandardDeviation(),
-                                                                     flag = true, obj = obj,
+                                                                     off_factor = FreeOffFactor(),
+                                                                     obj = obj,
                                                                      opt = JuMPOptimiser(;
                                                                                          pe = RBS_PR,
                                                                                          slv = RBS_SLV,
@@ -1361,11 +1363,10 @@ end
 @testset "RiskBudgeting sweep: the factor form gives the budgeted factor contributions" begin
     S = RBS_PR.sigma
     bf = [0.3, 0.7]
-    for (flag, hedge) in ((false, false), (true, false), (true, true))
+    for off_factor in (nothing, FreeOffFactor(), HedgedOffFactor())
         opt = JuMPOptimiser(; pe = RBS_PR, slv = RBS_SLV,
                             wb = WeightBounds(; lb = -Inf, ub = Inf), sbgt = 1000.0)
-        rba = FactorRiskBudgeting(; rkb = RiskBudget(; val = bf), flag = flag,
-                                  hedge = hedge)
+        rba = FactorRiskBudgeting(; rkb = RiskBudget(; val = bf), off_factor = off_factor)
         res = optimise(RiskBudgeting(; opt = opt, rba = rba), RBS_RD)
         @test isa(res.retcode, OptimisationSuccess)
         w = res.w
@@ -1377,10 +1378,10 @@ end
         @test isapprox(rc / sum(rc), bf; atol = 5e-5)
         @test isapprox(value.(res.model[:w1]) / value(res.model[:k]), y; rtol = 1e-8)
         # The off-factor weights are free, so at the optimum they carry no marginal risk:
-        # the separation principle of section 4.1.1. With `flag = false` the weights lie in
+        # the separation principle of section 4.1.1. With `off_factor = nothing` the weights lie in
         # the range of the loadings, and the factors take the whole variance.
         g = transpose(nullspace(Matrix(transpose(L)))) * (S * w)
-        if flag
+        if !isnothing(off_factor)
             @test norm(g) <= 1e-4 * norm(S * w)
         else
             @test isapprox(sum(rc), dot(w, S * w); rtol = 1e-8)
@@ -1389,7 +1390,8 @@ end
     # A long-only bound that binds keeps the off-factor weights from their free optimum. The
     # hedge rows hold the first-order condition all the same.
     opt = JuMPOptimiser(; pe = RBS_PR, slv = RBS_SLV)
-    rba = FactorRiskBudgeting(; rkb = RiskBudget(; val = bf), hedge = true)
+    rba = FactorRiskBudgeting(; rkb = RiskBudget(; val = bf),
+                              off_factor = HedgedOffFactor())
     res = optimise(RiskBudgeting(; opt = opt, rba = rba), RBS_RD)
     L = res.rbr.rr.L
     g = transpose(nullspace(Matrix(transpose(L)))) * (S * res.w)

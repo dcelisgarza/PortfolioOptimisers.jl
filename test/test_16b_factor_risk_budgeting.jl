@@ -70,7 +70,8 @@ include(joinpath(@__DIR__, "test16_setup.jl"))
         end
         opt = JuMPOptimiser(; pe = pr, slv = slv)
         rb = RiskBudgeting(; r = r, opt = opt,
-                           rba = FactorRiskBudgeting(; flag = true, re = rr,
+                           rba = FactorRiskBudgeting(; off_factor = FreeOffFactor(),
+                                                     re = rr,
                                                      rkb = RiskBudget(; val = 1:5)))
         res = optimise(rb, rd)
         @test isa(res.retcode, OptimisationSuccess)

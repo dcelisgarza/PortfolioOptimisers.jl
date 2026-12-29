@@ -695,7 +695,7 @@ Where:
   - ``\\mathbf{C}``, ``\\boldsymbol{d}``: The equality rows of `rc` and their targets.
   - ``V``: The `variance_risk` argument. It is ``\\mathrm{Tr}(\\mathbf{S})`` over the asset weights, and ``\\mathrm{Tr}(\\mathbf{P}^\\intercal \\mathbf{\\Sigma} \\mathbf{P} \\mathbf{W}_{z})`` over ``\\boldsymbol{z}``.
   - $(math_dict[:w_port])
-  - ``\\boldsymbol{z}``: The decision vector of [`FactorRiskContribution`](@ref), the factor weights, followed by the off-factor weights when `flag = true`. It takes the place of ``\\boldsymbol{w}`` in the lift.
+  - ``\\boldsymbol{z}``: The decision vector of [`FactorRiskContribution`](@ref), the factor weights, followed by the off-factor weights when `off_factor` is not `nothing`. It takes the place of ``\\boldsymbol{w}`` in the lift.
   - $(math_dict[:k_budget])
   - $(math_dict[:sc_scale])
 
@@ -838,7 +838,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add a variance to the model of a [`FactorRiskContribution`](@ref), always in the semidefinite formulation over the decision vector.
 
-The asset weights are ``\\boldsymbol{w} = \\mathbf{P} \\boldsymbol{z}``. With `flag = false` the decision vector is the factor weights, ``\\boldsymbol{z} = \\boldsymbol{w}_1`` and ``\\mathbf{P} = \\mathbf{B}_1``, which is formulation 16 of [sdprp](@cite). With `flag = true` it holds the off-factor weights too, ``\\boldsymbol{z} = [\\boldsymbol{w}_1; \\boldsymbol{w}_2]`` and ``\\mathbf{P} = [\\mathbf{B}_1\\ \\mathbf{B}_2]``. ``\\mathbf{P}`` is then square and invertible, so the problem is the asset formulation of [`Variance`](@ref) in the basis of the factors. The model lifts ``\\boldsymbol{z}`` into ``\\mathbf{W}_z``, and the variance is the trace of ``\\mathbf{P}^\\intercal \\mathbf{\\Sigma} \\mathbf{P} \\mathbf{W}_z``. At rank one it is the variance of the returned weights under either value of `flag`.
+The asset weights are ``\\boldsymbol{w} = \\mathbf{P} \\boldsymbol{z}``. With `off_factor = nothing` the decision vector is the factor weights, ``\\boldsymbol{z} = \\boldsymbol{w}_1`` and ``\\mathbf{P} = \\mathbf{B}_1``, which is formulation 16 of [sdprp](@cite). With an [`AbstractOffFactorAlgorithm`](@ref) in `off_factor` it holds the off-factor weights too, ``\\boldsymbol{z} = [\\boldsymbol{w}_1; \\boldsymbol{w}_2]`` and ``\\mathbf{P} = [\\mathbf{B}_1\\ \\mathbf{B}_2]``. ``\\mathbf{P}`` is then square and invertible, so the problem is the asset formulation of [`Variance`](@ref) in the basis of the factors. The model lifts ``\\boldsymbol{z}`` into ``\\mathbf{W}_z``, and the variance is the trace of ``\\mathbf{P}^\\intercal \\mathbf{\\Sigma} \\mathbf{P} \\mathbf{W}_z``. At rank one it is the variance of the returned weights in the two cases.
 
 The risk-contribution rows of `r.rc` read the diagonal of `sigma_W_`, one entry for each factor. At rank one entry ``j`` is ``[\\boldsymbol{w}_1]_j [\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}]_j``, the Euler contribution of factor ``j`` that [`factor_risk_contribution`](@ref) reports, and the rows state it as a share of the whole variance. The off-factor weights take no row, and their contribution is the remainder.
 
@@ -933,7 +933,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::Variance,
     Nf = length(shared_get(model, :w1))
     sigma = nothing_scalar_array_selector(r.sigma, pr.sigma)
     # The covariance of the decision vector. Its first `Nf` rows are the factor rows, and
-    # the rest, present under `flag = true`, price the off-factor weights (#1350).
+    # the rest, present with an `off_factor`, price the off-factor weights (#1350).
     sigma_z = transpose(b) * sigma * b
     ub = variance_risk_bounds_val(LinearBound(), r.settings.ub)
     lift = sdp_objective_lift_flag(model, r.ratio_alg, term)
