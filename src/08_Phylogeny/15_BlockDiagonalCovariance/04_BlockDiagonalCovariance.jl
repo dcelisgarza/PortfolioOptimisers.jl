@@ -128,7 +128,7 @@ julia> cov(ce, X)[3, 1:2]
     """
     pdm
     """
-    Least absolute correlation that a pair of a Known Group is expected to have. The fit warns once with the groups that hold a smaller one. `nothing` skips the check.
+    Least absolute correlation that a pair of a Known Group is expected to have. The fit warns once with the groups that hold a smaller one. It reads no average of a block and no stated number. `nothing` skips the check.
     """
     weak
     """
@@ -192,7 +192,7 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
 
  1. Put the observations of the returns, the mask, the codes and the keywords on the rows. The active mask comes from [`fit_active_mask`](@ref).
  2. Resolve the Known Groups and the window of the inner estimator with [`block_frame`](@ref). Cut the sample to the window. Warn with the assets that lose a label, see [`warn_lost_labels`](@ref).
- 3. Take the assets of positive finite variance, and their correlation `R` from `sigma`. An entry that is not finite becomes zero, or `NaN` under a rule that refits, see [`mark_gaps!`](@ref).
+ 3. Take the assets of positive finite variance, and their correlation `R` from `sigma`. An entry that is not finite becomes zero, or `NaN` under a rule that refits or averages, see [`mark_gaps!`](@ref).
  4. Collect the valid rows of these assets with [`shared_row_sample`](@ref), and number the units with [`known_group_units`](@ref).
  5. Take the correlation that decides the links from [`link_correlation`](@ref), the cutoffs from [`link_cutoffs`](@ref), and the blocks from [`linked_blocks`](@ref).
  6. Number the blocks with [`block_labels`](@ref), and clear each pair outside them with [`clear_pairs!`](@ref). The diagonal stays.
@@ -207,7 +207,8 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
   - `active_mask`: Active mask of the size of `X`, or `nothing`.
-  - `groups`: Codes of the Known Groups, or `nothing`.
+  - `groups`: Codes of the Known Groups, resolved [`KnownGroups`](@ref) with the observations on the rows, or `nothing`.
+  - `robust_fits`: The record of the robust fits of the call, or `nothing`. The method does not read it. A refit of the links reads rows of its own, so it does not write its fit there.
   - `kwargs...`: The other keywords of the call.
 
 # Validation
@@ -229,7 +230,8 @@ Each verb of a [`BlockDiagonalCovariance`](@ref) calls it with the covariance of
 function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1,
                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                         groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
+                         groups::Option{<:IntCodes_KnownGroups} = nothing,
+                         robust_fits::Option{<:RobustFitRecord} = nothing, kwargs...)
     Xo = dims_oriented(dims, X)
     amsk = fit_active_mask(active_mask, pnl, size(Xo), dims)
     codes = isa(groups, AbstractMatrix) ? dims_oriented(dims, groups) : groups
@@ -309,7 +311,7 @@ The labels are read over the whole sample and then cut. A window of the inner es
 # Arguments
 
   - `ce`: The block estimator.
-  - `codes`: Codes of the Known Groups with the observations on the rows, or `nothing`.
+  - `codes`: Codes of the Known Groups or resolved [`KnownGroups`](@ref), with the observations on the rows, or `nothing`.
   - `pnl`: The Asset Panel of the returns, or `nothing`.
   - `amsk`: The active mask of the fit, from [`fit_active_mask`](@ref), or `nothing`.
   - `T`: Number of observations.
@@ -327,8 +329,7 @@ The labels are read over the whole sample and then cut. A window of the inner es
   - [`known_groups`](@ref)
   - [`block_diagonal!`](@ref)
 """
-function block_frame(ce::BlockDiagonalCovariance,
-                     codes::Option{<:AbstractVecOrMat{<:Integer}},
+function block_frame(ce::BlockDiagonalCovariance, codes::Option{<:IntCodes_KnownGroups},
                      pnl::Option{<:AssetPanel}, amsk::Option{<:AbstractMatrix{<:Bool}},
                      T::Integer, N::Integer)
     inner, rows = refit_estimator(library_covariance_estimator(ce.ce), 1:T,
@@ -378,9 +379,10 @@ For each block of two assets or more:
 
  1. Take its correlation from [`block_correlation`](@ref).
  2. Collect the Known Groups of a small correlation with [`weak_groups!`](@ref), before the repair moves an entry.
- 3. Repair the correlation with [`posdef!`](@ref) under `ce.pdm`.
- 4. Keep the entry of `sigma` for a pair whose correlation neither a refit nor the repair moved. It is then the entry of `ce.ce` to the last bit. Write each other pair, scaled by the standard deviations. A correlation outside the closed interval from minus one to one is clamped, so its entry is written too.
- 5. Give the two sides of the diagonal one number, so that `sigma` is symmetric to the last bit.
+ 3. Write the numbers that need the whole block with [`complete_block!`](@ref). When the block had no average, the unfitted pairs have the numbers of their own rule, so collect the Known Groups again.
+ 4. Repair the correlation with [`posdef!`](@ref) under `ce.pdm`.
+ 5. Keep the entry of `sigma` for a pair whose correlation no rule and no repair moved. It is then the entry of `ce.ce` to the last bit. Write each other pair, scaled by the standard deviations. A correlation outside the closed interval from minus one to one is clamped, so its entry is written too.
+ 6. Give the two sides of the diagonal one number, so that `sigma` is symmetric to the last bit.
 
 # Arguments
 
@@ -416,6 +418,11 @@ function write_blocks!(sigma::MatNum, ce::BlockDiagonalCovariance,
     for mem in filter(m -> length(m) > 1, members)
         P = block_correlation(ce.bcor, inner, R, L, smp, mem)
         weak_groups!(bad, ce.weak, P, view(code, mem), stated_correlation(ce.bcor))
+        if complete_block!(ce.bcor, P, R, code, mem)
+            # Each pair now has the number of its own rule, as under a rule with no average.
+            weak_groups!(bad, ce.weak, P, view(code, mem),
+                         stated_correlation(unfitted_rule(ce.bcor)))
+        end
         posdef!(ce.pdm, P)
         for (q, j) in pairs(mem), p in 1:(q - 1)
             i = mem[p]
@@ -455,8 +462,9 @@ end
 """
     mark_gaps!(bcor::Option{<:AbstractBlockCorrelation}, R::MatNum, S::MatNum) -> MatNum
     mark_gaps!(bcor::Union{PairwiseRows, JointRows}, R::MatNum, S::MatNum) -> MatNum
+    mark_gaps!(bcor::CommonCorrelation, R::MatNum, S::MatNum) -> MatNum
 
-Write `NaN` at each pair for which the covariance estimator gives no finite entry, under a rule that refits.
+Write `NaN` at each pair for which the covariance estimator gives no finite entry, under a rule that refits a pair or averages a block.
 
 [`scaled_correlation`](@ref) writes zero at such a pair, and the zero is no estimate. The mark tells it apart from a correlation of zero. No link changes, because `NaN` exceeds no cutoff and neither does zero.
 
@@ -466,6 +474,7 @@ The method that Julia selects is the algorithm.
 
  1. `nothing`, or a rule that a caller implements: return `R`. [`AbstractBlockCorrelation`](@ref) gives such a rule finite entries.
  2. [`PairwiseRows`](@ref) or [`JointRows`](@ref): write `NaN` where `S` is not finite. The rule refits such a pair, and it counts as unfitted when the refit gives no number.
+ 3. [`CommonCorrelation`](@ref): do what the rule in `bcor.bcor` does, so that the links stay those of that rule. With a reduction over `nothing`, write `NaN` too, because the reduction leaves the pair out.
 
 # Arguments
 
@@ -540,7 +549,7 @@ Compute the block-diagonal covariance of the returns.
 
 # Algorithm
 
- 1. Compute the covariance of `ce.ce` over the same returns, with the panel when the call has one. With no panel, the call turns the returns and the keywords to `observations × assets` and names no `dims`. `ce.ce` can then be an estimator whose `cov` takes the matrix alone.
+ 1. Compute the covariance of `ce.ce` over the same returns, with the panel when the call has one. The call turns the returns and the keywords to `observations × assets` first. With no panel it names no `dims`, so `ce.ce` can be an estimator whose `cov` takes the matrix alone.
  2. Reduce it to its blocks with [`block_diagonal!`](@ref).
 
 # Arguments
@@ -592,8 +601,9 @@ end
 function Statistics.cov(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1,
                         groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing, kwargs...)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
-                                  kwargs...))
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce),
+                                  dims_oriented(dims, X), pnl; dims = 1,
+                                  dims_oriented_keywords(dims; kwargs...)...))
     return first(block_diagonal!(ce, sigma, X, pnl; dims = dims, groups = groups,
                                  kwargs...))
 end
@@ -683,8 +693,9 @@ function covariance_blocks(ce::BlockDiagonalCovariance, X::MatNum,
                            pnl::Option{<:AssetPanel}; dims::Int = 1,
                            groups::Option{<:AbstractVecOrMat{<:Integer}} = nothing,
                            kwargs...)
-    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce), X, pnl; dims = dims,
-                                  kwargs...))
+    sigma = Matrix(Statistics.cov(library_covariance_estimator(ce.ce),
+                                  dims_oriented(dims, X), pnl; dims = 1,
+                                  dims_oriented_keywords(dims; kwargs...)...))
     return last(block_diagonal!(ce, sigma, X, pnl; dims = dims, groups = groups, kwargs...))
 end
 """
@@ -825,6 +836,10 @@ end
 function fitted_centre_estimator(ce::BlockDiagonalCovariance, ddof::Integer)
     inner = fitted_centre_estimator(ce.ce, ddof)
     return typeof(inner) === typeof(ce.ce) ? ce : rebuild_struct(ce, (; ce = inner))
+end
+# `robust_fit_keywords` documents every method.
+function robust_fit_keywords(ce::BlockDiagonalCovariance)
+    return robust_fit_keywords(ce.ce)
 end
 
 export BlockDiagonalCovariance, covariance_blocks

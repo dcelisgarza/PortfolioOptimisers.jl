@@ -1552,6 +1552,28 @@ end
         @test [s[:label] for s in p_qr.series_list] == ["q = 0.1", "q = 0.3"]
         @test p_qr.series_list[2][:y][end] ≈ sum(filter(isfinite, s_fp.spread[:, 2]))
 
+        # ── a window longer than one observation (#3186) ──────────────────────
+        # A date adds the returns of its window to the path, and only the returns that no
+        # later window holds when the windows overlap. So each path below is the target of
+        # its dates times two at a step of three, and times one at a step of one.
+        yh_fp = PortfolioOptimisers.forward_mean_returns(eps_fp, 2, 1)
+        for (step_fp, span_fp) in ((3, 2), (2, 2), (1, 1))
+            feh_fp = forecast_evaluation(alpha_fp, yh_fp; horizon = 2, step = step_fp)
+            path_fp(x) = cumsum(span_fp .* map(v -> isfinite(v) ? v : 0.0, x))
+            wealth_fp(x) = cumprod(1 .+ span_fp .* map(v -> isfinite(v) ? v : 0.0, x))
+            ret_fp = forecast_portfolio(feh_fp; kind = :zscore).ret
+            kw_fp = (; kinds = (:zscore,))
+            @test plot_forecast_cumulative_returns(feh_fp; kw_fp...).series_list[1][:y] ≈
+                  path_fp(ret_fp)
+            @test plot_forecast_cumulative_returns(feh_fp; compound = true, kw_fp...).series_list[1][:y] ≈
+                  wealth_fp(ret_fp)
+            @test plot_forecast_cumulative_returns([feh_fp]; kind = :zscore).series_list[1][:y] ≈
+                  path_fp(ret_fp)
+            sp_fp = forecast_quantile_spread(feh_fp; quantiles = (0.3,)).spread[:, 1]
+            @test plot_forecast_quantile_returns(feh_fp; quantiles = (0.3,)).series_list[1][:y] ≈
+                  path_fp(sp_fp)
+        end
+
         # ── the calibration ───────────────────────────────────────────────────
         c_fp = forecast_calibration(fe_fp; bins = 4)
         p_cal = plot_forecast_calibration(fe_fp; bins = 4)

@@ -73,6 +73,7 @@ function level_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum,
     elseif holds_block_slot(wf.cbe)
         return w
     end
+    wb = geometry_weight_bounds(alg, wb)
     assert_geometry_admits_bounds(alg, wb)
     lo, hi = level_weight_bounds(wb, w, ml)
     p, m = active_level_book(lo, hi, sum(w), ml)

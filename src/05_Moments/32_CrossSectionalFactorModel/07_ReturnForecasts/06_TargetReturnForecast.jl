@@ -170,7 +170,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The least squares fit of a [`LinearModel`](@ref) with no keyword argument, solved from its normal equations. [`TargetReturnForecast`](@ref) fits it under [`PrequentialCalibration`](@ref).
 
-The fit carries its sufficient statistics. The next observation adds its valid samples to `XtX` and `Xty`, and it reads nothing else of the past fit. The coefficients solve the normal equations through a Cholesky factorisation with pivots. A column that the factorisation finds collinear with the columns before it takes a zero coefficient, as `GLM.LinearModel` does under its default `dropcollinear = true`.
+The fit carries its sufficient statistics. The next observation adds its valid samples to `XtX` and `Xty`, and it reads nothing else of the past fit. The coefficients solve the normal equations through a Cholesky factorisation with pivots. A column that the factorisation finds collinear with the columns before it takes a zero coefficient, as `GLM.LinearModel` does under its default `dropcollinear = true`. The sums round, so the factorisation can miss an exact collinearity and give each column a coefficient. The coefficients then differ from those of the drop, and the predictions on rows with the same collinearity agree up to rounding.
 
 # Fields
 
@@ -251,7 +251,9 @@ end
 """
     normal_equations_coef(XtX::MatNum, Xty::VecNum) -> VecNum
 
-Solve the normal equations `XtX * b = Xty` of a least squares fit, with a zero coefficient for each collinear column.
+Solve the normal equations `XtX * b = Xty` of a least squares fit, with a zero coefficient for each column that the factorisation finds collinear.
+
+The rank test compares each pivot with the rounding of the factorisation, and the sums in `XtX` carry rounding of their own. So the pivot of a column that is an exact combination of the others can pass the test, and the column then takes a coefficient that is not zero. A prediction on a row with the same collinearity does not read the difference, up to rounding.
 
 # Algorithm
 

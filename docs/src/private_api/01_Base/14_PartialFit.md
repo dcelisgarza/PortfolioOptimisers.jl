@@ -11,4 +11,11 @@ PortfolioOptimisers.partial_fit_cache
 PortfolioOptimisers.observation_count(est::Union{PortfolioOptimisers.AbstractEstimator, StatsBase.CovarianceEstimator})
 PortfolioOptimisers.shared_series_member_rows
 PortfolioOptimisers.fold_rows
+PortfolioOptimisers.spare_state
+PortfolioOptimisers.spare_field
+PortfolioOptimisers.spare_fields
+PortfolioOptimisers.spare_array
+PortfolioOptimisers.spare_value
+PortfolioOptimisers.spare_states
+PortfolioOptimisers.fold_spare(est, spare, X; kwargs...)
 ```

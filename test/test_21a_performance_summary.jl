@@ -634,6 +634,19 @@ end
         @test_throws MethodError brinson_attribution(Xta, wp, wb, ac, :Class, "2020-01-02")
     end
 
+    @testset "a repeated timestamp of the prices is refused (#3174)" begin
+        # The start read the first of two rows at one timestamp, and the end read the last.
+        for (i, at) in ((1, "2020-01-01"), (2, "2020-01-02"), (4, "2020-01-04"))
+            rows = sort([1:4; i])
+            Xr = TimeArray(ts[rows], P[rows, :], [:A, :B, :C, :D])
+            err = @test_throws ArgumentError brinson_attribution(Xr, wp, wb, ac, :Class)
+            @test occursin("asset prices (X)", err.value.msg) && occursin(at, err.value.msg)
+            @test_throws ArgumentError brinson_attribution(Xr, wp, wb, ac, :Class,
+                                                           Date(2020, 1, 2),
+                                                           Date(2020, 1, 3))
+        end
+    end
+
     @testset "a zero-weight class is a `NaN`, and neither division is guarded" begin
         # A class holding zero PORTFOLIO weight makes `ret_i` a `NaN`, so the three rows
         # that read it are `NaN`. `AA_i` reads only the benchmark, so it stays finite.

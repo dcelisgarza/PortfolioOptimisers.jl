@@ -633,7 +633,7 @@ A covariance gets the masks that its batch fit reads, which [`fold_mask_keywords
 
  1. Refuse a member that holds a state at the first step, when `pe.cache` is `nothing`, with [`assert_cold_carry_entry`](@ref). Refuse a rule that the step cannot keep with [`assert_carry_members`](@ref).
  2. Fold `pe.me` through [`fold_step_member`](@ref). It takes `X` with no estimation mask, and it folds the returns data of the step into a prior that a [`PriorExpectedReturns`](@ref) holds under [`FoldOnStep`](@ref).
- 3. Fold `pe.ce` with `X` through [`fold_member`](@ref). When the step gives an estimation mask, the masks are those of [`fold_mask_keywords`](@ref).
+ 3. Fold `pe.ce` with `X` through [`fold_member`](@ref). When the step gives an estimation mask, the masks are those of [`fold_mask_keywords`](@ref). Both folds write into the Spare State of `pe.cache`, which [`carry_spare`](@ref) reads, and into no array of `pe.me` or `pe.ce`.
  4. Return the estimator with both members rebound.
 
 # Arguments
@@ -658,6 +658,7 @@ A covariance gets the masks that its batch fit reads, which [`fold_mask_keywords
 
   - [`fold_step_member`](@ref)
   - [`fold_member`](@ref)
+  - [`carry_spare`](@ref)
   - [`fold_mask_keywords`](@ref)
   - [`assert_cold_carry_entry`](@ref)
   - [`EmpiricalPrior`](@ref)
@@ -675,8 +676,9 @@ function fold_carry_members(pe::EmpiricalPrior, X::VecNum_MatNum,
     else
         kw
     end
-    pe = rebuild_struct(pe, (; me = fold_step_member(pe.me, rd, gaps, rows, X; kw...)))
-    return rebuild_struct(pe, (; ce = fold_member(pe.ce, X; kwc...)))
+    me = fold_step_member(pe.me, carry_spare(pe.cache, pe.me, 1), rd, gaps, rows, X; kw...)
+    ce = fold_member(pe.ce, carry_spare(pe.cache, pe.ce, 2), X; kwc...)
+    return rebuild_struct(pe, (; me = me, ce = ce))
 end
 """
     partial_fit!(pe::BlackLittermanPrior, X, F = nothing; kwargs...)

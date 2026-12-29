@@ -1021,7 +1021,8 @@ end
     prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} = nothing;
           dims::Int = 1, strict::Bool = false, ts::Option{<:VecDate} = nothing,
           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-          nx::Option{<:VecStr} = nothing, cache_reg::Bool = false, kwargs...)
+          nx::Option{<:VecStr} = nothing, cache_reg::Bool = false,
+          robust_fits::Option{<:RobustFitRecord} = nothing, kwargs...)
 
 Compute the prior moments of asset returns from a factor model.
 
@@ -1070,6 +1071,7 @@ Where:
   - $(arg_dict[:ts]) It has one entry for each observation of `X`, and the loadings result records the entries of the rows the prior result carries, or `nothing`. The method that takes a [`ReturnsResult`](@ref) passes `rd.ts`.
   - $(arg_dict[:cvg_active_mask])
   - $(arg_dict[:cache_reg])
+  - $(arg_dict[:robust_fits]) The method passes it to `pe.pe`.
   - `nx`: The names of the assets of `X`, or `nothing`. The lift reads them at the Coverage Universe, cut with [`asset_names_at`](@ref) as the covariance is.
   - `kwargs...`: Additional keyword arguments passed to matrix processing and estimators.
 
@@ -1100,7 +1102,8 @@ Where:
 function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} = nothing;
                dims::Int = 1, strict::Bool = false, ts::Option{<:VecDate} = nothing,
                active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-               nx::Option{<:VecStr} = nothing, cache_reg::Bool = false, kwargs...)
+               nx::Option{<:VecStr} = nothing, cache_reg::Bool = false,
+               robust_fits::Option{<:RobustFitRecord} = nothing, kwargs...)
     X, F = dims_oriented(dims, X, F)
     T = size(X, 1)
     @argcheck(isnothing(ts) || length(ts) == T,
@@ -1118,7 +1121,8 @@ function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} 
     # `EntropyPoolingPrior`, both of which resolve view names against a universe and honour it.
     # The factor prior stores its cache for a refit under new scenario weights, which reads
     # it from `fpr` (#1751).
-    f_prior = prior(pe.pe, F; strict = strict, cache_reg = cache_reg)
+    f_prior = prior(pe.pe, F; strict = strict, cache_reg = cache_reg,
+                    robust_fit_keywords(robust_fits)...)
     # A factor prior that prices no factor determines no asset, so the prior gives the `NaN`
     # estimate and fits no regression. A factor prior in its warm-up gives this case, and so
     # does a window of one row, where the regression has no fit (#2587, #2597).
@@ -1178,7 +1182,8 @@ function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} 
 end
 """
     prior(pe::FactorPrior, rd::ReturnsResult; strict::Bool = false, dims::Int = 1,
-          cache_reg::Bool = false) -> LowOrderPrior
+          cache_reg::Bool = false, robust_fits::Option{<:RobustFitRecord} = nothing)
+        -> LowOrderPrior
 
 Fit a Factor Prior from a [`ReturnsResult`](@ref).
 
@@ -1200,6 +1205,7 @@ This method passes the fields of `rd` to the returns-matrix method, which runs t
   - $(arg_dict[:strict_prior_rd])
   - $(arg_dict[:dims_rd])
   - $(arg_dict[:cache_reg])
+  - $(arg_dict[:robust_fits])
 
 # Validation
 
@@ -1221,7 +1227,7 @@ This method passes the fields of `rd` to the returns-matrix method, which runs t
   - [`Regression`](@ref)
 """
 function prior(pe::FactorPrior, rd::ReturnsResult; strict::Bool = false, dims::Int = 1,
-               cache_reg::Bool = false)
+               cache_reg::Bool = false, robust_fits::Option{<:RobustFitRecord} = nothing)
     @argcheck(!isnothing(rd.X), IsNothingError)
     assert_factor_returns(pe, rd.F)
     assert_universe_axis_order(pe, rd)
@@ -1231,7 +1237,8 @@ function prior(pe::FactorPrior, rd::ReturnsResult; strict::Bool = false, dims::I
     pr = prior(shared_series_estimator(pe, rows, T),
                benchmark_relative_returns(rd, pe.x_src), rd.F, rd.pnl; iv = rd.iv,
                ivpa = rd.ivpa, ne = rd.ne, E = rd.E, ts = rd.ts, nx = rd.nx,
-               strict = strict, dims = 1, cache_reg = cache_reg)
+               strict = strict, dims = 1, cache_reg = cache_reg,
+               robust_fit_keywords(robust_fits)...)
     return stamp_returns_source(shared_series_record(pr, rows, T), pe)
 end
 

@@ -454,12 +454,13 @@ function reads_active_mask(::PriorExpectedReturns)
     return true
 end
 """
-    fold_step_member(est, rd::Option{<:ReturnsResult}, gaps::Option{<:AbstractVector{Bool}},
-                     rows::NamedTuple, X::VecNum_MatNum; kwargs...)
-    fold_step_member(me::PriorExpectedReturns, rd::Nothing,
+    fold_step_member(est, spare, rd::Option{<:ReturnsResult},
                      gaps::Option{<:AbstractVector{Bool}}, rows::NamedTuple,
                      X::VecNum_MatNum; kwargs...)
-    fold_step_member(me::PriorExpectedReturns, rd::ReturnsResult,
+    fold_step_member(me::PriorExpectedReturns, spare, rd::Nothing,
+                     gaps::Option{<:AbstractVector{Bool}}, rows::NamedTuple,
+                     X::VecNum_MatNum; kwargs...)
+    fold_step_member(me::PriorExpectedReturns, spare, rd::ReturnsResult,
                      gaps::Option{<:AbstractVector{Bool}}, rows::NamedTuple,
                      X::VecNum_MatNum; kwargs...)
 
@@ -480,6 +481,7 @@ Steps 1 to 3 are the same in the method with no `rd` and in the method with `rd`
 # Arguments
 
   - `est`, `me`: The expected returns estimator of the prior.
+  - `spare`: The Spare State of the estimator, see [`fold_member`](@ref), or `nothing`. A prior writes into the one that it holds.
   - `rd`: The returns data of the step, or `nothing` for the matrix form of the step.
   - `gaps`: One mark for each observation of the step, `true` at an observation with a Shared Series gap, or `nothing`.
   - `rows`: The keywords that the outer prior records at the step. The method reads `iv` and `ivpa`.
@@ -496,16 +498,17 @@ Steps 1 to 3 are the same in the method with no `rd` and in the method with `rd`
   - [`FoldOnStep`](@ref)
   - [`fold_member`](@ref)
 """
-function fold_step_member(est, ::Option{<:ReturnsResult}, ::Option{<:AbstractVector{Bool}},
-                          ::NamedTuple, X::VecNum_MatNum; kwargs...)
-    return fold_member(est, X;
+function fold_step_member(est, spare, ::Option{<:ReturnsResult},
+                          ::Option{<:AbstractVector{Bool}}, ::NamedTuple, X::VecNum_MatNum;
+                          kwargs...)
+    return fold_member(est, spare, X;
                        Base.structdiff(values(kwargs), NamedTuple{(:estimation_mask,)})...)
 end
-function fold_step_member(me::PriorExpectedReturns, ::Nothing,
+function fold_step_member(me::PriorExpectedReturns, spare, ::Nothing,
                           gaps::Option{<:AbstractVector{Bool}}, rows::NamedTuple,
                           X::VecNum_MatNum; kwargs...)
     if !folds_on_step(me.rule) || supports_partial_fit(me.pe)
-        return fold_member(me, X;
+        return fold_member(me, spare, X;
                            Base.structdiff(values(kwargs),
                                            NamedTuple{(:estimation_mask,)})...)
     end
@@ -516,11 +519,11 @@ function fold_step_member(me::PriorExpectedReturns, ::Nothing,
     return partial_fit!(me, X; map(A -> whole_step_rows(A, gaps), values(kwargs))...,
                         given...)
 end
-function fold_step_member(me::PriorExpectedReturns, rd::ReturnsResult,
+function fold_step_member(me::PriorExpectedReturns, spare, rd::ReturnsResult,
                           gaps::Option{<:AbstractVector{Bool}}, ::NamedTuple,
                           X::VecNum_MatNum; kwargs...)
     if !folds_on_step(me.rule) || supports_partial_fit(me.pe)
-        return fold_member(me, X;
+        return fold_member(me, spare, X;
                            Base.structdiff(values(kwargs),
                                            NamedTuple{(:estimation_mask,)})...)
     end
@@ -718,7 +721,7 @@ The method that Julia selects is the algorithm.
  2. An [`EmpiricalPrior`](@ref): check `ce` with [`assert_member_rules`](@ref). Check `me` in the same way, unless it is a [`PriorExpectedReturns`](@ref) that [`folds_on_step`](@ref). The fold of its prior makes its own check.
  3. A [`HighOrderPriorEstimator`](@ref): check `kte` and `ske` with [`assert_member_rules`](@ref).
  4. A [`HighOrderPriorEstimator`](@ref) over a state: check them only when [`Online`](@ref) seeded the buffer and no step filled it, see [`awaits_first_step`](@ref). A co-moment folds there when [`folds_comoment`](@ref) answers `true`. Also refuse a co-moment that holds a state other than an empty buffer, with [`assert_cold_carry_entry`](@ref), because no observation reached the prior.
- 5. A [`CrossSectionalFactorPrior`](@ref): refuse a [`FoldOnStep`](@ref) in `factors`, `neutralise`, `cre` and `wa` with [`assert_fold_rule_place`](@ref). Check `ve`, `ce` and `rfe` with [`assert_member_rules`](@ref), and `pe` when [`carry_folds`](@ref) answers `false` for it. A `rfe` folds when [`folds_forecast_rows`](@ref) answers `true`.
+ 5. A [`CrossSectionalFactorPrior`](@ref): refuse a [`FoldOnStep`](@ref) in `factors`, `neutralise`, `cre` and `wa` with [`assert_fold_rule_place`](@ref). Check `ve`, `ce` and `rfe` with [`assert_member_rules`](@ref), and `pe` when [`carry_folds`](@ref) answers `false` for it. A `rfe` folds when [`folds_forecast_rows`](@ref) answers `true`, and a `ce` when [`cross_sectional_correlation_folds`](@ref) does.
 
 A [`SeedWindow`](@ref) in `factors`, `neutralise` or `cre` passes. The fit of an observation reads the panel rows of that observation again. The window of a Descriptor and of a cross-sectional regression thus belongs to the observation and not to the stream.
 
@@ -783,8 +786,8 @@ function assert_carry_members(pe::CrossSectionalFactorPrior, ::Nothing)::Nothing
         assert_fold_rule_place(getfield(pe, f), f, name, true)
     end
     assert_member_rules(pe.ve, :ve, name, supports_partial_fit(pe.ve))
-    # At a zero threshold the prior reads no correlation, so nothing fits `ce` again.
-    assert_member_rules(pe.ce, :ce, name, iszero(pe.t) || folds_correlation_rows(pe.ce))
+    # With no `ce` the prior reads no correlation, so nothing fits it again.
+    assert_member_rules(pe.ce, :ce, name, cross_sectional_correlation_folds(pe.ce))
     if !carry_folds(pe.pe)
         assert_member_rules(pe.pe, :pe, name, false)
     end
@@ -909,6 +912,10 @@ function adopt_pinned_choice(me::PriorExpectedReturns, pinned)
     pe = adopt_pinned_choice(me.pe, pinned.pe)
     return pe === me.pe ? me : PriorExpectedReturns(; pe = pe, rule = me.rule)
 end
+# `robust_fit_keywords` documents every method.
+function robust_fit_keywords(me::PriorExpectedReturns)
+    return robust_fit_keywords(me.pe)
+end
 """
     mean_carry_folds(me) -> Bool
     mean_carry_folds(me::PriorExpectedReturns) -> Bool
@@ -940,6 +947,84 @@ function mean_carry_folds(me)::Bool
 end
 function mean_carry_folds(me::PriorExpectedReturns)::Bool
     return supports_partial_fit(me.pe) || (folds_on_step(me.rule) && carry_folds(me.pe))
+end
+"""
+    fold_member(est, spare, X; kwargs...)
+
+Folds observations into a member of an outer estimator that carries the observations, where that member folds. The function changes no array that `est` reads.
+
+The outer estimator keeps `est`. A later part of the step can throw, and the caller then goes on with the outer estimator that it had. The new state goes into the arrays of the Spare State `spare`, or into new ones, through [`fold_spare`](@ref).
+
+This is the fold half of the rule for an outer estimator with mixed members. An outer estimator that carries the observations folds every member that folds, and leaves the other members as they are. It can run their batch verb over its own rows in the call with no data. [`supports_partial_fit`](@ref) answers the question from the type of the member and its `cache` field. For an outer estimator of concrete members the compiler resolves the branch, and the outer estimator folds no member that must not fold.
+
+# Arguments
+
+  - `est`: The member to fold.
+  - `spare`: The same member from an earlier step, whose arrays the fold can write over, or `nothing`.
+  - `X`: The observations, a matrix of rows or one observation.
+  - `kwargs...`: Additional keyword arguments, forwarded to [`partial_fit!`](@ref).
+
+# Returns
+
+  - `est`: The member with the state after the last observation, or the member unchanged where it does not fold.
+
+# Related
+
+  - [`supports_partial_fit`](@ref)
+  - [`fold_spare`](@ref)
+  - [`partial_fit!`](@ref)
+  - [`EmpiricalPrior`](@ref)
+  - [`HighOrderPriorEstimator`](@ref)
+"""
+function fold_member(est, spare, X; kwargs...)
+    return supports_partial_fit(est) ? fold_spare(est, spare, X; kwargs...) : est
+end
+"""
+    carry_spare(cache::PriorCarryState, pe::EmpiricalPrior) -> PriorCarryState
+    carry_spare(cache::Option{<:PriorCarryState}, est, k::Integer)
+
+Records the members of `pe` as the Spare State of `cache`, and reads one of them back.
+
+The first method takes the prior from before the step. The step after this one can then write over the arrays of its members. A member that holds a prior records `nothing`. That prior holds a Spare State of its own, and a record of it keeps every earlier prior alive.
+
+The second method answers member `k` of the record when it has the type of `est`, and `nothing` otherwise. The first step has no record.
+
+# Related
+
+  - [`PriorCarryState`](@ref)
+  - [`fold_carry_members`](@ref)
+  - [`has_prior_member`](@ref)
+"""
+function carry_spare(cache::PriorCarryState, pe::EmpiricalPrior)
+    spare = map(est -> has_prior_member(est) ? nothing : est, (pe.me, pe.ce))
+    return PriorCarryState(cache.buf, cache.named, cache.cmsk, spare)
+end
+function carry_spare(cache::Option{<:PriorCarryState}, ::T, k::Integer)::Option{T} where {T}
+    member = spare_field(spare_field(cache, :spare), k)
+    return isa(member, T) ? member : nothing
+end
+"""
+    has_prior_member(est) -> Bool
+
+Answers whether a moment estimator holds a prior, at any depth, through [`any_member`](@ref).
+
+# Related
+
+  - [`carry_spare`](@ref)
+  - [`PriorExpectedReturns`](@ref)
+"""
+function has_prior_member(::Any)::Bool
+    return false
+end
+function has_prior_member(::AbstractPriorEstimator)::Bool
+    return true
+end
+function has_prior_member(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator})::Bool
+    return any_member(has_prior_member, est)
+end
+# A prior keeps the promise of `spare_states` in its own step.
+function spare_states(pe::AbstractPriorEstimator, ::Any)
+    return pe
 end
 
 export PriorExpectedReturns, RefitOnRead, FoldOnStep

@@ -93,7 +93,8 @@ function graphical_lasso_fold_matrix(ce::StatsBase.CovarianceEstimator,
         return nothing
     end
     ce = WindowedCovariance(; ce = library_covariance_estimator(ce), window = rows)
-    kw = Base.structdiff(smp.kwargs, NamedTuple{(:strict,)})
+    # Each fold has rows of its own, so no later read takes its fit from the record.
+    kw = Base.structdiff(smp.kwargs, NamedTuple{(:strict, :robust_fits)})
     if ((!isempty(smp.pnl) || !isnothing(get(kw, :groups, nothing))) &&
         !covers_an_asset(ce, smp.X, get(smp.pnl, 1, nothing); kw...)) ||
        !isnothing(fit_rows_message(ce, smp.X, smp.pnl...;
@@ -346,7 +347,8 @@ end
     graphical_lasso_window(ce::WindowedCovariance, smp::GraphicalLassoSample)
         -> Tuple{StatsBase.CovarianceEstimator, GraphicalLassoSample}
     graphical_lasso_window(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
-                                     GeodesicShrinkageCovariance, GraphicalLassoCovariance},
+                                     GeodesicShrinkageCovariance, ThresholdedCovariance,
+                                     GraphicalLassoCovariance},
                            smp::GraphicalLassoSample)
         -> Tuple{StatsBase.CovarianceEstimator, GraphicalLassoSample}
 
@@ -393,7 +395,7 @@ end
 function graphical_lasso_window(ce::Union{PortfolioOptimisersCovariance,
                                           CorrelationCovariance,
                                           GeodesicShrinkageCovariance,
-                                          GraphicalLassoCovariance},
+                                          ThresholdedCovariance, GraphicalLassoCovariance},
                                 smp::GraphicalLassoSample)
     inner, cut = graphical_lasso_window(ce.ce, smp)
     return cut === smp ? ce : rebuild_struct(ce, (; ce = inner)), cut

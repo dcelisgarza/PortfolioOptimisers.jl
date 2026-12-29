@@ -494,6 +494,7 @@ Keywords correspond to the struct's fields. The predictor needs as many rows as 
 ## Validation
 
   - `me` is not an [`Online`](@ref) wrapper, and holds none. An `ArgumentError` is thrown otherwise.
+  - If `me` does not fold, no field in its tree holds a [`SeedWindow`](@ref), because the head fits it again at each row. An `ArgumentError` that names the field is thrown otherwise. A forecaster that folds keeps the window of its first fit.
 
 # Examples
 
@@ -535,14 +536,11 @@ end
 function port_opt_view(pred::ForecastGradient, i, args...)
     return ForecastGradient(; me = port_opt_view(pred.me, i, args...))
 end
-# A fit of the head folds such a forecaster from its first row, so a refit keeps the window of a
-# `SeedWindow` there. `seed_window_path` in `src/01_Base/15_Online_b.jl` documents the method.
-function seed_window_path(alg::Union{ForecastReadingRule, ForecastGradient})
-    return if supports_partial_fit(alg.me)
-        nothing
-    else
-        element_path(seed_window_path, (; me = alg.me))
-    end
+# A fit of the head folds a forecaster that folds from its first row, so a refit keeps the window
+# of a `SeedWindow` there. `assert_forecaster` refuses the window in any other forecaster.
+# `seed_window_path` in `src/01_Base/15_Online_b.jl` documents the method.
+function seed_window_path(::Union{ForecastReadingRule, ForecastGradient})
+    return nothing
 end
 function rows_needed(::AbstractGradientPredictor)
     return 0

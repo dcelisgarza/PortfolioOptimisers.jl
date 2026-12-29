@@ -643,6 +643,8 @@ To implement a new risk measure, subtype `RiskMeasure` with a `settings::RiskMea
 
 The method builds the risk expression from the model's weights, then registers it with [`set_risk_bounds_and_expression!`](@ref), which reads the bound and the contribution to the aggregate risk expression off `r.settings`. A tracking measure, and a range that has a bound, read the bounded expression from that call, so the call is mandatory. Each rebuilds the measure with its request in the `ub` of the `settings`, so the type needs a keyword constructor. A range gives each of its tails the keyword `term`, the [`RiskMeasureSettings`](@ref) of the term that an objective reads. A builder whose objective and whose bound read two expressions takes `term::RiskMeasureSettings = r.settings`, and reads `rke` and `scale` from it. Scale every constraint by [`get_constraint_scale`](@ref), and multiply any constant bound by [`get_k`](@ref), so the bound is compared against unrescaled weights under a ratio objective.
 
+A measure can subtract the risk of an inner measure. It then gives the inner build a `term` with `rke = true` and a negative `scale`. The inner build then shares no rows, as [`share_risk_rows!`](@ref) states.
+
 ## Optional methods
 
 Each has a fallback on [`AbstractBaseRiskMeasure`](@ref):

@@ -151,7 +151,7 @@ Where:
   - ``s_{tik}``: Score of Descriptor ``k`` for asset ``i`` at observation ``t``, after the outlier and the scoring transforms of the recipe.
   - ``\\mathcal{V}_{ti}``: The Descriptors whose score ``s_{tik}`` is finite.
   - ``W_{ti}``: Surviving absolute weight of asset ``i`` at observation ``t``, the share of the absolute weight that reaches the cell. It lies in ``[0, 1]``.
-  - ``z_{ti}``: Composite score of asset ``i`` at observation ``t``. It is `NaN` where ``W_{ti} = 0`` and where ``W_{ti}`` is below `min_coverage`. The threshold is on weight and not on count. Under the weights `[0.8, -0.2]`, a cell with only the first Descriptor keeps ``W_{ti} = 0.8``, so `min_coverage = 0.5` admits it.
+  - ``z_{ti}``: Composite score of asset ``i`` at observation ``t``. It is `NaN` where ``W_{ti} = 0`` and where ``W_{ti}`` is below `min_coverage` by more than the rounding of the sums, as [`composite_finalise!`](@ref) states. The threshold is on weight and not on count. Under the weights `[0.8, -0.2]`, a cell with only the first Descriptor keeps ``W_{ti} = 0.8``, so `min_coverage = 0.5` admits it.
   - ``\\boldsymbol{z}_{t}``: The composite scores of observation ``t``, one per asset.
   - ``\\phi``: The cross-sectional transform in the scoring slot of the recipe, or the identity when that slot is `nothing`. It puts the composites of assets that use different Descriptors on one scale.
   - ``\\tilde{z}_{ti}``: Rescored composite of asset ``i`` at observation ``t``.
@@ -413,7 +413,7 @@ A row of the history reads the scores, the exposures, the regression weights and
  1. Neutralise the scores with [`descriptor_neutralised_scores`](@ref).
  2. Normalise the signed weights by their absolute sum.
  3. Accumulate the finite-aware signed weighted sum and the surviving absolute weight of every cell over the Descriptor axis.
- 4. Divide, and write `NaN` where the surviving absolute weight is zero or below `min_coverage`.
+ 4. Divide, and write `NaN` where the surviving absolute weight is zero or below `min_coverage`, with [`composite_finalise!`](@ref).
  5. Score the composite once more when there is more than one Descriptor and the recipe's scoring slot is set.
  6. Multiply by `scale`, and convert the history from the Forecast Unit to return units.
 
@@ -457,7 +457,7 @@ function return_forecast_step(rfe::FixedWeightedReturnForecast, P::PanelScores,
     num = zeros(Tf, size(Sb, 3), size(Sb, 1))
     den = zeros(Tf, size(Sb, 3), size(Sb, 1))
     signed_composite_accumulate!(num, den, Sb, wv)
-    composite_finalise!(num, den, rfe.min_coverage)
+    composite_finalise!(num, den, wv, rfe.min_coverage)
     Z = K > 1 ? cross_sectional_transform(ds.scoring, num; w = P.w, groups = P.g) : num
     return ForecastStepHistory(forecast_return_units(rfe.unit, rfe.scale * Z, csfm.vs),
                                nothing)

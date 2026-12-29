@@ -438,7 +438,7 @@ Holds the record of one lagged observation, which the factor of a HAC product re
 
 The HAC term of an observation adds the products of its deviations with the deviations of the lagged observations. Under [`EstimatedCentring`](@ref) such a product has a non-zero mean, which reads the counts of the lagged observation, the assets valid there, and the overlap of the locations before it.
 
-The constructor copies its three arguments, so a later write to the state of the fold does not reach the record.
+The constructor copies its three arguments, so a later write to the state of the fold does not reach the record. The method that takes a record copies the counts alone, because [`centring_lag_reset!`](@ref) writes no other field.
 
 This type is an implementation detail and is not intended for direct use. [`centring_lag_push!`](@ref) makes it, the buffer of [`centring_lag_records`](@ref) holds it, and [`centring_lag_factor`](@ref) reads it.
 
@@ -471,6 +471,10 @@ $(DocStringExtensions.FIELDS)
         v = BitVector(valid)
         p = isnothing(P) ? nothing : copy(P)
         return new{typeof(oc), typeof(v), typeof(p)}(oc, v, p)
+    end
+    function CentringLagRecord(r::CentringLagRecord)
+        oc = copy(r.obs_count)
+        return new{typeof(oc), typeof(r.valid), typeof(r.P)}(oc, r.valid, r.P)
     end
 end
 """

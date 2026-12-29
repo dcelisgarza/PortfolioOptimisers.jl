@@ -254,8 +254,8 @@ The centre is the running mean of the fold, so the arm refuses a `mean` from the
 # Algorithm
 
  1. Fold each row of `X` into a new state with [`partial_fit!`](@ref), together with its row of the active mask.
- 2. Read the state with [`var(ve::SimpleVariance, state::SimpleVarianceState)`](@ref).
- 3. Change the variance to the result that `f` asks for with [`coverage_moment_map`](@ref). Orient the result as the `dims` of the caller sets.
+ 2. Read the vector of the variances from the state with the method of [`coverage_variance`](@ref) for a state.
+ 3. Change the variance to the result that `f` asks for with [`coverage_moment_map`](@ref). Shape the result along the axis of the assets with [`asset_axis_moment`](@ref).
 
 # Related
 
@@ -274,8 +274,8 @@ function coverage_variance(f::F, ve::SimpleVariance, cvg::CoveragePolicy,
               ArgumentError("an available-case variance centres each asset on that asset's own observations, so it cannot take a centre fitted over the whole window. Pass `mean = nothing`, or clear `cvg`."))
     ve = partial_fit!(SimpleVariance(; w = ve.w, corrected = ve.corrected, cvg = cvg), X;
                       dims = dims, active_mask = active_mask)
-    val = coverage_moment_map(f, Statistics.var(ve))
-    return isone(dims) ? permutedims(val) : reshape(val, :, 1)
+    val = coverage_moment_map(f, coverage_variance(ve, cvg, partial_fit_cache(ve)))
+    return asset_axis_moment(val, dims)
 end
 """
     coverage_moment_map(f::typeof(Statistics.var), v::Num_ArrNum) -> Num_ArrNum
@@ -1095,7 +1095,7 @@ function partial_fit!(ve::SimpleVariance{<:Any, <:Any, <:Any, <:Any,
                                          <:Option{<:SimpleVarianceState}}, X::MatNum;
                       dims::Int = 1,
                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fold_rows(ve, X, dims, active_mask)
+    return fold_rows(partial_fit!, ve, X, dims, active_mask)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1160,14 +1160,14 @@ end
     Statistics.var(
         ve::SimpleVariance,
         state::SimpleVarianceState
-    ) -> VecNum
+    ) -> MatNum
     Statistics.var(
         ve::SimpleVariance
-    ) -> VecNum
+    ) -> MatNum
 
 Read the variance of an incremental fit from a [`SimpleVarianceState`](@ref).
 
-The two-argument method reads a state that the caller holds. The one-argument method reads the state in the `cache` field of `ve`. Both methods return the per-asset variance as a vector, `assets × 1`. The batch method over a matrix returns a row when `dims = 1`.
+The two-argument method reads a state that the caller holds. The one-argument method reads the state in the `cache` field of `ve`. Both methods return the variance of each asset as one row, the shape of `var(ve, X)`.
 
 # Mathematical definition
 
@@ -1187,8 +1187,8 @@ Where:
 # Algorithm
 
  1. Refuse a configuration that no incremental fit can reproduce, with [`assert_partial_fittable`](@ref).
- 2. Take the divisor `n - c`. Return a vector of `NaN` when the divisor is less than one. `min_obs` reads an asset with too few observations in the same way.
- 3. Otherwise divide the accumulator by the divisor.
+ 2. Read the vector of the variances with [`coverage_variance`](@ref), the accumulator over the divisor `n - c`. It is all `NaN` when the divisor is less than one. `min_obs` reads an asset with too few observations in the same way.
+ 3. Shape the vector as one row with [`asset_axis_moment`](@ref).
 
 # Arguments
 
@@ -1203,7 +1203,7 @@ Where:
 
 # Returns
 
-  - `vr::VecNum`: The per-asset variance of the fit, `assets × 1`, with `NaN` where the state holds too few observations.
+  - `vr::MatNum`: The variance of each asset of the fit, `1 × assets`, with `NaN` where the state holds too few observations.
 
 # Examples
 
@@ -1211,9 +1211,8 @@ Where:
 julia> ve = foldl(partial_fit!, eachrow([1.0 2.0; 3.0 4.0]); init = SimpleVariance());
 
 julia> var(ve)
-2-element Vector{Float64}:
- 2.0
- 2.0
+1×2 Matrix{Float64}:
+ 2.0  2.0
 ```
 
 # Related
@@ -1225,7 +1224,7 @@ julia> var(ve)
 """
 function Statistics.var(ve::SimpleVariance, state::SimpleVarianceState)
     assert_partial_fittable(ve.me, ve.w, "SimpleVariance")
-    return coverage_variance(ve, ve.cvg, state)
+    return asset_axis_moment(coverage_variance(ve, ve.cvg, state), 1)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1262,7 +1261,7 @@ function Statistics.var(ve::SimpleVariance)
     return Statistics.var(ve, partial_fit_cache(ve))
 end
 """
-    Statistics.std(ve::SimpleVariance, state::SimpleVarianceState) -> VecNum
+    Statistics.std(ve::SimpleVariance, state::SimpleVarianceState) -> MatNum
 
 Read the standard deviation of an incremental fit from a [`SimpleVarianceState`](@ref).
 
@@ -1275,7 +1274,7 @@ Read the standard deviation of an incremental fit from a [`SimpleVarianceState`]
 
 # Returns
 
-  - `sd::VecNum`: The per-asset standard deviation of the fit, `assets × 1`, with `NaN` where the state holds too few observations.
+  - `sd::MatNum`: The standard deviation of each asset of the fit, `1 × assets`, with `NaN` where the state holds too few observations.
 
 # Related
 
@@ -1425,6 +1424,25 @@ function variance_observation_weights(ve::Covariance, X::MatNum; kwargs...)
 end
 function variance_observation_weights(::StatsBase.CovarianceEstimator, ::MatNum; kwargs...)
     return nothing
+end
+# `forecast_location` documents every method. A policy folds the window, so the centre is the
+# running mean of the fold.
+function forecast_location(ve::SimpleVariance, X::MatNum; kwargs...)
+    return forecast_location(ve, ve.cvg, X; kwargs...)
+end
+function forecast_location(ve::SimpleVariance, ::Nothing, X::MatNum; dims::Int = 1,
+                           active_mask = nothing, kwargs...)
+    me = something(ve.me, SimpleExpectedReturns())
+    return vec(weighted_centre(X, me, ve.w; dims = dims, kwargs...))
+end
+function forecast_location(::SimpleVariance, cvg::CoveragePolicy, X::MatNum; dims::Int = 1,
+                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                           kwargs...)
+    return forecast_location(partial_fit!(SimpleVariance(; cvg = cvg), X; dims = dims,
+                                          active_mask = active_mask))
+end
+function forecast_location(::Any, state::SimpleVarianceState)
+    return state.mu
 end
 function reads_active_mask(::Union{Covariance{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy},
                                    SimpleVariance{<:Any, <:Any, <:Any, <:CoveragePolicy}})

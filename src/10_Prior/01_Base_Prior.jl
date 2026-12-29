@@ -408,7 +408,7 @@ The clustering, phylogeny and centrality forwarders of `src/10_Prior/20_PriorRet
 const Pr_RR = Union{AbstractPriorResult, ReturnsResult}
 """
     prior(pe::AbstractPriorEstimator, rd::ReturnsResult; strict::Bool = false, dims::Int = 1,
-          cache_reg::Bool = false)
+          cache_reg::Bool = false, robust_fits::Option{<:RobustFitRecord} = nothing)
     prior(pe::AbstractPriorEstimator, rd::Nothing; kwargs...)
 
 Compute a prior result from the returns data with a prior estimator.
@@ -436,6 +436,7 @@ The Asset Panel is the third positional argument for the same reason that `rd.F`
   - $(arg_dict[:strict_prior_rd])
   - $(arg_dict[:dims_rd])
   - $(arg_dict[:cache_reg])
+  - $(arg_dict[:robust_fits])
 
 # Validation
 
@@ -459,18 +460,18 @@ The Asset Panel is the third positional argument for the same reason that `rd.F`
   - [`HighOrderPrior`](@ref)
 """
 function prior(pe::AbstractPriorEstimator, rd::ReturnsResult; strict::Bool = false,
-               dims::Int = 1, cache_reg::Bool = false)
+               dims::Int = 1, cache_reg::Bool = false,
+               robust_fits::Option{<:RobustFitRecord} = nothing)
     @argcheck(!isnothing(rd.X), no_prior_returns_refusal(pe))
     assert_factor_returns(pe, rd.F)
     assert_universe_axis_order(pe, rd)
-    x_src = returns_source(pe)
-    rf = needs_factor_returns(pe) === true
-    T = size(rd.X, 1)
+    T, x_src, rf = size(rd.X, 1), returns_source(pe), needs_factor_returns(pe) === true
     rows = shared_series_rows(rd, x_src, rf)
     rd = shared_series_view(rd, x_src, rf)
     pr = prior(shared_series_estimator(pe, rows, T), benchmark_relative_returns(rd, x_src),
                rd.F, rd.pnl; iv = rd.iv, ivpa = rd.ivpa, ne = rd.ne, E = rd.E, nx = rd.nx,
-               strict = strict, dims = 1, cache_reg = cache_reg, ts_kwargs(pe, rd)...)
+               strict = strict, dims = 1, cache_reg = cache_reg, ts_kwargs(pe, rd)...,
+               robust_fit_keywords(robust_fits)...)
     return stamp_returns_source(shared_series_record(pr, rows, T), pe)
 end
 """

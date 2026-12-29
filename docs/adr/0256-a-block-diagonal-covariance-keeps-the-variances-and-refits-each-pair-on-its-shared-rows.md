@@ -226,3 +226,130 @@ time doubles.
   and refits. An estimator that names a `group` reads a Panel Field, so its buffer keeps the Panel
   Fields of each step too, and the refit reads the panel of the rows. A panel that does not change
   with time has no step, so the buffer skips it, and the keyword `groups` serves the read-out.
+
+## Amendment (2026-12-24, #3036, #3065)
+
+Issue #3036 adds one correlation for each block, and issue #3065 the block average for an unfitted
+pair.
+
+### One correlation for each block
+
+1. **`CommonCorrelation(; measure, bcor)` is a member of `AbstractBlockCorrelation`.** `measure` is a
+   reduction of the correlations of the fitted pairs, `MeanValue()` by default, or a number. `bcor` is the rule
+   that measures the pairs and decides the links, `PairwiseRows()` by default. One struct holds the two
+   forms, because both need the measuring rule for the links.
+   A reduction outside `[-1, 1]` is an error. A weighted mean of correlations near one can round above
+   one, so the mean of a `MeanValue` is clamped to the range of the correlations that it reads. The range
+   holds the mean of weights that are not negative. The constructor of the measure refuses a negative fixed
+   weight, and the measure refuses one that a dynamic weight type gives. The clamp thus moves a mean by
+   rounding alone.
+2. **An unfitted pair is left out of the reduction and takes the number of its block.** A block with no
+   fitted pair takes the rule in the field `unfitted` of `bcor`. With `bcor = nothing`, a pair is
+   unfitted when `ce` gives it no finite entry, or when one of the two assets has a single value over the
+   rows that they share and that `ce` reads. A weighted reduction whose weights are zero at every fitted
+   pair has no value (ADR 0229), so the unfitted pairs take the same rule, and the fitted pairs keep their
+   numbers. `ExpWeightedCovariance` writes zero for a pair with no shared
+   row, and the mean of 0, 0.6 and 0.6 would be 0.4. A pair with one shared row is unfitted by the same
+   rule.
+3. **The check of `weak` reads the measured correlations.** The mean would hide the one low correlation
+   that a wrong label gives. So the rule writes its number after the check, in `complete_block!`, and
+   before the repair.
+4. **The repair handles a number that no positive definite block has.** A block of `N` assets with the
+   correlation `rho` has the eigenvalue `1 + (N - 1) rho` on the vector of ones and `1 - rho` elsewhere.
+   The clip removes the first one when it is negative, and the unit diagonal then gives `-1 / (N - 1)`.
+   The constructor cannot refuse such a number, because the links make the blocks at the fit. The mean of
+   a joint fit is never below that limit. The mean of pairs that each read their own rows can be: three
+   assets on three disjoint sets of rows, each pair at -0.98978, have a least eigenvalue of -0.98.
+5. **`PairwiseRows()` stays the default.** The mean has a bias where the pairs of a block differ.
+
+The root mean squared error of the correlations over 400 draws (60 at 40 assets) of Normal returns, all
+assets with `n` rows. "Equal" has 0.6 at each pair, "range" has true correlations between 0.25 and 0.90,
+and "groups" has 0.9 inside two halves of the block and 0.4 between them. The first number is that of
+`PairwiseRows()` and `JointRows()`, which agree here, and the second is that of the mean:
+
+| Assets | `n` | Equal | Range | Groups |
+| --- | --- | --- | --- | --- |
+| 3 | 10 | 0.220, 0.173 | 0.254, 0.244 | 0.227, 0.298 |
+| 3 | 40 | 0.102, 0.080 | 0.119, 0.169 | 0.109, 0.252 |
+| 3 | 200 | 0.045, 0.036 | 0.052, 0.147 | 0.050, 0.239 |
+| 10 | 10 | 0.243, 0.142 | 0.276, 0.204 | 0.236, 0.297 |
+| 10 | 40 | 0.107, 0.065 | 0.123, 0.155 | 0.106, 0.259 |
+| 10 | 200 | 0.047, 0.029 | 0.052, 0.143 | 0.048, 0.251 |
+| 40 | 10 | 0.238, 0.131 | 0.280, 0.199 | 0.224, 0.292 |
+| 40 | 40 | 0.100, 0.047 | 0.118, 0.146 | 0.093, 0.257 |
+| 40 | 200 | 0.047, 0.026 | 0.053, 0.138 | 0.042, 0.251 |
+
+The error of one pair is near `(1 - rho^2) / sqrt(n)`, and the mean has an error near the standard
+deviation `d` of the true correlations. The mean thus has the smaller error below about
+`mean((1 - rho^2)^2) / d^2` rows: 26 to 28 for the range, 6 for the groups, and every count for equal
+correlations. The scripts of the tables use the standard library alone, and not the package.
+
+Refused forms:
+
+- **`shrinkage_target` of a `ConstantCorrelationTarget` on the block.** One pair with no fit makes the
+  whole target `NaN`. A test holds that the two agree on a block with no gap.
+- **A flag on `PairwiseRows` and `JointRows`.** It is one flag on each rule, and it has no place for a
+  number.
+- **A mean weighted by the shared rows.** It is better for a block of 10 assets of which half have 10
+  rows, and worse for a block of 3 assets with groups. It needs the counts in the reduction.
+
+### The block average for an unfitted pair
+
+1. **`BlockAverageCorrelation(; measure, unfitted)` is a member of `AbstractUnfittedPairRule`.** It gives an
+   unfitted pair the mean of the fitted pairs of its block, and the fitted pairs keep their own numbers.
+   `measure` is the reduction, as in `CommonCorrelation`, `PairwiseCorrelation` and `CorrelationComponents`.
+   `KeepInnerEntry()` stays the default of `PairwiseRows` and `JointRows`.
+2. **The public verb `unfitted_correlation` still reads one pair.** The rule needs the block, so the verb
+   returns `NaN` for it, and `complete_block!` writes the number when the block is known. For each other
+   rule that step does nothing.
+3. **A block with no fitted pair takes the rule in the field `unfitted` of the rule**, `KeepInnerEntry()`
+   by default. A second block average there is refused, also inside a `StatedCorrelation`, because it has
+   no pairs to read either.
+4. **`StatedCorrelation(; rho, inferred = BlockAverageCorrelation())` works.** The stated number of a
+   Known Group does not enter the mean.
+5. **Under `JointRows()` the rule acts in a block with no joint fit.** The joint rows are too few, or the
+   joint fit is not finite. Such a block keeps the entries of `ce`, so the question for each pair is
+   whether `ce` measured it on the rows that the pair shares. A pair is unfitted by the three cases of the
+   decision above, for this rule as for each other. Take assets A and B with 12 shared rows and a
+   correlation of 0.745, B and C with 100 rows and 0.650, and C flat over the rows of A. The joint fit is
+   not finite. AC takes the mean of 0.698, and BC keeps its 0.650. A block with a finite joint fit has no
+   unfitted pair.
+6. **The check of `weak` reads the fitted pairs alone.** An average of other pairs says nothing about the
+   label of an unfitted pair. A block with no fitted pair has no average. The check then reads the numbers
+   that the pairs take from the inner rule, so the same estimate gives the same warning as the default
+   rule. A stated number gives none. This holds for `CommonCorrelation` too.
+7. **A measured zero stays in the mean, and an entry that `ce` does not give does not enter it.** The verb
+   `mark_gaps!` of the decision above tells the two apart. It also acts for a `CommonCorrelation` over
+   `bcor = nothing`.
+8. **Fixed weights of a reduction hold one weight for each pair of a block.** The weights of the unfitted
+   pairs are cut, as `PairwiseCorrelation` does for an undefined correlation.
+
+The root mean squared error of the correlations over 20000 draws of Normal returns. Each second asset of
+the block has 5 rows, and each other asset has 400. `min_obs` is 10. "Equal" and "groups" are the true
+correlations above, and "range" is the product of two loadings, whose squares go from 0.25 to 0.90. The
+entry of `KeepInnerEntry()` has a column for each `pair_variance` of an available-case `Covariance`:
+"shared" is `SharedRowVariance()`, the default, and "own" is `OwnRowVariance()`.
+
+| Assets | True | Entry, own | Entry, shared | `CommonCorrelation()` | `BlockAverageCorrelation()` |
+| --- | --- | --- | --- | --- | --- |
+| 3 | Equal | 0.322 | 0.320 | 0.032 | 0.032 |
+| 3 | Range | 0.335 | 0.335 | 0.144 | 0.144 |
+| 3 | Groups | 0.308 | 0.284 | 0.292 | 0.292 |
+| 10 | Equal | 0.346 | 0.344 | 0.022 | 0.024 |
+| 10 | Range | 0.360 | 0.362 | 0.147 | 0.136 |
+| 10 | Groups | 0.333 | 0.315 | 0.251 | 0.223 |
+
+The two entries have near the same error from 5 rows, because the volatility is constant. The mean at the
+unfitted pairs alone has the smaller error where the pairs of the block differ, and the mean at every pair
+where they are equal. In the block of 3 assets with groups, the shared entry is a little better than each
+mean, because the late asset has a correlation of 0.9 with one asset and of 0.4 with the other.
+
+## Amendment (2026-12-24, the slot of the Cross-Sectional Factor Prior)
+
+`BlockDiagonalCovariance` is a choice of the slot `ce` of the Cross-Sectional Factor Prior (ADR 0257).
+The prior fits the inner `ce`, completes it where a robust estimator leaves an asset out, and then takes
+the blocks and their correlations. It scales them by its own variances, so the variances of the inner
+`ce` do not reach the prior. Under an exponentially weighted variance estimator with
+`centring = PreCentred()` in `ve`, `warmup_variance_series` gives the variances that standardise the
+returns of the fit, which is the reader that point 9 was built for. The prior gives the Known Groups as
+resolved labels, so `block_diagonal!` takes a `KnownGroups` in `groups` beside the codes.

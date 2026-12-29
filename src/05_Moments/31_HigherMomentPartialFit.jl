@@ -540,6 +540,28 @@ The `copy` method of the [`AbstractPartialFitState`](@ref) interface. The count 
 function Base.copy(x::CokurtosisPartialFitState)
     return CokurtosisPartialFitState(x.n, copy(x.mu), copy(x.M2), copy(x.M3), copy(x.M4))
 end
+# The folds of the two higher moments make new arrays.
+function spare_state(state::Union{CoskewnessPartialFitState, CokurtosisPartialFitState},
+                     ::Any)
+    return state
+end
+# The folds of the lower moments write into the arrays of the state.
+function spare_state(state::Union{SimpleExpectedReturnsState, SimpleVarianceState,
+                                  CovarianceState, ExpWeightedExpectedReturnsState,
+                                  ExpWeightedVarianceState, ExpWeightedCovarianceState,
+                                  RegimeAdjustedVarianceState,
+                                  RegimeAdjustedCovarianceState}, spare)
+    return spare_fields(state, spare)
+end
+# Each is a component of a state, so it takes the arrays of its counterpart.
+function spare_value(x::Union{CoverageCounts, HacState, PortfolioBiasStore,
+                              MahalanobisBiasStore}, spare)
+    return spare_fields(x, spare)
+end
+# A fold pushes a record, and a reset writes its counts. No fold writes the overlap in it.
+function spare_value(x::DataStructures.CircularBuffer{<:CentringLagRecord}, ::Any)
+    return append!(typeof(x)(DataStructures.capacity(x)), map(CentringLagRecord, x))
+end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 

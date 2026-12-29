@@ -511,7 +511,9 @@ Return the idiosyncratic variance history a fitted Return Forecast weighs its fi
 
 A fitted member reads the variances whatever its Forecast Unit. In the return unit they are the regression weights, and in the Sharpe unit they scale the target and the fit. The forecast of the latest row reads `csfm.vs` itself, so it does not pass through this function.
 
-A pair whose leverage is one, which the `h1` field of the cross-sectional fit marks, reads `NaN` through [`leverage_one_variances`](@ref), so the fit leaves it out. Its variance reads residuals that are zero by construction, so it states nothing about the asset. The variance that an active asset with no return keeps from such a pair reads `NaN` too. The test is the mask and not the value, because a rounding of zero passes a test of the value. The block does not change.
+A pair whose leverage is one, which the `h1` field of the cross-sectional fit marks, reads `NaN` through [`leverage_one_variances`](@ref), so the fit leaves it out. The variance of a marked pair reads residuals that are zero by construction, so it states nothing about the asset. The variance that an active asset with no return keeps from such a pair reads `NaN` too. The test reads the mask first, because a rounding of zero passes a test of the value. The block does not change.
+
+This holds for a block whose `variance_l1mask` is [`UnmaskedLeverageOne`](@ref), the default. Under [`MaskedLeverageOne`](@ref) each finite variance rests on true residuals, and the function keeps it.
 
 The function refuses a finite variance that is not strictly positive at every other pair. Such a variance is a weight of infinity in the return unit and a division by zero in the Sharpe unit, so it is a data error.
 
@@ -527,7 +529,7 @@ The function refuses a finite variance that is not strictly positive at every ot
 
 # Returns
 
-  - `vs::MatNum`: Idiosyncratic variances, `observations × assets`, `NaN` where the last residual that the variance read is that of a pair that `h1` marks.
+  - `vs::MatNum`: Idiosyncratic variances, `observations × assets`, `NaN` where the variance states nothing, as [`leverage_one_variances`](@ref) answers.
 
 # Related
 
@@ -539,7 +541,7 @@ The function refuses a finite variance that is not strictly positive at every ot
 function forecast_idiosyncratic_variances(csfm::CrossSectionalFactorModel)::MatNum
     @argcheck(!isnothing(csfm.vs),
               IsNothingError("a fitted Return Forecast weighs its fit by the idiosyncratic variance, and the factor model block carries no variance history in vs"))
-    vs = leverage_one_variances(csfm.csr, csfm.vs, csfm.amr)
+    vs = leverage_one_variances(csfm.variance_l1mask, csfm.csr, csfm.vs, csfm.amr)
     for idx in CartesianIndices(vs)
         v = vs[idx]
         @argcheck(!isfinite(v) || v > zero(v),

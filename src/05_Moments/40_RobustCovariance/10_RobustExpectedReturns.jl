@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Reads the robust location of a robust covariance fit as an expected-returns vector, so that any `me` slot can hold it.
 
-The adapter fits `ce` on the returns that it receives, and keeps the `mu` of the [`RobustCovarianceResult`](@ref). An outlier moves the sample mean in proportion to its size, and it moves the location of a robust fit little. A prior can take the adapter as its `me` and a robust covariance estimator as its `ce`. With one estimator in both slots, the prior fits it twice.
+The adapter fits `ce` on the returns that it receives, and keeps the `mu` of the [`RobustCovarianceResult`](@ref). An outlier moves the sample mean in proportion to its size, and it moves the location of a robust fit little. A prior can take the adapter as its `me` and a robust covariance estimator as its `ce`. With one estimator in both slots, [`prior`](@ref) fits it twice, and [`covariance_forecast_evaluation`](@ref) fits it once at each step.
 
 # Fields
 
@@ -75,7 +75,8 @@ function time_dependent_field_defaults(::Type{<:RobustExpectedReturns})::NamedTu
     return (; ce = MinimumCovarianceDeterminant())
 end
 """
-    Statistics.mean(me::RobustExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)
+    Statistics.mean(me::RobustExpectedReturns, X::MatNum; dims::Int = 1,
+                    robust_fits::Option{<:RobustFitRecord} = nothing, kwargs...)
 
 Fits the robust covariance estimator of the adapter on `X`, and returns the robust location as a matrix.
 
@@ -83,7 +84,7 @@ Fits the robust covariance estimator of the adapter on `X`, and returns the robu
 
  1. Check `dims`.
  2. Set a [`TimeDependent`](@ref) schedule in `me.ce` that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule.
- 3. Fit `me.ce` on `X` with `StatsAPI.fit`.
+ 3. Fit `me.ce` on `X` with [`robust_moments`](@ref), or read the fit from the record `robust_fits`.
  4. Reshape the `mu` of the fit to `(1, N)` when `dims == 1`, and to `(N, 1)` when `dims == 2`.
 
 # Arguments
@@ -91,6 +92,7 @@ Fits the robust covariance estimator of the adapter on `X`, and returns the robu
   - `me`: The adapter.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
+  - $(arg_dict[:robust_fits])
   - `kwargs...`: More keyword arguments for the fit.
 
 # Validation
@@ -106,12 +108,34 @@ Fits the robust covariance estimator of the adapter on `X`, and returns the robu
 
   - [`RobustExpectedReturns`](@ref)
   - [`RobustCovarianceResult`](@ref)
+  - [`robust_moments`](@ref)
 """
-function Statistics.mean(me::RobustExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)
+function Statistics.mean(me::RobustExpectedReturns, X::MatNum; dims::Int = 1,
+                         robust_fits::Option{<:RobustFitRecord} = nothing, kwargs...)
     assert_dims(dims)
     me = reset_time_dependent_fit(me)
-    mu = StatsAPI.fit(me.ce, X; dims = dims, kwargs...).mu
+    mu = last(robust_moments(robust_fits, me.ce, X; dims = dims, kwargs...))
     return isone(dims) ? reshape(mu, 1, :) : reshape(mu, :, 1)
+end
+# An estimator that centres on a robust location fits it for its matrix and for its location, so
+# the two reads share the fit (#3187). `robust_fit_keywords` documents every method.
+function robust_fit_keywords(me::RobustExpectedReturns)
+    return robust_fit_keywords(me.ce)
+end
+function robust_fit_keywords(est::Union{Covariance, SimpleVariance, ExcessExpectedReturns,
+                                        WindowedExpectedReturns})
+    return robust_fit_keywords(est.me)
+end
+function robust_fit_keywords(ve::WindowedVariance)
+    return robust_fit_keywords(ve.ve)
+end
+function robust_fit_keywords(me::Union{EquilibriumExpectedReturns,
+                                       StandardDeviationExpectedReturns,
+                                       VarianceExpectedReturns})
+    return robust_fit_keywords(me.ce)
+end
+function robust_fit_keywords(me::ShrunkExpectedReturns)
+    return robust_fit_keywords(me.me, me.ce)
 end
 # The location of a robust fit is worth the count of the fit. A given `me` fixes the centre, so
 # the location is then the mean of `me`, and it is worth the count of that mean.

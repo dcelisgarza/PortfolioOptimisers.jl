@@ -526,8 +526,9 @@ end
     end
     premium = ImpliedVolatility(; ce = b, ppy = 252, alg = ImpliedVolatilityPremium())
     @test !fits(premium, 60) && fits(premium, 61)
-    for e in
-        (GerberCovariance(; ve = b), Covariance(; me = VarianceExpectedReturns(; ce = b)))
+    for e in (GerberCovariance(; ve = b),
+              GerberCovariance(; ve = ThresholdedCovariance(; ce = b)),
+              Covariance(; me = VarianceExpectedReturns(; ce = b)))
         @test fits(e, 60) && all(isfinite, var(e, X[1:60, :]; groups = H[1:60, :]))
     end
     # A fit at the `mean` of the caller reads no `me`, and `SmythBrobyCovariance` reads it anyway.
@@ -1409,7 +1410,7 @@ end
                   c -> CorrelationCovariance(; ce = c), c -> GeneralCovariance(; ce = c),
                   c -> ImpliedVolatility(; ce = c, ppy = 252),
                   c -> GeodesicShrinkageCovariance(; ce = c),
-                  c -> GraphicalLassoCovariance(; ce = c),
+                  c -> ThresholdedCovariance(; ce = c), c -> GraphicalLassoCovariance(; ce = c),
                   c -> BlockDiagonalCovariance(; ce = c),
                   c -> PortfolioOptimisersCovariance(; ce = WindowedCovariance(; ce = c)))
             @test BDC.restarts_history(w(ce)) === flag
@@ -1768,6 +1769,7 @@ end
     for (est, kw) in
         ((PortfolioOptimisersCovariance(; ce = ce), (; groups = H, active_mask = A)),
          (GeodesicShrinkageCovariance(; ce = ce), (; groups = H, active_mask = A)),
+         (ThresholdedCovariance(; ce = ce), (; groups = H, active_mask = A)),
          (GraphicalLassoCovariance(; ce = ce), (; groups = H, active_mask = A)),
          (ImpliedVolatility(; ce = ce, alg = ImpliedVolatilityPremium(), ppy = 252),
           (; groups = H, iv = iv, ivpa = 1.2)))

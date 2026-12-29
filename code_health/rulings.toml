@@ -244,7 +244,7 @@ A slice passed to a callee that returns it, or stores it in the Result it builds
 of that Result. A view would make the field a `SubArray` that aliases a local matrix, which \
 changes the field's type and keeps the whole matrix alive. Found by issue #1312 at \
 `cross_sectional_idiosyncratic_covariance`, which returns the variance row it is given when its \
-threshold is zero."""
+estimator is `nothing`."""
 
 [rationale.a-failure-message-is-a-cold-path]
 text = """
@@ -974,6 +974,15 @@ definition = "fold_statistic_row"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
+# Run 52218542536 (v0.79.0): the `function` line of the `BitVector` method reads 0 while its body
+# runs 121 times, by each estimator that fits a set outside an optimiser. The line had no counter
+# before v0.78.1, and no code of the file changed there.
+[[coverage_exemption]]
+path = "src/11_UncertaintySets/01_Base_UncertaintySets.jl"
+definition = "investable_ucs_reduction"
+misses = 1
+rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
 # Two constants of one shape, one row each. The `const` line of each holds the `map` closure that
 # builds the union, and the count of 1 is the synthetic zero that the line draws.
 [[coverage_exemption]]
@@ -1346,9 +1355,9 @@ count = 2
 rationale = "a-form-its-package-recommends"
 
 # The pair formulations of #2353 register `Dx` and `cbdvariance_noc` as two JuMP containers
-# `[p = 1:P]`, one in `set_brownian_distance_pairs!` and one in `set_brownian_distance_mean!`.
-# Measured on 2026-11-26 with Julia 1.13.4: the four reports are the only four of the file, two on
-# each container line.
+# `[p = 1:P]` in `do` blocks, one in `set_brownian_distance_pairs!` and one in
+# `set_brownian_distance_mean!`. Measured on 2026-11-26 with Julia 1.13.4, before #3045 moved them
+# into the blocks: the four reports are the only four of the file, two on each container line.
 [[dismissal]]
 file = "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/11_BrownianDistanceVarianceConstraints.jl"
 kind = "BuiltinErrorReport"

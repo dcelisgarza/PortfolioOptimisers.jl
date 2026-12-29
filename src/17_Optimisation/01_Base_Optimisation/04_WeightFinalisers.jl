@@ -139,7 +139,7 @@ struct AbsoluteWeightDeviation <: WeightDeviation end
 
 Returns the residual of `x` against the target `c * w0` that `dev` selects.
 
-The relative method replaces each zero entry of a copy of `w0` with `eps(eltype(w0))` before it multiplies by `c`. It does not change `w0`.
+The relative method replaces each zero entry of a copy of `w0` with the `eps` of its floating-point type before it multiplies by `c`. That type is the element type of `w0`, or its float when `w0` holds integers or rational numbers, which have no `eps`. A target with no zero entry keeps its element type. The method does not change `w0`.
 
 # Arguments
 
@@ -162,8 +162,10 @@ The relative method replaces each zero entry of a copy of `w0` with `eps(eltype(
 function weight_deviation(::RelativeWeightDeviation, x, w0::VecNum, c::Number)
     mask = iszero.(w0)
     if any(mask)
-        w0 = copy(w0)
-        w0[mask] .= eps(eltype(w0))
+        # The type of a square root, because an integer or a `Rational` has no `eps`.
+        T = typeof(sqrt(one(eltype(w0))))
+        w0 = T.(w0)
+        w0[mask] .= eps(T)
     end
     wc = w0 * c
     return x ⊘ wc .- one(eltype(wc))

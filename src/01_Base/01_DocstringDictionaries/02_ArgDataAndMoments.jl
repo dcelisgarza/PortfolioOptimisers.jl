@@ -63,7 +63,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :rf_scale => "`scale`: Multiplicative scale applied to the Return Forecast after it reaches return units. It sets the strength of the forecast without moving the fitted coefficients.",#
                  :rf_horizon => "`horizon`: Number of forward observations the target of the fit averages over.",#
                  :rf_lag => "`lag`: Number of observations between the scored observation and the first return of its target window.",#
-                 :fe_table_ppy => "`ppy`: Periods per year of the annualised columns of the table. It defaults to the `ppy` of the evaluation, so the table and the summary of one evaluation share their units. `1` gives the statistics per period.",#
+                 :fe_table_ppy => "`ppy`: Observations per year of the annualised columns of the table, whatever the horizon of a row is. It defaults to the `ppy` of the evaluation, so the table and the summary of one evaluation share their units. `1` gives the statistics per observation.",#
                  :cs_ties => "`ties`: Rule that ranks the equal values of a cross-section. `:average` gives each value of a tie the mean of the positions the tie takes, so a rank correlation does not read the order of the assets, and a constant cross-section has no rank correlation. `:ordinal` gives the values of a tie consecutive positions, in the order of the asset axis. The two rules give the same ranks to a cross-section with no tie.",#
                  :cs_ic_rd => "`rd`: The returns data that the prior read, or `nothing` to reconstruct the asset returns from the fit of the block.",#
                  :idio_ahead => "`ahead`: Whether each idiosyncratic return is divided by the volatility estimated before it. `true` divides the return of observation ``t`` by the volatility of observation ``t - 1``, whose estimate has not read that return, so a variance forecast that is right gives standardised returns of unit variance, and the first observation has no standardised return. `false` divides the return by the volatility of its own observation, whose estimate has read it, which pulls every standardised return toward zero and caps its size.",#
@@ -262,6 +262,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :pf_active_mask => "`active_mask`: The active mask of the block, of the shape of `X`, or `nothing`. A buffer records it for every observation it holds or for none of them.",#
                  :pf_estimation_mask => "`estimation_mask`: The estimation mask of the block, of the shape of `X`, or `nothing`. It is carried on the same terms as `active_mask`.",#
                  :cvg_active_mask => "`active_mask`: The active mask of `X`, of the shape of `X`, or `nothing`. When it is not `nothing`, it takes the place of the active mask of `pnl`.",#
+                 :robust_fits => "`robust_fits`: A [`RobustFitRecord`](@ref) that makes this call and the read of the location share one robust fit, or `nothing`.",#
                  # The price gap fill.
                  :strict_span => "`strict`: If `true`, a window with a gap from a `PricesResult` that states no Listing Span raises an `ArgumentError`. If `false`, it issues a warning.",#
                  # The price jumps.

@@ -226,3 +226,16 @@ Refused: a very small weight in place of each zero of a result, which changes th
 caller reads. A fourth value of `blend_member_output`, which breaks each Weights Source of a user;
 `blend_member_levels` has a default in its place. A type parameter for `wl`, which makes the type of
 a result depend on a value.
+
+## Amendment (2026-12-27): an absent lower bound of an entropic finaliser is zero (#3101)
+
+Decision 2 gives the Euclidean projection outside the domain of the entropic one, and a negative
+lower bound is outside it. An optimiser resolves an absent lower bound to `-Inf`, so
+`EntropicWeightFinaliser` gave the Euclidean projection there. `lb = nothing` in a direct call gave
+the entropic projection. A `JuMPWeightFinaliser` under the same geometry raised a `DomainError`. Both
+now read an absent lower bound as zero through `geometry_weight_bounds`, the function of the online
+projections (ADR 0159), and both forms of an absent bound give one answer.
+
+An asset with a negative upper bound stays outside the domain. The fallback of a failed solve,
+`IterativeWeightFinaliser`, keeps the bounds of the caller, because its loop admits a negative
+weight.

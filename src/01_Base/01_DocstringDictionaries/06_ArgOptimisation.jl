@@ -158,7 +158,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :reduce_test => "`reduce_test`: Whether to allow the last test window to be smaller.",#
                  :subset_size => "`subset_size`: Size of each random subset.",#
                  :n_subsets => "`n_subsets`: Number of random subsets.",#
-                 :max_comb => "`max_comb`: Largest number of possible asset subsets for which the draw is exact. When `binomial(N, subset_size)` is larger, the draw takes each subset alone, and two subsets can be equal.",#
+                 :max_comb => "`max_comb`: Largest number of possible asset subsets, `binomial(N, subset_size)`, for which the draw takes ranks of the subsets. Above it, or above `typemax(Int)`, the draw takes the assets of each subset, and draws a repeated subset again. The subsets of one draw are distinct under both methods. It can be a `BigInt`.",#
                  :window_size => "`window_size`: Rolling window size for randomised cross-validation.",#
                  :n_iter => "`n_iter`: Trial count, the count of the candidates that the randomised search draws. Each trial sets every key of one parameter set. When every value is a vector and the space holds fewer points, the search takes each point once.",#
                  :cv => "`cv`: Cross-validation estimator.",#
@@ -300,7 +300,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :ps_ann_return => "`ann_return`: Annualised arithmetic mean return.",#
                  :ps_ann_volatility => "`ann_volatility`: Annualised sample standard deviation.",#
                  :ps_sharpe => "`sharpe`: Annualised Sharpe ratio, the excess of the mean return over the risk-free rate `rf`, divided by the volatility. It is `NaN` when the volatility is zero.",#
-                 :ps_sharpe_stderr => "`sharpe_stderr`: Standard error of `sharpe`. It corrects for the skewness and the excess kurtosis of the returns, and **not** for their serial dependence. A series scored under a Weight Drift is serially dependent through the weights that it held, so on such a series this figure is less than the true standard error.",#
+                 :ps_sharpe_stderr => "`sharpe_stderr`: Standard error of `sharpe`. It corrects for the skewness and the excess kurtosis of the returns, and **not** for their serial dependence. A series scored under a Weight Drift is serially dependent through the weights that it held, so on such a series this figure is less than the true standard error. The summary of a book of a forecast evaluation corrects it for the observations that the forward windows share, see [`forecast_book_summary`](@ref).",#
                  :ps_sortino => "`sortino`: Annualised Sortino ratio, the excess of the mean return over the risk-free rate `rf`, divided by the downside deviation below `rf`. It is `NaN` when the downside deviation is zero.",#
                  :ps_calmar => "`calmar`: Annualised return divided by the absolute value of the maximum drawdown. It is `NaN` when the series has no drawdown.",#
                  :ps_max_drawdown => "`max_drawdown`: Maximum drawdown, in return space, so it is not positive.",#

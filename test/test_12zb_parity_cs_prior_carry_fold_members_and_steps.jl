@@ -266,20 +266,23 @@ end
         listed(de) = ["market" => ConstantExposure(),
                       "mom" => CompositeExposure(; descriptors = [de], family = "style")]
         de = RollingLogReturn(; window = 10)
-        cs = CrossSectionalFactorPrior(; factors = listed(de), t = 0.5)
+        tc = ThresholdedCovariance(; ce = ExpWeightedCovariance(; centring = PreCentred()),
+                                   t = 0.5)
+        cs = CrossSectionalFactorPrior(; factors = listed(de), ce = tc)
         X = rd.X[1:20, :]
         for (pe, path) in ((CrossSectionalFactorPrior(;
                                                       factors = listed(partial_fit!(de, rows(rd, 1:90))),
-                                                      t = 0.5), "factors[2].descriptors[1].cache"),
-                           (CrossSectionalFactorPrior(; factors = listed(de), t = 0.5,
+                                                      ce = tc), "factors[2].descriptors[1].cache"),
+                           (CrossSectionalFactorPrior(; factors = listed(de), ce = tc,
                                                       pe = partial_fit!(cs.pe, X[:, 1:2])), "pe.cache"),
-                           (CrossSectionalFactorPrior(; factors = listed(de), t = 0.5,
+                           (CrossSectionalFactorPrior(; factors = listed(de), ce = tc,
                                                       ve = partial_fit!(cs.ve, X; dims = 1)), "ve.cache"),
-                           (CrossSectionalFactorPrior(; factors = listed(de), t = 0.5,
-                                                      ce = partial_fit!(cs.ce, X; dims = 1)), "ce.cache"),
+                           (CrossSectionalFactorPrior(; factors = listed(de),
+                                                      ce = partial_fit!(cs.ce, X; dims = 1)),
+                            "ce.ce.cache"),
                            # A Return Forecast holds no state of its own, so its one state is
                            # a Descriptor of its scores (#1772).
-                           (CrossSectionalFactorPrior(; factors = listed(de), t = 0.5,
+                           (CrossSectionalFactorPrior(; factors = listed(de), ce = tc,
                                                       rfe = ExpWeightedReturnForecast(;
                                                                                       scores = DescriptorScores(;
                                                                                                                 descriptors = [partial_fit!(de,

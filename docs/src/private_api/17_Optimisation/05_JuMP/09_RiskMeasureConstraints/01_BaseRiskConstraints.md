@@ -18,6 +18,7 @@ set_risk_upper_bound!
 set_tracked_risk_bound!
 set_risk_expression!
 reads_risk_term
+share_risk_rows!
 risk_bound_level
 set_risk_epigraphs!
 set_range_tail_constraints!

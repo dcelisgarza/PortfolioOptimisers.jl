@@ -444,6 +444,11 @@ function census_cases(rd::ReturnsResult)
                           factors = [factors;
                                      "industry" => OneHotExposure(; field = "industry",
                                                                   family = "industry")])),
+                ((:prior, :cross_sectional_known_groups),
+                 "CrossSectionalFactorPrior with the Known Groups of a Panel Field",
+                 r -> fit(r;
+                          ce = BlockDiagonalCovariance(; group = "industry",
+                                                       weak = nothing))),
                 ((:prior,), "EmpiricalPrior on a ReturnsResult",
                  r -> prior(EmpiricalPrior(), r)),
                 ((:IdiosyncraticReturnUnit,), "a fixed-weight forecast",
@@ -496,6 +501,8 @@ function census_cases(rd::ReturnsResult)
                 ((:cokurtosis,), "cokurtosis", r -> cokurtosis(Cokurtosis(), r.X, r.pnl)),
                 ((:forecast_location,), "forecast_location",
                  r -> CENSUS_PO.forecast_location(Covariance(), r.X, r.pnl)),
+                ((:covariance_and_location,), "covariance_and_location",
+                 r -> CENSUS_PO.covariance_and_location(Covariance(; cvg = cvg), r.X, r.pnl)),
                 ((:coverage_mask, :coverage_reduction), "the Coverage Universe",
                  r -> CENSUS_PO.coverage_reduction(r.X, r.pnl)),
                 ((:cross_sectional_panel_masks, :panel_moment_masks, :last_active_mask),

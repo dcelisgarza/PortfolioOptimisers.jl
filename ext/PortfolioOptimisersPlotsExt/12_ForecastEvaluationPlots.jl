@@ -46,9 +46,11 @@ function forecast_rolling_mean(x::AbstractVector{<:Real}, window::Integer)
     return out
 end
 # The cumulative return of one book, with the dates it could not trade held flat, which is
-# what `plot_factor_cumulative_returns` does to an absent factor return.
-function forecast_cumulative_book(ret::AbstractVector{<:Real}, compound::Bool)
-    return cumulative_returns([isfinite(x) ? x : zero(x) for x in ret], compound)
+# what `plot_factor_cumulative_returns` does to an absent factor return. An entry of `ret` is
+# the mean of a forward window, so each date adds `span` observations of it to the path.
+function forecast_cumulative_book(ret::AbstractVector{<:Real}, compound::Bool,
+                                  span::Integer)
+    return cumulative_returns([isfinite(x) ? span * x : zero(x) for x in ret], compound)
 end
 function forecast_book_label(kind::Symbol)
     return kind === :rank ? "Rank" : "Z-Score"
@@ -103,7 +105,8 @@ end
 function forecast_overlay_book(fe::PortfolioOptimisers.ForecastEvaluationResult,
                                kind::Symbol, compound::Bool)
     ret = PortfolioOptimisers.forecast_portfolio(fe; kind = kind).ret
-    return forecast_cumulative_book(ret, compound)
+    return forecast_cumulative_book(ret, compound,
+                                    PortfolioOptimisers.forecast_path_span(fe))
 end
 function PortfolioOptimisers.plot_forecast_cumulative_ic(fes::AbstractVector{<:PortfolioOptimisers.ForecastEvaluationResult},
                                                          w::Option{<:MatNum} = nothing;
@@ -165,8 +168,9 @@ function PortfolioOptimisers.plot_forecast_cumulative_returns(fe::PortfolioOptim
     rets = [PortfolioOptimisers.forecast_portfolio(fe; kind = k).ret for k in kinds]
     Tf = eltype(first(rets))
     cum = Matrix{Tf}(undef, length(dates), length(rets))
+    span = PortfolioOptimisers.forecast_path_span(fe)
     for k in eachindex(rets)
-        cum[:, k] = forecast_cumulative_book(rets[k], compound)
+        cum[:, k] = forecast_cumulative_book(rets[k], compound, span)
     end
     labels = [forecast_book_label(k) for k in kinds]
     kind = compound ? "Compounded" : "Uncompounded"
@@ -197,8 +201,9 @@ function PortfolioOptimisers.plot_forecast_quantile_returns(fe::PortfolioOptimis
     spread = PortfolioOptimisers.forecast_quantile_spread(fe; quantiles = quantiles).spread
     Tf = eltype(spread)
     cum = Matrix{Tf}(undef, size(spread, 1), size(spread, 2))
+    span = PortfolioOptimisers.forecast_path_span(fe)
     for k in axes(spread, 2)
-        cum[:, k] = forecast_cumulative_book(view(spread, :, k), compound)
+        cum[:, k] = forecast_cumulative_book(view(spread, :, k), compound, span)
     end
     labels = ["q = $q" for q in quantiles]
     kind = compound ? "Compounded" : "Uncompounded"

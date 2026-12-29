@@ -136,8 +136,21 @@ The measure maximises ``\\sum_i q_i L_i`` over the distributions with ``\\sum_i 
 
 so ``s_i = (q_i / c_i)^{\\kappa}`` is the positive root of a quadratic. For each ``\\beta``, the shift ``\\mu`` makes ``\\sum_i q_i = 1``, and the ball is tight at the ``\\beta`` that gives ``\\sum_i \\phi_i(q_i) = r``. At ``\\beta = 0`` every ``q_i`` is ``p_i``, so ``s_i = s_0 = T^{-\\kappa}``, and the left side of the ball is ``\\ln_{\\kappa}(1/T)``, below ``r`` when ``\\alpha < 1``. As ``\\beta`` grows, the distribution moves to the largest loss, and the left side tends to ``\\ln_{\\kappa}(1 / (T \\pi_\\ell))``, above ``r`` when ``\\alpha > \\pi_\\ell``.
 
+The search for ``\\beta`` needs a cap. An entry ``q_\\ell \\leq 1`` of the largest loss bounds the right side of its condition by ``(1 + \\kappa)\\, c_\\ell^{-\\kappa}``. An entry ``q_i`` below the largest loss is at most the machine epsilon ``\\varepsilon`` when its right side is at most ``-(1 - \\kappa)(c_i / \\varepsilon)^{\\kappa}``. The two right sides differ by ``2 \\kappa \\beta (y_\\ell - y_i)``, so every such entry is at most ``\\varepsilon`` when
+
+```math
+\\begin{align}
+\\beta &\\geq \\frac{(1 + \\kappa)\\, c_\\ell^{-\\kappa} + (1 - \\kappa)(c_i / \\varepsilon)^{\\kappa}}{2 \\kappa \\gamma}\\,.
+\\end{align}
+```
+
+The function takes the cap ``(p_m / p_\\ell)^{\\kappa}\\, \\varepsilon^{-2} / \\gamma``. It is not below that bound for ``T \\leq 1 / \\varepsilon`` and ``\\kappa \\geq \\varepsilon``, because ``p_m \\geq 1 / T`` gives ``(p_m / p_\\ell)^{\\kappa} \\geq c_\\ell^{-\\kappa}``. With equal probabilities the first factor is one.
+
 Where:
 
+  - ``p_m``: Largest probability of one observation.
+  - ``p_\\ell``, ``c_\\ell``: Probability of one observation at the largest loss, and the product ``T p_\\ell``.
+  - ``\\gamma``: Smallest positive gap ``y_\\ell - y_i``, where ``y_\\ell`` is the largest ``y_i``.
   - ``L_i``: Loss of observation ``i`` of positive weight, and ``y_i`` the same loss divided by the range of the losses.
   - ``p_i``: Probability of observation ``i``.
   - $(math_dict[:T])
@@ -152,7 +165,7 @@ Where:
  2. Write each ``s_i`` as ``s_0 e^{\\epsilon_i}``, with [`relativistic_log_ratio`](@ref). Both conditions then read the moves ``\\epsilon_i`` from the sample distribution, through `expm1`, so they keep their digits at `alpha` near one, where every move is small.
  3. At `alpha = 1` the radius is the value of the ball at the sample distribution, so the ball holds that distribution alone. Return `pr` divided by its sum.
  4. For each `beta`, find the shift with [`relativistic_shift`](@ref).
- 5. Bracket the root of [`relativistic_condition`](@ref) between `beta = 0` and the first power of two at which it is positive, and find it with `Roots.A42`. When `beta` passes a cap first, return the distribution of the largest loss. The cap is the square of the inverse of the machine epsilon, divided by the smallest positive gap. Every other probability is then below the epsilon, so the ball holds the distribution to the rounding.
+ 5. Bracket the root of [`relativistic_condition`](@ref) between `beta = 0` and the first point at which it is positive, and find it with `Roots.A42`. The points are the powers of two below the cap of the search, and then the cap itself. The cap is at most the square root of the largest finite number. When the condition is not positive at the cap, return the distribution of the largest loss.
  6. Return the distribution at the root, divided by its sum.
 
 # Arguments
@@ -200,15 +213,19 @@ function relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, 
        (!iszero(cinf) && relativistic_condition(g, c, k, zero(hi), cinf) >= dr)
         return pr / sum(pr)
     end
-    # Past the square of the inverse of the machine epsilon, divided by the smallest positive
-    # gap, every other probability is below the epsilon, so the ball holds the distribution of
-    # the largest loss to the rounding.
+    # At the cap every other probability is at most the machine epsilon, so the ball holds the
+    # distribution of the largest loss to the rounding. A small probability of the largest loss
+    # moves the root up by a power of its inverse, and the first factor moves the cap with it.
     gmin = minimum(v -> ifelse(iszero(v), one(v), v), g)
-    cap = min(inv(eps(hi))^2 / gmin, sqrt(floatmax(hi)))
-    while hi <= cap && relativistic_condition(g, c, k, hi, cinf) <= dr
-        hi += hi
+    pl = pr[something(findfirst(iszero, g))]
+    cap = oftype(hi,
+                 min((maximum(pr) / pl)^kappa * inv(eps(hi))^2 / gmin, sqrt(floatmax(hi))))
+    v = relativistic_condition(g, c, k, hi, cinf)
+    while v <= dr && hi < cap
+        hi = min(2 * hi, cap)
+        v = relativistic_condition(g, c, k, hi, cinf)
     end
-    if hi > cap
+    if v <= dr
         q = [ifelse(iszero(g[i]), pr[i], zero(pr[i])) for i in eachindex(g, pr)]
         return q / sum(q)
     end

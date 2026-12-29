@@ -654,7 +654,7 @@ end
 """
     schedule_wrapper_path(walk, td::TimeDependent)
 
-Names the first [`Online`](@ref) declaration in a [`TimeDependent`](@ref), or answers `nothing`.
+Names the first path that `walk` finds in the values of a [`TimeDependent`](@ref), such as the path of an [`Online`](@ref) declaration, or answers `nothing`.
 
 The answer starts with the field of the schedule, for example `"val[2]"` for the entry of fold 2.
 
@@ -665,16 +665,17 @@ The answer starts with the field of the schedule, for example `"val[2]"` for the
 
 # Arguments
 
-  - `walk`: The walk of one entry, [`online_wrapper_path`](@ref), or [`blend_member_wrapper_path`](@ref) for an entry that is a vector of members.
+  - `walk`: The walk of one entry: [`online_wrapper_path`](@ref), [`seed_window_path`](@ref), or [`blend_member_wrapper_path`](@ref) for an entry that is a vector of members.
   - `td`: The schedule.
 
 # Returns
 
-  - `path::Option{<:String}`: The path of the first wrapper, or `nothing`.
+  - `path::Option{<:String}`: The first path found, or `nothing`.
 
 # Related
 
   - [`online_wrapper_path`](@ref)
+  - [`seed_window_path`](@ref)
   - [`element_path`](@ref)
   - [`TimeDependent`](@ref)
 """
@@ -695,6 +696,10 @@ function schedule_wrapper_path(walk, td::TimeDependent)
 end
 function online_wrapper_path(td::TimeDependent)
     return schedule_wrapper_path(online_wrapper_path, td)
+end
+# `src/01_Base/15_Online_b.jl` documents the method, which lives here beside the type it reads.
+function seed_window_path(td::TimeDependent)
+    return schedule_wrapper_path(seed_window_path, td)
 end
 export TimeDependent, PreviousWeightsFunction, NoDefault
 public TimeDependentCallable

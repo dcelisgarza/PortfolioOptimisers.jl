@@ -1657,13 +1657,14 @@ end
         estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
-    ) -> Vector{<:Number}
+    ) -> Matrix{<:Number}
 
 Compute the regime-adjusted exponentially weighted variance for each asset.
 
 The method steps an online variance cache over the observations of `X`. After the last
 observation, it divides each variance by the weight that the zero seed leaves, and it scales the
-result by the square of the regime multiplier.
+result by the square of the regime multiplier. [`asset_axis_moment`](@ref) shapes the vector of the
+variances along the axis of the assets.
 
 # Arguments
 
@@ -1685,9 +1686,9 @@ result by the square of the regime multiplier.
 
 # Returns
 
-  - `var::Vector{<:Number}`: Per-asset regime-adjusted exponentially weighted variance
-    vector of length `assets`. The variance of an asset with fewer than `ce.min_obs`
-    observations, or of an asset that is not active, is `NaN`.
+  - `var::Matrix{<:Number}`: The regime-adjusted exponentially weighted variance of each asset,
+    a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`. The variance of an
+    asset with fewer than `ce.min_obs` observations, or of an asset that is not active, is `NaN`.
 
 # Related
 
@@ -1700,7 +1701,7 @@ function Statistics.var(ce::RegimeAdjustedExpWeightedVariance, X::MatNum; dims::
                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     cache = regime_adjusted_variance_pass!(Returns(nothing), ce, X, dims, estimation_mask,
                                            active_mask)
-    return regime_adjusted_variance(cache, ce)
+    return asset_axis_moment(regime_adjusted_variance(cache, ce), dims)
 end
 """
     variance_series(
@@ -1909,11 +1910,11 @@ end
         ce::RegimeAdjustedExpWeightedVariance,
         state::RegimeAdjustedVarianceState;
         kwargs...
-    ) -> Vector{<:Number}
+    ) -> Matrix{<:Number}
 
 Read the regime-adjusted variance out of a state held by hand.
 
-This is [`regime_adjusted_variance`](@ref) under the public verb of the family. So a state that a caller keeps outside an estimator answers the same call as a state that the estimator holds. The method reads the state and never writes it.
+This is [`regime_adjusted_variance`](@ref) under the public verb of the family, shaped as one row with [`asset_axis_moment`](@ref). So a state that a caller keeps outside an estimator answers the same call as a state that the estimator holds. The method reads the state and never writes it.
 
 # Arguments
 
@@ -1923,8 +1924,9 @@ This is [`regime_adjusted_variance`](@ref) under the public verb of the family. 
 
 # Returns
 
-  - `var::Vector{<:Number}`: Per-asset regime-adjusted exponentially weighted variance vector of
-    length `assets`. An asset with fewer than `ce.min_obs` observations is `NaN`.
+  - `var::Matrix{<:Number}`: The regime-adjusted exponentially weighted variance of each asset,
+    a `(1, N)` matrix, the shape of `var(ce, X)`. An asset with fewer than `ce.min_obs`
+    observations is `NaN`.
 
 # Examples
 
@@ -1946,10 +1948,10 @@ true
 """
 function Statistics.var(ce::RegimeAdjustedExpWeightedVariance,
                         state::RegimeAdjustedVarianceState; kwargs...)
-    return regime_adjusted_variance(state, ce)
+    return asset_axis_moment(regime_adjusted_variance(state, ce), 1)
 end
 """
-    Statistics.var(ce::RegimeAdjustedExpWeightedVariance; kwargs...) -> Vector{<:Number}
+    Statistics.var(ce::RegimeAdjustedExpWeightedVariance; kwargs...) -> Matrix{<:Number}
 
 Read the regime-adjusted variance out of the estimator's own state.
 
@@ -1966,8 +1968,9 @@ Read the regime-adjusted variance out of the estimator's own state.
 
 # Returns
 
-  - `var::Vector{<:Number}`: Per-asset regime-adjusted exponentially weighted variance vector of
-    length `assets`. An asset with fewer than `ce.min_obs` observations is `NaN`.
+  - `var::Matrix{<:Number}`: The regime-adjusted exponentially weighted variance of each asset,
+    a `(1, N)` matrix, the shape of `var(ce, X)`. An asset with fewer than `ce.min_obs`
+    observations is `NaN`.
 
 # Examples
 
@@ -1977,8 +1980,8 @@ julia> X = [0.01 -0.02; -0.015 0.03; 0.02 -0.01; -0.005 0.012];
 julia> ce = partial_fit!(RegimeAdjustedExpWeightedVariance(; decay = 0.9, min_obs = 2,
                                                            regime_min_obs = 2), X);
 
-julia> length(var(ce))
-2
+julia> size(var(ce))
+(1, 2)
 
 julia> var(RegimeAdjustedExpWeightedVariance())
 ERROR: ArgumentError: `ce` holds no partial-fit state, so there is nothing to read. Call `partial_fit!(ce, X)` first, or `var(ce, X)` for a fit over a whole sample.
@@ -2005,7 +2008,7 @@ end
         estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
-    ) -> Vector{<:Number}
+    ) -> Matrix{<:Number}
 
 Compute the regime-adjusted exponentially weighted standard deviation for each asset.
 
@@ -2031,9 +2034,10 @@ It is the root of [`Statistics.var(ce::RegimeAdjustedExpWeightedVariance, X::Mat
 
 # Returns
 
-  - `std::Vector{<:Number}`: Per-asset regime-adjusted exponentially weighted standard
-    deviation vector of length `assets`. The standard deviation of an asset with fewer than
-    `ce.min_obs` observations, or of an asset that is not active, is `NaN`.
+  - `std::Matrix{<:Number}`: The regime-adjusted exponentially weighted standard deviation of
+    each asset, a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`.
+    The standard deviation of an asset with fewer than `ce.min_obs` observations, or of an
+    asset that is not active, is `NaN`.
 
 # Examples
 
@@ -2062,7 +2066,7 @@ end
         ce::RegimeAdjustedExpWeightedVariance,
         state::RegimeAdjustedVarianceState;
         kwargs...
-    ) -> Vector{<:Number}
+    ) -> Matrix{<:Number}
 
 Read the regime-adjusted standard deviation out of a state held by hand.
 
@@ -2076,9 +2080,9 @@ It is the root of [`Statistics.var(ce::RegimeAdjustedExpWeightedVariance, state:
 
 # Returns
 
-  - `std::Vector{<:Number}`: Per-asset regime-adjusted exponentially weighted standard
-    deviation vector of length `assets`. An asset with fewer than `ce.min_obs` observations
-    is `NaN`.
+  - `std::Matrix{<:Number}`: The regime-adjusted exponentially weighted standard deviation of
+    each asset, a `(1, N)` matrix, the shape of `std(ce, X)`. An asset with fewer than
+    `ce.min_obs` observations is `NaN`.
 
 # Examples
 
@@ -2103,7 +2107,7 @@ function Statistics.std(ce::RegimeAdjustedExpWeightedVariance,
     return sqrt.(var(ce, state; kwargs...))
 end
 """
-    Statistics.std(ce::RegimeAdjustedExpWeightedVariance; kwargs...) -> Vector{<:Number}
+    Statistics.std(ce::RegimeAdjustedExpWeightedVariance; kwargs...) -> Matrix{<:Number}
 
 Read the regime-adjusted standard deviation out of the estimator's own state.
 
@@ -2120,9 +2124,9 @@ Read the regime-adjusted standard deviation out of the estimator's own state.
 
 # Returns
 
-  - `std::Vector{<:Number}`: Per-asset regime-adjusted exponentially weighted standard
-    deviation vector of length `assets`. An asset with fewer than `ce.min_obs` observations
-    is `NaN`.
+  - `std::Matrix{<:Number}`: The regime-adjusted exponentially weighted standard deviation of
+    each asset, a `(1, N)` matrix, the shape of `std(ce, X)`. An asset with fewer than
+    `ce.min_obs` observations is `NaN`.
 
 # Examples
 
@@ -2132,8 +2136,8 @@ julia> X = [0.01 -0.02; -0.015 0.03; 0.02 -0.01; -0.005 0.012];
 julia> ce = partial_fit!(RegimeAdjustedExpWeightedVariance(; decay = 0.9, min_obs = 2,
                                                            regime_min_obs = 2), X);
 
-julia> length(std(ce))
-2
+julia> size(std(ce))
+(1, 2)
 
 julia> std(RegimeAdjustedExpWeightedVariance())
 ERROR: ArgumentError: `ce` holds no partial-fit state, so there is nothing to read. Call `partial_fit!(ce, X)` first, or `std(ce, X)` for a fit over a whole sample.
@@ -2296,6 +2300,22 @@ function variance_series(ce::RegimeAdjustedExpWeightedVariance, X::MatNum,
                            kwargs...)
 end
 
+# `forecast_location` documents every method. The pass of the batch fit writes the location.
+function forecast_location(ve::Union{ExpWeightedVariance,
+                                     RegimeAdjustedExpWeightedVariance}, X::MatNum;
+                           dims::Int = 1, kwargs...)
+    ve = rebuild_struct(ve, (; cache = nothing))
+    return forecast_location(partial_fit!(ve, X; dims = dims, kwargs...))
+end
+function forecast_location(ve::Union{ExpWeightedVariance,
+                                     RegimeAdjustedExpWeightedVariance})
+    return centring_report_location(ve.centring, forecast_location(ve, ve.cache))
+end
+function forecast_location(::Any,
+                           state::Union{ExpWeightedVarianceState,
+                                        RegimeAdjustedVarianceState})
+    return state.location
+end
 # Folds in every configuration; only its merge refuses (see [`supports_partial_fit`](@ref)).
 function supports_partial_fit(::RegimeAdjustedExpWeightedVariance)
     return true

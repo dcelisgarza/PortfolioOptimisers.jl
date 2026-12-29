@@ -23,7 +23,7 @@ The buffer marks the observations of a Shared Series gap in `G`, and keeps them.
 
 An estimator whose `cache` holds this buffer is a refit. It has no recursion of its own, and its call with no data runs the batch verb over the rows of the buffer. [`Online`](@ref) seeds the buffer, and a wrapped estimator takes this route also when its statistic has an exact update. A fold-and-carry prior keeps its observations in one of these buffers too, inside a [`PriorCarryState`](@ref). That prior folds its moments exactly. It keeps the rows because [`LowOrderPrior`](@ref) carries `X` for the scenario risk measures, and its buffer has no cap. `max_history` is the window of a refit. A capped buffer holds the last `max_history` observations, and the call with no data gives the batch fit over them.
 
-The backing matrix has spare capacity, so an append costs amortised `O(1)`. `off` is the number of rows before the valid region, and `n` is the length of the region. [`reserve_sample_buffer`](@ref) moves the region to the front of the backing matrix only when an append would go past its end. [`sample_buffer`](@ref) reads the valid region.
+The backing matrix has spare capacity, so an append costs amortised `O(1)`. `off` is the number of rows before the valid region, and `n` is the length of the region. [`reserve_sample_buffer`](@ref) copies the region to the front of a new backing matrix only when an append would go past the end of the old one. [`sample_buffer`](@ref) reads the valid region.
 
 # Fields
 
@@ -128,7 +128,7 @@ PortfolioOptimisers.SampleBufferState
     """
     n
     """
-    Number of rows of `X` before the valid region. It rises when a capped buffer drops its oldest observation, and it returns to zero when the valid region moves to the front of `X`.
+    Number of rows of `X` before the valid region. It rises when a capped buffer drops its oldest observation, and it returns to zero when a compaction copies the valid region to the front of a new matrix.
     """
     off
     """
@@ -1460,16 +1460,16 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Makes room for `t` further observations in a [`SampleBufferState`](@ref), and returns the buffer that has it.
 
-This is the growth part of the fold of the buffer. It writes no observation. It drops the rows that the cap pushes out, moves the valid region to the front of the backing matrices, and allocates larger matrices when the front does not have enough room.
+This is the growth part of the fold of the buffer. It writes no observation. It drops the rows that the cap pushes out, and when the block does not fit after the valid region, it copies the region to the front of new backing matrices. The new matrices are larger when the old capacity is too small.
 
-These steps make an append cost amortised `O(1)`. A drop moves `off` and copies no row, so a capped buffer pays nothing for the observation that it drops. The masks, the factor rows, the series and the timestamp of that observation drop with it, because the same `off` and `n` index them. A compaction in place happens only when the valid region and the block fill at most half of the backing matrix. So it copies at most half of the matrix, and at least half of the matrix is free after the append. A growth at least doubles the capacity until the clamp at twice the cap stops it, and it copies fewer rows than the old capacity. So all the growths of a buffer copy fewer rows than its last capacity. A block longer than twice the capacity grows the matrix to fit the valid region and the block, and the next growth doubles it. A capped buffer never holds more than twice its cap, so a cap of `w` costs at most `2w` rows.
+These steps make an append cost amortised `O(1)`. A drop moves `off` and copies no row, so a capped buffer pays nothing for the observation that it drops. The masks, the factor rows, the series and the timestamp of that observation drop with it, because the same `off` and `n` index them. A compaction at the same capacity happens only when the valid region and the block fill at most half of the backing matrix. So it copies at most half of the matrix, and at least half of the matrix is free after the append. A growth at least doubles the capacity until the clamp at twice the cap stops it, and it copies fewer rows than the old capacity. So all the growths of a buffer copy fewer rows than its last capacity. A block longer than twice the capacity grows the matrix to fit the valid region and the block, and the next growth doubles it. A capped buffer never holds more than twice its cap, so a cap of `w` costs at most `2w` rows.
 
 # Algorithm
 
  1. Drop the oldest observations the cap pushes out, by moving `off` forward and `n` back. Keep the last `n` rows of the Panel Fields with [`panel_fields_tail`](@ref), because `n` indexes them.
  2. Return when the valid region and the block already fit inside the backing matrix.
  3. Take a capacity of twice the current one, or of the room needed if that is larger, when the valid region and the block would fill more than half of the current one. Clamp it to twice the cap when a cap is set.
- 4. Compact the observations, each mask, the factor rows, the series, the timestamps and the marks of the Shared Series gaps that the buffer records to that capacity with [`compact_buffer_array`](@ref), which allocates only when the capacity changes, and set `off` to zero.
+ 4. Compact the observations, each mask, the factor rows, the series, the timestamps and the marks of the Shared Series gaps that the buffer records to that capacity with [`compact_buffer_array`](@ref), which writes new matrices, and set `off` to zero.
 
 # Arguments
 
@@ -1524,13 +1524,13 @@ end
     compact_buffer_array(B::AbstractMatrix, off::Integer, n::Integer, newcap::Integer) -> AbstractMatrix
     compact_buffer_array(G::AbstractVector, off::Integer, n::Integer, newcap::Integer) -> AbstractVector
 
-Moves the valid region of one backing matrix to the front, allocating a matrix of `newcap` rows when the capacity changes. The backing vectors of the timestamps and of the marks of the Shared Series gaps have one entry per row. They compact in the same way.
+Copies the valid region of one backing matrix to the front of a new matrix of `newcap` rows. The backing vectors of the timestamps and of the marks of the Shared Series gaps have one entry per row. They compact in the same way.
 
-This is the array part of [`reserve_sample_buffer`](@ref). The buffer indexes each of its backing arrays with the same `off` and `n`, and this function compacts each of them. A copy in place with an increasing row index is safe, because the destination row `i` is never after the source row `off + i`. So the loop reads each source row before a write can reach it.
+This is the array part of [`reserve_sample_buffer`](@ref). The buffer indexes each of its backing arrays with the same `off` and `n`, and this function compacts each of them. It never moves the rows inside `B`, also when the capacity does not change, because the buffer from before the fold still reads them. A fold that throws later then leaves that buffer with its rows.
 
 # Algorithm
 
- 1. Take `D` as `B` when `B` has `newcap` rows, and as a new matrix of `newcap` rows otherwise.
+ 1. Make a new matrix `D` of `newcap` rows.
  2. Copy row `off + i` of `B` to row `i` of `D`, for `i` from 1 to `n`, one column at a time.
 
 # Arguments
@@ -1553,14 +1553,14 @@ function compact_buffer_array(::Nothing, args...)
     return nothing
 end
 function compact_buffer_array(B::AbstractMatrix, off::Integer, n::Integer, newcap::Integer)
-    D = size(B, 1) == newcap ? B : similar(B, newcap, size(B, 2))
+    D = similar(B, newcap, size(B, 2))
     for j in axes(B, 2), i in 1:n
         D[i, j] = B[off + i, j]
     end
     return D
 end
 function compact_buffer_array(G::AbstractVector, off::Integer, n::Integer, newcap::Integer)
-    D = length(G) == newcap ? G : similar(G, newcap)
+    D = similar(G, newcap)
     for i in 1:n
         D[i] = G[off + i]
     end

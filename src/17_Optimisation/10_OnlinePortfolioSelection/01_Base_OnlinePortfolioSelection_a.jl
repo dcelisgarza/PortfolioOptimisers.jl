@@ -503,7 +503,9 @@ end
     feasible_bounds(set::BoundedAllocationSet)
     feasible_bounds(set::AbstractAllocationSet)
 
-Checks whether an allocation on the budget lies between the resolved bounds, `sum(wb.lb) <= 1 <= sum(wb.ub)`.
+Checks whether an allocation on the budget lies between the resolved bounds, `sum(wb.lb) <= 1 <= sum(wb.ub)` up to rounding.
+
+Each side allows the rounding of its own sum, [`budget_rounding`](@ref). Ten caps of `0.1` sum to a number just below one, and nine floors of `1 / 9` sum to a number just above it. Each pair of bounds holds one allocation, the caps or the floors, and a projection returns it.
 
 A side that is `nothing` states no bound, and its sum is `-Inf` for the lower side and `Inf` for the upper side. A [`ProgrammeAllocationSet`](@ref) keeps such a side as the caller gave it.
 
@@ -513,9 +515,14 @@ A [`BoundedAllocationSet`](@ref) answers for its own bounds. Any other set answe
 
   - [`project`](@ref)
   - [`assert_feasible_bounds`](@ref)
+  - [`budget_rounding`](@ref)
 """
 function feasible_bounds(wb::WeightBounds)::Bool
-    return sum(something(wb.lb, -Inf)) <= 1 <= sum(something(wb.ub, Inf))
+    lb, ub = something(wb.lb, -Inf), something(wb.ub, Inf)
+    sl, su = sum(lb), sum(ub)
+    return sl - budget_rounding(typeof(sl), length(lb)) <=
+           1 <=
+           su + budget_rounding(typeof(su), length(ub))
 end
 function feasible_bounds(set::BoundedAllocationSet)::Bool
     return feasible_bounds(set.wb)
@@ -530,7 +537,7 @@ Refuses a resolved bound that no allocation on the budget satisfies.
 
 # Validation
 
-  - `sum(wb.lb) <= 1 <= sum(wb.ub)`, through [`feasible_bounds`](@ref). An `ArgumentError` is thrown otherwise.
+  - `sum(wb.lb) <= 1 <= sum(wb.ub)` up to rounding, through [`feasible_bounds`](@ref). An `ArgumentError` is thrown otherwise.
 
 # Related
 
@@ -788,9 +795,9 @@ Under [`EuclideanProjection`](@ref):
 Under [`EntropicProjection`](@ref):
 
  1. Refuse a non-finite `q`, a `q` with a negative entry, and a `q` that sums to zero.
- 2. When the bounds are the simplex bounds, return `q ./ sum(q)`.
+ 2. Read an absent lower bound as zero with [`geometry_weight_bounds`](@ref). When the bounds are the simplex bounds, return `q ./ sum(q)`.
  3. Refuse a negative lower bound, and bounds that no allocation on the budget satisfies, with [`assert_feasible_bounds`](@ref).
- 4. Refuse a `q` that cannot reach the budget, because its zeros stay at their floors and its positive entries stop at their caps.
+ 4. Refuse a `q` that cannot reach the budget, because its zeros stay at their floors and its positive entries stop at their caps. The test allows the rounding of the sum, [`budget_rounding`](@ref).
  5. Find the scale `t` at which `sum(clamp.(t .* q, lb, ub))` is one, with [`breakpoint_root`](@ref) over the kinks `lb ./ q` and `ub ./ q`. The search runs in `-t`, in which the budget does not increase.
  6. Return `clamp.(t .* q, lb, ub)`.
 
@@ -804,8 +811,8 @@ Under [`EntropicProjection`](@ref):
 # Validation
 
   - `all(isfinite, q)`. A `DomainError` is thrown otherwise.
-  - `sum(lb) <= 1 <= sum(ub)` over the resolved bounds, off the simplex bounds. An `ArgumentError` is thrown otherwise.
-  - Under [`EntropicProjection`](@ref): `all(>=(0), q)`, `sum(q) > 0`, `all(>=(0), lb)` and `sum(ifelse.(q .> 0, ub, lb)) >= 1`. A `DomainError` is thrown otherwise.
+  - `sum(lb) <= 1 <= sum(ub)` up to rounding over the resolved bounds, off the simplex bounds. An `ArgumentError` is thrown otherwise.
+  - Under [`EntropicProjection`](@ref): `all(>=(0), q)`, `sum(q) > 0`, `all(>=(0), lb)` and `sum(ifelse.(q .> 0, ub, lb)) >= 1` up to rounding, with an absent lower bound at zero. A `DomainError` is thrown otherwise.
 
 # Returns
 
@@ -829,7 +836,7 @@ function project(::EuclideanProjection, set::BoundedAllocationSet, q::AbstractVe
     end
     return bounded_quadratic_projection(q, wb)
 end
-function project(::EntropicProjection, set::BoundedAllocationSet, q::AbstractVector,
+function project(proj::EntropicProjection, set::BoundedAllocationSet, q::AbstractVector,
                  ::AbstractVector)
     assert_finite_raw_step(q)
     @argcheck(all(x -> x >= zero(x), q),
@@ -839,7 +846,7 @@ function project(::EntropicProjection, set::BoundedAllocationSet, q::AbstractVec
     @argcheck(s > zero(s),
               DomainError(q,
                           "the entropic projection needs a positive entry to normalise: a raw step of zeros has no projection onto the simplex"))
-    wb = set.wb
+    wb = geometry_weight_bounds(proj, set.wb)
     if simplex_bounds(wb)
         return q ./ s
     end
@@ -849,8 +856,8 @@ function project(::EntropicProjection, set::BoundedAllocationSet, q::AbstractVec
     assert_feasible_bounds(wb)
     # A zero entry sits at its floor at every scale, so the positive entries must reach the
     # budget at their caps.
-    @argcheck(sum(i -> ifelse(q[i] > zero(s), wb.ub[i], wb.lb[i]),
-                  eachindex(q, wb.lb, wb.ub)) >= one(s),
+    c = sum(i -> ifelse(q[i] > zero(s), wb.ub[i], wb.lb[i]), eachindex(q, wb.lb, wb.ub))
+    @argcheck(c >= one(c) - budget_rounding(length(q), c, wb.lb, wb.ub),
               DomainError(q,
                           "the zeros of the raw step stay at their floors under the entropic projection, and the caps of the remaining assets do not reach the budget"))
     # `Σ clip(t q, lb, ub)` is piecewise linear and non-decreasing in the scale `t`, with its
@@ -888,7 +895,7 @@ A root found from the kinks is exact on every input whose kinks floating point c
 
 # Algorithm
 
- 1. When `isapprox(sum(wn), 1)` holds, return `wn`. The default tolerance of `isapprox` is a relative error of `sqrt(eps)` of the element type, `1.49e-8` for `Float64`.
+ 1. When `wn` meets the budget, by [`meets_budget`](@ref), return `wn`.
  2. Otherwise, record a Held Step on `step` with [`record_held_step!`](@ref). Its reason names the set, the geometry and the sum, and it has no solver trials.
  3. Return a copy of `w`, as a failed projection programme of [`project`](@ref) does.
 
@@ -907,18 +914,89 @@ A root found from the kinks is exact on every input whose kinks floating point c
 # Related
 
   - [`project`](@ref)
+  - [`meets_budget`](@ref)
   - [`HeldStep`](@ref)
 """
 function budget_or_held_step(wn::AbstractVector, w::AbstractVector,
                              proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
                              step::Option{<:ProjectionStep})
-    if isapprox(sum(wn), one(eltype(wn)))
+    if meets_budget(wn, proj, set)
         return wn
     end
     record_held_step!(step,
                       "the projection onto the `$(nameof(typeof(set)))` in the `$(nameof(typeof(proj)))` geometry did not meet the budget in floating point, its allocation sums to $(sum(wn)), and the step trades nothing",
                       nothing)
     return copy(w)
+end
+"""
+    meets_budget(w::AbstractVector, proj::AbstractProjectionGeometry,
+                 set::AbstractAllocationSet) -> Bool
+    meets_budget(w::AbstractVector, proj::AbstractProjectionGeometry,
+                 set::BoundedAllocationSet) -> Bool
+
+Tests whether a projected allocation sums to the budget of one.
+
+The tolerance is the default of `isapprox`, a relative error of `sqrt(eps)` of the type of the sum, `1.49e-8` for `Float64`.
+
+A [`BoundedAllocationSet`](@ref) also takes the sum that its bounds hold, when they miss one by rounding alone. For example, 41 caps of `Float32(1 / 41)` sum to `1 - 3.7e-8`. [`feasible_bounds`](@ref) accepts these caps, and they are the one allocation of the set. In `Float64` their sum misses one by more than the tolerance above. A miss is an error of the projection when the bounds leave room for a sum of one. The function then returns `false`.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+c &= \\sum_{i : w_i > l_i} u_i + \\sum_{i : w_i \\leq l_i} l_i\\,, \\\\
+\\beta &= \\min\\left(\\max\\left(1,\\, \\sum_i l_i\\right),\\, c\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:w_i_asset])
+  - $(math_dict[:lu_i_aset]) They are the bounds that the projection reads, see [`geometry_weight_bounds`](@ref).
+  - ``c``: The largest sum that the bounds permit. An asset at its floor counts at the floor. A zero entry of a raw step stays there in the entropic and the barrier geometries.
+  - ``\\beta``: The sum nearest to one that the bounds permit.
+
+# Algorithm
+
+ 1. Return `true` when the sum is one to the tolerance of `isapprox`.
+ 2. For any other set than a [`BoundedAllocationSet`](@ref), return `false`.
+ 3. Read the bounds of the set with [`geometry_weight_bounds`](@ref), in which an absent lower bound is zero under a geometry with no negative weight. Compute ``\\beta`` in the type of the sum. Return `false` when it misses one by more than [`budget_rounding`](@ref), for the types of the weights and the bounds.
+ 4. Return whether the sum is ``\\beta`` to the tolerance of `isapprox`.
+
+# Arguments
+
+  - `w`: The projected allocation.
+  - `proj`: The geometry of the projection.
+  - `set`: The set, with its bounds resolved.
+
+# Returns
+
+  - `flag::Bool`: `true` when the allocation meets the budget.
+
+# Related
+
+  - [`budget_or_held_step`](@ref)
+  - [`feasible_bounds`](@ref)
+  - [`geometry_weight_bounds`](@ref)
+  - [`budget_rounding`](@ref)
+"""
+function meets_budget(w::AbstractVector, ::AbstractProjectionGeometry,
+                      ::AbstractAllocationSet)::Bool
+    s = sum(w)
+    return isapprox(s, one(s))
+end
+function meets_budget(w::AbstractVector, proj::AbstractProjectionGeometry,
+                      set::BoundedAllocationSet)::Bool
+    s = sum(w)
+    if isapprox(s, one(s))
+        return true
+    end
+    (; lb, ub) = geometry_weight_bounds(proj, set.wb)
+    # A sum in the type of the bounds rounds by more than the difference that the test reads.
+    z = zero(s)
+    c = sum(i -> z + ifelse(w[i] > lb[i], ub[i], lb[i]), eachindex(w, lb, ub))
+    b = clamp(one(s), sum(x -> z + x, lb), c)
+    return abs(b - one(s)) <= budget_rounding(length(w), s, lb, ub) && isapprox(s, b)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -992,7 +1070,7 @@ The bound ``(N + 1) \\varepsilon`` is [`budget_rounding`](@ref). The root of suc
 # Validation
 
   - `all(isfinite, q)`. A `DomainError` is thrown otherwise.
-  - `Σ lb ≤ 1 ≤ Σ ub` over the resolved bounds. An `ArgumentError` is thrown otherwise.
+  - `Σ lb ≤ 1 ≤ Σ ub` up to rounding over the resolved bounds. An `ArgumentError` is thrown otherwise.
   - `all(>= 0, h)`. A `DomainError` is thrown otherwise.
 
 # Returns
@@ -1325,8 +1403,11 @@ end
 """
     budget_rounding(::Type{T}, n::Integer) where {T <: Union{Integer, Rational}}
     budget_rounding(::Type{T}, n::Integer)
+    budget_rounding(n::Integer, xs...)
 
 Returns the rounding bound on the sum of an `n`-vector of type `T` that sums to one in exact arithmetic.
+
+The third method takes the numbers and the arrays `xs` that enter a comparison, and returns the bound of the least precise type among them. A floor in `Float32` carries the rounding of `Float32` into a sum in `Float64`. The zero of the element type gives the precision of an array. The zero of `Real` is an integer, and an array of `Real` numbers adds nothing to the bound. The zero of `AbstractFloat` is a `Float64`, and such an array adds the bound of `Float64`. A caller also gives the sum of an array with an abstract element type.
 
 # Mathematical definition
 
@@ -1345,6 +1426,8 @@ The bound is deterministic, to first order in ``u``. The Price-Adjusted Allocati
 
 The probabilistic bound ``\\sqrt{n} \\varepsilon`` holds at one step with high probability, but not at every step of a long recursion. One miss leaves a residue that later steps compound. An integer or `Rational` type takes zero, because its sums carry no rounding. An AD dual takes the bound of its value type, through its own `eps`.
 
+A comparison of a sum of weights or bounds with a limit reads the same bound. Each entry then carries one rounding of its own, which is less than the entries of an allocation carry.
+
 # Related
 
   - [`project_simplex`](@ref)
@@ -1355,6 +1438,11 @@ function budget_rounding(::Type{T}, n::Integer) where {T <: Union{Integer, Ratio
 end
 function budget_rounding(::Type{T}, n::Integer) where {T}
     return (n + 1) * eps(T)
+end
+function budget_rounding(n::Integer, xs...)
+    # An abstract type has no `eps`, and its zero has a concrete type: an integer for `Real`, a
+    # `Float64` for `AbstractFloat`.
+    return max(map(x -> budget_rounding(typeof(zero(eltype(x))), n), xs)...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

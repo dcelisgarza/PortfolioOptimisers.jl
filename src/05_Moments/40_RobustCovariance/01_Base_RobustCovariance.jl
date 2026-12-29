@@ -11,7 +11,7 @@ A subtype implements one method:
 
   - `StatsAPI.fit(ce, X::MatNum; dims::Int = 1, mean = nothing, kwargs...) -> RobustCovarianceResult`: Fits the robust location and scatter, and returns them with the distance, the weight and the outlier flag of each observation in a [`RobustCovarianceResult`](@ref).
 
-The family then gives `Statistics.cov(ce, X; dims, mean)`, which returns the `sigma` of the fit, and `Statistics.cor(ce, X; dims, mean)`, which rescales it to a correlation matrix. The fallbacks of `var` and `std` read the diagonal of `cov`. So every consumer of a covariance estimator, such as a prior, a distance or an uncertainty set, reads the robust covariance with no change. [`RobustExpectedReturns`](@ref) reads the `mu` of the fit.
+The family then gives `Statistics.cov(ce, X; dims, mean)`, which returns the `sigma` of the fit, and `Statistics.cor(ce, X; dims, mean)`, which rescales it to a correlation matrix. The fallbacks of `var` and `std` read the diagonal of `cov`. So every consumer of a covariance estimator, such as a prior, a distance or an uncertainty set, reads the robust covariance with no change. [`RobustExpectedReturns`](@ref) reads the `mu` of the fit. [`forecast_location`](@ref) reads it too, because the scatter is about that location and not about the sample mean. A subtype needs no method of `forecast_location` or of [`robust_fit_keywords`](@ref).
 
 # Related
 
@@ -19,6 +19,7 @@ The family then gives `Statistics.cov(ce, X; dims, mean)`, which returns the `si
   - [`TylerCovariance`](@ref)
   - [`RobustCovarianceResult`](@ref)
   - [`RobustExpectedReturns`](@ref)
+  - [`forecast_location`](@ref)
   - [`AbstractCovarianceEstimator`](@ref)
 """
 abstract type AbstractRobustCovarianceEstimator <: AbstractCovarianceEstimator end
@@ -184,8 +185,234 @@ function RobustCovarianceResult(; mu::VecNum, sigma::MatNum, d2::VecNum, w::VecN
     return RobustCovarianceResult(mu, sigma, d2, w, outlier, intensity, hyperplane)
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Holds one fit of a robust covariance estimator, with the sample that it read.
+
+[`robust_moments`](@ref) builds it and keeps it in a [`RobustFitRecord`](@ref). The arrays are copies, so a caller that writes into a matrix that it got does not change the record.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`RobustFitRecord`](@ref)
+  - [`robust_moments`](@ref)
+"""
+@concrete struct RobustFitEntry
+    """
+    `ce`: The robust covariance estimator.
+    """
+    ce
+    """
+    `mean`: The given centre of the fit, or `nothing`.
+    """
+    mean
+    """
+    `X`: The sample, `observations × assets`.
+    """
+    X
+    """
+    `sigma`: The scatter of the fit.
+    """
+    sigma
+    """
+    `mu`: The location of the fit.
+    """
+    mu
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Holds the robust fits of one read of a covariance matrix and of the location that it is about.
+
+A robust estimator solves for the two moments in one fit. The two verbs `cov` and [`forecast_location`](@ref) each fit it, so a caller of both pays for two fits. A search with an unseeded random generator then gives a matrix and a location of two different fits. A caller of both verbs makes one record and passes it to each of them as the keyword `robust_fits`. The first verb writes the fit into the record, and the second verb reads it there.
+
+A wrapper or a prior passes the keyword to the estimator that it holds, as it passes every keyword that it does not read. The record belongs to one read. The next step of an evaluation makes a new one.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    RobustFitRecord() -> RobustFitRecord
+
+The record starts with no fit.
+
+# Related
+
+  - [`RobustFitEntry`](@ref)
+  - [`robust_fit_keywords`](@ref)
+  - [`robust_moments`](@ref)
+  - [`covariance_and_location`](@ref)
+"""
+struct RobustFitRecord
+    """
+    `fits`: The fits of the read, in the order of the calls.
+    """
+    fits::Vector{RobustFitEntry}
+    function RobustFitRecord()
+        return new(RobustFitEntry[])
+    end
+end
+"""
+    robust_moments(robust_fits::Nothing, ce::AbstractRobustCovarianceEstimator, X::MatNum;
+                   kwargs...) -> Tuple{MatNum, VecNum}
+    robust_moments(robust_fits::RobustFitRecord, ce::AbstractRobustCovarianceEstimator,
+                   X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
+        -> Tuple{MatNum, VecNum}
+
+Returns the scatter and the location of one robust fit.
+
+# Algorithm
+
+The method that Julia selects by `robust_fits` is the algorithm.
+
+ 1. With no record, fit `ce` on `X` with `StatsAPI.fit`, and return the `sigma` and the `mu` of the fit.
+ 2. With a record, look for a fit of the same configuration, the same centre and the same sample. Return copies of its two moments when the record holds one.
+ 3. Otherwise fit `ce`, write the fit into the record, and return its two moments.
+
+# Arguments
+
+  - `ce`: The robust covariance estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:robust_fits])
+  - $(arg_dict[:dims])
+  - $(arg_dict[:omean]) A given centre fixes the location of the fit.
+  - `kwargs...`: More keyword arguments for the fit. The calls that share a record pass the same ones.
+
+# Returns
+
+  - `sigma::MatNum`: The scatter, `assets × assets`.
+  - `mu::VecNum`: The location, `assets × 1`.
+
+# Related
+
+  - [`RobustFitRecord`](@ref)
+  - [`RobustCovarianceResult`](@ref)
+  - [`same_configuration`](@ref)
+"""
+function robust_moments(::Nothing, ce::AbstractRobustCovarianceEstimator, X::MatNum;
+                        kwargs...)
+    fit = StatsAPI.fit(ce, X; kwargs...)
+    return fit.sigma, fit.mu
+end
+function robust_moments(rec::RobustFitRecord, ce::AbstractRobustCovarianceEstimator,
+                        X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
+    Xo = dims_oriented(dims, X)
+    fit() = robust_moments(nothing, ce, X; dims = dims, mean = mean, kwargs...)
+    copies() = map(copy, fit())
+    i = findfirst(rec.fits) do e
+        return isequal(e.X, Xo) && isequal(e.mean, mean) && same_configuration(e.ce, ce)
+    end
+    if !isnothing(i)
+        # The entries have an abstract type, so the read states the type of a copy of the fit.
+        # The call for the type makes no copy.
+        return map(copy, (rec.fits[i].sigma, rec.fits[i].mu))::Base.promote_op(copies)
+    end
+    sigma, mu = fit()
+    push!(rec.fits, RobustFitEntry(ce, mean, copy(Xo), copy(sigma), copy(mu)))
+    return sigma, mu
+end
+"""
+    robust_fit_keywords(ce::AbstractRobustCovarianceEstimator) -> NamedTuple
+    robust_fit_keywords(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
+                                  CorrelationCovariance, GeodesicShrinkageCovariance,
+                                  ImpliedVolatility, WindowedCovariance}) -> NamedTuple
+    robust_fit_keywords(ce::Union{RankCovarianceEstimator, GerberCovariance,
+                                  SmythBrobyCovariance, GerberIQCovariance,
+                                  LowerTailDependenceCovariance,
+                                  MutualInformationCovariance}) -> NamedTuple
+    robust_fit_keywords(ce::Union{ThresholdedCovariance, GraphicalLassoCovariance,
+                                  BlockDiagonalCovariance}) -> NamedTuple
+    robust_fit_keywords(ce::Union{Covariance, SimpleVariance}) -> NamedTuple
+    robust_fit_keywords(ve::WindowedVariance) -> NamedTuple
+    robust_fit_keywords(me::RobustExpectedReturns) -> NamedTuple
+    robust_fit_keywords(me::Union{ExcessExpectedReturns, WindowedExpectedReturns}) -> NamedTuple
+    robust_fit_keywords(me::Union{EquilibriumExpectedReturns, StandardDeviationExpectedReturns,
+                                  VarianceExpectedReturns}) -> NamedTuple
+    robust_fit_keywords(me::ShrunkExpectedReturns) -> NamedTuple
+    robust_fit_keywords(me::PriorExpectedReturns) -> NamedTuple
+    robust_fit_keywords(pe::EmpiricalPrior) -> NamedTuple
+    robust_fit_keywords(pe::Union{FactorPrior, HighOrderPriorEstimator,
+                                  HighOrderFactorPriorEstimator, BlackLittermanPrior,
+                                  EntropyPoolingPrior,
+                                  MeucciEntropyPoolingPrior}) -> NamedTuple
+    robust_fit_keywords(rec::RobustFitRecord) -> NamedTuple
+    robust_fit_keywords(est) -> NamedTuple
+    robust_fit_keywords(a, b) -> NamedTuple
+
+Returns the keywords that make one read of a matrix and of its location share one robust fit.
+
+A robust estimator gives a new [`RobustFitRecord`](@ref) as `robust_fits`. A wrapper gives the answer of the estimator that its location comes from. A prior gives the answer of the parts that its two moments read.
+
+An estimator that centres on its `me` gives the answer of `me`, because a [`RobustExpectedReturns`](@ref) there is a robust fit too. The form with two arguments gives the answer of `a`, or the answer of `b` when `a` gives no keyword. An estimator with two parts that can hold a robust fit calls it. A [`PriorExpectedReturns`](@ref) gives the answer of its prior.
+
+An [`EmpiricalPrior`](@ref) gives the answer of the form with two arguments for its `me` and its `ce`. Under a `horizon` its mean reads the variances of `ce` too, see [`horizon_moments`](@ref). A prior of the `Union` above gives the answer of the prior in `pe`.
+
+Every other prior of the library gives no keyword. A [`CrossSectionalFactorPrior`](@ref) and an [`OpinionPoolingPrior`](@ref) can hold a robust part. An estimator that centres on their mean fits that part twice. The first prior passes no keyword of its caller to its factor prior. The second passes no record of its caller to an opinion, because it can fit its opinions in parallel and a [`RobustFitRecord`](@ref) takes one writer.
+
+A record gives itself, so a prior passes on the record that it got. Every other estimator gives no keyword, and so does `nothing`, so their calls do not change and cost nothing.
+
+# Interfaces
+
+An estimator of your own with no method gives no keyword. Each of the two verbs then fits a robust part for itself. A random search with no seed can then give a matrix and a location of two different fits. A subtype of [`AbstractRobustCovarianceEstimator`](@ref) needs no method, because the method of the family gives the keyword.
+
+A wrapper of your own around another estimator adds one method:
+
+  - `robust_fit_keywords(ce::MyWrapper) -> NamedTuple`: Returns the answer of the estimator that the wrapper holds, without change. A wrapper with two parts returns the answer of the form with two arguments.
+
+The library calls the method one time for each read of a matrix and of its location. It then passes the keyword `robust_fits` to `cov` and to [`forecast_location`](@ref) of the wrapper: with data, with an Asset Panel, and with no data. Those methods of the wrapper take `kwargs...` and pass them to the estimator that the wrapper holds. A method that does not pass them on fits the robust part again.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - $(arg_dict[:me])
+  - $(arg_dict[:pe])
+  - `ve`: The windowed variance estimator.
+  - `a`, `b`: Two parts of one estimator.
+  - `rec`: The record that a caller passed as `robust_fits`.
+
+# Returns
+
+  - `kw::NamedTuple`: `(; robust_fits)`, or an empty `NamedTuple`.
+
+# Related
+
+  - [`RobustFitRecord`](@ref)
+  - [`robust_moments`](@ref)
+  - [`covariance_and_location`](@ref)
+"""
+function robust_fit_keywords(::Any)
+    return (;)
+end
+function robust_fit_keywords(::AbstractRobustCovarianceEstimator)
+    return (; robust_fits = RobustFitRecord())
+end
+function robust_fit_keywords(a, b)
+    kw = robust_fit_keywords(a)
+    return isempty(kw) ? robust_fit_keywords(b) : kw
+end
+function robust_fit_keywords(rec::RobustFitRecord)
+    return (; robust_fits = rec)
+end
+function robust_fit_keywords(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
+                                       CorrelationCovariance, GeodesicShrinkageCovariance,
+                                       ImpliedVolatility, WindowedCovariance})
+    return robust_fit_keywords(ce.ce)
+end
+function robust_fit_keywords(ce::Union{RankCovarianceEstimator, GerberCovariance,
+                                       SmythBrobyCovariance, GerberIQCovariance,
+                                       LowerTailDependenceCovariance,
+                                       MutualInformationCovariance})
+    return robust_fit_keywords(ce.ve)
+end
+"""
     Statistics.cov(ce::AbstractRobustCovarianceEstimator, X::MatNum; dims::Int = 1,
-                   mean = nothing, kwargs...) -> Matrix
+                   mean = nothing, robust_fits::Option{<:RobustFitRecord} = nothing,
+                   kwargs...) -> Matrix
 
 Returns the robust covariance matrix, the `sigma` of `StatsAPI.fit(ce, X; dims, mean, kwargs...)`.
 
@@ -195,6 +422,7 @@ Returns the robust covariance matrix, the `sigma` of `StatsAPI.fit(ce, X; dims, 
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
   - $(arg_dict[:omean]) A given centre fixes the location of the fit.
+  - $(arg_dict[:robust_fits])
   - `kwargs...`: More keyword arguments for the fit.
 
 # Returns
@@ -208,8 +436,9 @@ Returns the robust covariance matrix, the `sigma` of `StatsAPI.fit(ce, X; dims, 
   - [`cor(ce::AbstractRobustCovarianceEstimator, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)`](@ref)
 """
 function Statistics.cov(ce::AbstractRobustCovarianceEstimator, X::MatNum; dims::Int = 1,
-                        mean = nothing, kwargs...)
-    return StatsAPI.fit(ce, X; dims = dims, mean = mean, kwargs...).sigma
+                        mean = nothing, robust_fits::Option{<:RobustFitRecord} = nothing,
+                        kwargs...)
+    return first(robust_moments(robust_fits, ce, X; dims = dims, mean = mean, kwargs...))
 end
 """
     Statistics.cor(ce::AbstractRobustCovarianceEstimator, X::MatNum; dims::Int = 1,
@@ -237,6 +466,12 @@ Returns the robust correlation matrix, the robust covariance matrix rescaled wit
 function Statistics.cor(ce::AbstractRobustCovarianceEstimator, X::MatNum; dims::Int = 1,
                         mean = nothing, kwargs...)
     return cov2cor_nan!(Statistics.cov(ce, X; dims = dims, mean = mean, kwargs...))
+end
+# The fit solves for the location that its scatter is about. `forecast_location` documents every
+# method.
+function forecast_location(ce::AbstractRobustCovarianceEstimator, X::MatNum;
+                           robust_fits::Option{<:RobustFitRecord} = nothing, kwargs...)
+    return last(robust_moments(robust_fits, ce, X; kwargs...))
 end
 """
     robust_centre(me::Option{<:AbstractExpectedReturnsEstimator}, X::MatNum; mean = nothing,
@@ -454,7 +689,8 @@ end
                        off_hull::Bool)
     assert_centre_rows(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance,
                                  CorrelationCovariance, GeodesicShrinkageCovariance,
-                                 GraphicalLassoCovariance, BlockDiagonalCovariance},
+                                 ThresholdedCovariance, GraphicalLassoCovariance,
+                                 BlockDiagonalCovariance},
                        X::MatNum, dims::Int, off_hull::Bool)
     assert_centre_rows(ce::Covariance{<:Any, <:Any, <:FullMoment}, X::MatNum, dims::Int,
                        off_hull::Bool)
@@ -471,7 +707,7 @@ The default sample mean lies in the hull. When the centre of `me` lies in the hu
 The method that Julia selects is the algorithm.
 
  1. On an [`AbstractRobustCovarianceEstimator`](@ref) about a centre in the hull, raise the cause of [`fixed_centre_rows_message`](@ref) as a `DomainError`. About a centre off the hull, the fit reads the same limit, so the method checks nothing.
- 2. On a [`GeneralCovariance`](@ref), a [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) or a [`BlockDiagonalCovariance`](@ref), which pass the `mean` keyword to their estimator `ce`, check `ce`. A [`Covariance`](@ref) of [`FullMoment`](@ref) does the same, and the `mean` keyword wins over its `me`. Its fit reads `ce` with the weights `w`, see [`library_covariance_estimator`](@ref). A [`Covariance`](@ref) of [`SemiMoment`](@ref) fits `ce` at the centre zero, which can lie off the hull, so step 3 holds for it.
+ 2. On a [`GeneralCovariance`](@ref), a [`PortfolioOptimisersCovariance`](@ref), a [`CorrelationCovariance`](@ref), a [`GeodesicShrinkageCovariance`](@ref), a [`ThresholdedCovariance`](@ref), a [`GraphicalLassoCovariance`](@ref) or a [`BlockDiagonalCovariance`](@ref), check `ce`. Each of them passes the `mean` keyword to it. A [`Covariance`](@ref) of [`FullMoment`](@ref) does the same, and the `mean` keyword wins over its `me`. Its fit reads `ce` with the weights `w`, see [`library_covariance_estimator`](@ref). A [`Covariance`](@ref) of [`SemiMoment`](@ref) fits `ce` at the centre zero, which can lie off the hull, so step 3 holds for it.
  3. On every other estimator, check nothing. The compiler removes the call.
 
 # Arguments
@@ -638,4 +874,5 @@ function needs_general_position(::Any)
 end
 
 export RobustCovarianceResult, ExactFitHyperplane
-public AbstractRobustCovarianceEstimator, needs_general_position, centre_in_affine_hull
+public AbstractRobustCovarianceEstimator, needs_general_position, centre_in_affine_hull,
+       robust_fit_keywords

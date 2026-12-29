@@ -170,8 +170,10 @@ Five parameters shape the pairing, and the rest of the page uses them by name.
     the forecast is acted on at the next observation and never sees its own target.
   - `step` is how many observations lie between two evaluation dates.
   - `min_count` is the fewest assets a cross-section must carry before a statistic is taken of it.
-  - `ppy` is the number of periods in a year. The book statistics further down are annualised with
-    it.
+  - `ppy` is the number of observations in a year, 252 for this daily panel whatever the `horizon`
+    is. The book statistics further down are annualised with it. A target is the mean of `horizon`
+    daily returns, so a year holds `ppy / horizon` windows, and the volatility of a book reads that
+    count.
 
 Every statistic is a function that takes the result, so you can change the parameters of one
 statistic without running the fit again.
@@ -323,8 +325,9 @@ pretty_table(DataFrame("Forecast" => [b[1] for b in books],
              formatters = [numfmt], title = "The two books of each forecast")
 
 #=
-The second question has the same answer as the first. The signal composite's two books earn a high
-Sharpe ratio. The trait regression's two books earn nothing you could tell from zero. Look at the
+The second question has the same answer as the first. The signal composite's two books earn a Sharpe
+ratio of about five, which only a planted constant earns. The trait regression's two books earn
+nothing you could tell from zero. Look at the
 turnover column as well. Both forecasts turn over close to their whole gross at every date, because
 a rank book rebuilt from each cross-section trades whatever the ranks moved, and `mean_turnover` is
 there so you can see that cost before an optimiser with a turnover constraint does.
@@ -354,8 +357,8 @@ pretty_table(DataFrame("Forecast" =>
 
 #=
 The spread is the noisiest statistic on the page, and this table shows it. A tenth of eighty assets
-is eight names a side. With so few names, the trait regression gets a tail spread with a large
-annualised information ratio, although its coefficient is near zero and its books earn little. Use
+is eight names a side. With so few names, the trait regression gets a tail spread with an annualised
+information ratio of about one, although its coefficient is near zero and its books lose money. Use
 the spread as a check on where a book's return came from. The coefficient and the books say whether
 a forecast works.
 =#
@@ -450,6 +453,8 @@ The two tables give different answers, and the difference comes from the synthet
 holding period's coefficient rises with depth, because a longer window averages more of the
 idiosyncratic noise away while the planted alpha accumulates. The decay's coefficient is flat,
 because the planted alpha is a constant per asset, and a signal that never changes never goes stale.
+The Sharpe ratio of the rank book stays near five at every holding period, for the same reason: each
+row annualises its book with its own horizon, so a longer window alone does not raise the ratio.
 A real alpha decays. A flat decay table here shows that the planted signal is not a real alpha.
 
 ### Is the forecast a factor exposure under another name?
