@@ -4297,13 +4297,12 @@ Defined at top level because a `@testset` body becomes a function.
         @test isapprox(cc(Pagerank(), C5), fill(1 / 5, 5); atol = 1e-5)
     end
 
-    @testset "`DegreeCentrality`'s divisor, and its three `kind` values" begin
+    @testset "`DegreeCentrality`'s divisor, and its three directions" begin
         #=
         The wrapper's name does not say that `Graphs._degree_centrality` divides by
-        `n - 1`. It does, and `normalize = false` recovers the count. `kind` selects the
+        `n - 1`. It does, and `normalize = false` recovers the count. `dir` selects the
         total, the in- or the out-degree, which are one number on an undirected graph and
-        three on a directed one -- so the field is kept because `Graphs.jl` takes it, not
-        because it selects anything the library builds.
+        three on a directed one.
         =#
         for g in (P4, S5, C5)
             n = Gr472.nv(g)
@@ -4311,22 +4310,23 @@ Defined at top level because a `@testset` body becomes a function.
             @test cc(DegreeCentrality(), g) == raw ./ (n - 1)
             @test raw == vec(sum(Gr472.adjacency_matrix(g); dims = 2))
             # The three coincide, exactly, on every undirected structure.
-            @test allequal(cc(DegreeCentrality(; kind = k), g) for k in 0:2)
+            @test allequal(cc(DegreeCentrality(; dir = d), g)
+                           for d in (AnyEdges(), InEdges(), OutEdges()))
         end
         # And separate on a directed one, so the field is not inert in `Graphs.jl`.
         dg = Gr472.SimpleDiGraph(4)
         for (u, v) in ((1, 2), (2, 3), (3, 4), (1, 4))
             Gr472.add_edge!(dg, u, v)
         end
-        dirs = [cc(DegreeCentrality(; kind = k, kwargs = (; normalize = false)), dg)
-                for k in 0:2]
+        dirs = [cc(DegreeCentrality(; dir = d, kwargs = (; normalize = false)), dg)
+                for d in (AnyEdges(), InEdges(), OutEdges())]
         @test dirs[1] == [2, 2, 2, 2]        # total
         @test dirs[2] == [0, 1, 1, 2]        # in
         @test dirs[3] == [2, 1, 1, 0]        # out
         @test dirs[1] == dirs[2] + dirs[3]
         @test !allequal(dirs)
-        @test_throws DomainError DegreeCentrality(; kind = 3)
-        @test_throws DomainError DegreeCentrality(; kind = -1)
+        # `BothEdges` asks for two degrees, and a score is one number for each asset.
+        @test_throws MethodError DegreeCentrality(; dir = BothEdges())
     end
 
     @testset "A forwarded argument reaches `Graphs.jl`" begin
@@ -5066,10 +5066,10 @@ end
     ntp = NetworkEstimator(; alg = MaximumDistanceSimilarity())
     gw = PortfolioOptimisers.calc_weighted_adjacency_graph(ntp, X471)
     @test_throws InexactError PortfolioOptimisers.calc_centrality(KatzCentrality(), gw)
-    # The three `kind` values agree on an undirected graph.
+    # The three directions agree on an undirected graph.
     gt = PortfolioOptimisers.Graphs.SimpleGraph(phylogeny_matrix(NetworkEstimator(), X471).X)
-    dc = [PortfolioOptimisers.calc_centrality(DegreeCentrality(; kind = k), gt)
-          for k in 0:2]
+    dc = [PortfolioOptimisers.calc_centrality(DegreeCentrality(; dir = d), gt)
+          for d in (AnyEdges(), InEdges(), OutEdges())]
     @test dc[1] == dc[2] == dc[3]
     # A radiality score is at most one on an unweighted graph, and can exceed one on a
     # weighted graph, where a length can be less than one.

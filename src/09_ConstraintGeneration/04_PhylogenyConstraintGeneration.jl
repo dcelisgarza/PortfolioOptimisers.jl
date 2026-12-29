@@ -870,7 +870,7 @@ CentralityConstraint
         │         │         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
         │         │   x_src ┴ nothing
         │      ct ┼ DegreeCentrality
-        │         │     kind ┼ Int64: 0
+        │         │      dir ┼ AnyEdges()
         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │   x_src ┴ nothing
       B ┼ MinimumValue()

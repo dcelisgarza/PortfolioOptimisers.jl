@@ -67,6 +67,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :gu_w => "`w`: The weight of each part, or `nothing` for a weight of one each, a plain sum. A part with the weight `0` is skipped. The union does not normalise the weights, because a raw edge weight is data.",#
                  :gu_nrm => "`nrm`: The normalisation of each part before the sum, a member of [`AbstractEdgeNormalisation`](@ref) along the direction of the consumer, or `nothing` to sum the stored weights.",#
                  :gu_dir => "`dir`: The single direction along which `nrm` normalises each part: [`OutEdges`](@ref) for a column sum of `At`, or [`InEdges`](@ref) for a row sum.",#
+                 :degree_dir => "`dir`: The edges that the degree counts, a member of [`AbstractEdgeDirection`](@ref): [`AnyEdges`](@ref) for the total degree, [`InEdges`](@ref) for the in-degree, or [`OutEdges`](@ref) for the out-degree.",#
                  :gu_unknown => "`unknown`: The rule for a part with no graph in force, a member of [`AbstractUnknownEntryRule`](@ref). [`EntrywiseUnknown`](@ref) makes the union unknown, and [`ZeroUnknown`](@ref) reads the part as an empty graph.",#
                  :gu_name => "`name`: The name of the union in the Panel Fields and the messages of a consumer, or `nothing` for `join(ng, \"+\")`.",#
                  ## Dependency Exposure

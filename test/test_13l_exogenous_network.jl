@@ -350,8 +350,8 @@ end
     for n in (1, 2)
         g = xn_plain(dir, scope, names; n = n)
         for (ct, f) in ((DegreeCentrality(), degree_centrality),
-                        (DegreeCentrality(; kind = 1), indegree_centrality),
-                        (DegreeCentrality(; kind = 2), outdegree_centrality),
+                        (DegreeCentrality(; dir = InEdges()), indegree_centrality),
+                        (DegreeCentrality(; dir = OutEdges()), outdegree_centrality),
                         (Pagerank(), g -> pagerank(g, 0.85, 100, 1e-6)),
                         (KatzCentrality(), g -> katz_centrality(g, 0.3)),
                         (BetweennessCentrality(; ov = TopologyOnly()), betweenness_centrality),
