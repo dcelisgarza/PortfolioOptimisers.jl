@@ -1928,6 +1928,8 @@ const CATALOGUE = [Section("Core abstractions",
                             Group(Cap(:search_cross_validation),
                                   [Cap(:GridSearchCrossValidation),
                                    Cap(:RandomisedSearchCrossValidation),
+                                   Cap(:SameAsCounterpart;
+                                       label = "Symmetric pairs [`SameAsCounterpart`](@ref) keeps a slot equal to its counterpart, such as the two tails of a range measure, so a search over one moves both"),
                                    Group(Cap(:AbstractCrossValidationSearchScorer;
                                              label = "Scoring a parameter set"),
                                          [Cap(:HighestMeanScore)]),

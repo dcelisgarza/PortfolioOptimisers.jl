@@ -711,14 +711,14 @@ end
 """
     counterpart_value(v, x, slot::Val) -> Any
     counterpart_value(::SameAsCounterpart, x, slot::Val) -> Any
-    counterpart_value(v, c) -> Any
-    counterpart_value(::SameAsCounterpart, c) -> Any
+    counterpart_value(v::Number, c::Number) -> Number
+    counterpart_value(::SameAsCounterpart, c::Number) -> Number
 
 Give the value that a slot of `x` takes from the value `v` of its counterpart.
 
 The value is `v` itself. Where the counterpart holds [`SameAsCounterpart`](@ref) too, neither slot states a value, and the method returns [`counterpart_default`](@ref). A type whose slot takes a part of the counterpart, such as one field of it, adds a method.
 
-The forms of two arguments serve a keyword constructor, which holds no object yet. They give the value of the slot `v`, or the value `c` of the counterpart where `v` is the rule.
+The forms of two arguments serve the slots of numbers in a constructor, which holds no object yet. They give the value of the slot `v`, or the value `c` of the counterpart where `v` is the rule.
 
 # Related
 
@@ -731,10 +731,10 @@ end
 function counterpart_value(::SameAsCounterpart, x, slot::Val)
     return counterpart_default(typeof(x), slot)
 end
-function counterpart_value(v, ::Any)
+function counterpart_value(v::Number, ::Number)
     return v
 end
-function counterpart_value(::SameAsCounterpart, c)
+function counterpart_value(::SameAsCounterpart, c::Number)
     return c
 end
 """

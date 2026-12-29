@@ -283,7 +283,7 @@ $(DocStringExtensions.FIELDS)
     MMCovariance(;
         s::TD{<:SCovariance} = SCovariance(),
         rw::TD{<:BisquareReweighting} = BisquareReweighting(),
-        q::TD{<:Number} = fold_less_value(s, SCovariance()).q,
+        q::TD{<:Counterpart_Option{Number}} = fold_less_value(s, SCovariance()).q,
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> MMCovariance
 
@@ -358,7 +358,7 @@ MMCovariance
     """
     rw
     """
-    $(field_dict[:rob_q])
+    $(field_dict[:rob_q]) $(val_dict[:counterpart_copy]) The counterpart is the `q` of `s`.
     """
     q
     """
@@ -366,7 +366,8 @@ MMCovariance
     """
     @fprop @vprop cache
     function MMCovariance(s::TD{<:SCovariance}, rw::TD{<:BisquareReweighting},
-                          q::TD{<:Number}, cache::Option{<:AbstractPartialFitState})
+                          q::TD{<:Counterpart_Option{Number}},
+                          cache::Option{<:AbstractPartialFitState})
         assert_open_probability(q, :q)
         if !isa(s, TimeDependent)
             @argcheck(isnothing(s.cache),
@@ -380,7 +381,8 @@ MMCovariance
 end
 function MMCovariance(; s::TD{<:SCovariance} = SCovariance(),
                       rw::TD{<:BisquareReweighting} = BisquareReweighting(),
-                      q::TD{<:Number} = fold_less_value(s, SCovariance()).q,
+                      q::TD{<:Counterpart_Option{Number}} = fold_less_value(s,
+                                                                            SCovariance()).q,
                       cache::Option{<:AbstractPartialFitState} = nothing)::MMCovariance
     return MMCovariance(s, rw, q, cache)
 end
@@ -389,6 +391,11 @@ function time_dependent_field_defaults(::Type{<:MMCovariance})::NamedTuple
 end
 function time_dependent_field_defaults(ce::MMCovariance)::NamedTuple
     return merge(time_dependent_field_defaults(MMCovariance), (; q = mm_default_q(ce.s)))
+end
+# The slot takes the quantile of the S estimator, see `counterpart`.
+counterpart(::Type{<:MMCovariance}, ::Val{:q}) = :s
+function counterpart_value(s::SCovariance, ::MMCovariance, ::Val{:q})
+    return s.q
 end
 """
     mm_default_q(s) -> Number
@@ -475,8 +482,8 @@ function StatsAPI.fit(ce::MMCovariance, X::MatNum; dims::Int = 1, mean = nothing
     raw = StatsAPI.fit(ce.s, X; dims = dims, mean = mean, kwargs...)
     fixed = !(isnothing(mean) && isnothing(ce.s.me))
     F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(raw.sigma); check = false)
-    return bisquare_mstep(ce.rw, dims_oriented(dims, X), raw.mu, raw.sigma, F, fixed, ce.q,
-                          nothing, PivotShareTest())
+    return bisquare_mstep(ce.rw, dims_oriented(dims, X), raw.mu, raw.sigma, F, fixed,
+                          slot_value(ce, Val(:q)), nothing, PivotShareTest())
 end
 # The limit of the fit reads the estimator that the fit reads, so a schedule takes its value
 # outside every fold loop first, and a fit inside a fold refuses it. `fit_rows_message`

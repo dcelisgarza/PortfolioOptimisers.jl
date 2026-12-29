@@ -126,6 +126,40 @@ function clamp_gerber_iq_n(kind::AbstractGerberIQCovarianceAlgorithm, args...)
     return kind
 end
 """
+    gerber_iq_template(kind::AbstractGerberIQCovarianceAlgorithm) -> AbstractGerberIQCovarianceAlgorithm
+
+Return a squeezing template whose fields all hold numbers, from one whose fields can hold [`SameAsCounterpart`](@ref).
+
+The estimator calls this function one time before it walks the pairs of assets, so [`gerber_iq_weight`](@ref) reads numbers alone. A template of your own needs no method, and it comes back unchanged.
+
+# Arguments
+
+  - `kind`: The squeezing template.
+
+# Returns
+
+  - `kind`: The template with the numbers.
+
+# Examples
+
+```jldoctest
+julia> kind = PartialGerberIQ(; dcp = 1.5, dcn = SameAsCounterpart());
+
+julia> PortfolioOptimisers.gerber_iq_template(kind).dcn
+1.5
+```
+
+# Related
+
+  - [`PartialGerberIQ`](@ref)
+  - [`FullGerberIQ`](@ref)
+  - [`slot_value`](@ref)
+  - [`clamp_gerber_iq_n`](@ref)
+"""
+function gerber_iq_template(kind::AbstractGerberIQCovarianceAlgorithm)
+    return kind
+end
+"""
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all estimators of the delay of the Gerber IQ decay.
@@ -1145,14 +1179,24 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    PartialGerberIQ(; dcp::Number = 2.0, dcn::Number = dcp, ddp::Number = dcp,
-                      ddn::Number = dcp, n1::Number = 0.5, n2::Number = n1,
-                      n3::Number = sqrt(n1 * n2), n4::Number = 1.0, n5::Number = n4,
-                      n6::Number = sqrt(n4 * n5), n7::Number = sqrt(n1 * n4),
-                      n8::Number = sqrt(n2 * n5), n9::Number = sqrt(n4 * n2),
+    PartialGerberIQ(; dcp::Number = 2.0,
+                      dcn::Counterpart_Option{Number} = dcp,
+                      ddp::Counterpart_Option{Number} = dcp,
+                      ddn::Counterpart_Option{Number} = dcp,
+                      n1::Number = 0.5,
+                      n2::Counterpart_Option{Number} = n1,
+                      n3::Number = sqrt(n1 * n2),
+                      n4::Number = 1.0,
+                      n5::Counterpart_Option{Number} = n4,
+                      n6::Number = sqrt(n4 * n5),
+                      n7::Number = sqrt(n1 * n4),
+                      n8::Number = sqrt(n2 * n5),
+                      n9::Number = sqrt(n4 * n2),
                       n10::Number = sqrt(n1 * n5))
 
 Keywords correspond to the struct's fields.
+
+The constructor copies or computes each default that names another keyword one time. The fields are independent after that, and a search over one leaves the others. [`SameAsCounterpart`](@ref)`()` keeps a boundary or a diagonal weight equal to its mirror about zero: `dcn`, `ddp`, `n2` and `n5` follow `dcp`, `dcp`, `n1` and `n4`, and `ddn` follows `ddp`. The mixed weights take no rule. State them, or search over them too, where they must follow a diagonal weight.
 
 Only the four diagonal weights have a free default. `n1`, `n2`, `n4` and `n5` are the weights of the four magnitude classes. The default of each of the other six weights is the geometric mean of the diagonal weights of the two classes that its channel joins. [`clamp_gerber_iq_n`](@ref) enforces that bound under [`Gerber2`](@ref). So the default template meets the bound for all values of the four diagonal weights. The four boundaries are equal by default, so the case split of that method on `ddp` and `dcp` changes no default.
 
@@ -1185,6 +1229,8 @@ PartialGerberIQ
 
 # Related
 
+  - [`SameAsCounterpart`](@ref)
+  - [`gerber_iq_template`](@ref)
   - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`GerberIQCovariance`](@ref)
 
@@ -1249,9 +1295,12 @@ PartialGerberIQ
     Weight of a discordant co-movement whose positive return is small and whose negative return is large.
     """
     n10
-    function PartialGerberIQ(dcp::Number, dcn::Number, ddp::Number, ddn::Number, n1::Number,
-                             n2::Number, n3::Number, n4::Number, n5::Number, n6::Number,
-                             n7::Number, n8::Number, n9::Number, n10::Number)
+    function PartialGerberIQ(dcp::Number, dcn::Counterpart_Option{Number},
+                             ddp::Counterpart_Option{Number},
+                             ddn::Counterpart_Option{Number}, n1::Number,
+                             n2::Counterpart_Option{Number}, n3::Number, n4::Number,
+                             n5::Counterpart_Option{Number}, n6::Number, n7::Number,
+                             n8::Number, n9::Number, n10::Number)
         assert_nonempty_nonneg_finite_val(dcp, :dcp)
         assert_nonempty_nonneg_finite_val(dcn, :dcn)
         assert_nonempty_nonneg_finite_val(ddp, :ddp)
@@ -1272,13 +1321,34 @@ PartialGerberIQ
                                                         n5, n6, n7, n8, n9, n10)
     end
 end
-function PartialGerberIQ(; dcp::Number = 2.0, dcn::Number = dcp, ddp::Number = dcp,
-                         ddn::Number = dcp, n1::Number = 0.5, n2::Number = n1,
-                         n3::Number = sqrt(n1 * n2), n4::Number = 1.0, n5::Number = n4,
-                         n6::Number = sqrt(n4 * n5), n7::Number = sqrt(n1 * n4),
-                         n8::Number = sqrt(n2 * n5), n9::Number = sqrt(n4 * n2),
-                         n10::Number = sqrt(n1 * n5))::PartialGerberIQ
+# The mirror about zero of each slot, see `counterpart`.
+counterpart(::Type{<:PartialGerberIQ}, ::Val{:dcn}) = :dcp
+counterpart(::Type{<:PartialGerberIQ}, ::Val{:ddp}) = :dcp
+counterpart(::Type{<:PartialGerberIQ}, ::Val{:ddn}) = :ddp
+counterpart(::Type{<:PartialGerberIQ}, ::Val{:n2}) = :n1
+counterpart(::Type{<:PartialGerberIQ}, ::Val{:n5}) = :n4
+# The mirror of `ddn` can follow `dcp` in turn, so it is read as a slot.
+function counterpart_value(::SameAsCounterpart, kind::PartialGerberIQ, ::Val{:ddn})
+    return slot_value(kind, Val(:ddp))
+end
+function PartialGerberIQ(; dcp::Number = 2.0, dcn::Counterpart_Option{Number} = dcp,
+                         ddp::Counterpart_Option{Number} = dcp,
+                         ddn::Counterpart_Option{Number} = dcp, n1::Number = 0.5,
+                         n2::Counterpart_Option{Number} = n1,
+                         n3::Number = sqrt(n1 * counterpart_value(n2, n1)),
+                         n4::Number = 1.0, n5::Counterpart_Option{Number} = n4,
+                         n6::Number = sqrt(n4 * counterpart_value(n5, n4)),
+                         n7::Number = sqrt(n1 * n4),
+                         n8::Number = sqrt(counterpart_value(n2, n1) *
+                                           counterpart_value(n5, n4)),
+                         n9::Number = sqrt(n4 * counterpart_value(n2, n1)),
+                         n10::Number = sqrt(n1 * counterpart_value(n5, n4)))::PartialGerberIQ
     return PartialGerberIQ(dcp, dcn, ddp, ddn, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10)
+end
+# `gerber_iq_template` documents the verb.
+function gerber_iq_template(kind::PartialGerberIQ)
+    return PartialGerberIQ(ntuple(i -> slot_value(kind, Val(fieldname(PartialGerberIQ, i))),
+                                  Val(fieldcount(PartialGerberIQ)))...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1352,7 +1422,7 @@ Where:
   - $(ref_dict[:gerber2025squeezing]) Internet Appendix, Equations A1 to A9.
 """
 function clamp_gerber_iq_n(alg::PartialGerberIQ, ::Gerber2)
-    (; dcp, dcn, ddp, ddn, n1, n2, n4, n5) = alg
+    (; dcp, dcn, ddp, ddn, n1, n2, n4, n5) = gerber_iq_template(alg)
     hip = ddp >= dcp ? n4 : min(n1, n4)
     lop = ddp <= dcp ? n1 : min(n1, n4)
     hin = ddn >= dcn ? n5 : min(n2, n5)
@@ -1363,9 +1433,10 @@ function clamp_gerber_iq_n(alg::PartialGerberIQ, ::Gerber2)
     n8 = min(alg.n8, sqrt(n2 * n5))
     n9 = min(alg.n9, sqrt(hip * lon))
     n10 = min(alg.n10, sqrt(lop * hin))
-    return PartialGerberIQ(; dcp = dcp, dcn = dcn, ddp = ddp, ddn = ddn, n1 = n1, n2 = n2,
-                           n3 = n3, n4 = n4, n5 = n5, n6 = n6, n7 = n7, n8 = n8, n9 = n9,
-                           n10 = n10)
+    # A field that holds `SameAsCounterpart` keeps it.
+    return PartialGerberIQ(; dcp = dcp, dcn = alg.dcn, ddp = alg.ddp, ddn = alg.ddn,
+                           n1 = n1, n2 = alg.n2, n3 = n3, n4 = n4, n5 = alg.n5, n6 = n6,
+                           n7 = n7, n8 = n8, n9 = n9, n10 = n10)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1392,7 +1463,7 @@ The tests go from the largest channel inwards. The first match gives the result,
   - `axj`: Absolute return of asset `j`. The method does not read it.
   - `sci`: Scaling factor of asset `i`.
   - `scj`: Scaling factor of asset `j`.
-  - `kind`: The [`PartialGerberIQ`](@ref) template.
+  - `kind`: The [`PartialGerberIQ`](@ref) template, with a number in each field, see [`gerber_iq_template`](@ref).
 
 # Returns
 
@@ -1521,19 +1592,35 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    FullGerberIQ(; dp1::Number = 2.0, dp2::Number = dp1, dn1::Number = dp1,
-                   dn2::Number = dp1, n1::Number = 0.5, n2::Number = n1,
-                   n3::Number = sqrt(n1 * n2), n4::Number = 0.75, n5::Number = n4,
-                   n6::Number = sqrt(n4 * n5), n7::Number = sqrt(n1 * n4),
-                   n8::Number = sqrt(n2 * n5), n9::Number = sqrt(n4 * n2),
-                   n10::Number = sqrt(n1 * n5), n11::Number = 1.0, n12::Number = n11,
-                   n13::Number = sqrt(n11 * n12), n14::Number = sqrt(n4 * n11),
-                   n15::Number = sqrt(n1 * n11), n16::Number = sqrt(n2 * n12),
-                   n17::Number = sqrt(n5 * n12), n18::Number = sqrt(n2 * n11),
-                   n19::Number = sqrt(n5 * n11), n20::Number = sqrt(n4 * n12),
+    FullGerberIQ(; dp1::Number = 2.0,
+                   dp2::Number = dp1,
+                   dn1::Counterpart_Option{Number} = dp1,
+                   dn2::Counterpart_Option{Number} = dp1,
+                   n1::Number = 0.5,
+                   n2::Counterpart_Option{Number} = n1,
+                   n3::Number = sqrt(n1 * n2),
+                   n4::Number = 0.75,
+                   n5::Counterpart_Option{Number} = n4,
+                   n6::Number = sqrt(n4 * n5),
+                   n7::Number = sqrt(n1 * n4),
+                   n8::Number = sqrt(n2 * n5),
+                   n9::Number = sqrt(n4 * n2),
+                   n10::Number = sqrt(n1 * n5),
+                   n11::Number = 1.0,
+                   n12::Counterpart_Option{Number} = n11,
+                   n13::Number = sqrt(n11 * n12),
+                   n14::Number = sqrt(n4 * n11),
+                   n15::Number = sqrt(n1 * n11),
+                   n16::Number = sqrt(n2 * n12),
+                   n17::Number = sqrt(n5 * n12),
+                   n18::Number = sqrt(n2 * n11),
+                   n19::Number = sqrt(n5 * n11),
+                   n20::Number = sqrt(n4 * n12),
                    n21::Number = sqrt(n1 * n12))
 
 Keywords correspond to the struct's fields.
+
+The constructor copies or computes each default that names another keyword one time. The fields are independent after that, and a search over one leaves the others. [`SameAsCounterpart`](@ref)`()` keeps a boundary or a diagonal weight equal to its mirror about zero: `dn1`, `dn2`, `n2`, `n5` and `n12` follow `dp1`, `dp2`, `n1`, `n4` and `n11`. The mixed weights take no rule. State them, or search over them too, where they must follow a diagonal weight.
 
 Only the six diagonal weights have a free default. `n1`, `n2`, `n4`, `n5`, `n11` and `n12` are the weights of the six magnitude classes. The default of each of the other fifteen weights is the geometric mean of the diagonal weights of the two classes that its channel joins. [`clamp_gerber_iq_n`](@ref) enforces that bound under [`Gerber2`](@ref). So the default template meets the bound for all values of the six diagonal weights, and the clamp never changes a default. A default from two mixed weights can let a sample of two assets give a correlation above `1`.
 
@@ -1579,6 +1666,8 @@ FullGerberIQ
 
 # Related
 
+  - [`SameAsCounterpart`](@ref)
+  - [`gerber_iq_template`](@ref)
   - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`GerberIQCovariance`](@ref)
 
@@ -1687,17 +1776,20 @@ FullGerberIQ
     Weight of a discordant co-movement whose positive return is small and whose negative return is large.
     """
     n21
-    function FullGerberIQ(dp1::Number, dp2::Number, dn1::Number, dn2::Number, n1::Number,
-                          n2::Number, n3::Number, n4::Number, n5::Number, n6::Number,
-                          n7::Number, n8::Number, n9::Number, n10::Number, n11::Number,
-                          n12::Number, n13::Number, n14::Number, n15::Number, n16::Number,
-                          n17::Number, n18::Number, n19::Number, n20::Number, n21::Number)
+    function FullGerberIQ(dp1::Number, dp2::Number, dn1::Counterpart_Option{Number},
+                          dn2::Counterpart_Option{Number}, n1::Number,
+                          n2::Counterpart_Option{Number}, n3::Number, n4::Number,
+                          n5::Counterpart_Option{Number}, n6::Number, n7::Number,
+                          n8::Number, n9::Number, n10::Number, n11::Number,
+                          n12::Counterpart_Option{Number}, n13::Number, n14::Number,
+                          n15::Number, n16::Number, n17::Number, n18::Number, n19::Number,
+                          n20::Number, n21::Number)
         assert_nonempty_nonneg_finite_val(dp1, :dp1)
         assert_nonempty_nonneg_finite_val(dp2, :dp2)
         assert_nonempty_nonneg_finite_val(dn1, :dn1)
         assert_nonempty_nonneg_finite_val(dn2, :dn2)
         dp2, dp1 = extrema((dp1, dp2))
-        dn2, dn1 = extrema((dn1, dn2))
+        dn2, dn1 = ordered_boundaries(dn1, dn2)
         assert_closed_unit_interval(n1, :n1)
         assert_closed_unit_interval(n2, :n2)
         assert_closed_unit_interval(n3, :n3)
@@ -1731,19 +1823,62 @@ FullGerberIQ
                                                                        n19, n20, n21)
     end
 end
-function FullGerberIQ(; dp1::Number = 2.0, dp2::Number = dp1, dn1::Number = dp1,
-                      dn2::Number = dp1, n1::Number = 0.5, n2::Number = n1,
-                      n3::Number = sqrt(n1 * n2), n4::Number = 0.75, n5::Number = n4,
-                      n6::Number = sqrt(n4 * n5), n7::Number = sqrt(n1 * n4),
-                      n8::Number = sqrt(n2 * n5), n9::Number = sqrt(n4 * n2),
-                      n10::Number = sqrt(n1 * n5), n11::Number = 1.0, n12::Number = n11,
-                      n13::Number = sqrt(n11 * n12), n14::Number = sqrt(n4 * n11),
-                      n15::Number = sqrt(n1 * n11), n16::Number = sqrt(n2 * n12),
-                      n17::Number = sqrt(n5 * n12), n18::Number = sqrt(n2 * n11),
-                      n19::Number = sqrt(n5 * n11), n20::Number = sqrt(n4 * n12),
-                      n21::Number = sqrt(n1 * n12))
+"""
+    ordered_boundaries(outer::Number, inner::Number) -> Tuple
+    ordered_boundaries(outer, inner) -> Tuple
+
+Return the inner and the outer boundary of a sign of a [`FullGerberIQ`](@ref), in this order.
+
+Two numbers come back in increasing order. Where one of the two holds [`SameAsCounterpart`](@ref), the function keeps each one in its own slot, and [`gerber_iq_template`](@ref) orders the numbers.
+
+# Related
+
+  - [`FullGerberIQ`](@ref)
+  - [`gerber_iq_template`](@ref)
+"""
+function ordered_boundaries(outer::Number, inner::Number)
+    return extrema((outer, inner))
+end
+function ordered_boundaries(outer, inner)
+    return inner, outer
+end
+# The mirror about zero of each slot, see `counterpart`.
+counterpart(::Type{<:FullGerberIQ}, ::Val{:dn1}) = :dp1
+counterpart(::Type{<:FullGerberIQ}, ::Val{:dn2}) = :dp2
+counterpart(::Type{<:FullGerberIQ}, ::Val{:n2}) = :n1
+counterpart(::Type{<:FullGerberIQ}, ::Val{:n5}) = :n4
+counterpart(::Type{<:FullGerberIQ}, ::Val{:n12}) = :n11
+function FullGerberIQ(; dp1::Number = 2.0, dp2::Number = dp1,
+                      dn1::Counterpart_Option{Number} = dp1,
+                      dn2::Counterpart_Option{Number} = dp1, n1::Number = 0.5,
+                      n2::Counterpart_Option{Number} = n1,
+                      n3::Number = sqrt(n1 * counterpart_value(n2, n1)), n4::Number = 0.75,
+                      n5::Counterpart_Option{Number} = n4,
+                      n6::Number = sqrt(n4 * counterpart_value(n5, n4)),
+                      n7::Number = sqrt(n1 * n4),
+                      n8::Number = sqrt(counterpart_value(n2, n1) *
+                                        counterpart_value(n5, n4)),
+                      n9::Number = sqrt(n4 * counterpart_value(n2, n1)),
+                      n10::Number = sqrt(n1 * counterpart_value(n5, n4)), n11::Number = 1.0,
+                      n12::Counterpart_Option{Number} = n11,
+                      n13::Number = sqrt(n11 * counterpart_value(n12, n11)),
+                      n14::Number = sqrt(n4 * n11), n15::Number = sqrt(n1 * n11),
+                      n16::Number = sqrt(counterpart_value(n2, n1) *
+                                         counterpart_value(n12, n11)),
+                      n17::Number = sqrt(counterpart_value(n5, n4) *
+                                         counterpart_value(n12, n11)),
+                      n18::Number = sqrt(counterpart_value(n2, n1) * n11),
+                      n19::Number = sqrt(counterpart_value(n5, n4) * n11),
+                      n20::Number = sqrt(n4 * counterpart_value(n12, n11)),
+                      n21::Number = sqrt(n1 * counterpart_value(n12, n11)))::FullGerberIQ
     return FullGerberIQ(dp1, dp2, dn1, dn2, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11,
                         n12, n13, n14, n15, n16, n17, n18, n19, n20, n21)
+end
+# `gerber_iq_template` documents the verb. The constructor puts the two boundaries of each sign in
+# order.
+function gerber_iq_template(kind::FullGerberIQ)
+    return FullGerberIQ(ntuple(i -> slot_value(kind, Val(fieldname(FullGerberIQ, i))),
+                               Val(fieldcount(FullGerberIQ)))...)
 end
 """
     gerber_iq_assert_c_d(c::Number, template::Union{PartialGerberIQ, FullGerberIQ}) -> Nothing
@@ -1778,6 +1913,7 @@ Checks that the noise threshold `c` is at most each boundary of a [`PartialGerbe
   - $(ref_dict[:gerber2025squeezing]) Section 3.3.2.
 """
 function gerber_iq_assert_c_d(c::Number, template::PartialGerberIQ)
+    template = gerber_iq_template(template)
     @argcheck(c <= template.dcp,
               DomainError(c,
                           "`c` is $c, and `template.dcp` is $(template.dcp). The centre band is inside the boundary, so `c <= template.dcp` must hold."))
@@ -1793,6 +1929,7 @@ function gerber_iq_assert_c_d(c::Number, template::PartialGerberIQ)
     return nothing
 end
 function gerber_iq_assert_c_d(c::Number, template::FullGerberIQ)
+    template = gerber_iq_template(template)
     @argcheck(c <= template.dp1,
               DomainError(c,
                           "`c` is $c, and `template.dp1` is $(template.dp1). The centre band is inside the boundary, so `c <= template.dp1` must hold."))
@@ -1875,7 +2012,7 @@ Where:
   - $(ref_dict[:gerber2025squeezing]) Internet Appendix, Equations A1 to A9.
 """
 function clamp_gerber_iq_n(alg::FullGerberIQ, ::Gerber2)
-    (; n1, n2, n4, n5, n11, n12) = alg
+    (; n1, n2, n4, n5, n11, n12) = gerber_iq_template(alg)
     n3 = min(alg.n3, sqrt(n1 * n2))
     n6 = min(alg.n6, sqrt(n4 * n5))
     n7 = min(alg.n7, sqrt(n1 * n4))
@@ -1891,11 +2028,12 @@ function clamp_gerber_iq_n(alg::FullGerberIQ, ::Gerber2)
     n19 = min(alg.n19, sqrt(n5 * n11))
     n20 = min(alg.n20, sqrt(n4 * n12))
     n21 = min(alg.n21, sqrt(n1 * n12))
+    # A field that holds `SameAsCounterpart` keeps it.
     return FullGerberIQ(; dp1 = alg.dp1, dp2 = alg.dp2, dn1 = alg.dn1, dn2 = alg.dn2,
-                        n1 = n1, n2 = n2, n3 = n3, n4 = n4, n5 = n5, n6 = n6, n7 = n7,
-                        n8 = n8, n9 = n9, n10 = n10, n11 = n11, n12 = n12, n13 = n13,
-                        n14 = n14, n15 = n15, n16 = n16, n17 = n17, n18 = n18, n19 = n19,
-                        n20 = n20, n21 = n21)
+                        n1 = n1, n2 = alg.n2, n3 = n3, n4 = n4, n5 = alg.n5, n6 = n6,
+                        n7 = n7, n8 = n8, n9 = n9, n10 = n10, n11 = n11, n12 = alg.n12,
+                        n13 = n13, n14 = n14, n15 = n15, n16 = n16, n17 = n17, n18 = n18,
+                        n19 = n19, n20 = n20, n21 = n21)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1925,7 +2063,7 @@ Each test contains both orders of the pair, so the result is symmetric in the tw
   - `axj`: Absolute return of asset `j`. The method does not read it.
   - `sci`: Scaling factor of asset `i`.
   - `scj`: Scaling factor of asset `j`.
-  - `kind`: The [`FullGerberIQ`](@ref) template.
+  - `kind`: The [`FullGerberIQ`](@ref) template, with a number in each field, see [`gerber_iq_template`](@ref).
 
 # Returns
 
