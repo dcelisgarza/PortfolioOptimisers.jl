@@ -9,11 +9,11 @@ constraint by passing a different one to the constructor that takes it.
 | Docs | [![Stable Documentation](https://img.shields.io/badge/docs-stable-blue.svg)](https://dcelisgarza.github.io/PortfolioOptimisers.jl/stable) [![Development documentation](https://img.shields.io/badge/docs-dev-blue.svg)](https://dcelisgarza.github.io/PortfolioOptimisers.jl/dev) |
 | CI | [![Test workflow status](https://github.com/dcelisgarza/PortfolioOptimisers.jl/actions/workflows/Test.yml/badge.svg?branch=main)](https://github.com/dcelisgarza/PortfolioOptimisers.jl/actions/workflows/Test.yml?query=branch%3Amain) [![Docs workflow Status](https://github.com/dcelisgarza/PortfolioOptimisers.jl/actions/workflows/Docs.yml/badge.svg?branch=main)](https://github.com/dcelisgarza/PortfolioOptimisers.jl/actions/workflows/Docs.yml?query=branch%3Amain) [![Aqua](https://github.com/dcelisgarza/PortfolioOptimisers.jl/actions/workflows/Aqua.yml/badge.svg)](https://github.com/dcelisgarza/PortfolioOptimisers.jl/actions/workflows/Aqua.yml) |
 | Coverage | [![Coverage](https://codecov.io/gh/dcelisgarza/PortfolioOptimisers.jl/branch/main/graph/badge.svg)](https://codecov.io/gh/dcelisgarza/PortfolioOptimisers.jl) |
+| Cite | [![DOI](https://zenodo.org/badge/github/1049970801.svg)](https://doi.org/10.5281/zenodo.21381667) |
 | Contribute | [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/main/CODE_OF_CONDUCT.md) |
 | Misc | [![BestieTemplate](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/JuliaBesties/BestieTemplate.jl/main/docs/src/assets/badge.json)](https://juliabesties.github.io/BestieTemplate.jl/stable/) |
 
-<!-- [![Build Status](https://api.cirrus-ci.com/github/dcelisgarza/PortfolioOptimisers.jl.svg)](https://cirrus-ci.com/github/dcelisgarza/PortfolioOptimisers.jl)
-[![DOI](https://zenodo.org/badge/DOI/FIXME)](https://doi.org/FIXME) -->
+<!-- [![Build Status](https://api.cirrus-ci.com/github/dcelisgarza/PortfolioOptimisers.jl.svg)](https://cirrus-ci.com/github/dcelisgarza/PortfolioOptimisers.jl) -->
 
 <!-- [![All Contributors](https://img.shields.io/github/all-contributors/dcelisgarza/PortfolioOptimisers.jl?labelColor=5e1ec7&color=c0ffee&style=flat-square)](#contributors) -->
 
@@ -56,6 +56,21 @@ julia> Pkg.add(PackageSpec(; name = "PortfolioOptimisers"))
 - Releases are frequent, and each one holds one change or a few related changes. The [migration guide](https://dcelisgarza.github.io/PortfolioOptimisers.jl/stable/migration) lists each breaking change and the code to write instead.
 
 - The [contributing guidelines](https://dcelisgarza.github.io/PortfolioOptimisers.jl/stable/contribute/1-contributing) say how to send a change.
+
+## Citation
+
+If the library helps your work, cite it with the DOI [10.5281/zenodo.21381667](https://doi.org/10.5281/zenodo.21381667). It stands for every version and opens the newest one. To state the version that you used, take the DOI of that version from the same page.
+
+```bibtex
+@software{celisgarza_portfoliooptimisers,
+  author    = {Celis Garza, Daniel},
+  title     = {{PortfolioOptimisers.jl}},
+  year      = {2025},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.21381667},
+  url       = {https://doi.org/10.5281/zenodo.21381667}
+}
+```
 
 ## Quick-start
 
