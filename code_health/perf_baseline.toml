@@ -3,7 +3,7 @@
 # covers, and binds. `raw` counts before the Dismissals and is context. ADR 0175.
 
 [provenance]
-julia = "1.13.5"
+julia = "1.13.6"
 rules = 2
 commit = "33d16f4c24"
 
