@@ -343,19 +343,25 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         opt = InverseVolatility(; pe = Online(EmpiricalPrior(); max_history = 8))
         cap = PO.update_online_estimator(opt)
         window(o) = (b = o.pe.cache; (copy(PO.sample_buffer(b)), copy(o.cache.ts)))
-        o = partial_fit!(cap, rows(1:10))
-        n = 0
-        for t in 11:50
-            before = window(o)
-            @test_throws ArgumentError permuted(o, t)
-            o1 = partial_fit!(o, rows(t:t))
-            @test isequal(window(o), before)
-            @test window(o1) == (X[(t - 7):t, :], ts[(t - 7):t])
-            n += o1.pe.cache.off < o.pe.cache.off
-            o = o1
+        for fails in (false, true)
+            o = partial_fit!(cap, rows(1:10))
+            n = 0
+            for t in 11:50
+                before = window(o)
+                if fails
+                    @test_throws ArgumentError permuted(o, t)
+                end
+                o1 = partial_fit!(o, rows(t:t))
+                @test isequal(window(o), before)
+                @test window(o1) == (X[(t - 7):t, :], ts[(t - 7):t])
+                # The step that throws wrote its row, so each retry copies the window.
+                @test !fails || o1.pe.cache.X !== o.pe.cache.X
+                n += o1.pe.cache.off < o.pe.cache.off
+                o = o1
+            end
+            @test fails || n > 2
+            @test isequal(weights(o), weights(partial_fit!(cap, rows(43:50))))
         end
-        @test n > 2
-        @test isequal(weights(o), weights(partial_fit!(cap, rows(43:50))))
     end
 
     # Whether a call throws the error of an estimator whose arrays a later step wrote over.
