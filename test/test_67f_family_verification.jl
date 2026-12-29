@@ -166,9 +166,12 @@ and is held to the family's promises:
     function collect_rules!(a)
         push!(rostered, typeof(a).name.wrapper)
         isa(a, ExpertMixture) && foreach(collect_rules!, a.experts)
-        hasproperty(a, :rule) &&
-            isa(a.rule, po.AbstractOnlinePortfolioSelectionAlgorithm) &&
-            collect_rules!(a.rule)
+        # The rule inside a wrapper is `rule`, and the rule of an `ExpertMixture` is `weighting`.
+        for f in (:rule, :weighting)
+            hasproperty(a, f) &&
+                isa(getproperty(a, f), po.AbstractOnlinePortfolioSelectionAlgorithm) &&
+                collect_rules!(getproperty(a, f))
+        end
         return nothing
     end
     foreach(collect_rules!, last.(roster))
