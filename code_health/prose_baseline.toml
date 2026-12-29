@@ -6,8 +6,8 @@
 # ADR 0171.
 
 [provenance]
-julia = "1.13.5"
-commit = "00038364e8"
+julia = "1.13.6"
+commit = "4e3a757604"
 glossary_terms = 324
 
 [file]

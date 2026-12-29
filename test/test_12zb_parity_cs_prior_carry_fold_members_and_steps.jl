@@ -307,8 +307,8 @@ end
         @test st4.Ms isa SubArray && parent(st4.Ms) === parent(st2.Ms)
         @test parent(st4.csr.f) === parent(st2.csr.f) && parent(st4.vs) === parent(st2.vs)
         @test size(st2.Ms, 3) + 2 == size(st4.Ms, 3)
-        # An earlier estimator reads its own rows after a later step. The factor prior folds
-        # in place, so its moments read the later state, and the rows are compared alone.
+        # The estimator that the last step started from reads its own rows after it. A step
+        # writes over the arrays of each earlier one, so that one refuses its use (#3086).
         function rows_agree(x, b)
             return same(x.rr.csr.f, b.rr.csr.f) &&
                    same(x.rr.vs, b.rr.vs) &&
@@ -316,13 +316,17 @@ end
                    same(x.rr.rw, b.rr.rw) &&
                    x.rr.idx == b.rr.idx
         end
-        @test all(k -> rows_agree(prior(s[k].pe), s[k].pr), 1:4)
-        # A second step of an earlier state copies its histories, so the later state and the
-        # Result read out of it keep their rows.
+        @test all(k -> rows_agree(prior(s[k].pe), s[k].pr), 3:4)
+        for k in 1:2
+            @test_throws ArgumentError prior(s[k].pe)
+            @test_throws ArgumentError partial_fit!(s[k].pe, rows(rd, 93:93))
+        end
+        # A second step of the state before the last one copies its histories, so the later
+        # state and the Result read out of it keep their rows.
         H = deepcopy((st4.Ms, st4.X, st4.csr.f, st4.vs, st4.W))
         rdz = deepcopy(rd)
-        rdz.X[92:93, :] .*= 1.5
-        b = partial_fit!(s[2].pe, rows(rdz, 92:93))
+        rdz.X[93:93, :] .*= 1.5
+        b = partial_fit!(s[3].pe, rows(rdz, 93:93))
         @test parent(b.cache.Ms) !== parent(st4.Ms)
         @test isequal(H, (st4.Ms, st4.X, st4.csr.f, st4.vs, st4.W))
         @test agrees(s[4].pr, batch(pe, 4, rd, e))
@@ -344,12 +348,12 @@ end
         # A copy keeps the two histories in one backing, and shares no array with the state.
         c = copy(st4)
         @test parent(c.Ms) === parent(c.obs.Z) && parent(c.Ms) !== P
-        # A second step of an earlier state copies its histories, so the later Result keeps
-        # its rows.
+        # A second step of the state before the last one copies its histories, so the later
+        # Result keeps its rows.
         H = deepcopy(s[4].pr.rr.Ms)
         rdz = deepcopy(rd)
-        rdz.X[92:93, :] .*= 1.5
-        b = partial_fit!(s[2].pe, rows(rdz, 92:93))
+        rdz.X[93:93, :] .*= 1.5
+        b = partial_fit!(s[3].pe, rows(rdz, 93:93))
         @test parent(b.cache.Ms) === parent(b.cache.obs.Z) && parent(b.cache.Ms) !== P
         @test isequal(H, s[4].pr.rr.Ms)
         @test agrees(s[4].pr, batch(pe, 4, rd, e))

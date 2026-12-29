@@ -229,6 +229,10 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Lists the fields of a [`SampleBufferState`](@ref) that the display shows, every field but the counter `tip`.
 
+# Returns
+
+  - `fields::Tuple`: The names of the fields to render, `(:n, :off, :X, :A, :M, :F, :ne, :E, :ts, :iv, :ivpa, :P, :G, :max_history)`.
+
 # Related
 
   - [`show_fields`](@ref)
