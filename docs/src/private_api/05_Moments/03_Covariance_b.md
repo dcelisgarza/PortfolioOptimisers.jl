@@ -16,7 +16,12 @@ PortfolioOptimisers.covariance_step!
 PortfolioOptimisers.coverage_covariance_step!
 PortfolioOptimisers.coverage_pair_step!
 PortfolioOptimisers.coverage_pair_spare_step!
+PortfolioOptimisers.assert_pair_sizes
+PortfolioOptimisers.copy_column!
+PortfolioOptimisers.coverage_centre_column!
+PortfolioOptimisers.coverage_product_column!
 PortfolioOptimisers.spare_covariance_step
+PortfolioOptimisers.spare_squares
 PortfolioOptimisers.fold_spare(ce::Union{GeneralCovariance{<:Any, <:Any, <:CovarianceState}, Covariance{<:Any, <:Any, <:FullDeviation, <:Any, <:Any, <:Any, <:CovarianceState}}, spare, X::PortfolioOptimisers.MatNum)
 partial_fit_corrected(ce::StatsBase.SimpleCovariance)
 partial_fit_corrected(ce::GeneralCovariance)
@@ -35,6 +40,8 @@ PortfolioOptimisers.coverage_covariance(ce::Covariance{<:Any, <:Any, <:FullDevia
 PortfolioOptimisers.coverage_policy
 PortfolioOptimisers.coverage_pair_covariance
 PortfolioOptimisers.coverage_shared_step!
+PortfolioOptimisers.coverage_shared_spare_step!
+PortfolioOptimisers.coverage_square_column!
 PortfolioOptimisers.coverage_merge_shared
 PortfolioOptimisers.own_row_entries!
 PortfolioOptimisers.own_row_estimator

@@ -106,7 +106,7 @@ commit = "391be5e"
 "src/05_Moments/01_Base_Moments.jl" = { lines = 245, misses = 1 }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { lines = 110, misses = 0 }
 "src/05_Moments/03_Covariance_a.jl" = { lines = 144, misses = 0 }
-"src/05_Moments/03_Covariance_b.jl" = { lines = 131, misses = 0 }
+"src/05_Moments/03_Covariance_b.jl" = { lines = 285, misses = 1 }
 "src/05_Moments/04_SimpleVariance.jl" = { lines = 159, misses = 0 }
 "src/05_Moments/05_Gerber/01_GerberCovariance.jl" = { lines = 65, misses = 0 }
 "src/05_Moments/05_Gerber/02_SmythBrobyCovariance.jl" = { lines = 128, misses = 0 }
