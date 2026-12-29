@@ -18,6 +18,10 @@ const init_code = quote
     using Logging
     using CSV, TimeSeries, DataFrames, StableRNGs, StatsBase, LinearAlgebra
 
+    # `testdata(name)` and `exampledata(name)`, the paths of the files that the tests read. The
+    # path is absolute, because `test/run_files.jl` evaluates this block with no source file.
+    include(joinpath(pkgdir(PortfolioOptimisers), "test", "testdata.jl"))
+
     # Drop `@info` and `@warn` from the default logger, and keep `@error` and above.
     #
     # The suite deliberately drives the failure and fallback paths -- an unsolvable model, a

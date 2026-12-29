@@ -127,7 +127,12 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
         dir = mktempdir()
         p = parity_asset("CrossSectionalFactorPrior", "Small", "Sigma"; dir = dir)
         @test basename(p) == "Parity_CrossSectionalFactorPrior_Small_Sigma.csv.gz"
-        @test dirname(parity_asset("U", "C", "O")) == joinpath(@__DIR__, "assets")
+        # With no folder the path is a file of the test data, and a name that the archive does not
+        # have is an error, so a test cannot skip a missing case.
+        @test parity_asset("Linkage", "Corr", "X") ==
+              testdata("Parity_Linkage_Corr_X.csv.gz")
+        @test_throws ArgumentError parity_asset("U", "C", "O")
+        @test_throws ArgumentError parity_load("U", "C", "O")
         A = randn(StableRNG(1376), 5, 3)
         A[2, 2] = NaN
         parity_store(p, A)
