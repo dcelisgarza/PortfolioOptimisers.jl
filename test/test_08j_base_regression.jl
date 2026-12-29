@@ -92,7 +92,7 @@ using Accessors: Accessors
 
     @testset "The R^2 criteria" begin
         r2_hand = 1 - sum(abs2, StatsAPI.residuals(lm)) / sum(abs2, y .- mean(y))
-        @test r2_hand ≈ StatsAPI.den(lm)
+        @test r2_hand ≈ StatsAPI.r2(lm)
 
         # `:adjr2` reads a DIFFERENT `k`: the predictors alone, without the intercept and
         # without the residual variance. Five, against the seven of `StatsAPI.dof`.
@@ -102,7 +102,7 @@ using Accessors: Accessors
 
         # `R^2` never falls when a factor is added, so it penalises no complexity at all.
         # The adjusted form can fall, which is what makes it usable as a stopping rule.
-        @test StatsAPI.adjr2(lm) < StatsAPI.den(lm)
+        @test StatsAPI.adjr2(lm) < StatsAPI.r2(lm)
     end
 
     @testset "The pseudo-R^2 variants" begin
@@ -113,11 +113,11 @@ using Accessors: Accessors
         D1, D0 = StatsAPI.deviance(gm), StatsAPI.deviance(gm0)
         k = StatsAPI.dof(gm)
 
-        @test 1 - L1 / L0 ≈ StatsAPI.den(gm, :McFadden)
-        @test 1 - exp(2 * (L0 - L1) / T) ≈ StatsAPI.den(gm, :CoxSnell)
+        @test 1 - L1 / L0 ≈ StatsAPI.r2(gm, :McFadden)
+        @test 1 - exp(2 * (L0 - L1) / T) ≈ StatsAPI.r2(gm, :CoxSnell)
         @test (1 - exp(2 * (L0 - L1) / T)) / (1 - exp(2 * L0 / T)) ≈
-              StatsAPI.den(gm, :Nagelkerke)
-        @test 1 - D1 / D0 ≈ StatsAPI.den(gm, :devianceratio)
+              StatsAPI.r2(gm, :Nagelkerke)
+        @test 1 - D1 / D0 ≈ StatsAPI.r2(gm, :devianceratio)
 
         @test 1 - (L1 - k) / L0 ≈ StatsAPI.adjr2(gm, :McFadden)
         @test 1 - D1 * (T - 1) / (D0 * (T - k)) ≈ StatsAPI.adjr2(gm, :devianceratio)
@@ -125,26 +125,26 @@ using Accessors: Accessors
         # On a Normal family the maximum likelihood carries the fitted dispersion, so
         # `(L0/L)^(2/T)` IS `D/D0` and `:CoxSnell` equals `:devianceratio` identically. The
         # `PSEUDO_R2_VARIANTS` docstring states that consequence.
-        @test StatsAPI.den(gm, :CoxSnell) ≈ StatsAPI.den(gm, :devianceratio)
+        @test StatsAPI.r2(gm, :CoxSnell) ≈ StatsAPI.r2(gm, :devianceratio)
         # The same family's likelihood is a DENSITY, not a probability, so `L0` sits on
         # either side of one and the two log-likelihood forms leave `[0, 1]` in either
         # direction. Rescaling the response alone moves them from above one to below zero,
         # while the deviance ratio does not move at all.
-        @test !(0 <= StatsAPI.den(gm, :McFadden) <= 1)
-        @test !(0 <= StatsAPI.den(gm, :Nagelkerke) <= 1)
+        @test !(0 <= StatsAPI.r2(gm, :McFadden) <= 1)
+        @test !(0 <= StatsAPI.r2(gm, :Nagelkerke) <= 1)
         @test exp(L0) < 1
 
         yb = (y .- minimum(y)) ./ (maximum(y) - minimum(y))
         gb = GLM.glm(Xd, yb, Distributions.Normal())
         gb0 = GLM.glm(reshape(ovec, :, 1), yb, Distributions.Normal())
         @test exp(StatsAPI.loglikelihood(gb0)) > 1
-        @test StatsAPI.den(gm, :McFadden) > 1
-        @test StatsAPI.den(gb, :McFadden) < 0
-        @test StatsAPI.den(gm, :Nagelkerke) > 1
-        @test StatsAPI.den(gb, :Nagelkerke) < 0
+        @test StatsAPI.r2(gm, :McFadden) > 1
+        @test StatsAPI.r2(gb, :McFadden) < 0
+        @test StatsAPI.r2(gm, :Nagelkerke) > 1
+        @test StatsAPI.r2(gb, :Nagelkerke) < 0
         # The deviance ratio is invariant under that rescaling, which is the property the
         # default rests on.
-        @test StatsAPI.den(gb, :devianceratio) ≈ StatsAPI.den(gm, :devianceratio)
+        @test StatsAPI.r2(gb, :devianceratio) ≈ StatsAPI.r2(gm, :devianceratio)
     end
 
     @testset "The two variant tuples" begin
@@ -159,7 +159,7 @@ using Accessors: Accessors
         gm = GLM.glm(Xd, y, Distributions.Normal())
         # `r2` takes every member of the wider tuple...
         for v in PO.PSEUDO_R2_VARIANTS
-            @test isa(StatsAPI.den(gm, v), Number)
+            @test isa(StatsAPI.r2(gm, v), Number)
         end
         # ...and `adjr2` takes the two of the narrower one and RAISES on the rest. That
         # difference is the whole reason two tuples exist.
@@ -171,7 +171,7 @@ using Accessors: Accessors
             end
         end
         # Neither takes a fitted generalised linear model with NO variant at all.
-        @test_throws MethodError StatsAPI.den(gm)
+        @test_throws MethodError StatsAPI.r2(gm)
         @test_throws MethodError StatsAPI.adjr2(gm)
     end
 
@@ -189,9 +189,9 @@ using Accessors: Accessors
         # Normal-family model the deviance is the residual sum of squares, so the deviance
         # ratio is the classical `R^2`. No other member of the tuple is close.
         gm = GLM.glm(Xd, y, Distributions.Normal())
-        @test StatsAPI.den(gm, :devianceratio) ≈ StatsAPI.den(lm)
-        @test !isapprox(StatsAPI.den(gm, :McFadden), StatsAPI.den(lm))
-        @test !isapprox(StatsAPI.den(gm, :Nagelkerke), StatsAPI.den(lm))
+        @test StatsAPI.r2(gm, :devianceratio) ≈ StatsAPI.r2(lm)
+        @test !isapprox(StatsAPI.r2(gm, :McFadden), StatsAPI.r2(lm))
+        @test !isapprox(StatsAPI.r2(gm, :Nagelkerke), StatsAPI.r2(lm))
     end
 
     @testset "regression_criterion_func" begin
@@ -201,7 +201,7 @@ using Accessors: Accessors
         @test PO.regression_criterion_func(Val(:aic), lmt) === StatsAPI.aic
         @test PO.regression_criterion_func(Val(:aicc), lmt) === StatsAPI.aicc
         @test PO.regression_criterion_func(Val(:bic), lmt) === StatsAPI.bic
-        @test PO.regression_criterion_func(Val(:r2), lmt) === StatsAPI.den
+        @test PO.regression_criterion_func(Val(:r2), lmt) === StatsAPI.r2
         @test PO.regression_criterion_func(Val(:adjr2), lmt) === StatsAPI.adjr2
 
         # A `GeneralisedLinearModel` target takes the same three minimisation functions...
@@ -212,13 +212,13 @@ using Accessors: Accessors
         # ...and a CLOSURE for the two maximisation criteria, holding the variant.
         gm = GLM.glm(Xd, y, Distributions.Normal())
         @test PO.regression_criterion_func(Val(:r2), glmt)(gm) ≈
-              StatsAPI.den(gm, :devianceratio)
+              StatsAPI.r2(gm, :devianceratio)
         @test PO.regression_criterion_func(Val(:adjr2), glmt)(gm) ≈
               StatsAPI.adjr2(gm, :devianceratio)
 
         # The target's own `variant` overrides the default of the criterion.
         glmv = PO.GeneralisedLinearModel(; variant = :McFadden)
-        @test PO.regression_criterion_func(Val(:r2), glmv)(gm) ≈ StatsAPI.den(gm, :McFadden)
+        @test PO.regression_criterion_func(Val(:r2), glmv)(gm) ≈ StatsAPI.r2(gm, :McFadden)
         @test PO.regression_criterion_func(Val(:adjr2), glmv)(gm) ≈
               StatsAPI.adjr2(gm, :McFadden)
     end
