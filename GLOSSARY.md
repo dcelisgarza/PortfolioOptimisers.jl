@@ -33,6 +33,10 @@ Two verbs fold observations into a state, and ADR 0107 records what each promise
 The Partial Fit States of the two members of an `EmpiricalPrior` from before its last step. The next step writes the new states into their arrays, so two sets of arrays swap roles. A step thus changes no array that the prior before it reads. That prior keeps its values when a later part of the step throws, and a retry from it equals a stream that never failed. No call reads a number from a Spare State, and `copy`, `merge_states` and a view give a state without it. ADR 0107, amendment of 2026-12-24, #3086.
 *Avoid*: Backup, Snapshot. No code restores the values of a Spare State.
 
+**Array Lease**
+The record that a member of an `EmpiricalPrior` owns its arrays. A step writes over the arrays of a Spare State, and the estimator that held them before can still be in the hands of the caller. The step ends the lease of that estimator before its first write. Each later use of the prior then throws an `ArgumentError`: the call with no data, a step, `copy_states`, `partial_fit`, `merge_states` and a **Resume**. An estimator from one step ago keeps its lease. ADR 0107, amendment of 2026-12-24, #3086.
+*Avoid*: Lock, Ownership flag. A lease stops no write, and it ends when a later step takes the arrays.
+
 **State Merge**
 The combination of two Partial Fit States, fitted on disjoint blocks of observations, into the state of the concatenated block. The verb is `merge_states`. The merge is a sum, not an overwrite in which the right operand wins. That is why the verb is not `Base.merge`. The merge makes an incremental fit parallel and associative. A sample split into any set of disjoint blocks gives the state of the whole sample, in whatever order the fit folds the blocks. A family whose state is not a sufficient statistic for its own block refuses the merge and names the reason. Its route is a sequential fit instead.
 

@@ -9,7 +9,7 @@ The walk reads the fields of [`estimator_fields`](@ref), as [`online_wrapper_pat
 
 A [`ScheduledOnlineEstimator`](@ref) copies the states of the estimator that it stepped. It keeps its configuration and its entries as they are, and a [`Resume`](@ref) finds each entry by `===`. Any value that is not an estimator comes back unchanged.
 
-Two callers use it. [`Resume`](@ref) calls it once at entry, so the Result it holds is never written. That copy is necessary because [`partial_fit!`](@ref) promises nothing about a kept estimator, and a buffer appends into its backing array. The generic method of [`partial_fit`](@ref) calls it before every fold. The value form therefore keeps its promise on an estimator that folds through the states of its members, such as a [`HighOrderPriorEstimator`](@ref) or a hierarchical optimiser, as well as on a leaf that carries its own `cache`. Every state type defines `Base.copy`, so one copy per state is enough.
+Two callers use it. [`Resume`](@ref) calls it once at entry, so the Result it holds is never written. That copy is necessary because [`partial_fit!`](@ref) keeps an estimator for one step alone, and a buffer appends into its backing array. The generic method of [`partial_fit`](@ref) calls it before every fold. The value form therefore keeps its promise on an estimator that folds through the states of its members, such as a [`HighOrderPriorEstimator`](@ref) or a hierarchical optimiser, as well as on a leaf that carries its own `cache`. Every state type defines `Base.copy`, so one copy per state is enough.
 
 # Algorithm
 

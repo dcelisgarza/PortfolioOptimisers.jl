@@ -94,7 +94,8 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         kept = PO.returns_result(opt.cache.fbr, opt.cache.fbr.X)
         return copy(kept.X), copy(kept.ts)
     end
-    # `kept` took a warm block and `more` single rows, so its Spare State is filled.
+    # `kept` took a warm block and `more` single rows, so its Spare State is filled. `again` is
+    # `kept` after the retry. The step after `again` takes the arrays of `kept`.
     function holds(est, read, step, bad, err; warm = 46, more = 3,
                    fold = (e, r) -> partial_fit!(e, step(r)))
         stream(k) = foldl((e, t) -> fold(e, t:t), (warm + 1):k; init = fold(est, 1:warm))
@@ -111,7 +112,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         @test isequal(read(kept), before)
         @test same(again, stream(t))
         @test same(fold(again, (t + 1):(t + 1)), stream(t + 1))
-        return kept
+        return (; kept, again)
     end
     permuted(est, t) = partial_fit!(est, renamed(t:t))
 
@@ -150,8 +151,8 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
                                               pnl = rd1.pnl))
         end
         ce = BlockDiagonalCovariance(; group = "issuer", links = nothing, weak = nothing)
-        kept = holds(InverseVolatility(; pe = EmpiricalPrior(; ce = ce)),
-                     o -> moments(o.pe), prows, pbad, ArgumentError)
+        (; kept) = holds(InverseVolatility(; pe = EmpiricalPrior(; ce = ce)),
+                         o -> moments(o.pe), prows, pbad, ArgumentError)
         @test size(PO.sample_buffer(kept.pe.cache)) == (49, N)
     end
 
@@ -169,8 +170,8 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         bad = (pe, t) -> late(e -> partial_fit!(e, mat(t:t)))(pe)
         for ce in ces
             pe = EmpiricalPrior(; ce = LateCovariance(; ce = ce))
-            kept = holds(pe, moments, mat, bad, InterruptException)
-            @test isequal(prior(kept).sigma, cov(kept.ce.ce))
+            (; again) = holds(pe, moments, mat, bad, InterruptException)
+            @test isequal(prior(again).sigma, cov(again.ce.ce))
         end
         # The state of a caller, which the step copies.
         holds(EmpiricalPrior(; ce = OwnCovariance()), moments, mat, bad, InterruptException)
@@ -237,11 +238,11 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
             step(pe, r) = partial_fit!(pe, G[r, :]; active_mask = active[r, :])
             pe = EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = CoveragePolicy()),
                                 ce = LateCovariance(; ce = ce))
-            kept = holds(pe, read, nothing, (e, t) -> late(p -> step(p, t:t))(e),
-                         InterruptException; fold = step)
+            (; kept, again) = holds(pe, read, nothing, (e, t) -> late(p -> step(p, t:t))(e),
+                                    InterruptException; fold = step)
             # In the first stream the step that throws is the one that makes the squares.
             @test isnothing(squares(kept.ce.ce)) == !split
-            @test !isnothing(squares(step(kept, 50:50).ce.ce))
+            @test !isnothing(squares(again.ce.ce))
         end
     end
 
@@ -264,9 +265,10 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         # the member that throws.
         fb = TimeDependent([InverseVolatility()]; default = EqualWeighted())
         ms = [OnlinePortfolioSelection(; alg = NewtonStep(), fb = fb), ms[2]]
-        kept = holds(Blend(; members = ms), b -> (weights(b), fallback_rows(b.members[1])),
-                     rows, (b, t) -> late(o -> partial_fit!(o, rows(t:t)))(b),
-                     InterruptException)
+        (; kept) = holds(Blend(; members = ms),
+                         b -> (weights(b), fallback_rows(b.members[1])), rows,
+                         (b, t) -> late(o -> partial_fit!(o, rows(t:t)))(b),
+                         InterruptException)
         @test fallback_rows(kept.members[1]) == (X[1:49, :], ts[1:49])
     end
 
@@ -298,14 +300,14 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
                     FollowTheLeadingHistory(; alg = NewtonStep()),
                     ExpertMixture(; experts = [NewtonStep(), ForecastReversion(; me = fme)]))
             opt = OnlinePortfolioSelection(; alg = alg, strict = true)
-            kept = holds(opt, weights, rows, gap, ArgumentError; warm = 4)
+            (; kept) = holds(opt, weights, rows, gap, ArgumentError; warm = 4)
             @test PO.held_timestamps(kept) == ts[1:kept.cache.n]
         end
         # The head keeps every row for a fallback with a schedule.
         fb = TimeDependent([InverseVolatility()]; default = EqualWeighted())
         opt = OnlinePortfolioSelection(; alg = NewtonStep(), strict = true, fb = fb)
-        kept = holds(opt, o -> (weights(o), fallback_rows(o)), rows, gap, ArgumentError;
-                     warm = 4)
+        (; kept) = holds(opt, o -> (weights(o), fallback_rows(o)), rows, gap, ArgumentError;
+                         warm = 4)
         @test fallback_rows(kept) == (X[1:7, :], ts[1:7])
     end
 
@@ -356,6 +358,111 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         @test isequal(weights(o), weights(partial_fit!(cap, rows(43:50))))
     end
 
+    # Whether a call throws the error of an estimator whose arrays a later step wrote over.
+    function refuses(f)
+        err = try
+            f()
+        catch e
+            e
+        end
+        return isa(err, ArgumentError) && occursin("wrote over the arrays", err.msg)
+    end
+
+    @testset "An estimator whose arrays a later step wrote over refuses each use" begin
+        four(pe) = (pr = prior(pe); (pr.mu, pr.sigma, pr.kt, pr.sk))
+        ms = [InverseVolatility(), InverseVolatility(; pe = EmpiricalPrior(; horizon = 1))]
+        cases = ((EmpiricalPrior(), moments), (InverseVolatility(), weights),
+                 (Pipeline(; steps = [EmpiricalPrior(), InverseVolatility()]),
+                  p -> fit(p).ctx.opt.w), (Blend(; members = ms), weights),
+                 (HighOrderPriorEstimator(), four),
+                 (EmpiricalPrior(; me = PriorExpectedReturns(; rule = FoldOnStep())),
+                  moments))
+        for (est, read) in cases
+            step(e, r) = partial_fit!(e, rows(r))
+            stream(k) = foldl((e, t) -> step(e, t:t), 41:k; init = step(est, 1:40))
+            same(e, k) = isequal(read(e), read(stream(k)))
+            a = stream(44)
+            b = step(a, 45:45)
+            # The estimator from one step ago reads, copies and steps.
+            @test same(a, 44) && same(b, 45)
+            @test same(PO.copy_states(a), 44) && same(partial_fit(a, rows(45:45)), 45)
+            # The second step from one estimator takes the arrays of the result of the first.
+            b2 = step(a, 45:45)
+            @test refuses(() -> read(b)) && same(a, 44) && same(b2, 45)
+            c = step(b2, 46:46)
+            @test same(b2, 45) && same(c, 46)
+            # `a` is from two steps ago now. A refused step appends no row over one of `c`.
+            for old in (a, b),
+                use in (read, PO.copy_states, e -> step(e, 45:45),
+                        e -> partial_fit(e, rows(45:45)))
+
+                @test refuses(() -> use(old))
+            end
+            @test same(c, 46) && same(step(c, 47:47), 47)
+        end
+    end
+
+    @testset "What ends the lease on the arrays, and what does not" begin
+        mat(r) = X[r, :]
+        steps(pe, r) = foldl((e, t) -> partial_fit!(e, mat(t:t)), r; init = pe)
+        warm(pe = EmpiricalPrior()) = partial_fit!(pe, mat(1:40))
+        a = steps(warm(), 41:44)
+        b = partial_fit!(a, mat(45:45))
+        c = partial_fit!(b, mat(46:46))
+        @test !any(PO.owns_arrays, a.cache.lease) && all(PO.owns_arrays, b.cache.lease)
+        # The state alone. A refused fold appends no row over one that `b` holds.
+        for use in (copy, s -> partial_fit!(s, mat(45:45)), s -> partial_fit!(s, X[45, :]),
+                    s -> PO.merge_states(s, c.cache), s -> PO.merge_states(c.cache, s))
+            @test refuses(() -> use(a.cache))
+        end
+        @test isequal(moments(b), moments(steps(warm(), 41:45)))
+        # A view keeps the lease of a state that lost its arrays. A batch call reads no state.
+        v = PO.port_opt_view(a, [1, 3])
+        @test refuses(() -> prior(v))
+        @test isequal(prior(v, X[:, [1, 3]]).sigma,
+                      prior(EmpiricalPrior(), X[:, [1, 3]]).sigma)
+        # A view of a state that owns its arrays has arrays of its own, which no step takes.
+        v = PO.port_opt_view(b, [1, 3])
+        before = deepcopy(moments(v))
+        steps(c, 47:49)
+        @test refuses(() -> prior(b)) && isequal(moments(v), before)
+        # A step that throws took the arrays of the estimator from before the one it got.
+        late_pe = EmpiricalPrior(; ce = LateCovariance())
+        a = steps(warm(late_pe), 41:44)
+        b = partial_fit!(a, mat(45:45))
+        @test isequal(moments(a), moments(steps(warm(late_pe), 41:44)))
+        @test_throws InterruptException late(e -> partial_fit!(e, mat(46:46)))(b)
+        @test refuses(() -> prior(a))
+        @test isequal(moments(steps(b, 46:47)), moments(steps(warm(late_pe), 41:47)))
+        # Members that take no array of an earlier step leave each estimator of a stream right:
+        # a mean that fits the rows again, and a covariance whose state the step copies.
+        own = EmpiricalPrior(; me = MedianExpectedReturns(), ce = OwnCovariance())
+        s = accumulate((e, t) -> partial_fit!(e, mat(t:t)), 41:46; init = warm(own))
+        for (e, k) in zip(s, 41:46)
+            @test isequal(moments(e), moments(steps(warm(own), 41:k)))
+        end
+        # A step whose rows all have a gap folds no row, so the covariance keeps its arrays and
+        # both estimators read them. A later step takes them from both.
+        fixed = EmpiricalPrior(; me = MedianExpectedReturns())
+        a = steps(warm(fixed), 41:43)
+        g = partial_fit!(a, mat(44:44); gaps = [true])
+        @test g.ce === a.ce && g.cache.lease[2] === a.cache.lease[2]
+        b = partial_fit!(g, mat(45:45))
+        @test isequal(prior(a).sigma, prior(g).sigma)
+        c = partial_fit!(b, mat(46:46))
+        @test refuses(() -> prior(a)) && refuses(() -> prior(g))
+        @test isequal(prior(b).sigma,
+                      prior(partial_fit!(steps(warm(fixed), 41:43), mat(45:45))).sigma)
+        # Two estimators that one file holds share the counter after the load.
+        io = IOBuffer()
+        serialize(io, (b, c))
+        b1, c1 = deserialize(seekstart(io))
+        @test isequal(moments(b1), moments(b)) && isequal(moments(c1), moments(c))
+        d1 = partial_fit!(c1, mat(47:47))
+        @test refuses(() -> prior(b1)) && all(PO.owns_arrays, b.cache.lease)
+        @test isequal(moments(d1), moments(partial_fit!(c, mat(47:47))))
+    end
+
     @testset "The Spare State" begin
         mat(r) = X[r, :]
         # Each stream starts from a copy, because the second step of a stream writes over the
@@ -399,7 +506,7 @@ Statistics.cov(c::OwnCovariance; kwargs...) = c.cache.S ./ c.cache.n
         end
         # A caller can put a member of the record back into the prior. The step then has the
         # arrays of the member as the spare ones too, and it writes into new ones.
-        d = PO.rebuild_struct(c, (; ce = c.cache.spare[2]))
+        d = PO.rebuild_struct(c, (; ce = c.cache.spare[2].x))
         before = deepcopy(moments(d))
         partial_fit!(d, mat(47:47))
         @test isequal(moments(d), before)

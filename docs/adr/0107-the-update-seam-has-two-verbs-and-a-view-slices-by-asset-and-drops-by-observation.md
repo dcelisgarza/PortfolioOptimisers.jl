@@ -240,10 +240,34 @@ The price is memory. Each `EmpiricalPrior` that steps keeps a second set of the 
 members. For the sample covariance that is a second accumulator, one number for each pair of
 assets: 2 MB of `Float64` at 500 assets.
 
+**A prior whose arrays a later step wrote over refuses each use.** The spare arrays belonged to an
+estimator that the caller can still hold: the one from two steps ago, or the first result of two
+steps that start from one estimator. Its moments are then those of other rows, and before the refusal
+a `Resume` of such a Result gave wrong weights with no error. Each member of a `PriorCarryState` thus
+holds an **Array Lease**, a counter that all the members on the same arrays share and the number of
+the counter when the member took them. A step raises the counter before its first write into a spare
+array. The read, the step, `copy` and `merge_states` compare the two numbers and throw. So
+`partial_fit`, `copy_states` and `Resume` throw too, and each outer verb needs no code.
+
+- The refusal is exact. `spare_array` raises the counter where it gives an array, so a member that
+  does not fold, a change of shape and a fold into new arrays end no lease. A step that leaves a
+  member as it was gives the lease on, because both estimators then read the same arrays.
+- A step that threw raised the counter too, so the estimator from before the one that it got is
+  refused. The one that it got owns its arrays, and the retry takes the spare ones again.
+- A view keeps a lost lease and does not throw. A batch call slices an estimator and reads no state,
+  so a refusal there would break a call whose answer is right.
+- The second step from one estimator could take new arrays, and the members of both results would be
+  right. Both steps also append their rows at the same place of the row buffer and of the Fold
+  Context, so the first result would read the rows of the second with no error. The refusal of the
+  first result covers those rows too.
+
 What stays outside the rule is in the docstring of `partial_fit!`: a step on a moment estimator
-itself, two folds that start from one estimator, an estimator from two or more steps ago, and a
-member that keeps its state outside its `cache` field. `partial_fit` has none of these limits. Of the pitfalls of the Decision, the first now holds for a moment
-estimator that the caller steps itself, and the second holds for every estimator.
+itself, a member that the caller reads out of an old prior, a member that keeps its state outside
+its `cache` field, and two folds that start from one estimator when the second one takes no array of
+the first result. The last case holds for the first step after a block or a copy, and for a prior
+under `Online`. Only the shared rows are then wrong, and the moments of the members are right.
+`partial_fit` has none of these limits. Of the pitfalls of the Decision, the first now holds for a
+moment estimator that the caller steps itself, and the second holds for the row buffers alone.
 
 A restore of the old values after a `catch` was the alternative. It doubles the step at 500 assets,
 because it copies the accumulator before a fold that then reads it again. Each verb needs the

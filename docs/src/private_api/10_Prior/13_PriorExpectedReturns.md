@@ -1,5 +1,5 @@
 ```@meta
-Description = "Prior expected returns, private API of PortfolioOptimisers.jl: fold_step_member, fold_member, carry_spare, has_prior_member, whole_step_rows, …"
+Description = "Prior expected returns, private API of PortfolioOptimisers.jl: fold_step_member, fold_member, carry_spare, carry_lease, assert_owns_arrays, …"
 ```
 
 # Prior expected returns: private API
@@ -8,6 +8,8 @@ Description = "Prior expected returns, private API of PortfolioOptimisers.jl: fo
 PortfolioOptimisers.fold_step_member
 PortfolioOptimisers.fold_member
 PortfolioOptimisers.carry_spare
+PortfolioOptimisers.carry_lease
+PortfolioOptimisers.assert_owns_arrays
 PortfolioOptimisers.has_prior_member
 PortfolioOptimisers.whole_step_rows
 PortfolioOptimisers.inner_prior_step

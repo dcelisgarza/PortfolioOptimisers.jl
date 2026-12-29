@@ -9,6 +9,8 @@ An [`Online`](@ref) wrapper seeds a [`SampleBufferState`](@ref), so a wrapped pr
 
 The state also records the Coverage Universe of every row that the members folded. The check of a read, [`assert_carry_covers_an_asset`](@ref), reads this record and not the rows of the buffer. It then refuses the window that the batch fit over the folded rows refuses.
 
+The arrays of each member have one owner. A step writes the new states of the members into the arrays of an earlier step, and the leases of the state then record that the earlier prior lost them. [`assert_owns_arrays`](@ref) refuses each later use of that prior.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -19,10 +21,11 @@ $(DocStringExtensions.FIELDS)
         buf::SampleBufferState = SampleBufferState(),
         named::Set{Int} = Set{Int}(),
         cmsk::BitVector = fold_coverage(BitVector(), buf),
-        spare::Option{<:Tuple} = nothing
+        spare::Option{<:Tuple} = nothing,
+        lease::Tuple{ArrayLease, ArrayLease} = (ArrayLease(), ArrayLease())
     ) -> PriorCarryState
 
-Keywords correspond to the struct's fields. The default is the empty state that a first fold builds. The default `cmsk` is the Coverage Universe of the rows that `buf` keeps, through [`fold_coverage`](@ref).
+Keywords correspond to the struct's fields. The default is the empty state that a first fold builds. The default `cmsk` is the Coverage Universe of the rows that `buf` keeps, through [`fold_coverage`](@ref). The default `lease` owns its arrays.
 
 ## Validation
 
@@ -36,6 +39,7 @@ Keywords correspond to the struct's fields. The default is the empty state that 
   - `named`: Renumbered onto the selected indices, so an asset named before the slice is still named after it.
   - `cmsk`: Indexed at the selected indices.
   - `spare`: `nothing`.
+  - `lease`: Two new leases when `x` owns its arrays, and the leases of `x` otherwise.
 
 # Related
 
@@ -43,6 +47,8 @@ Keywords correspond to the struct's fields. The default is the empty state that 
   - [`SampleBufferState`](@ref)
   - [`EmpiricalPrior`](@ref)
   - [`fold_carry`](@ref)
+  - [`ArrayLease`](@ref)
+  - [`assert_owns_arrays`](@ref)
   - [`scenario_fill`](@ref)
   - [`partial_fit!`](@ref)
 """
@@ -60,26 +66,34 @@ Keywords correspond to the struct's fields. The default is the empty state that 
     """
     cmsk
     """
-    The Spare State of the two members: `me` and `ce` as they were before the last step, or `nothing`. The next step writes the new states of the members into their arrays. A steady stream makes no new accumulator, and the members that the prior holds keep their values when a step throws. No call reads a number from it, and it doubles the arrays of the members. [`Base.copy`](@ref), [`merge_states`](@ref) and [`port_opt_view`](@ref) give a state without it, and the display does not show it. The type of the field does not name the type of the members, so the first steps do not change the type of the prior.
+    The Spare State of the two members: `me` and `ce` as they were before the last step, each in a [`SpareArrays`](@ref), or `nothing`. The next step writes the new states of the members into their arrays. A steady stream makes no new accumulator, and the members that the prior holds keep their values when a step throws. No call reads a number from it, and it doubles the arrays of the members. [`Base.copy`](@ref), [`merge_states`](@ref) and [`port_opt_view`](@ref) give a state without it, and the display does not show it. The type of the field does not name the type of the members, so the first steps do not change the type of the prior.
     """
     spare::Union{Nothing, Tuple}
+    """
+    The [`ArrayLease`](@ref) of `me` and the one of `ce`. A later step that writes over the arrays of a member ends the lease. Each use of the state then throws, see [`assert_owns_arrays`](@ref). The display does not show the field.
+    """
+    lease::Tuple{ArrayLease, ArrayLease}
     function PriorCarryState(buf::SampleBufferState, named::Set{Int}, cmsk::BitVector,
-                             spare::Option{<:Tuple} = nothing)
+                             spare::Option{<:Tuple} = nothing,
+                             lease::Tuple{ArrayLease, ArrayLease} = (ArrayLease(),
+                                                                     ArrayLease()))
         @argcheck(isnothing(buf.max_history),
                   ArgumentError("a `PriorCarryState` keeps every row that the members of its prior fold, so its buffer takes no cap, but `buf` has a `max_history` of $(buf.max_history). Cut the rows of the prior result with the `max_scenarios` of the `EmpiricalPrior`, or window the whole fit with `Online(pe; max_history)`."))
-        return new{typeof(buf), typeof(named), typeof(cmsk)}(buf, named, cmsk, spare)
+        return new{typeof(buf), typeof(named), typeof(cmsk)}(buf, named, cmsk, spare, lease)
     end
 end
 function PriorCarryState(; buf::SampleBufferState = SampleBufferState(),
                          named::Set{Int} = Set{Int}(),
                          cmsk::BitVector = fold_coverage(BitVector(), buf),
-                         spare::Option{<:Tuple} = nothing)::PriorCarryState
-    return PriorCarryState(buf, named, cmsk, spare)
+                         spare::Option{<:Tuple} = nothing,
+                         lease::Tuple{ArrayLease, ArrayLease} = (ArrayLease(),
+                                                                 ArrayLease()))::PriorCarryState
+    return PriorCarryState(buf, named, cmsk, spare, lease)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Lists the fields of a [`PriorCarryState`](@ref) that the display shows, every field but the Spare State.
+Lists the fields of a [`PriorCarryState`](@ref) that the display shows, every field but the Spare State and the leases.
 
 # Related
 
@@ -189,7 +203,7 @@ Folds observations into the buffer that a [`PriorCarryState`](@ref) carries, and
 
 The method forwards to the fold of the buffer, with its keyword arguments. So a [`CoveragePolicy`](@ref) mask goes into the buffer beside the rows it describes, as it does for a [`SampleBufferState`](@ref) that an [`Online`](@ref) seeded. No factor observation reaches the buffer, because [`EmpiricalPrior`](@ref), the one carrying prior, never reads one and drops it before the carry. The fold leaves the named-asset set as it is, because only `prior(pe)` with no data finds an asset to name.
 
-The method then joins the Coverage Universe of the observations to the record `cmsk`, with [`fold_coverage`](@ref). The record reads the observations that the members fold. These are the observations with no mark in `gaps`, under the active mask that the call gives.
+The method then joins the Coverage Universe of the observations to the record `cmsk`, with [`fold_coverage`](@ref). The record reads the observations that the members fold. These are the observations with no mark in `gaps`, under the active mask that the call gives. The method leaves the leases as they are, because it folds no member.
 
 # Arguments
 
@@ -198,6 +212,10 @@ The method then joins the Coverage Universe of the observations to the record `c
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
   - `kwargs...`: Additional keyword arguments, such as `active_mask` and `gaps`, forwarded to the fold of the buffer and to [`fold_coverage`](@ref).
+
+# Validation
+
+  - `state` owns its arrays, see [`assert_owns_arrays`](@ref). An `ArgumentError` is thrown otherwise, before the first write.
 
 # Returns
 
@@ -211,13 +229,16 @@ The method then joins the Coverage Universe of the observations to the record `c
   - [`partial_fit!`](@ref)
 """
 function partial_fit!(state::PriorCarryState, x::VecNum; kwargs...)
+    assert_owns_arrays(state)
     buf = partial_fit!(state.buf, x; kwargs...)
-    return fold_coverage(PriorCarryState(buf, state.named, state.cmsk), x; kwargs...)
+    return fold_coverage(PriorCarryState(buf, state.named, state.cmsk, nothing,
+                                         state.lease), x; kwargs...)
 end
 function partial_fit!(state::PriorCarryState, X::MatNum; dims::Int = 1, kwargs...)
+    assert_owns_arrays(state)
     buf = partial_fit!(state.buf, X; dims = dims, kwargs...)
-    return fold_coverage(PriorCarryState(buf, state.named, state.cmsk), X; dims = dims,
-                         kwargs...)
+    return fold_coverage(PriorCarryState(buf, state.named, state.cmsk, nothing,
+                                         state.lease), X; dims = dims, kwargs...)
 end
 """
     fold_carry(cache::Option{<:PriorCarryState}, x::VecNum; kwargs...)
@@ -264,6 +285,10 @@ The buffers merge by concatenation. The named-asset sets merge by union, because
   - `a`: The state of the first block of observations.
   - `b`: The state of the second block of observations.
 
+# Validation
+
+  - `a` and `b` own their arrays, see [`assert_owns_arrays`](@ref). An `ArgumentError` is thrown otherwise.
+
 # Returns
 
   - `state::PriorCarryState`: The state that a fold of the two blocks as one block gives.
@@ -274,6 +299,8 @@ The buffers merge by concatenation. The named-asset sets merge by union, because
   - [`merge_states`](@ref)
 """
 function merge_states(a::PriorCarryState, b::PriorCarryState)
+    assert_owns_arrays(a)
+    assert_owns_arrays(b)
     return PriorCarryState(merge_states(a.buf, b.buf), union(a.named, b.named),
                            fold_coverage(a.cmsk, b.cmsk))
 end
@@ -288,6 +315,10 @@ The method copies the named-asset set for the reason it copies the backing matri
 
   - `x`: The state to copy.
 
+# Validation
+
+  - `x` owns its arrays, see [`assert_owns_arrays`](@ref). An `ArgumentError` is thrown otherwise. [`copy_states`](@ref) copies the state of a prior before its members, so it makes no copy of wrong moments.
+
 # Returns
 
   - `state::PriorCarryState`: A new state, equal to `x`.
@@ -298,6 +329,7 @@ The method copies the named-asset set for the reason it copies the backing matri
   - [`partial_fit`](@ref)
 """
 function Base.copy(x::PriorCarryState)
+    assert_owns_arrays(x)
     return PriorCarryState(copy(x.buf), copy(x.named), copy(x.cmsk))
 end
 """
@@ -307,12 +339,15 @@ Slices a [`PriorCarryState`](@ref) to the selected assets.
 
 The method slices the buffer as usual. The entries of the named-asset set are asset indices, and the slice renumbers the assets, so the method renumbers the set too. An asset that the state had already named stays named at its new index, and an asset that the slice removes leaves the set. The coverage record holds one entry for each asset, so the method indexes it as it slices the buffer.
 
+The slice of a state that lost its arrays is a state that lost its arrays, and the method does not throw. A batch call slices an estimator and reads no state from it, so it still answers for an estimator whose arrays a later step wrote over.
+
 # Algorithm
 
  1. Index the asset axis `1:N` with `i`, giving `sel`, the old index of each asset that the slice keeps. One integer reads as the range `i:i`, so that the slice keeps its asset axis.
  2. Keep each new index `j` whose old index `sel[j]` is in `x.named`, giving `named`.
  3. Index the coverage record at `sel`.
- 4. Slice the buffer at `sel` with [`port_opt_view`](@ref), and return the new state.
+ 4. Take two new leases when `x` owns its arrays, because the slice of each member has arrays of its own. Keep the leases of `x` otherwise.
+ 5. Slice the buffer at `sel` with [`port_opt_view`](@ref), and return the new state.
 
 # Arguments
 
@@ -332,7 +367,9 @@ The method slices the buffer as usual. The entries of the named-asset set are as
 function port_opt_view(x::PriorCarryState, i, args...)
     sel = (1:size(x.buf.X, 2))[isa(i, Integer) ? (i:i) : i]
     named = Set{Int}(j for (j, k) in enumerate(sel) if k in x.named)
-    return PriorCarryState(port_opt_view(x.buf, sel, args...), named, x.cmsk[sel])
+    lease = all(owns_arrays, x.lease) ? (ArrayLease(), ArrayLease()) : x.lease
+    return PriorCarryState(port_opt_view(x.buf, sel, args...), named, x.cmsk[sel], nothing,
+                           lease)
 end
 """
     prior(pe::AbstractPriorEstimator; kwargs...)
@@ -1564,8 +1601,7 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
  2. Under the horizon method, take `log1p` of the observations of step 1.
  3. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref). The keywords go with them, less the estimation mask when [`carry_record_kwargs`](@ref) drops it. The carry state records the Coverage Universe of the unmarked observations. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
  4. Under the horizon method, join the Coverage Universe of the log-returns of step 2 to that record with [`fold_coverage`](@ref). A return of -1 has no finite log, so the asset leaves the record, as it leaves the batch fit.
- 5. Record the members from before the step as the Spare State of the new carry state, with [`carry_spare`](@ref).
- 6. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 2 under the horizon method and on the observations of step 1 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state. The folds change no array that `pe` reads. Return the estimator with its members and its `cache` field rebound.
+ 5. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 2 under the horizon method and on the observations of step 1 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state. The folds change no array that `pe` reads. The function records the members from before the step as the Spare State of the new carry state, and returns the estimator with its members and its `cache` field rebound.
 
 # Arguments
 
@@ -1584,6 +1620,7 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
 
   - $(val_dict[:dims])
   - The rules of [`assert_matrix_step`](@ref). A prior whose `me` or `ce` reads the Panel Fields folds a [`ReturnsResult`](@ref) instead.
+  - No later step wrote over the arrays of `pe`, see [`assert_owns_arrays`](@ref). An `ArgumentError` is thrown otherwise.
   - Every condition that the fold of `pe.me` or `pe.ce` checks. A member that holds observation weights refuses the fold with an `ArgumentError` that names the member, because a weight vector reweights every past observation when a new one arrives.
   - At the first step, the rules of [`assert_carry_members`](@ref), and no member holds a partial-fit state, see [`assert_cold_carry_entry`](@ref). The carried rows start empty, so a warm member would read rows that the carried rows, the refitted members and `X` do not read. An `ArgumentError` that names the path of the state is thrown otherwise.
 
@@ -1605,10 +1642,10 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
                       ::Option{<:VecNum_MatNum} = nothing; iv::Option{<:VecNum} = nothing,
                       ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
     assert_matrix_step(pe)
-    cache = carry_spare(fold_carry(pe.cache, x; iv = iv, ivpa = ivpa,
-                                   carry_record_kwargs(pe, values(kwargs))...), pe)
-    pe = fold_carry_members(pe, x, nothing, nothing, (; iv = iv, ivpa = ivpa); kwargs...)
-    return rebuild_struct(pe, (; cache = cache))
+    cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa,
+                       carry_record_kwargs(pe, values(kwargs))...)
+    return fold_carry_members(pe, cache, x, nothing, nothing, (; iv = iv, ivpa = ivpa);
+                              kwargs...)
 end
 function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                                          <:Option{<:PriorCarryState}}, x::VecNum,
@@ -1619,9 +1656,9 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
     cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa,
                        carry_record_kwargs(pe, values(kwargs))...)
     # The members fold the log-returns, and a return of -1 has no finite log.
-    cache = carry_spare(fold_coverage(cache, xl; kwargs...), pe)
-    pe = fold_carry_members(pe, xl, nothing, nothing, (; iv = iv, ivpa = ivpa); kwargs...)
-    return rebuild_struct(pe, (; cache = cache))
+    cache = fold_coverage(cache, xl; kwargs...)
+    return fold_carry_members(pe, cache, xl, nothing, nothing, (; iv = iv, ivpa = ivpa);
+                              kwargs...)
 end
 function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
                                          <:Option{<:PriorCarryState}}, X::MatNum,
@@ -1659,9 +1696,8 @@ The matrix form of [`partial_fit!`](@ref) and the step over a [`ReturnsResult`](
  1. Take the unmarked observations and their masks with [`shared_series_member_rows`](@ref). Under the horizon method, take `log1p` of them.
  2. Append every arithmetic observation, with its marks `gaps` and with the part of `rows` that [`carry_record_kwargs`](@ref) keeps, to the carry state through [`fold_carry`](@ref).
  3. Under the horizon method, join the Coverage Universe of the log-returns to the record of the carry state with [`fold_coverage`](@ref).
- 4. Record the members from before the step as the Spare State of the new carry state, with [`carry_spare`](@ref).
- 5. Fold `pe.me` and `pe.ce` over the observations of step 1 through [`fold_carry_members`](@ref). The two folds write into the Spare State of `pe`, and into no array that `pe` reads. `pe` keeps its values when a part of the step throws.
- 6. Pin the first choice of a prior in `pe.me` under a [`PinnedChoice`](@ref), with [`pin_buffer_choice`](@ref).
+ 4. Fold `pe.me` and `pe.ce` over the observations of step 1 through [`fold_carry_members`](@ref). The two folds write into the Spare State of `pe`, and into no array that `pe` reads. `pe` keeps its values when a part of the step throws. The members from before the step become the Spare State of the new carry state.
+ 5. Pin the first choice of a prior in `pe.me` under a [`PinnedChoice`](@ref), with [`pin_buffer_choice`](@ref).
 
 # Arguments
 
@@ -1684,7 +1720,6 @@ The matrix form of [`partial_fit!`](@ref) and the step over a [`ReturnsResult`](
 
   - [`EmpiricalPrior`](@ref)
   - [`PriorCarryState`](@ref)
-  - [`carry_spare`](@ref)
   - [`fold_carry_members`](@ref)
   - [`carry_step_kwargs`](@ref)
 """
@@ -1693,10 +1728,10 @@ function fold_carry_block(pe::EmpiricalPrior{<:Any, <:Any, Nothing}, X::MatNum,
                           rows::NamedTuple; kwargs...)
     Xm, kw = shared_series_member_rows(X, gaps; kwargs...,
                                        member_estimation_kwargs(rows)...)
-    cache = carry_spare(fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs...,
-                                   carry_record_kwargs(pe, rows)...), pe)
-    pe = fold_carry_members(pe, Xm, rd, gaps, rows; dims = 1, kw...)
-    return pin_buffer_choice(rebuild_struct(pe, (; cache = cache)))
+    cache = fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs...,
+                       carry_record_kwargs(pe, rows)...)
+    return pin_buffer_choice(fold_carry_members(pe, cache, Xm, rd, gaps, rows; dims = 1,
+                                                kw...))
 end
 function fold_carry_block(pe::EmpiricalPrior{<:Any, <:Any, <:Number}, X::MatNum,
                           rd::Option{<:ReturnsResult}, gaps::Option{<:AbstractVector{Bool}},
@@ -1707,9 +1742,9 @@ function fold_carry_block(pe::EmpiricalPrior{<:Any, <:Any, <:Number}, X::MatNum,
     cache = fold_carry(pe.cache, X; dims = 1, gaps = gaps, kwargs...,
                        carry_record_kwargs(pe, rows)...)
     # The members fold the log-returns, and a return of -1 has no finite log.
-    cache = carry_spare(fold_coverage(cache, Xl; dims = 1, kw...), pe)
-    pe = fold_carry_members(pe, Xl, rd, gaps, rows; dims = 1, kw...)
-    return pin_buffer_choice(rebuild_struct(pe, (; cache = cache)))
+    cache = fold_coverage(cache, Xl; dims = 1, kw...)
+    return pin_buffer_choice(fold_carry_members(pe, cache, Xl, rd, gaps, rows; dims = 1,
+                                                kw...))
 end
 """
     fold_prior_step(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
