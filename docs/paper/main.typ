@@ -1,4 +1,4 @@
-#import "@preview/clean-math-paper:0.2.7": *
+#import "@preview/clean-math-paper:0.2.8": *
 #import "@preview/jlyfish:0.1.0": *
 
 // ===========================================================================
@@ -32,9 +32,19 @@
 //   julia --project=@jlyfishdoc -e 'import TypstJlyfish; TypstJlyfish.watch("main.typ")'
 //   typst watch main.typ
 //
-// @jlyfishdoc is a shared environment holding only TypstJlyfish. Create it once:
+// @jlyfishdoc is a shared environment that holds TypstJlyfish, and it names
+// Typst_jll so that it can carry a preference for it. @typst is a second shared
+// environment that holds the newest Typst_jll. Create both once, from a shell:
 //
-//   julia --project=@jlyfishdoc -e 'using Pkg; Pkg.add("TypstJlyfish")'
+//   julia --project=@jlyfishdoc -e 'using Pkg; Pkg.add(["TypstJlyfish", "Typst_jll"])'
+//   julia --project=@typst -e 'using Pkg; Pkg.add("Typst_jll")'
+//   typst=$(julia --project=@typst -e 'import Typst_jll; print(Typst_jll.typst_path)')
+//   env=$(julia --project=@jlyfishdoc -e 'print(dirname(Base.active_project()))')
+//   printf "[Typst_jll]\ntypst_path = '%s'\n" "$typst" > "$env/LocalPreferences.toml"
+//
+// The last three commands point TypstJlyfish at the Typst of @typst. After an
+// update of @typst, run the last three again, because the path changes with the
+// version.
 //
 // These are Julia expressions. Typing TypstJlyfish.compile("main.typ") straight
 // at a shell prompt gives `bash: syntax error near unexpected token`.
@@ -56,10 +66,9 @@
 //      file is missing the query fails, Julia never runs, and the file is never
 //      written. That deadlock's only symptom is "Info: Typst query failed".
 //      Returning the plot from the cell would dodge it, and jlyfish supports
-//      that, but its image path calls image.decode, which typst 0.15 REMOVED.
-//      An embedded figure therefore renders under the 0.12 that jlyfish bundles
-//      and breaks every 0.15 preview. A file on disk is the only form both
-//      compilers agree on. Delete fig1.svg and the build wedges.
+//      that, but its Typst package 0.1.0 draws an image with image.decode, which
+//      typst 0.15 REMOVED. A file on disk is the form that works. Delete
+//      fig1.svg and the build wedges.
 //   2. main-jlyfish.json is committed, like fig1.svg and main.pdf: without it a
 //      bare `typst compile` and every editor preview error at
 //      #read-julia-output. Two rules follow. Never commit one whose cells carry
@@ -83,13 +92,18 @@
 //      release catches up, a plain #jl-pkg("PortfolioOptimisers") is the better
 //      default for a paper: it then shows what a reader gets from the registry.
 //
-// TypstJlyfish drives its own bundled typst, 0.12 through Typst_jll, and not the
-// one on PATH, and no keyword overrides it. So this document is compiled by two
-// different typst versions: 0.12 for the jlyfish query and its own PDF, 0.15 for
-// tinymist and a bare `typst compile`. Keep it working under both. That is what
-// rules out image.decode above, and it holds while clean-math-paper declares
-// compiler = "0.12.0". A Typst package needing something newer would fail the
-// jlyfish query while `typst compile` kept working, a confusing pair of symptoms.
+// ONE TYPST, 0.15
+//
+// TypstJlyfish takes its typst from Typst_jll and not from PATH, and no keyword
+// overrides it. TypstJlyfish 0.1.1 holds Typst_jll at 0.12, and typst 0.12 drops
+// text of the references of this paper. The preference above replaces the binary
+// of that JLL, so the jlyfish build runs 0.15. tinymist and a bare `typst
+// compile` take their own typst: keep it at 0.15 too. Without the preference the
+// build still runs, with 0.12: do not commit
+// that PDF. Paper.yml sets the same preference, and it fails on an older Typst.
+//
+// Typst 0.15.1 reports `typst query`, which TypstJlyfish runs, as deprecated.
+// The warning is expected, and the query still works.
 // ===========================================================================
 
 #let date = datetime.today().display("[month repr:long] [day], [year]")
