@@ -127,7 +127,7 @@ A [selection rule](@ref PortfolioOptimisers.AbstractSelectionRule) turns the sco
 the assets to keep. There are two kinds of rule, and they treat the scores differently.
 
 A literal rule compares the scores with fixed values. [`ThresholdRule`](@ref) compares each score
-with the bounds `(lo, hi)`, both optional and both exclusive, and ignores `bigger_is_better`. A
+with the bounds `lo` and `hi`, both optional and both inclusive, and ignores `bigger_is_better`. A
 filter for zero variance must drop the assets of low variance, and a rule that kept the better
 assets by the trait would keep those assets instead.
 
@@ -179,8 +179,8 @@ DataFrame(; rule = ["best = 5", "worst = 5"],
 #=
 ### 3.1 Degenerate columns
 
-[`ZeroVarianceFilter`](@ref) is `ScoreSelector(; score = SCM(), rule = ThresholdRule(; lo = tol))`
-under its own name. A constant column has zero variance, adds nothing to a portfolio, and makes a
+[`ZeroVarianceFilter`](@ref) is
+`ScoreSelector(; score = SCM(), rule = ThresholdRule(; lo = nextfloat(tol)))` under its own name. A constant column has zero variance, adds nothing to a portfolio, and makes a
 covariance matrix singular. We set the returns of one asset to zero, and the filter drops it.
 
 [`CompleteAssetSelector`](@ref) drops the assets with a non-finite return. Use it when a
@@ -195,7 +195,7 @@ setdiff(rd.nx, fit_preprocessing(ZeroVarianceFilter(), rd_z).nx)
 
 #=
 `tol` defaults to `1e-12` and not `0`, because a column that moves by `1e-18` is constant for any
-use. The bound is exclusive, so `tol = 0` still drops a column that is exactly constant.
+use. The filter keeps a score strictly above `tol`, so `tol = 0` still drops a column that is exactly constant.
 
 ## 4. Ties: if the scores cannot tell two assets apart, the rule keeps neither
 

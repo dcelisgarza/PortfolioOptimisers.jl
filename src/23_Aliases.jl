@@ -1080,7 +1080,8 @@ const ExposureICSummaryResult = ExposureInformationCoefficientSummaryResult
 Alias for the zero-variance asset selector, a [`ScoreSelector`](@ref) that scores with [`SCM`](@ref) and selects with a [`ThresholdRule`](@ref).
 
 It keeps the assets whose second central moment strictly exceeds `tol`, so it drops constant
-and near-constant columns before they reach a prior or an optimiser. The bound is exclusive, so
+and near-constant columns before they reach a prior or an optimiser. A
+[`ThresholdRule`](@ref) includes its bound, so the filter passes the next float above `tol`, and
 `tol = 0` still drops an exactly-constant asset.
 
 It scores with `SCM()` and not with [`Variance`](@ref). `Variance` is a [`WeightsInput`](@ref)
@@ -1094,7 +1095,8 @@ asset.
 function ZeroVarianceFilter(; tol::Number = 1e-12)::ScoreSelector
     @argcheck(tol >= zero(tol),
               DomainError(tol, "the tolerance of a ZeroVarianceFilter must be >= 0"))
-    return ScoreSelector(; score = SCM(), rule = ThresholdRule(; lo = tol))
+    return ScoreSelector(; score = SCM(),
+                         rule = ThresholdRule(; lo = nextfloat(float(tol))))
 end
 
 # ── Distances ──────────────────────────────────────

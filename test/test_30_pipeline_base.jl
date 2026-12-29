@@ -1519,6 +1519,7 @@ end
     @testset "rule construction validation" begin
         @test_throws PO.IsNothingError ThresholdRule()
         @test_throws DomainError ThresholdRule(; lo = 1.0, hi = 0.0)
+        @test ThresholdRule(; lo = 1.0, hi = 1.0) isa ThresholdRule
 
         @test_throws PO.IsNothingError RankRule()
         @test_throws DomainError RankRule(; best = -1)
@@ -1567,8 +1568,8 @@ end
         @test PO.rule_keep(ThresholdRule(; lo = 1.5), s, false) ==
               PO.rule_keep(ThresholdRule(; lo = 1.5), s, true)
 
-        # bounds are exclusive
-        @test findall(PO.rule_keep(ThresholdRule(; lo = 1.0), s, false)) == [2, 3, 4, 5]
+        # the bounds are inclusive
+        @test findall(PO.rule_keep(ThresholdRule(; lo = 1.0), s, false)) == 1:5
     end
 
     @testset "tie policy: excluded, never split" begin
@@ -1628,7 +1629,7 @@ end
         @test ZeroVarianceFilter() isa ScoreSelector
         @test fit_preprocessing(ZeroVarianceFilter(), RDZ).nx == ["A", "C"]
 
-        # the bound is exclusive, so tol = 0 still drops an exactly-constant asset
+        # the filter is strict, so tol = 0 still drops an exactly-constant asset
         @test fit_preprocessing(ZeroVarianceFilter(; tol = 0.0), RDZ).nx == ["A", "C", "D"]
         # a constant whose rounded mean misses it is exactly constant too (#2968)
         for (c, n) in ((0.1, 3), (0.03, 40), (0.01, 60))
@@ -1638,9 +1639,21 @@ end
             @test fit_preprocessing(ZeroVarianceFilter(; tol = 0), rd).nx == ["varies"]
             w = AnalyticWeights(collect(1.0:n))
             weighted = ScoreSelector(; score = SCM(; w = w),
-                                     rule = ThresholdRule(; lo = 0.0))
+                                     rule = ThresholdRule(; lo = nextfloat(0.0)))
             @test fit_preprocessing(weighted, rd).nx == ["varies"]
         end
+        # A bound of zero keeps the constant asset, because the rule includes its bound.
+        at_zero = ScoreSelector(; score = SCM(), rule = ThresholdRule(; lo = 0.0))
+        @test fit_preprocessing(at_zero, RDZ).nx == ["A", "B", "C", "D"]
+        # The filter drops a score that is equal to the tolerance, and keeps the next one.
+        for tol in (0.25, 1 // 4, big"0.25")
+            @test PO.rule_keep(ZeroVarianceFilter(; tol = tol).rule,
+                               [prevfloat(0.25), 0.25, nextfloat(0.25)], false) ==
+                  [false, false, true]
+        end
+        @test PO.rule_keep(ZeroVarianceFilter(; tol = 0.25f0).rule,
+                           [prevfloat(0.25f0), 0.25f0, nextfloat(0.25f0)], false) ==
+              [false, false, true]
         @test_throws DomainError ZeroVarianceFilter(; tol = -1.0)
     end
 
@@ -1715,12 +1728,17 @@ end
     @testset "rule boundaries" begin
         s = [1.0, 2.0, 3.0, 4.0, 5.0]
 
-        # ThresholdRule compares strictly, so a score exactly on a bound is DROPPED
-        @test findall(PO.rule_keep(ThresholdRule(; lo = 2.0), s, false)) == [3, 4, 5]
-        @test findall(PO.rule_keep(ThresholdRule(; hi = 4.0), s, false)) == [1, 2, 3]
+        # ThresholdRule includes its bounds, so a score exactly on a bound is KEPT
+        @test findall(PO.rule_keep(ThresholdRule(; lo = 2.0), s, false)) == [2, 3, 4, 5]
+        @test findall(PO.rule_keep(ThresholdRule(; hi = 4.0), s, false)) == [1, 2, 3, 4]
+        # and the next float on the inner side of each bound drops it
+        @test findall(PO.rule_keep(ThresholdRule(; lo = nextfloat(2.0),
+                                                 hi = prevfloat(4.0)), s, false)) == [3]
+        # two equal bounds keep the assets at that score
+        @test findall(PO.rule_keep(ThresholdRule(; lo = 3.0, hi = 3.0), s, false)) == [3]
 
         # an omitted bound disables that side alone
-        @test findall(PO.rule_keep(ThresholdRule(; hi = 3.0), s, false)) == [1, 2]
+        @test findall(PO.rule_keep(ThresholdRule(; hi = 3.0), s, false)) == [1, 2, 3]
 
         # A fraction rounds an exact half UP: 0.05 of ten assets is one, not none
         s10 = collect(1.0:10.0)

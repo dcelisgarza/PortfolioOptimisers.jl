@@ -34,7 +34,7 @@ abstract type AbstractSelectionRule <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Keep the assets whose score is strictly inside the band `(lo, hi)`.
+Keep the assets whose score is in the closed band `[lo, hi]`.
 
 Both bounds are optional, and both are literal. The rule compares `lo` and `hi` with the raw score, and [`bigger_is_better`](@ref) does not change them. A bound that the caller omits sets no limit on that side.
 
@@ -42,7 +42,7 @@ Both bounds are optional, and both are literal. The rule compares `lo` and `hi` 
 
 ```math
 \\begin{align}
-\\mathcal{K} &= \\left\\{ i : s_{i} \\in \\mathbb{R},\\; l < s_{i} < u \\right\\}\\,.
+\\mathcal{K} &= \\left\\{ i : s_{i} \\in \\mathbb{R},\\; l \\leq s_{i} \\leq u \\right\\}\\,.
 \\end{align}
 ```
 
@@ -53,7 +53,7 @@ Where:
   - ``l``: `lo`, the lower bound. An omitted bound is ``-\\infty``.
   - ``u``: `hi`, the upper bound. An omitted bound is ``+\\infty``.
 
-Both comparisons are **strict**, so the band is open. The rule drops an asset whose score is equal to ``l`` or to ``u``. A score that is not in ``\\mathbb{R}``, a `NaN` or an infinite value, is outside every band. An omitted bound does not admit it.
+The band **includes** both bounds, so the rule keeps an asset whose score is equal to ``l`` or to ``u``. To drop the assets whose score is equal to `x`, pass `nextfloat(x)` as the lower bound, or `prevfloat(x)` as the upper bound. A score that is not in ``\\mathbb{R}``, a `NaN` or an infinite value, is outside every band. An omitted bound does not admit it.
 
 # Fields
 
@@ -71,7 +71,7 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - At least one of `lo`, `hi` is not `nothing`.
-  - If both are given, `lo < hi`.
+  - If both are given, `lo <= hi`. Two equal bounds keep the assets at that score.
 
 # Examples
 
@@ -89,20 +89,20 @@ ThresholdRule
 """
 @concrete struct ThresholdRule <: AbstractSelectionRule
     """
-    The exclusive lower bound on the score. `nothing` sets no lower bound.
+    The inclusive lower bound on the score. `nothing` sets no lower bound.
     """
     lo
     """
-    The exclusive upper bound on the score. `nothing` sets no upper bound.
+    The inclusive upper bound on the score. `nothing` sets no upper bound.
     """
     hi
     function ThresholdRule(lo::Option{<:Number}, hi::Option{<:Number})
         @argcheck(!(isnothing(lo) && isnothing(hi)),
                   IsNothingError("a ThresholdRule needs at least one of lo, hi"))
         if !isnothing(lo) && !isnothing(hi)
-            @argcheck(lo < hi,
+            @argcheck(lo <= hi,
                       DomainError((lo, hi),
-                                  "a ThresholdRule needs lo < hi, got lo = $lo, hi = $hi"))
+                                  "a ThresholdRule needs lo <= hi, got lo = $lo, hi = $hi"))
         end
         return new{typeof(lo), typeof(hi)}(lo, hi)
     end
@@ -369,7 +369,7 @@ Turn the `scores` of the assets into a keep-mask under a selection rule.
 
 `bib` is the [`bigger_is_better`](@ref) flag of the score that gave `scores`. [`ThresholdRule`](@ref) ignores it.
 
-There is one method for each rule. The [`ThresholdRule`](@ref) method compares each score with the open band, and returns the mask. The [`RankRule`](@ref) method converts each tail to a count with [`rule_tail_count`](@ref), where `n` is the number of finite scores. Then it gives the two counts to [`tail_action_mask`](@ref).
+There is one method for each rule. The [`ThresholdRule`](@ref) method compares each score with the closed band, and returns the mask. The [`RankRule`](@ref) method converts each tail to a count with [`rule_tail_count`](@ref), where `n` is the number of finite scores. Then it gives the two counts to [`tail_action_mask`](@ref).
 
 A non-finite score is outside every band and outside both tails, under each `action`. Each method returns `false` at a `NaN` and at an infinite score, so an asset with no score never survives the rule. A scorer can mark an asset that it cannot score with `NaN`, and the rule drops that asset with no exception. If no score is finite, the mask is empty, and [`fit_preprocessing`](@ref) throws.
 
@@ -390,9 +390,10 @@ A non-finite score is outside every band and outside both tails, under each `act
   - [`tail_action_mask`](@ref)
 """
 function rule_keep(rule::ThresholdRule, scores::VecNum, ::Bool)::BitVector
-    lo, hi = rule.lo, rule.hi
-    return BitVector(isfinite(s) && (isnothing(lo) || s > lo) && (isnothing(hi) || s < hi)
-                     for s in scores)
+    lb, ub = rule.lo, rule.hi
+    return BitVector(isfinite(s) &&
+                         (isnothing(lb) || s >= lb) &&
+                         (isnothing(ub) || s <= ub) for s in scores)
 end
 function rule_keep(rule::RankRule, scores::VecNum, bib::Bool)::BitVector
     n = count(isfinite, scores)

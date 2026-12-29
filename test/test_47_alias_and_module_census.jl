@@ -364,7 +364,8 @@ end
         # The 21st. Its `score` is `SCM()` and not `Variance`, which its docstring explains
         # and `test_30_pipeline_base.jl` proves by raising on `Variance`.
         @test alias_equal(ZeroVarianceFilter(; tol = 1e-8),
-                          ScoreSelector(; score = SCM(), rule = ThresholdRule(; lo = 1e-8)))
+                          ScoreSelector(; score = SCM(),
+                                        rule = ThresholdRule(; lo = nextfloat(1e-8))))
 
         #=
         The two RANGE keywords default to their lower twin, and a default that is written as
