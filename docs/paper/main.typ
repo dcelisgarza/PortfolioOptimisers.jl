@@ -99,8 +99,8 @@
 // text of the references of this paper. The preference above replaces the binary
 // of that JLL, so the jlyfish build runs 0.15. tinymist and a bare `typst
 // compile` take their own typst: keep it at 0.15 too. Without the preference the
-// build still runs, with 0.12: do not commit
-// that PDF. Paper.yml sets the same preference, and it fails on an older Typst.
+// build still runs, with 0.12: do not commit that PDF. Paper.yml sets the same
+// preference, and it fails on an older Typst.
 //
 // Typst 0.15.1 reports `typst query`, which TypstJlyfish runs, as deprecated.
 // The warning is expected, and the query still works.
@@ -486,7 +486,7 @@ Thanks to these thorough standards and automatic checks, we have integrated AI t
 
 = Availability
 
-#po is registered under the EUPL-1.2 licence in the Julia General registry, so `Pkg.add("PortfolioOptimisers")` is all that is needed. The listings in this paper are executed when it is built, so the paper is held to the same standard as the rest of the project. The library is under active development, and its issue tracker holds ideas and roadmaps for new features, maintenance tasks, bug reports, and more. Contributions are welcome and much appreciated.
+#po is registered under the EUPL-1.2 licence in the Julia General registry, so `Pkg.add("PortfolioOptimisers")` is all that is needed. Zenodo archives every release under the DOI #link("https://doi.org/10.5281/zenodo.21381667")[10.5281/zenodo.21381667]. The listings in this paper are executed when it is built, so the paper is held to the same standard as the rest of the project. The library is under active development, and its issue tracker holds ideas and roadmaps for new features, maintenance tasks, bug reports, and more. Contributions are welcome and much appreciated.
 
 We hope readers will find in #po an interesting, valuable, and trustworthy tool for their needs.
 
