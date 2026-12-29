@@ -99,5 +99,4 @@ unique_key_dict!(ret_dict, :ret_dict,
                  :stdarr => "`sd::ArrNum`: Standard deviation vector of `X`, with the shape that matches the dimension of the computation.",
                  :vararr => "`vr::ArrNum`: Variance vector of `X`, with the shape that matches the dimension of the computation.",
                  :stdnum => "`sd::Number`: Standard deviation of `X`.",
-                 :varnum => "`vr::Number`: Variance of `X`.",
-                 :alg => "`alg`: The original algorithm instance.")
+                 :varnum => "`vr::Number`: Variance of `X`.")

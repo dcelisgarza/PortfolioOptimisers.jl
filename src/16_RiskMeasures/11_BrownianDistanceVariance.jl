@@ -317,11 +317,11 @@ true
     """
     @pprop @wprop w
     """
-    $(field_dict[:alg1])
+    $(field_dict[:alg])
     """
     alg1
     """
-    $(field_dict[:alg2])
+    Formulation of the rows that bound the mean distance, a member of [`BDVarMeanDistanceFormulations`](@ref).
     """
     alg2
     function BrownianDistanceVariance(settings::RiskMeasureSettings,

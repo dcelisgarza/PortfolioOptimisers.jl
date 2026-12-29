@@ -1279,7 +1279,7 @@ NormalKUncertaintyAlgorithm
 """
 @concrete struct NormalKUncertaintyAlgorithm <: AbstractUncertaintyKAlgorithm
     """
-    $(field_dict[:kwargs])
+    $(field_dict[:q_kwargs])
     """
     kwargs
     function NormalKUncertaintyAlgorithm(kwargs::NamedTuple)

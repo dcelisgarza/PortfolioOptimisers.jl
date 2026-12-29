@@ -114,7 +114,7 @@ RiskTrackingError
     """
     err
     """
-    $(field_dict[:tralg])
+    $(field_dict[:rtralg])
     """
     alg
     function RiskTrackingError(tr::WeightsTracking, r::AbstractBaseRiskMeasure, err::Number,
@@ -549,7 +549,7 @@ RiskTrackingRiskMeasure
     """
     r
     """
-    $(field_dict[:tralg])
+    $(field_dict[:rtralg])
     """
     alg
     function RiskTrackingRiskMeasure(settings::RiskMeasureSettings, tr::WeightsTracking,

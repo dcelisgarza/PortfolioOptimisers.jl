@@ -386,7 +386,7 @@ ARCHUncertaintySet
     """
     bootstrap
     """
-    $(field_dict[:kwargs])
+    $(field_dict[:q_kwargs])
     """
     kwargs
     function ARCHUncertaintySet(pe::Option{<:AbstractLowOrderPriorEstimator},

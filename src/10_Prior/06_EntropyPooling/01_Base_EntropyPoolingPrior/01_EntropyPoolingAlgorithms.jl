@@ -325,7 +325,7 @@ OptimEntropyPooling
     """
     alg
     """
-    $(field_dict[:err]) The recursive CVaR search of [`MeucciEntropyPoolingPrior`](@ref) reads it only for a group of more than one CVaR view. If `nothing`, the search uses the L2 norm.
+    Norm of the errors of the CVaR views. The recursive CVaR search of [`MeucciEntropyPoolingPrior`](@ref) reads it only for a group of more than one CVaR view. If `nothing`, the search uses the L2 norm.
     """
     err
     function OptimEntropyPooling(args::Tuple, kwargs::NamedTuple, sc1::Number, sc2::Number,

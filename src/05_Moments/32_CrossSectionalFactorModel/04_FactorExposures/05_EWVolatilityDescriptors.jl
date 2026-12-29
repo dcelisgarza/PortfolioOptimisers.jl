@@ -138,7 +138,7 @@ julia> (de.ce.decay ≈ exp2(-inv(5.0)), isa(de.alg, FullMoment), de.mar)
     """
     ce
     """
-    $(field_dict[:malg])
+    $(field_dict[:deviation_alg])
     """
     alg
     """
@@ -403,7 +403,7 @@ julia> (de.ce.decay ≈ exp2(-inv(5.0)), de.ce.min_obs, de.beta_decay ≈ exp2(-
     """
     beta_min_obs
     """
-    $(field_dict[:malg])
+    $(field_dict[:deviation_alg])
     """
     alg
     """

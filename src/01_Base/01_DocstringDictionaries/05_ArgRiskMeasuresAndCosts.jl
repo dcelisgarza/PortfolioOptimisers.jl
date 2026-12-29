@@ -54,8 +54,6 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :vr_rm => "`vr`: Variance risk measure component.",#
                  :sk_rm => "`sk`: Skewness risk measure component.",#
                  :kt_rm => "`kt`: Kurtosis risk measure component.",#
-                 :alg1 => "`alg1`: First algorithm variant.",#
-                 :alg2 => "`alg2`: Second algorithm variant.",#
                  :N_kt => "`N`: Optional number of eigenvalues per asset for the approximate cokurtosis formulation.",#
                  :kappa => "`kappa`: Relativistic deformation parameter. The bound is [`Num_DefCal`](@ref), so the slot takes the parameter itself, an [`AbstractDeformationCalibrationAlgorithm`](@ref) that computes it from the prior result, or a plain function of the same five arguments.",#
                  :kappa_a => "`kappa_a`: Relativistic deformation parameter for the lower tail. The bound is [`Num_DefCal`](@ref), so the slot takes the parameter itself, an [`AbstractDeformationCalibrationAlgorithm`](@ref) that computes it from the prior result, or a plain function of the same five arguments.",#
@@ -120,7 +118,8 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :imsk_fees => "`imsk`: The Investable Mask that [`investable_fees_view`](@ref) reduced this fee on, or `nothing` when the fee is a caller's statement over the full universe. [`investable_fees_view`](@ref) writes it. A caller writes it only on a fee that the caller reduced by hand. When it is set, `tn`, `l`, `s`, `fl` and `fs` are on `findall(imsk)`, and `lq` and `flq` are on its complement. `investable_fees_view` returns a marked fee unchanged when it meets it a second time. It drops or slices the two liquidation charges, `lq` and `flq`, of an unmarked fee only.",#
                  # Tracking error.
                  :err => "`err`: Tracking error tolerance.",#
-                 :tralg => "`alg`: Tracking formulation algorithm.",#
+                 :tralg => "`alg`: Norm of the tracking error.",#
+                 :rtralg => "`alg`: Quantity that the tracking compares with the benchmark, a [`VariableTracking`](@ref).",#
                  # The risk measures of a ratio, and the scalarisers that combine them.
                  :rt => "`rt`: Return estimator, or a vector of them. The measure sums a vector at the `settings.scale` weights of its terms, and it skips a term whose `settings.rte` is `false`. The return axis has no scalariser.",#
                  :rk => "`rk`: Risk measure for ratio computation, or a vector of them scalarised by `sca`.",#

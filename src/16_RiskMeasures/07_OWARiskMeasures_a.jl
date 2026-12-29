@@ -605,7 +605,7 @@ OWAJuMP
     """
     so
     """
-    $(field_dict[:alg])
+    Objective of the problem that finds the weights, an [`AbstractOrderedWeightsArrayAlgorithm`](@ref).
     """
     alg
     function OWAJuMP(slv::Slv_VecSlv, max_phi::Number, sc::Option{<:Number},

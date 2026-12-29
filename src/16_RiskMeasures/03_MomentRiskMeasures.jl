@@ -184,11 +184,11 @@ SecondMoment
     """
     @fprop ve
     """
-    $(field_dict[:alg1])
+    $(field_dict[:deviation_alg])
     """
     alg1
     """
-    $(field_dict[:alg2])
+    $(field_dict[:alg])
     """
     alg2
     function SecondMoment(ve::AbstractVarianceEstimator, alg1::AbstractMomentAlgorithm,
@@ -285,7 +285,7 @@ EvenMoment
     """
     ddof
     """
-    $(field_dict[:malg])
+    $(field_dict[:deviation_alg])
     """
     alg
     function EvenMoment(p::Integer, ddof::Integer, alg::AbstractMomentAlgorithm)
@@ -408,7 +408,7 @@ FourthMoment
 """
 @concrete struct FourthMoment <: HighOrderMomentMeasureAlgorithm
     """
-    $(field_dict[:malg])
+    $(field_dict[:deviation_alg])
     """
     alg
     function FourthMoment(alg::AbstractMomentAlgorithm)

@@ -246,7 +246,7 @@ NormalUncertaintySet
     """
     dc
     """
-    $(field_dict[:kwargs])
+    $(field_dict[:q_kwargs])
     """
     kwargs
     function NormalUncertaintySet(pe::Option{<:AbstractLowOrderPriorEstimator},

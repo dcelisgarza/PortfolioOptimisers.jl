@@ -41,7 +41,7 @@ PValue
 """
 @concrete struct PValue <: AbstractStepwiseRegressionCriterion
     """
-    $(field_dict[:t])
+    Largest p-value of a factor coefficient in an admissible model.
     """
     t
     function PValue(t::Number)

@@ -969,7 +969,7 @@ Covariance
     """
     @fprop @vprop ce
     """
-    $(field_dict[:malg])
+    $(field_dict[:deviation_alg])
     """
     alg
     """

@@ -229,7 +229,7 @@ Coskewness
     """
     mp
     """
-    $(field_dict[:malg])
+    $(field_dict[:deviation_alg])
     """
     alg
     """

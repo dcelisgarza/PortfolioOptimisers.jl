@@ -238,7 +238,7 @@ GridSearchCrossValidation
     """
     rank_prediction
     """
-    $(field_dict[:kwargs])
+    $(field_dict[:r_kwargs])
     """
     kwargs
     function GridSearchCrossValidation(p::Union{AbstractVector{<:Pair{<:Any,
@@ -475,7 +475,7 @@ RandomisedSearchCrossValidation
     """
     rank_prediction
     """
-    $(field_dict[:kwargs])
+    $(field_dict[:r_kwargs])
     """
     kwargs
     function RandomisedSearchCrossValidation(p::Union{AbstractVector{<:Pair},

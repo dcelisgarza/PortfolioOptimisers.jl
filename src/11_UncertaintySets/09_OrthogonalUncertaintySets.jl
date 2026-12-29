@@ -613,7 +613,7 @@ OrthogonalUncertaintySet
     """
     q
     """
-    $(field_dict[:method_ucs])
+    Radius algorithm of the mean set, or the radius as a `Number`.
     """
     method
     """
