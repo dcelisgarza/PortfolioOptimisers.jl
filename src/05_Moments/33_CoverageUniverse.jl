@@ -281,7 +281,7 @@ A caller gives the active mask in one of two forms. An Asset Panel holds it, `ob
 # Returns
 
   - `pnl`, when `active_mask` is `nothing`.
-  - `amsk::AbstractMatrix{<:Bool}`: `active_mask` turned to `observations × assets`, otherwise.
+  - `amsk::AbstractMatrix{<:Bool}`: The mask turned to `observations × assets`, otherwise.
 
 # Related
 
@@ -1163,8 +1163,8 @@ A variance divides, so the frame takes the element type of `X`. A `Float32` samp
 
 # Algorithm
 
- 1. Take `active_mask` as `amsk`. When it is `nothing`, read the active mask of `pnl` with [`panel_moment_masks`](@ref).
- 2. Check that `amsk` has the size of `X` when it is not `nothing`.
+ 1. Take `active_mask`. When it is `nothing`, read the active mask of `pnl` with [`panel_moment_masks`](@ref).
+ 2. Check that the mask has the size of `X` when it is not `nothing`.
  3. Allocate an array of the size of `X` with the element type `eltype(X)`, and give it to [`coverage_nan_frame`](@ref), which refuses a type with no `NaN` and returns `val`, the array filled with `NaN`.
 
 # Arguments
@@ -1189,11 +1189,11 @@ A variance divides, so the frame takes the element type of `X`. A `Float32` samp
 """
 function coverage_series_frame(X::MatNum, pnl::Option{<:AssetPanel},
                                active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    amsk = isnothing(active_mask) ? first(panel_moment_masks(pnl)) : active_mask
-    @argcheck(isnothing(amsk) || size(amsk) == size(X),
-              DimensionMismatch("a variance series pairs row t of the active mask with row t of the returns matrix, so the two must be the same size, got $(size(X)) for X, oriented to observations × assets, against $(isnothing(amsk) ? nothing : size(amsk)) for the active mask, which is the keyword `active_mask` or `pnl.amsk`"))
+    active_mask = isnothing(active_mask) ? first(panel_moment_masks(pnl)) : active_mask
+    @argcheck(isnothing(active_mask) || size(active_mask) == size(X),
+              DimensionMismatch("a variance series pairs row t of the active mask with row t of the returns matrix, so the two must be the same size, got $(size(X)) for X, oriented to observations × assets, against $(isnothing(active_mask) ? nothing : size(active_mask)) for the active mask, which is the keyword `active_mask` or `pnl.amsk`"))
     val = coverage_nan_frame(similar(X, eltype(X), size(X)))
-    return val, amsk
+    return val, active_mask
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

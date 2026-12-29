@@ -1272,16 +1272,16 @@ A windowed statistic reads no active mask. The Asset Panel method reduces it to 
 """
 function Statistics.mean(me::PriceLevelExpectedReturns, X::MatNum; dims::Int = 1,
                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    X, amsk = dims_oriented(dims, X, active_mask)
+    X, active_mask = dims_oriented(dims, X, active_mask)
     @argcheck(size(X, 1) >= 1,
               IsEmptyError("X must hold at least one observation to reconstruct a price level"))
-    @argcheck(isnothing(amsk) || size(X) == size(amsk),
-              DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(amsk)))"))
+    @argcheck(isnothing(active_mask) || size(X) == size(active_mask),
+              DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
     mu = if folds(me.alg)
         vec(Statistics.mean(partial_fit!(PriceLevelExpectedReturns(; alg = me.alg), X;
-                                         dims = 1, active_mask = amsk)))
+                                         dims = 1, active_mask = active_mask)))
     else
-        @argcheck(isnothing(amsk),
+        @argcheck(isnothing(active_mask),
                   ArgumentError("`$(typeof(me.alg).name.name)` is a windowed statistic with no recursion to reset, so it reads no active mask: `mean(me, X, pnl)` reduces it to the Coverage Universe of its window."))
         need = window_rows(me.alg)
         k = isnothing(need) ? size(X, 1) : min(size(X, 1), need)
@@ -1333,12 +1333,12 @@ function Statistics.mean(me::PriceLevelExpectedReturns, X::MatNum,
     # verb reads a mask shaped as `X` is, so a transposed sample takes a transposed mask. A
     # mask the caller gives as a keyword is shaped as `X` already, and it takes the place of
     # the panel's (see [`coverage_mask_source`](@ref)).
-    amsk = if isnothing(active_mask)
+    active_mask = if isnothing(active_mask)
         first(dims_oriented(dims, panel_moment_masks(pnl)...))
     else
         active_mask
     end
-    return Statistics.mean(me, X; dims = dims, active_mask = amsk, kwargs...)
+    return Statistics.mean(me, X; dims = dims, active_mask = active_mask, kwargs...)
 end
 """
     Statistics.mean(me::PriceLevelExpectedReturns; kwargs...)
@@ -1462,11 +1462,13 @@ function partial_fit!(me::PriceLevelExpectedReturns{<:Any,
                                                     <:Option{<:PriceLevelForecastState}},
                       X::MatNum; dims::Int = 1,
                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    X, amsk = dims_oriented(dims, X, active_mask)
+    X, active_mask = dims_oriented(dims, X, active_mask)
     for i in axes(X, 1)
-        me = partial_fit!(me, view(X, i, :);
-                          active_mask = isnothing(amsk) ? nothing : view(amsk, i, :),
-                          kwargs...)
+        me = partial_fit!(me, view(X, i, :); active_mask = if isnothing(active_mask)
+                              nothing
+                          else
+                              view(active_mask, i, :)
+                          end, kwargs...)
     end
     return me
 end

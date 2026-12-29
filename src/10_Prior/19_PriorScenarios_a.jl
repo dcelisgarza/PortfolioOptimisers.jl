@@ -1255,12 +1255,12 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
         return cross_sectional_no_asset_prior(err, @log_id(), f_pr, Xs, oX)
     end
     fX = something(csfm.fr, cross_sectional_factor_returns(csfm))
-    fpr = LowOrderPrior(; X = fX[rs, :], mu = ex.mu, sigma = ex.sigma, w = f_pr.w,
+    fac = LowOrderPrior(; X = fX[rs, :], mu = ex.mu, sigma = ex.sigma, w = f_pr.w,
                         ens = f_pr.ens, eoc = f_pr.eoc, kld = f_pr.kld, ow = f_pr.ow,
                         pc = f_pr.pc)
     return LowOrderPrior(; X = Xs, o_X = oX, mu = lift.mu + rr.b, sigma = lift.sigma,
                          chol = lift.chol, w = f_pr.w, ens = f_pr.ens, eoc = f_pr.eoc,
-                         kld = f_pr.kld, ow = f_pr.ow, rr = rr, fpr = fpr)
+                         kld = f_pr.kld, ow = f_pr.ow, rr = rr, fpr = fac)
 end
 """
     cross_sectional_stored_cache(csfm::CrossSectionalFactorModel, cache_reg::Bool,

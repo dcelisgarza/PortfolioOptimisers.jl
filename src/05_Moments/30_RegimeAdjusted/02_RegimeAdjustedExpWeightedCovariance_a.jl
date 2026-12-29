@@ -1880,7 +1880,8 @@ function regime_adjusted_covariance_pass!(f, ce::RegimeAdjustedExpWeightedCovari
         @argcheck(size(X) == size(active_mask),
                   DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
     end
-    emsk, amsk = excluding_mask(estimation_mask), excluding_mask(active_mask)
+    estimation_mask, active_mask = excluding_mask(estimation_mask),
+                                   excluding_mask(active_mask)
     N = size(X, setdiff((1, 2), (dims,))[1])
     assert_regime_target(ce.regime_target, N)
 
@@ -1910,8 +1911,8 @@ function regime_adjusted_covariance_pass!(f, ce::RegimeAdjustedExpWeightedCovari
         state
     end
     for (i, Xi) in enumerate(itr(X))
-        emi = isnothing(emsk) ? nothing : v(emsk, i)
-        ami = isnothing(amsk) ? nothing : v(amsk, i)
+        emi = isnothing(estimation_mask) ? nothing : v(estimation_mask, i)
+        ami = isnothing(active_mask) ? nothing : v(active_mask, i)
         cache = process_observation!(cache, ce, Xi, emi, ami)
         f(i, cache)
     end

@@ -133,8 +133,8 @@ function PortfolioOptimisers.plot_forecast_rolling_ic(fe::PortfolioOptimisers.Fo
     dates::AbstractVector{<:Integer} = fe.dates
     ic = PortfolioOptimisers.forecast_ic(fe, w; min_count = min_count)
     T = size(ic, 1)
-    window = iszero(rolling) ? ceil(Int, sqrt(T)) : rolling
-    if !(1 <= window <= T)
+    width = iszero(rolling) ? ceil(Int, sqrt(T)) : rolling
+    if !(1 <= width <= T)
         throw(DomainError(rolling, "rolling must be in 1:$(T), or 0 for √T"))
     end
     # The same derivation `forecast_rolling_mean` makes, over the same values, so the matrix
@@ -142,10 +142,10 @@ function PortfolioOptimisers.plot_forecast_rolling_ic(fe::PortfolioOptimisers.Fo
     Tf = real(eltype(ic))
     roll = Matrix{Tf}(undef, T, 2)
     for k in 1:2
-        roll[:, k] = forecast_rolling_mean(view(ic, :, k), window)
+        roll[:, k] = forecast_rolling_mean(view(ic, :, k), width)
     end
     return forecast_plot_series(dates, roll, FORECAST_IC_LABELS,
-                                "Rolling Forecast IC (window=$window)", "Observation",
+                                "Rolling Forecast IC (window=$width)", "Observation",
                                 "Mean IC"; kwargs...)
 end
 function PortfolioOptimisers.plot_forecast_rolling_ic(fe::PortfolioOptimisers.ForecastEvaluationResult,
@@ -183,11 +183,11 @@ function PortfolioOptimisers.plot_forecast_cumulative_returns(fes::AbstractVecto
                                                               kind::Symbol = :rank,
                                                               compound::Bool = false,
                                                               kwargs...)
-    book = forecast_book_label(kind)
+    label = forecast_book_label(kind)
     comp = compound ? "Compounded" : "Uncompounded"
     return forecast_overlay_series(fes, names,
                                    fe -> forecast_overlay_book(fe, kind, compound),
-                                   "Forecast $(book) Book Cumulative Returns ($comp)",
+                                   "Forecast $(label) Book Cumulative Returns ($comp)",
                                    "Cumulative Return";
                                    # A compounded book is a wealth index that starts near
                                    # one, so its break-even line is one and not zero.

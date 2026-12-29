@@ -260,7 +260,7 @@ function exp_weighted_pass!(f, est::ExpWeightedVariance, X::MatNum, dims::Int,
         @argcheck(size(X) == size(active_mask),
                   DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
     end
-    amsk = excluding_mask(active_mask)
+    active_mask = excluding_mask(active_mask)
     N = size(X, setdiff((1, 2), (dims,))[1])
 
     # The state takes the type of `X`, so a `Float32` panel keeps a `Float32` state.
@@ -274,7 +274,7 @@ function exp_weighted_pass!(f, est::ExpWeightedVariance, X::MatNum, dims::Int,
         state
     end
     for (i, Xi) in enumerate(itr(X))
-        ami = isnothing(amsk) ? nothing : v(amsk, i)
+        ami = isnothing(active_mask) ? nothing : v(active_mask, i)
         cache = process_observation!(cache, est, Xi, ami)
         f(i, cache)
     end

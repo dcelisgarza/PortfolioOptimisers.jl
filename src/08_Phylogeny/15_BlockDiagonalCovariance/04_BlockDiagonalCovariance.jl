@@ -233,11 +233,11 @@ function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
                          groups::Option{<:IntCodes_KnownGroups} = nothing,
                          robust_fits::Option{<:RobustFitRecord} = nothing, kwargs...)
     Xo = dims_oriented(dims, X)
-    amsk = fit_active_mask(active_mask, pnl, size(Xo), dims)
+    active_mask = fit_active_mask(active_mask, pnl, size(Xo), dims)
     codes = isa(groups, AbstractMatrix) ? dims_oriented(dims, groups) : groups
     N = size(Xo, 2)
-    inner, rows, grp = block_frame(ce, codes, pnl, amsk, size(Xo, 1), N)
-    warn_lost_labels(ce.group, codes, pnl, amsk)
+    inner, rows, grp = block_frame(ce, codes, pnl, active_mask, size(Xo, 1), N)
+    warn_lost_labels(ce.group, codes, pnl, active_mask)
     @argcheck(!isnothing(ce.links) || any(!iszero, known_group_codes(grp, N)),
               ArgumentError("a `BlockDiagonalCovariance` with `links = nothing` takes its blocks from Known Groups, and no asset has one at the last observation. Name a Panel Field in `group`, give codes with the keyword `groups`, or infer the blocks with `links = CorrelationLinks()`. A filled label counts only when the sample holds an observation of it."))
     v = LinearAlgebra.diag(sigma)
@@ -245,8 +245,8 @@ function block_diagonal!(ce::BlockDiagonalCovariance, sigma::MatNum, X::MatNum,
     s = sqrt.(view(v, idx))
     S = view(sigma, idx, idx)
     R = mark_gaps!(ce.bcor, scaled_correlation(S, s), S)
-    amsk = isnothing(amsk) ? nothing : view(amsk, rows, idx)
-    smp = shared_row_sample(inner, view(Xo, rows, idx), amsk,
+    active_mask = isnothing(active_mask) ? nothing : view(active_mask, rows, idx)
+    smp = shared_row_sample(inner, view(Xo, rows, idx), active_mask,
                             known_groups_view(grp, :, idx),
                             refit_keywords(asset_keywords(dims; kwargs...), rows, idx))
     code = known_group_codes(smp.grp, length(idx))
@@ -290,16 +290,16 @@ The keyword `active_mask` takes the place of the mask of the panel, as it does i
 """
 function fit_active_mask(active_mask::Option{<:AbstractMatrix{<:Bool}},
                          pnl::Option{<:AssetPanel}, sz::Dims{2}, dims::Int)
-    amsk = if isnothing(active_mask)
+    active_mask = if isnothing(active_mask)
         first(panel_moment_masks(pnl))
     else
         dims_oriented(dims, active_mask)
     end
-    if !isnothing(amsk)
-        @argcheck(size(amsk) == sz,
-                  DimensionMismatch("the active mask holds one mark for each observation and asset, got the size $(size(amsk)) for returns of the size $(sz)."))
+    if !isnothing(active_mask)
+        @argcheck(size(active_mask) == sz,
+                  DimensionMismatch("the active mask holds one mark for each observation and asset, got the size $(size(active_mask)) for returns of the size $(sz)."))
     end
-    return amsk
+    return active_mask
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -773,8 +773,8 @@ function covers_an_asset(ce::BlockDiagonalCovariance, X::MatNum, pnl::Option{<:A
     T, N = size(X, dims), size(X, 3 - dims)
     # With no inferred links, a fit needs an asset with a Known Group.
     has_block = if isnothing(ce.links)
-        amsk = fit_active_mask(active_mask, pnl, (T, N), dims)
-        grp = last(block_frame(ce, codes, pnl, amsk, T, N))
+        grp = last(block_frame(ce, codes, pnl,
+                               fit_active_mask(active_mask, pnl, (T, N), dims), T, N))
         any(!iszero, known_group_codes(grp, N))
     else
         true

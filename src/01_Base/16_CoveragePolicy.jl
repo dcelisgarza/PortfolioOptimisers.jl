@@ -998,16 +998,16 @@ function coverage_valid_block(X::MatNum, active_mask::Option{<:AbstractMatrix{<:
                               alg::AbstractCoverageAlgorithm; dims::Int = 1)
     Xo = dims_oriented(dims, X)
     F = isfinite.(Xo)
-    amsk = isnothing(active_mask) ? nothing : dims_oriented(dims, active_mask)
-    if !isnothing(amsk)
-        @argcheck(size(amsk) == size(Xo),
-                  DimensionMismatch("size(X) ($(size(Xo))) must match size(active_mask) ($(size(amsk)))"))
-        F .&= amsk
+    active_mask = isnothing(active_mask) ? nothing : dims_oriented(dims, active_mask)
+    if !isnothing(active_mask)
+        @argcheck(size(active_mask) == size(Xo),
+                  DimensionMismatch("size(X) ($(size(Xo))) must match size(active_mask) ($(size(active_mask)))"))
+        F .&= active_mask
     end
-    amsk = excluding_mask(amsk)
+    active_mask = excluding_mask(active_mask)
     T, N = size(Xo)
     stale = [T - something(findlast(view(F, :, j)), 0) for j in axes(F, 2)]
-    coverage_inactive_block!(alg, F, amsk)
+    coverage_inactive_block!(alg, F, active_mask)
     Tf = eltype(Xo)
     mu = zeros(Tf, N)
     for j in axes(Xo, 2)
@@ -1016,7 +1016,7 @@ function coverage_valid_block(X::MatNum, active_mask::Option{<:AbstractMatrix{<:
         mu[j] = iszero(c) ? zero(Tf) : s / c
     end
     constant_column_means!(mu, Xo, F)
-    active = isnothing(amsk) ? trues(N) : BitVector(view(amsk, T, :))
+    active = isnothing(active_mask) ? trues(N) : BitVector(view(active_mask, T, :))
     return Xo, F, mu, active, stale
 end
 """

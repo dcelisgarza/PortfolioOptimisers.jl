@@ -345,18 +345,18 @@ function PortfolioOptimisers.plot_rolling_drawdowns(ret::VecNum; ts::AbstractVec
         throw(DomainError(rolling, "rolling must be >= 0"))
     end
     T = length(ret)
-    window = rolling == 0 ? ceil(Int, sqrt(T)) : rolling
-    if window > T
+    width = rolling == 0 ? ceil(Int, sqrt(T)) : rolling
+    if width > T
         throw(DomainError(rolling,
                           "rolling must be no longer than the return series, which has $T observations"))
     end
     # Each window is drawn down from its own entry value, so hand `drawdowns` the window's
     # returns rather than a slice of the whole-history cumulative series -- the running peak
     # is seeded with the capital at the start of the window, not the capital at inception.
-    rolling_mdd = [minimum(drawdowns(view(ret, (t - window + 1):t), compound)) * 100
-                   for t in window:T]
-    ts_rolling = ts[window:end]
-    label_str = "$(compound ? "Compound" : "Simple") Max Drawdown (window=$window)"
+    rolling_mdd = [minimum(drawdowns(view(ret, (t - width + 1):t), compound)) * 100
+                   for t in width:T]
+    ts_rolling = ts[width:end]
+    label_str = "$(compound ? "Compound" : "Simple") Max Drawdown (window=$width)"
     return plot(ts_rolling, rolling_mdd; title = "Rolling Maximum Drawdown",
                 ylabel = "Max Drawdown %", xlabel = "Date", legend = false, linewidth = 2,
                 label = label_str, kwargs...)

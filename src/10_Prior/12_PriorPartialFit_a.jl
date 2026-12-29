@@ -1673,11 +1673,12 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
                       estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
                       kwargs...)
     assert_matrix_step(pe)
-    X, iv, amsk, emsk = dims_oriented(dims, X, iv, active_mask, estimation_mask)
+    X, iv, active_mask, estimation_mask = dims_oriented(dims, X, iv, active_mask,
+                                                        estimation_mask)
     kwargs = dims_oriented_keywords(dims; kwargs...)
     # A member can take no mask, so the step gives the masks that it has.
-    active = isnothing(amsk) ? (;) : (; active_mask = amsk)
-    estimation = isnothing(emsk) ? (;) : (; estimation_mask = emsk)
+    active = isnothing(active_mask) ? (;) : (; active_mask = active_mask)
+    estimation = isnothing(estimation_mask) ? (;) : (; estimation_mask = estimation_mask)
     return fold_carry_block(pe, X, nothing, gaps, (; iv = iv, ivpa = ivpa, estimation...);
                             active..., kwargs...)
 end

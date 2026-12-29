@@ -279,15 +279,15 @@ function PortfolioOptimisers.plot_rolling_measure(r::PortfolioOptimisers.BaseRM_
         throw(DomainError(rolling, "rolling must be >= 0"))
     end
     T = length(ret)
-    window = rolling == 0 ? ceil(Int, sqrt(T)) : rolling
+    width = rolling == 0 ? ceil(Int, sqrt(T)) : rolling
     # Off the functor, and through the library's own verb rather than a second copy of the
     # rolling loop. `rolling_window_measure` scores each window with
     # `expected_risk_from_returns`, which serves a measure and a vector alike and on a single
     # supported measure returns `r(x)`, so the number is unchanged. It also refuses a `rolling`
     # longer than the sample, which this method's own `rolling >= 0` check never caught.
-    rolling_vals = PortfolioOptimisers.rolling_window_measure(r, ret, window; sca = sca)
-    ts_rolling = ts[window:end]
+    rolling_vals = PortfolioOptimisers.rolling_window_measure(r, ret, width; sca = sca)
+    ts_rolling = ts[width:end]
     rname = measure_label(r)
-    return plot(ts_rolling, rolling_vals; title = "Rolling $rname (window=$window)",
+    return plot(ts_rolling, rolling_vals; title = "Rolling $rname (window=$width)",
                 ylabel = rname, xlabel = "Date", legend = false, linewidth = 2, kwargs...)
 end

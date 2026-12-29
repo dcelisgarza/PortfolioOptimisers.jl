@@ -178,7 +178,7 @@ A weighted `ce.ce` is worth fewer observations than `X` has rows. So the denoisi
 """
 function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    X, amsk = dims_oriented(dims, X, active_mask)
+    X, active_mask = dims_oriented(dims, X, active_mask)
     plain = isfinite(gap_fill_value(ce))
     if plain
         assert_finite_sample(X)
@@ -186,7 +186,7 @@ function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
     # The fit and the count read one set of keywords, so a count that reads the data reads the
     # values of the fit (#1915).
     okw = dims_oriented_keywords(dims; kwargs...)
-    kw = isnothing(amsk) ? okw : (; active_mask = amsk, okw...)
+    kw = isnothing(active_mask) ? okw : (; active_mask = active_mask, okw...)
     sigma = Statistics.cov(library_covariance_estimator(ce.ce), X; kw...)
     if !ismutable(sigma)
         sigma = Matrix(sigma)
@@ -633,13 +633,13 @@ them takes its own `dims`.
 """
 function Statistics.cor(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    X, amsk = dims_oriented(dims, X, active_mask)
+    X, active_mask = dims_oriented(dims, X, active_mask)
     plain = isfinite(gap_fill_value(ce))
     if plain
         assert_finite_sample(X)
     end
     okw = dims_oriented_keywords(dims; kwargs...)
-    kw = isnothing(amsk) ? okw : (; active_mask = amsk, okw...)
+    kw = isnothing(active_mask) ? okw : (; active_mask = active_mask, okw...)
     rho = Statistics.cor(library_covariance_estimator(ce.ce), X; kw...)
     if !ismutable(rho)
         rho = Matrix(rho)
