@@ -272,7 +272,7 @@ NetworkClustersEstimator
         │               │   presquared ┴ Bool: false
         │   branchorder ┴ OptimalLeafOrder()
     onc ┼ OptimalNumberClusters
-        │   max_k ┼ nothing
+        │   max_k ┼ SquareRootClusterCeiling()
         │       k ┼ SecondOrderDifference
         │         │   measure ┼ StandardisedValue
         │         │           │   mv ┼ MeanValue

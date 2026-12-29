@@ -252,7 +252,8 @@ MeanRisk
         │          │       ple ┼ nothing
         │          │      ccnt ┼ nothing
         │          │      cobj ┼ nothing
-        │          │     big_m ┼ nothing
+        │          │     big_m ┼ BoundBigM
+        │          │           │   fac ┴ Int64: 1000
         │          │      card ┼ nothing
         │          │     scard ┼ nothing
         │          │       l2c ┼ nothing

@@ -439,7 +439,7 @@ Computes an asset covariance matrix and its correlation matrix. The core wrapper
 
 - **Gerber** (`Gerber0/1/2`): counts co-movements, and ignores small moves below a threshold as noise.
 - **GerberIQ**: the Gerber Informational Quality (IQ) statistic, Gerber with a temporal look-back and decay, and with thresholds scaled by the volatility of each asset (`BasicGerberIQ`, `PartialGerberIQ`, `FullGerberIQ`).
-  - **Gerber IQ Decay Parameter**: the delay `e` (the source's ``\varepsilon``) or the rate `y` (``\gamma``) of an `ExpGerberIQDecay`. Each is a value or a rule: a number is the value, and a function or a callable `AbstractGerberIQEpsilonEstimator` / `AbstractGerberIQGammaEstimator` computes it from the returns matrix through the private verbs `gerber_iq_eps` and `gerber_iq_gamma`, each with a value arm and a rule arm. The default rules are `SampleShapeGerberIQDelay`, the delay `round(Int, T - T / N, rounding)`, which owns its `rounding`, and `AssetHalfLifeGerberIQRate`, the rate `log(2) / N`, a half-life of `N` periods (#2876).
+  - **Gerber IQ Decay Parameter**: the delay `e` (the source's ``\varepsilon``) or the rate `y` (``\gamma``) of an `ExpGerberIQDecay`. Each is a value or a rule: a number is the value, and a function or a callable `AbstractGerberIQEpsilonEstimator` / `AbstractGerberIQGammaEstimator` computes it from the returns matrix through the private verb `resolve_value`, which has a value arm and a rule arm. The default rules are `SampleShapeGerberIQDelay`, the delay `round(Int, T - T / N, rounding)`, which owns its `rounding`, and `AssetHalfLifeGerberIQRate`, the rate `log(2) / N`, a half-life of `N` periods (#2876).
     *Avoid*: `nothing` for the default, and a `rounding` on the decay, which owns no count of its own.
 - **Smyth-Broby** (`SmythBroby0/1/2`, `…Gerber*`, `…Count*`): extensions of the Gerber family that weight co-movements by magnitude, by vote counts, or by both.
 - **DistanceCovariance**: covariance derived from a distance metric between assets.
@@ -1167,7 +1167,7 @@ The rule that sets the distance between two clusters from the distances between 
 *Avoid*: a Symbol such as `:ward`.
 
 **Cluster Count Ceiling**
-The largest number of clusters that `OptimalNumberClusters` can select from `N` assets. Every branch reads it from `cluster_count_ceiling`. The field `max_k` sets it: `nothing` gives `floor(Int, sqrt(N))`, an integer is the ceiling, and a `Function` of `N` is a rule that returns the ceiling. The selection lowers an integer or the value of a rule to `N` (#2526). `SecondOrderDifference` reads the dispersions of one or two counts above the ceiling, because the difference that names a count reads the counts above it. Under `central = true` it names the centre count of its three counts, and otherwise the smallest (#2239).
+The largest number of clusters that `OptimalNumberClusters` can select from `N` assets. Every branch reads it from `cluster_count_ceiling`. The field `max_k` sets it: an integer is the ceiling, and a rule of `N` returns the ceiling. The default rule, `SquareRootClusterCeiling`, gives `floor(Int, sqrt(N))`. The selection lowers an integer or the value of a rule to `N` (#2526). `SecondOrderDifference` reads the dispersions of one or two counts above the ceiling, because the difference that names a count reads the counts above it. Under `central = true` it names the centre count of its three counts, and otherwise the smallest (#2239).
 *Avoid*: "the number of candidates" for the ceiling, because the score reads more cuts than it can select.
 
 **Inversion**
@@ -1242,7 +1242,7 @@ The field `kceil` of `JuMPOptimiser` names the action when the certificate fails
 The factors that turn an estimate of the scale `k` into its ceiling `k̄`. The data do not give them, so they are fields with the values of the library before they were fields as defaults. The field `kest` of `MaximumRatio` holds a `ScaleCeilingEstimate`: the margin over each estimate, the reach of the excess return with and without linear rows, the cap of the risk, the span of the bisection and the lead of its first guess. The field `kest` of `RiskBudgeting` holds a `RiskBudgetingScaleEstimate`: the margin over the estimate of the gross size of the unscaled weights, and the cap of that estimate in multiples of the count of assets. The certificate of a `MaximumRatio` reads its `rtol` as the margin of the floor (#2910, #2911, #2912).
 
 **Bound Big-M** (`BoundBigM`)
-The default big-M constant of a mixed-integer row, from the weight bounds of the gated terms. `big_m = nothing` reads `BoundBigM()`. The field `fac`, `1000` by default, times the largest finite magnitude of a bound gives the constant where a bound is infinite. A number in `big_m` states the constant itself (#2913).
+The default big-M constant of a mixed-integer row, from the weight bounds of the gated terms. It is the default of the `big_m` slot. The field `fac`, `1000` by default, times the largest finite magnitude of a bound gives the constant where a bound is infinite. A number in `big_m` states the constant itself (#2913).
 
 ### 4.4 Constraints
 

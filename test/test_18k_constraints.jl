@@ -512,15 +512,15 @@ end
     wbc = WeightBounds(; lb = 0.0, ub = 1.0)
     for f in (PortfolioOptimisers.set_scardmip_constraints!,
               PortfolioOptimisers.set_sgcardmip_constraints!)
-        @test isnothing(f(m, wbc, nothing, nothing, nothing, nothing, nothing))
-        @test isnothing(f(m, wbc, nothing, mv, nothing, nothing, nothing))
+        @test isnothing(f(m, wbc, nothing, nothing, nothing, nothing, BoundBigM()))
+        @test isnothing(f(m, wbc, nothing, mv, nothing, nothing, BoundBigM()))
     end
     @test isnothing(PortfolioOptimisers.set_all_smip_constraints!(m, wbc, nothing, nothing,
                                                                   nothing, nothing, nothing,
-                                                                  nothing))
+                                                                  BoundBigM()))
     @test isnothing(PortfolioOptimisers.set_all_smip_constraints!(m, wbc, nothing, nothing,
                                                                   mv, nothing, nothing,
-                                                                  nothing))
+                                                                  BoundBigM()))
     @test isempty(JuMP.object_dictionary(m))
 
     # The two validators, branch by branch.
@@ -1489,7 +1489,8 @@ end
     # `k` times the largest bound above one (#2373). An absent bound is infinite, so the
     # constant falls back to the largest finite bound times 1000, and to 1000 when every
     # bound is absent. A stated `big_m` is used as it is. The model keeps the constant under
-    # `:big_m`. `nothing` in the table reads the ceiling. A bound that is absent gives no gate
+    # `:big_m`. `BoundBigM()` in the table reads the ceiling, and `nothing` as the expected
+    # constant is that ceiling. A bound that is absent gives no gate
     # row, so `xbgt` pins the decomposition, and its rows bind the binaries with the
     # constant (#2464).
     Xm = 0.01 .* randn(StableRNG(1919), 60, 5) .+ 0.001
@@ -1500,17 +1501,17 @@ end
                                                      JuMP.MOI.Silent() => true),
                   check_sol = (; allow_local = true, allow_almost = true))
     for (ss, wb, xbgt, expected) in
-        ((nothing, WeightBounds(; lb = 0.0, ub = 1.0), false, nothing),
+        ((BoundBigM(), WeightBounds(; lb = 0.0, ub = 1.0), false, nothing),
          (7.0, WeightBounds(; lb = 0.0, ub = 1.0), false, 7.0),
-         (nothing, WeightBounds(; lb = nothing, ub = [0.5, 0.25, 0.5, 0.5, 0.5]), true,
+         (BoundBigM(), WeightBounds(; lb = nothing, ub = [0.5, 0.25, 0.5, 0.5, 0.5]), true,
           500.0),
-         (nothing, WeightBounds(; lb = [-2.0, 0.5, 0.0, 0.0, 0.0], ub = nothing), true,
-          2000.0), (nothing, WeightBounds(; lb = nothing, ub = nothing), true, 1000.0))
+         (BoundBigM(), WeightBounds(; lb = [-2.0, 0.5, 0.0, 0.0, 0.0], ub = nothing), true,
+          2000.0), (BoundBigM(), WeightBounds(; lb = nothing, ub = nothing), true, 1000.0))
         res = optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio(),
                                 opt = JuMPOptimiser(; pe = prm, slv = slvm, card = 3,
                                                     big_m = ss, wb = wb, xbgt = xbgt)))
         @test isa(res.retcode, OptimisationSuccess)
-        @test haskey(res.model, :k_ceil) == isnothing(ss)
+        @test haskey(res.model, :k_ceil) == !isa(ss, Number)
         @test res.model[:big_m] == (isnothing(expected) ? res.model[:k_ceil] : expected)
         @test count(abs.(res.w) .> 1e-8) <= 3
     end
@@ -1543,7 +1544,7 @@ end
     @test isapprox(res.w, mip_book(MinimumRisk(); kw..., big_m = 1000.0).w; atol = 1e-8)
     # A stated `ohf` scales `k`, and the gate rows keep `k` at or below the constant, so the
     # constant scales with it (#2302). A constant of 500 made this feasible book fail.
-    function solve_ohf(; cap = 0.5, ss = nothing, obj...)
+    function solve_ohf(; cap = 0.5, ss = BoundBigM(), obj...)
         return optimise(MeanRisk(; r = ConditionalValueatRisk(),
                                  obj = MaximumRatio(; obj...),
                                  opt = JuMPOptimiser(; pe = prm, slv = slvm, card = 3,
@@ -1686,20 +1687,22 @@ end
     # its constant.
     mn = JuMP.Model()
     mn[:k] = 1
-    @test pe.get_mip_ss(nothing, WeightBounds(; lb = [0.0], ub = [0.01]), mn) == 0.01
-    @test pe.get_mip_ss(nothing, WeightBounds(; lb = [0.0], ub = [0.0]), mn) == 1.0
-    @test pe.get_mip_ss(nothing, WeightBounds(; lb = [0.0], ub = [Inf]), mn) == 1000.0
-    # The factor of an infinite bound is the field of a `BoundBigM`, and `nothing` reads its
-    # default. A finite bound does not read the factor.
+    @test pe.get_mip_ss(BoundBigM(), WeightBounds(; lb = [0.0], ub = [0.01]), mn) == 0.01
+    @test pe.get_mip_ss(BoundBigM(), WeightBounds(; lb = [0.0], ub = [0.0]), mn) == 1.0
     @test pe.get_mip_ss(BoundBigM(), WeightBounds(; lb = [0.0], ub = [Inf]), mn) == 1000.0
+    # The factor of an infinite bound is the field of a `BoundBigM`. A finite bound does not
+    # read the factor.
     @test pe.get_mip_ss(BoundBigM(; fac = 10), WeightBounds(; lb = [0.0], ub = [Inf]),
                         mn) == 10.0
     @test pe.get_mip_ss(BoundBigM(; fac = 10), WeightBounds(; lb = [0.0], ub = [0.01]),
                         mn) == 0.01
     @test_throws DomainError BoundBigM(; fac = 0.5)
     @test_throws DomainError BoundBigM(; fac = Inf)
-    # Under a variable `k`, a `BoundBigM` reads the ceiling as `nothing` does, and a solve
-    # with the default factor is the solve with `nothing`.
+    # The default of the slot is `BoundBigM()`, so a stated one is the same solve. `nothing`
+    # is not a constant, and a schedule with no default resets to the default of the slot.
+    @test pe.ConstraintBlock().big_m === BoundBigM()
+    @test pe.constraint_block_td_defaults().big_m === BoundBigM()
+    @test_throws TypeError pe.ConstraintBlock(; big_m = nothing)
     let kw = (; bgt = 0.02, wb = cap(0.01))
         res = solve_small(; kw...)
         alt = solve_small(; kw..., big_m = BoundBigM())
@@ -1716,8 +1719,8 @@ end
     # A sub-group reads the bound of its largest group sum, and the bounds keep their type.
     wbs = WeightBounds(; lb = [-1 // 1, 0 // 1, 0 // 1], ub = [1 // 2, 1 // 4, 1 // 4])
     sps = pe.SubsetMIPSpace([1 1 0; 0 0 1], :s, 1)
-    @test pe.get_mip_ss(nothing, wbs, mn, sps) === 5 // 4
-    @test pe.get_mip_ss(nothing, wbs, mn) === 1 // 1
+    @test pe.get_mip_ss(BoundBigM(), wbs, mn, sps) === 5 // 4
+    @test pe.get_mip_ss(BoundBigM(), wbs, mn) === 1 // 1
     # No consumer reads the held indicator of a long-short bundle, so a wrong read fails
     # loudly and does not miscount. The held builder pins the decomposition only for a
     # `WeightsFromParts` head, and the bounds of the call give the side of each held bit. So
@@ -2003,7 +2006,7 @@ end
     res, _ = book(pr, 1e-5; lt = lt, big_m = 1e4)
     @test !haskey(res.model, :k_ceil)
     @test res.model[:big_m] == 1e4
-    for (ss, held) in ((50.0, false), (nothing, true))
+    for (ss, held) in ((50.0, false), (BoundBigM(), true))
         rb = optimise(RiskBudgeting(; r = r,
                                     opt = JuMPOptimiser(; pe = pr, slv = mip_slv, lt = lt,
                                                         big_m = ss)))
@@ -2128,7 +2131,7 @@ end
         @test isa(sol.retcode, OptimisationSuccess)
         return sol, (dot(sol.w, pr.mu) - 1e-5) / expected_risk(r, sol.w, pr)
     end
-    res, ratio = book(nothing; card = 4)
+    res, ratio = book(BoundBigM(); card = 4)
     ref, ratio_ref = book(1e5; card = 4)
     @test isapprox(ratio, ratio_ref; rtol = 1e-6)
     @test isapprox(value(res.model[:k]), value(ref.model[:k]); rtol = 1e-6)
@@ -2150,7 +2153,7 @@ end
     # relaxation, a bound for every degree of the risk.
     # The objective of this form is near 1e-6, below the tolerances of HiGHS, so `so` scales
     # it. The reference states `big_m = 10`: `1e5` lets the binaries leak and holds five assets.
-    res, ratio = book(nothing; card = 4, fees = Fees(; l = 1e-6), so = 1e4)
+    res, ratio = book(BoundBigM(); card = 4, fees = Fees(; l = 1e-6), so = 1e4)
     ref, ratio_ref = book(10.0; card = 4, fees = Fees(; l = 1e-6), so = 1e4)
     @test haskey(res.model, :sr_risk)
     @test isapprox(ratio, ratio_ref; rtol = 1e-3)
@@ -2319,7 +2322,7 @@ end
     @test pe.relaxation_excess_range(m, slvm, 0.0) == (nothing, nothing)
     # A custom constraint gates its rows with `declare_mip_gate!` and the default constant.
     # It raised before, because no gate of the library had computed the ceiling.
-    res, _ = book(nothing; ccnt = PickOneOf2833())
+    res, _ = book(BoundBigM(); ccnt = PickOneOf2833())
     @test count(>(1e-8), res.w[1:2]) <= 1
     @test haskey(res.model, :pick_g)
     ref, _ = book(1e5; ccnt = PickOneOf2833())
@@ -2329,7 +2332,7 @@ end
     # read the default constant from the ceiling. Before #2874, the stated constant of the
     # gate set the constant of the head. Before #2878, the head set the constant of the gate,
     # and dropped the stated one.
-    res, ratio = book(nothing; card = 4, ccnt = PickOneStated2874(1e5))
+    res, ratio = book(BoundBigM(); card = 4, ccnt = PickOneStated2874(1e5))
     ref, ratio_ref = book(1e5; card = 4, ccnt = PickOneStated2874(1e5))
     @test isapprox(ratio, ratio_ref; rtol = 1e-6)
     @test value(res.model[:big_m]) ≈ res.model[:k_ceil]
@@ -2344,25 +2347,26 @@ end
     ssp = pe.SubsetMIPSpace([1.0 1.0], :g_, 1)
     rw(sp, ss) = pe.BigMRows(sp, wb2, ss, Returns(nothing))
     m = JuMP.Model()
-    @test !pe.reads_scale_ceiling(m, [rw(asp, 0.5), rw(asp, nothing)])
-    @test pe.reads_scale_ceiling(m, [rw(asp, nothing), rw(asp, 0.5)])
-    @test pe.reads_scale_ceiling(m, [rw(asp, 0.5), rw(ssp, nothing)])
+    @test !pe.reads_scale_ceiling(m, [rw(asp, 0.5), rw(asp, BoundBigM())])
+    @test pe.reads_scale_ceiling(m, [rw(asp, BoundBigM()), rw(asp, 0.5)])
+    @test pe.reads_scale_ceiling(m, [rw(asp, 0.5), rw(ssp, BoundBigM())])
     # Each prefix of the asset space has its own key (#2878).
-    @test pe.reads_scale_ceiling(m, [rw(asp, 0.5), rw(pe.AssetMIPSpace(:blk_2_), nothing)])
+    @test pe.reads_scale_ceiling(m,
+                                 [rw(asp, 0.5), rw(pe.AssetMIPSpace(:blk_2_), BoundBigM())])
     @test pe.mip_ss_space(ssp) === ssp
     @test pe.mip_ss_space(pe.FactorMIPSpace()) == asp
     cl = ConcentrationLimit(; t = 0.15, c = 0.3, s = 0.6)
     @test pe.mip_ss_space(pe.ConcentrationMIPSpace(cl, 1, :blk_2_)) ==
           pe.AssetMIPSpace(:blk_2_)
     m[:big_m] = 1.0
-    @test !pe.reads_scale_ceiling(m, [rw(asp, nothing)])
-    @test pe.reads_scale_ceiling(m, [rw(pe.AssetMIPSpace(:pick_), nothing)])
+    @test !pe.reads_scale_ceiling(m, [rw(asp, BoundBigM())])
+    @test pe.reads_scale_ceiling(m, [rw(pe.AssetMIPSpace(:pick_), BoundBigM())])
     # A reward lowers the objective of a cut book with its scale, so the least risk alone
     # is no floor. Here the least risk plus the penalty is negative, so no floor bounds a
     # cut book, and the model registers no certificate. The floor of the risk alone passed
     # the book at the ceiling, while a larger constant gives a lower objective.
     # The solve then warns that its ceiling is unchecked, and writes the reason.
-    res, _ = @test_logs (:warn, r"no certificate checks") match_mode = :any book(nothing;
+    res, _ = @test_logs (:warn, r"no certificate checks") match_mode = :any book(BoundBigM();
                                                                                  card = 4,
                                                                                  cobj = PairReward2874(3e-3))
     ref, _ = book(1e5; card = 4, cobj = PairReward2874(3e-3))
@@ -2396,7 +2400,7 @@ end
     m = JuMP.Model()
     JuMP.@variable(m, k >= 0)
     JuMP.@variable(m, w[1:2])
-    pe.big_m_rows!(Returns(nothing), m, pe.AssetMIPSpace(), nothing,
+    pe.big_m_rows!(Returns(nothing), m, pe.AssetMIPSpace(), BoundBigM(),
                    WeightBounds(; lb = zeros(2), ub = ones(2)))
     @test length(m[:big_m_rows]) == 1
     mr = MeanRisk(; opt = JuMPOptimiser(; pe = pr, slv = slvm))
@@ -2438,7 +2442,7 @@ end
         c = JuMP.constant.(jump_function(constraint_object(m[key])))
         return abs.(c) ./ pe.get_constraint_scale(m)
     end
-    m = two_blocks(nothing, 7.0)
+    m = two_blocks(BoundBigM(), 7.0)
     @test m[:big_m] == 1.0
     @test m[:blk_2_big_m] == 7.0
     @test all(x -> isapprox(x, 1.0; rtol = 1e-10), row_ss(m, :w_mip_lt))
@@ -2446,45 +2450,45 @@ end
     @test all(x -> isapprox(x, 7.0; rtol = 1e-10), row_ss(m, :blk_2_w_mip_st))
     # The stated constant of the head stays with the head, and the default of the later
     # block reads the tighter bounds of the two blocks, its own here.
-    m = two_blocks(10.0, nothing; b = 0.5)
+    m = two_blocks(10.0, BoundBigM(); b = 0.5)
     @test m[:big_m] == 10.0
     @test m[:blk_2_big_m] ≈ 0.5
     @test all(x -> isapprox(x, 10.0; rtol = 1e-10), row_ss(m, :w_mip_st))
     @test all(x -> isapprox(x, 0.5; rtol = 1e-10), row_ss(m, :blk_2_w_mip_lt))
     # A number `k`. The head is tighter: the later block reads the bounds of the head.
-    m = two_blocks(nothing, nothing; bh = 0.5, b = 1.0)
+    m = two_blocks(BoundBigM(), BoundBigM(); bh = 0.5, b = 1.0)
     @test m[:big_m] ≈ 0.5
     @test m[:blk_2_big_m] ≈ 0.5
     @test all(x -> isapprox(x, 0.5; rtol = 1e-10), row_ss(m, :blk_2_w_mip_lt))
     # The later block is tighter: the head reads the bounds of the later block.
-    m = two_blocks(nothing, nothing; bh = 1.0, b = 0.5)
+    m = two_blocks(BoundBigM(), BoundBigM(); bh = 1.0, b = 0.5)
     @test m[:big_m] ≈ 0.5
     @test m[:blk_2_big_m] ≈ 0.5
     @test all(x -> isapprox(x, 0.5; rtol = 1e-10), row_ss(m, :w_mip_lt))
     # A stated constant of one block holds for that block alone.
-    m = two_blocks(nothing, 7.0; bh = 1.0, b = 0.5)
+    m = two_blocks(BoundBigM(), 7.0; bh = 1.0, b = 0.5)
     @test m[:big_m] ≈ 0.5
     @test m[:blk_2_big_m] == 7.0
     # A variable `k`. The rows of each block wait for the ceiling of `k`, and the default
     # constant is the ceiling times the largest bound of the intersection, when it is above
     # one.
     mr = MaximumRatio()
-    m = two_blocks(nothing, 7.0; obj = mr)
+    m = two_blocks(BoundBigM(), 7.0; obj = mr)
     @test m[:blk_2_big_m] == 7.0
     @test value(m[:big_m]) ≈ m[:k_ceil]
-    m = two_blocks(nothing, nothing; obj = mr)
+    m = two_blocks(BoundBigM(), BoundBigM(); obj = mr)
     @test value(m[:blk_2_big_m]) ≈ m[:k_ceil]
-    m = two_blocks(1e3, nothing; obj = mr)
+    m = two_blocks(1e3, BoundBigM(); obj = mr)
     @test m[:big_m] == 1e3
     @test haskey(m, :k_ceil)
     @test value(m[:blk_2_big_m]) ≈ m[:k_ceil]
-    m = two_blocks(nothing, nothing; bh = 2.0, b = 1.5, obj = mr)
+    m = two_blocks(BoundBigM(), BoundBigM(); bh = 2.0, b = 1.5, obj = mr)
     @test value(m[:big_m]) ≈ 1.5 * m[:k_ceil]
     @test value(m[:blk_2_big_m]) ≈ 1.5 * m[:k_ceil]
-    m = two_blocks(nothing, nothing; bh = 1.5, b = 2.0, obj = mr)
+    m = two_blocks(BoundBigM(), BoundBigM(); bh = 1.5, b = 2.0, obj = mr)
     @test value(m[:big_m]) ≈ 1.5 * m[:k_ceil]
     @test value(m[:blk_2_big_m]) ≈ 1.5 * m[:k_ceil]
-    m = two_blocks(nothing, 7.0; bh = 2.0, b = 1.5, obj = mr)
+    m = two_blocks(BoundBigM(), 7.0; bh = 2.0, b = 1.5, obj = mr)
     @test value(m[:big_m]) ≈ 1.5 * m[:k_ceil]
     @test m[:blk_2_big_m] == 7.0
     # A model of two blocks registers the bounds of both, and a model of one block none.

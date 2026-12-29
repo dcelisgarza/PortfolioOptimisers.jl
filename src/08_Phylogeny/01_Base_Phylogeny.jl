@@ -371,9 +371,7 @@ HopCount
         # returns it through this constructor, so the resource cap below covers a computed
         # `n` too. `CountOf` checks that the count is at least one.
         n = count_or_fraction(n)
-        if isa(n, CountOf)
-            assert_resource_cap(n.val, RESOURCE_LIMITS[].max_hop_count, :n, :max_hop_count)
-        end
+        assert_resource_cap(n, RESOURCE_LIMITS[].max_hop_count, :n, :max_hop_count)
         return new{typeof(n), typeof(rounding)}(n, rounding)
     end
 end
@@ -478,9 +476,7 @@ PathLength
     function PathLength(max_d::Option{PathLengthValue})
         # A rule is a promise about a value that does not exist yet, so there is nothing to
         # check here. `resolve_separation` checks what it returns.
-        if isa(max_d, Number)
-            @argcheck(max_d > zero(max_d), DomainError(max_d, "max_d must be > 0"))
-        end
+        assert_gt0(max_d, :max_d)
         return new{typeof(max_d)}(max_d)
     end
 end

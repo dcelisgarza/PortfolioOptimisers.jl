@@ -367,7 +367,7 @@ using PortfolioOptimisers, Test, Clarabel, HiGHS, Pajarito, StableRNGs, JuMP, Li
             PO.set_weight_constraints!(m, lo, 1, nothing)
             rows!(m, pc, :lcs_ineq_, :lcs_eq_; wb = lsv, prefix = :b_)
             PO.set_mip_constraints!(m, lsv, card, nothing, nothing, nothing, nothing,
-                                    nothing, nothing, true; prefix = :b_)
+                                    nothing, BoundBigM(), true; prefix = :b_)
             @test all(k -> haskey(m, k),
                       (:b_xbgt_lw_ub, :b_xbgt_sw_ub, :b_xbgt_lw_eq, :b_xbgt_sw_eq))
             @test !haskey(m, :xbgt_lw_ub)

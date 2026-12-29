@@ -1,5 +1,5 @@
 ```@meta
-Description = "Clusters, public API of PortfolioOptimisers.jl: Clusters, SecondOrderDifference, SilhouetteScore, OptimalNumberClusters, AbstractLinkage, SingleLinkage, …"
+Description = "Clusters, public API of PortfolioOptimisers.jl: Clusters, SecondOrderDifference, SilhouetteScore, OptimalNumberClusters, SquareRootClusterCeiling, …"
 ```
 
 # Clusters
@@ -9,6 +9,7 @@ Clusters
 SecondOrderDifference
 SilhouetteScore
 OptimalNumberClusters
+SquareRootClusterCeiling
 AbstractLinkage
 SingleLinkage
 CompleteLinkage

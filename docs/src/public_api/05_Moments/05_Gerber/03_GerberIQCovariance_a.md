@@ -15,6 +15,7 @@ AssetHalfLifeGerberIQRate
 AbstractGerberIQScalerEstimator
 AbstractGerberIQDecayEstimator
 AssetVolatilityGerberIQScaler
+PairMeanGerberIQScaler
 ExpGerberIQDecay
 regenerate_decay
 BasicGerberIQ

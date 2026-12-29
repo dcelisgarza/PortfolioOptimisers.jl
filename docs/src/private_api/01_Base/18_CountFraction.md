@@ -1,10 +1,11 @@
 ```@meta
-Description = "Count fraction, private API of PortfolioOptimisers.jl: count_or_fraction, Real_CountFraction, VecReal_CountFraction, …"
+Description = "Count fraction, private API of PortfolioOptimisers.jl: assert_least_count, count_or_fraction, Real_CountFraction, VecReal_CountFraction, …"
 ```
 
 # Count fraction: private API
 
 ```@docs
+assert_least_count
 count_or_fraction
 Real_CountFraction
 VecReal_CountFraction

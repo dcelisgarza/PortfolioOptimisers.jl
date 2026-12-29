@@ -286,7 +286,7 @@ clusters, where `Clustering.cutree` can throw a `BoundsError`.
 
 The `max_k` field of [`OptimalNumberClusters`](@ref) is the largest number of clusters that the
 search considers. It takes an integer, or a function of the number of assets, so the ceiling follows
-the universe. [`SecondOrderDifference`](@ref) takes `central`, which names the centre count of
+the universe. The default is [`SquareRootClusterCeiling`](@ref). [`SecondOrderDifference`](@ref) takes `central`, which names the centre count of
 each second-order difference instead of the smallest.
 =#
 

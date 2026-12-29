@@ -495,15 +495,53 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Gives the square root of the number of assets, rounded down, as the ceiling of the number of clusters.
+
+An instance is the default `max_k` of [`OptimalNumberClusters`](@ref). [`cluster_count_ceiling`](@ref) calls it with the number of assets `N`. The bound is Equation 12.15 of [cajas2025](@cite), which applies it to the two-difference gap statistic alone. The library applies it to each score.
+
+# Examples
+
+```jldoctest
+julia> SquareRootClusterCeiling()(20)
+4
+```
+
+# Related
+
+  - [`OptimalNumberClusters`](@ref)
+  - [`cluster_count_ceiling`](@ref)
+
+# References
+
+  - $(ref_dict[:cajas2025]) Section 12.2.1.2, Equation 12.15. $(ref_dict[:no_original_source])
+"""
+struct SquareRootClusterCeiling <: AbstractAlgorithm end
+function (::SquareRootClusterCeiling)(N::Integer)
+    return floor(Int, sqrt(N))
+end
+"""
+    const Int_ClusterCeiling = Union{Integer, Function, SquareRootClusterCeiling}
+
+Alias for the `max_k` slot of [`OptimalNumberClusters`](@ref): a ceiling of the number of clusters, or a rule that computes it from the number of assets.
+
+# Related
+
+  - [`OptimalNumberClusters`](@ref)
+  - [`SquareRootClusterCeiling`](@ref)
+"""
+const Int_ClusterCeiling = Union{Integer, Function, SquareRootClusterCeiling}
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Selects the number of clusters of a dendrogram or a flat partition, under a ceiling.
 
 `k` is an [`AbstractOptimalNumberClustersAlgorithm`](@ref), which selects the count from the data, or an `Integer`, which states the count.
 
 # The ceiling and a stated `k`
 
-Every branch takes the ceiling from [`cluster_count_ceiling`](@ref). `max_k = nothing` sets the ceiling to `floor(Int, sqrt(N))`. An integer `max_k` is the ceiling, lowered to `N` when it is larger, so it can be above ``\\sqrt{N}``. The selection lowers a stated `k` above the ceiling to the ceiling. A stated `k` above ``\\sqrt{N}`` then needs a `max_k` of at least `k`.
+Every branch takes the ceiling from [`cluster_count_ceiling`](@ref). The default `max_k`, [`SquareRootClusterCeiling`](@ref), sets the ceiling to `floor(Int, sqrt(N))`. An integer `max_k` is the ceiling, lowered to `N` when it is larger, so it can be above ``\\sqrt{N}``. The selection lowers a stated `k` above the ceiling to the ceiling. A stated `k` above ``\\sqrt{N}`` then needs a `max_k` of at least `k`.
 
-A `Function` in `max_k` is a rule. The selection calls it with the number of assets `N`. The value is the ceiling, lowered to `N` when it is larger. A rule follows a universe whose size the caller does not know in advance, such as a fold of a cross-validation.
+A rule in `max_k` is a `Function` or the default. The selection calls it with the number of assets `N`. The value is the ceiling, lowered to `N` when it is larger. A rule follows a universe whose size the caller does not know in advance, such as a fold of a cross-validation.
 
 A callable struct that subtypes `Function` holds the parameters of a rule. [`SecondOrderDifference`](@ref) states the rule `N -> max(7, round(Int, sqrt(N)) - 1)` of a common implementation of its statistic.
 
@@ -518,7 +556,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     OptimalNumberClusters(;
-        max_k::Option{<:Union{Integer, Function}} = nothing,
+        max_k::Int_ClusterCeiling = SquareRootClusterCeiling(),
         k::Int_ONC = SecondOrderDifference()
     ) -> OptimalNumberClusters
 
@@ -557,6 +595,7 @@ OptimalNumberClusters
   - [`AbstractOptimalNumberClustersAlgorithm`](@ref)
   - [`SecondOrderDifference`](@ref)
   - [`SilhouetteScore`](@ref)
+  - [`SquareRootClusterCeiling`](@ref)
   - [`optimal_number_clusters`](@ref)
   - [`valid_k_clusters`](@ref)
   - [`factory`](@ref)
@@ -575,28 +614,19 @@ OptimalNumberClusters
     $(field_dict[:kalg])
     """
     @fprop k
-    function OptimalNumberClusters(max_k::Option{<:Union{Integer, Function}}, k::Int_ONC)
-        if isa(max_k, Integer)
-            @argcheck(one(max_k) <= max_k,
-                      DomainError(max_k,
-                                  "`OptimalNumberClusters.max_k` is $max_k, and the search needs at least one cluster to choose from. State an integer greater than or equal to `1`, a function of the number of assets, or `nothing` for the default cap."))
-        end
-        if isa(k, Integer)
-            @argcheck(one(k) <= k,
-                      DomainError(k,
-                                  "`OptimalNumberClusters.k` is $k, and an integer here fixes the number of clusters, so it is at least `1`. State an integer greater than or equal to `1`, or an algorithm that chooses it."))
-        end
+    function OptimalNumberClusters(max_k::Int_ClusterCeiling, k::Int_ONC)
+        assert_least_count(max_k, 1, "OptimalNumberClusters.max_k")
+        assert_least_count(k, 1, "OptimalNumberClusters.k")
         return new{typeof(max_k), typeof(k)}(max_k, k)
     end
 end
-function OptimalNumberClusters(; max_k::Option{<:Union{Integer, Function}} = nothing,
+function OptimalNumberClusters(; max_k::Int_ClusterCeiling = SquareRootClusterCeiling(),
                                k::Int_ONC = SecondOrderDifference())::OptimalNumberClusters
     return OptimalNumberClusters(max_k, k)
 end
 """
-    cluster_count_ceiling(max_k::Nothing, N::Integer)
     cluster_count_ceiling(max_k::Integer, N::Integer)
-    cluster_count_ceiling(max_k::Function, N::Integer)
+    cluster_count_ceiling(rule::UnresolvedValue, N::Integer)
 
 Give the largest number of clusters that [`optimal_number_clusters`](@ref) can select from `N` assets.
 
@@ -604,17 +634,13 @@ Every method of [`optimal_number_clusters`](@ref) reads the ceiling here, so one
 
 # Arguments
 
-  - `max_k`: The `max_k` field of an [`OptimalNumberClusters`](@ref).
-
-      + `max_k::Nothing`: The ceiling is `floor(Int, sqrt(N))`.
-      + `max_k::Integer`: The ceiling is `min(max_k, N)`.
-      + `max_k::Function`: The ceiling is `min(max_k(N), N)`.
-
+  - `max_k`: The `max_k` field of an [`OptimalNumberClusters`](@ref). The ceiling is `min(max_k, N)`.
+  - `rule`: A rule in that field. The ceiling is `min(rule(N), N)`.
   - `N`: The number of assets.
 
 # Validation
 
-  - When `max_k` is a `Function`, `max_k(N)` is an `Integer` and `max_k(N) >= 1`. A breach raises a `DomainError`.
+  - The value of a rule is an `Integer`, and it is at least one. A breach raises a `DomainError`.
 
 # Returns
 
@@ -623,12 +649,12 @@ Every method of [`optimal_number_clusters`](@ref) reads the ceiling here, so one
 # Related
 
   - [`OptimalNumberClusters`](@ref)
+  - [`SquareRootClusterCeiling`](@ref)
   - [`optimal_number_clusters`](@ref)
 """
-cluster_count_ceiling(::Nothing, N::Integer) = floor(Int, sqrt(N))
 cluster_count_ceiling(max_k::Integer, N::Integer) = min(max_k, N)
-function cluster_count_ceiling(max_k::Function, N::Integer)
-    K = max_k(N)
+function cluster_count_ceiling(rule::UnresolvedValue, N::Integer)
+    K = rule(N)
     @argcheck(isa(K, Integer) && one(K) <= K,
               DomainError(K,
                           "`OptimalNumberClusters.max_k` is a rule, and it returned $K for $N assets. A rule returns the largest number of clusters that the search considers. It returns an integer greater than or equal to `1`."))
@@ -1245,7 +1271,7 @@ ClustersEstimator
         │               │   presquared ┴ Bool: false
         │   branchorder ┴ OptimalLeafOrder()
     onc ┼ OptimalNumberClusters
-        │   max_k ┼ nothing
+        │   max_k ┼ SquareRootClusterCeiling()
         │       k ┼ SecondOrderDifference
         │         │   measure ┼ StandardisedValue
         │         │           │   mv ┼ MeanValue
@@ -1331,9 +1357,9 @@ Matches an [`AbstractClustersEstimator`](@ref) or an [`AbstractClusteringResult`
 const ClE_Cl = Union{AbstractClustersEstimator, AbstractClusteringResult}
 
 export Clusters, clusterise, SecondOrderDifference, SilhouetteScore, OptimalNumberClusters,
-       HierarchicalClusteringAlgorithm, ClustersEstimator, OptimalLeafOrder, BarJosephOrder,
-       ROrder, SingleLinkage, CompleteLinkage, AverageLinkage, WeightedLinkage,
-       CentroidLinkage, MedianLinkage, WardLinkage
+       SquareRootClusterCeiling, HierarchicalClusteringAlgorithm, ClustersEstimator,
+       OptimalLeafOrder, BarJosephOrder, ROrder, SingleLinkage, CompleteLinkage,
+       AverageLinkage, WeightedLinkage, CentroidLinkage, MedianLinkage, WardLinkage
 # The abstract type of an Open Family. The verb of its interface is `order_branches!`.
 public AbstractBranchOrder
 # The abstract type and the verbs that its `# Interfaces` section names (ADR 0154).

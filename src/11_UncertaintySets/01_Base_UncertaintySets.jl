@@ -264,6 +264,45 @@ The field holds the radius, or a rule of [`AbstractCompactRadiusAlgorithm`](@ref
 """
 const Num_CptRad = Union{AbstractCompactRadiusAlgorithm, Number}
 """
+    assert_radius(val::Number, sym::Sym_Str) -> Nothing
+    assert_radius(val::Bool, sym::Sym_Str)
+    assert_radius(::AbstractCompactRadiusAlgorithm, ::Sym_Str) -> Nothing
+
+Check a radius that a caller states.
+
+A `Bool` is an `Integer` in Julia, so the range check alone takes `true` as the radius one. The second method refuses it by name. A rule states no number yet, so the third method checks nothing. The constructor of the set checks the number that the rule gives.
+
+# Arguments
+
+  - `val`: The radius, or the rule that computes it.
+  - $(arg_dict[:sym_msg])
+
+# Validation
+
+  - `val` is not a `Bool`. Raises an `ArgumentError`.
+  - `val` is finite, and `val >= 0`. Raises a `DomainError`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`Num_CptRad`](@ref)
+  - [`OrthogonalUncertaintySet`](@ref)
+  - [`CompactCovarianceUncertaintySet`](@ref)
+  - [`NormBallUncertaintySet`](@ref)
+"""
+function assert_radius(val::Number, sym::Sym_Str)::Nothing
+    return assert_nonempty_nonneg_finite_val(val, sym)
+end
+function assert_radius(val::Bool, sym::Sym_Str)
+    return throw(ArgumentError("$sym is a radius, so it must be a number and not a Bool. Got\n$sym => $val."))
+end
+function assert_radius(::AbstractCompactRadiusAlgorithm, ::Sym_Str)::Nothing
+    return nothing
+end
+"""
 $(DocStringExtensions.TYPEDEF)
 
 Computes the radius `eps` of an ``\\ell_1`` uncertainty set, which sets how many assets the portfolio holds.

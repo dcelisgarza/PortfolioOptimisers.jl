@@ -175,6 +175,54 @@ function show_fields(f::FractionOf)
     return isnothing(f.rounding) ? (:val,) : (:val, :rounding)
 end
 """
+    assert_least_count(n::Number, lo::Integer, what::Sym_Str) -> Nothing
+    assert_least_count(n::CountOf, lo::Integer, what::Sym_Str) -> Nothing
+    assert_least_count(::Option{<:UnresolvedValue}, ::Integer, ::Sym_Str) -> Nothing
+
+Refuse a count that is smaller than its least value.
+
+The check compares `n` with `lo`, and it does not subtract, because a difference of an unsigned count wraps to a large number and passes.
+
+A [`FractionOf`](@ref) and an [`UnresolvedValue`](@ref) state no count at construction, so the third method checks nothing. The reader checks the count that it computes.
+
+# Arguments
+
+  - `n`: The count, as the caller or a callable gives it.
+  - `lo`: The least value.
+  - `what`: The name of the count in the message.
+
+# Validation
+
+  - `n` is finite, and `n >= lo`. Raises a `DomainError`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`CountOf`](@ref)
+  - [`get_subset_size`](@ref)
+  - [`window_row_count`](@ref)
+  - [`get_n_subsets`](@ref)
+  - [`OptimalNumberClusters`](@ref)
+"""
+function assert_least_count(n::Number, lo::Integer, what::Sym_Str)::Nothing
+    assert_nonempty_finite_val(n, what)
+    @argcheck(n >= lo, DomainError(n, "$what must be at least $lo, got $n"))
+    return nothing
+end
+function assert_least_count(n::CountOf, lo::Integer, what::Sym_Str)::Nothing
+    return assert_least_count(n.val, lo, what)
+end
+function assert_least_count(::Option{<:UnresolvedValue}, ::Integer, ::Sym_Str)::Nothing
+    return nothing
+end
+function assert_resource_cap(val::CountOf, cap::Integer, sym::Sym_Str,
+                             knob::Sym_Str)::Nothing
+    return assert_resource_cap(val.val, cap, sym, knob)
+end
+"""
     count_or_fraction(x::Option{<:UnresolvedValue})
     count_or_fraction(x::Integer)
     count_or_fraction(x::Real)

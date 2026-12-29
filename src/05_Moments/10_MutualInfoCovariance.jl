@@ -110,10 +110,8 @@ MutualInformationCovariance
     function MutualInformationCovariance(ve::StatsBase.CovarianceEstimator, bins::Int_Bin,
                                          normalise::Bool,
                                          cache::Option{<:AbstractPartialFitState})
-        if isa(bins, Integer)
-            @argcheck(zero(bins) < bins, DomainError(bins, "bins must be positive"))
-            assert_resource_cap(bins, RESOURCE_LIMITS[].max_bins, :bins, :max_bins)
-        end
+        assert_gt0(bins, :bins)
+        assert_resource_cap(bins, RESOURCE_LIMITS[].max_bins, :bins, :max_bins)
         return new{typeof(ve), typeof(bins), typeof(normalise), typeof(cache)}(ve, bins,
                                                                                normalise,
                                                                                cache)

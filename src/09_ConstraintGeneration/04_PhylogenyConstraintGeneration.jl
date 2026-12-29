@@ -340,25 +340,22 @@ function SemiDefinitePhylogeny(; A::MatNum_PhRMatNum,
     return SemiDefinitePhylogeny(A, pen)
 end
 """
-    _validate_length_integer_phylogeny_constraint_B(alg::Integer, B::VecReal_CountFraction)
-    _validate_length_integer_phylogeny_constraint_B(alg::Int_ONC, B::VecReal_CountFraction)
+    _validate_length_integer_phylogeny_constraint_B(k::Integer, B::VecReal_CountFraction, sym::Symbol)
+    _validate_length_integer_phylogeny_constraint_B(::UnresolvedValue, ::VecReal_CountFraction, ::Symbol)
 
-Check the length of `B` against an integer cluster count `alg`.
+Check the length of `B` against a number of clusters `k`.
 
-The method on [`Int_ONC`](@ref) is the no-op of the value check on the set that reaches it. An algorithm that chooses the number of clusters fixes no count to check, so it puts no bound on `B`. The default [`OptimalNumberClusters`](@ref) holds a [`SecondOrderDifference`](@ref), so this check does nothing for it. Any other type or arity is a `MethodError`.
+The second method is the no-op of the value check on a slot that holds a rule. An algorithm that chooses the number of clusters, or a rule that computes the ceiling from the number of assets, fixes no count here, and it puts no bound on `B`. The default [`OptimalNumberClusters`](@ref) holds two rules, so this check does nothing for it. Any other type or arity is a `MethodError`.
 
 # Arguments
 
-  - `alg`: The number of clusters that the source returns.
-
-      + `Integer`: Bounds `length(B)`.
-      + `AbstractOptimalNumberClustersAlgorithm`: The function checks nothing.
-
+  - `k`: The number of clusters that the source returns, or the largest one that it can return.
   - `B`: The vector of bounds, one per row.
+  - `sym`: The field of the [`OptimalNumberClusters`](@ref) that holds `k`, `:k` or `:max_k`. The message names it.
 
 # Validation
 
-  - `length(B) <= alg`, on the `Integer` method only. A breach raises a `DomainError`.
+  - `length(B) <= k`, on the `Integer` method only. A breach raises a `DomainError`.
 
 # Returns
 
@@ -366,18 +363,20 @@ The method on [`Int_ONC`](@ref) is the no-op of the value check on the set that 
 
 # Related
 
-  - [`validate_length_integer_phylogeny_constraint_B`](@ref): the caller, which applies the `max_k` bound before it delegates here.
+  - [`validate_length_integer_phylogeny_constraint_B`](@ref): the caller, which applies the `max_k` bound and then the `k` bound.
   - [`IntegerPhylogenyEstimator`](@ref)
 """
-function _validate_length_integer_phylogeny_constraint_B(alg::Integer,
-                                                         B::VecReal_CountFraction)::Nothing
-    @argcheck(length(B) <= alg,
-              DomainError((length(B), alg),
-                          "`B` holds $(length(B)) entries, and `k` fixes $alg clusters. Each entry of `B` bounds one cluster, so `length(B) <= k` must hold."))
+function _validate_length_integer_phylogeny_constraint_B(k::Integer,
+                                                         B::VecReal_CountFraction,
+                                                         sym::Symbol)::Nothing
+    @argcheck(length(B) <= k,
+              DomainError((length(B), k),
+                          "`B` holds $(length(B)) entries, and `$sym` allows at most $k clusters. Each entry of `B` bounds one cluster, so `length(B) <= $sym` must hold."))
     return nothing
 end
-function _validate_length_integer_phylogeny_constraint_B(::Int_ONC,
-                                                         ::VecReal_CountFraction)::Nothing
+function _validate_length_integer_phylogeny_constraint_B(::UnresolvedValue,
+                                                         ::VecReal_CountFraction,
+                                                         ::Symbol)::Nothing
     return nothing
 end
 """
@@ -395,9 +394,9 @@ Only the [`ClustersEstimator`](@ref) method checks `B`. The method on [`NwE_ClE`
 
 # Validation
 
-  - `length(B) <= cle.onc.max_k`, when `max_k` is an `Integer`. A breach raises a `DomainError`. A `Function` in `max_k` gives the ceiling from the number of assets, which is not known here, so it sets no bound.
+  - `length(B) <= cle.onc.max_k`, through the same function, when `max_k` is an `Integer`. A rule in `max_k` gives the ceiling from the number of assets, which is not known here, so it sets no bound.
   - `length(B) <= cle.onc.k`, through [`_validate_length_integer_phylogeny_constraint_B`](@ref), when `k` is an `Integer`.
-  - The default `OptimalNumberClusters()` sets neither bound. Its `max_k` is `nothing` and its `k` is a [`SecondOrderDifference`](@ref), so a `B` of any length passes.
+  - The default `OptimalNumberClusters()` sets neither bound. Its `max_k` is a [`SquareRootClusterCeiling`](@ref) and its `k` is a [`SecondOrderDifference`](@ref), so a `B` of any length passes.
 
 # Returns
 
@@ -405,17 +404,13 @@ Only the [`ClustersEstimator`](@ref) method checks `B`. The method on [`NwE_ClE`
 
 # Related
 
-  - [`_validate_length_integer_phylogeny_constraint_B`](@ref): the delegate that applies the `k` bound.
+  - [`_validate_length_integer_phylogeny_constraint_B`](@ref): the delegate that applies each bound.
   - [`IntegerPhylogenyEstimator`](@ref)
 """
 function validate_length_integer_phylogeny_constraint_B(cle::ClustersEstimator,
                                                         B::VecReal_CountFraction)
-    if isa(cle.onc.max_k, Integer)
-        @argcheck(length(B) <= cle.onc.max_k,
-                  DomainError((length(B), cle.onc.max_k),
-                              "`B` holds $(length(B)) entries, and `cle.onc.max_k` caps the clustering at $(cle.onc.max_k) clusters. Each entry of `B` bounds one cluster, so `length(B) <= cle.onc.max_k` must hold."))
-    end
-    _validate_length_integer_phylogeny_constraint_B(cle.onc.k, B)
+    _validate_length_integer_phylogeny_constraint_B(cle.onc.max_k, B, :max_k)
+    _validate_length_integer_phylogeny_constraint_B(cle.onc.k, B, :k)
     return nothing
 end
 function validate_length_integer_phylogeny_constraint_B(::NwE_ClE, ::VecReal_CountFraction)

@@ -342,8 +342,8 @@ res_herc_centroid = optimise(HierarchicalEqualRiskContribution(; opt = opt,
 
 HERC, and any use of a [`ClustersEstimator`](@ref) on a hierarchical tree, picks the number of
 clusters with [`OptimalNumberClusters`](@ref). Its field `max_k` is the largest count that the
-search considers. It takes an integer, a function of the number of assets, or `nothing`, which
-means the square root of the number of assets rounded down. Its field `k` holds the score.
+search considers. It takes an integer or a function of the number of assets. The default,
+[`SquareRootClusterCeiling`](@ref), is the square root of the number of assets rounded down. Its field `k` holds the score.
 [`SecondOrderDifference`](@ref) takes `central`. With `central = false`, each second-order
 difference names the smallest of its three counts. With `central = true`, it names the centre
 count. We select the count on the centroid tree over three ceilings and both settings of `central`.
@@ -353,7 +353,8 @@ ceiling that you state can change the count.
 =#
 
 N = size(rd.X, 2)
-ceilings = ["square root" => nothing, "10" => 10, "half the assets" => (n -> n ÷ 2)]
+ceilings = ["square root" => SquareRootClusterCeiling(), "10" => 10,
+            "half the assets" => (n -> n ÷ 2)]
 function select_k(max_k, centre)
     return clusterise(ClustersEstimator(;
                                         alg = HierarchicalClusteringAlgorithm(;

@@ -650,12 +650,7 @@ OrthogonalUncertaintySet
                   DomainError(alpha, "alpha must be in (0, 1)"))
         # A rule states no number yet, so its range is checked where the number lands, in
         # `CompactCovarianceUncertaintySet`'s own constructor.
-        if isa(kappa, Number)
-            @argcheck(!isa(kappa, Bool),
-                      ArgumentError("kappa is a radius, so it must be a number and not a Bool. Got\nkappa => $kappa."))
-            @argcheck(isfinite(kappa) && kappa >= zero(kappa),
-                      DomainError(kappa, "kappa must be finite and >= 0"))
-        end
+        assert_radius(kappa, :kappa)
         return new{typeof(alpha), typeof(mu_radius), typeof(scaling), typeof(kappa),
                    typeof(weighting), typeof(mtx_sqrt), typeof(leverage_one_variance)}(alpha,
                                                                                        mu_radius,

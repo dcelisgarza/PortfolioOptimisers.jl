@@ -1343,9 +1343,14 @@
     (::FixedEps2876)(X) = size(X, 1) - size(X, 1) / size(X, 2)
     struct FixedGamma2876 <: PortfolioOptimisers.AbstractGerberIQGammaEstimator end
     (::FixedGamma2876)(X) = log(2) / size(X, 2)
-    @testset "Gerber IQ: `nothing` is the pair-mean scaler, and a subtype is a callable struct (#1878, #1867, #2876)" begin
-        # `nothing` gives both assets of the pair the mean of their volatilities.
-        @test PortfolioOptimisers.gerber_iq_scaling(nothing, 1.0, 3.0) == (2.0, 2.0)
+    @testset "Gerber IQ: the default scaler is the pair mean, and a subtype is a callable struct (#1878, #1867, #2876, #2923)" begin
+        # The default gives both assets of the pair the mean of their volatilities, bit for
+        # bit the formula that the unset slot held.
+        @test GerberIQCovariance().scaler === PairMeanGerberIQScaler()
+        for (a, b) in ((1.0, 3.0), (0.1, 0.7), (1e-3, 0.2), (0.1f0, 0.7f0))
+            @test PairMeanGerberIQScaler()(a, b) === ((a + b) / 2, (a + b) / 2)
+        end
+        @test_throws TypeError GerberIQCovariance(; scaler = nothing)
         Xg = randn(StableRNG(1878), 60, 4)
         seq = PortfolioOptimisers.FLoops.SequentialEx()
         pair_mean = (sdi, sdj) -> ((sdi + sdj) / 2, (sdi + sdj) / 2)
@@ -1358,10 +1363,8 @@
         @test AssetHalfLifeGerberIQRate()(Xg) == log(2) / 4
         # A callable subtype of each family runs through the estimator, and equals the
         # function or the default that it states.
-        @test PortfolioOptimisers.gerber_iq_scaling(PairMeanScaler2876(), 1.0, 3.0) ==
-              (2.0, 2.0)
-        @test PortfolioOptimisers.gerber_iq_eps(FixedEps2876(), Xg) == 45
-        @test PortfolioOptimisers.gerber_iq_gamma(FixedGamma2876(), Xg) == log(2) / 4
+        @test PortfolioOptimisers.resolve_value(FixedEps2876(), Xg) == 45
+        @test PortfolioOptimisers.resolve_value(FixedGamma2876(), Xg) == log(2) / 4
         @test cov(GerberIQCovariance(; scaler = PairMeanScaler2876(), ex = seq), Xg) ==
               cov(GerberIQCovariance(; ex = seq), Xg)
         dc = PortfolioOptimisers.regenerate_decay(ExpGerberIQDecay(; e = FixedEps2876(),
@@ -1374,13 +1377,12 @@
                                      ex = seq), Xg) ==
               cov(GerberIQCovariance(; decay = ExpGerberIQDecay(), ex = seq), Xg)
         # A subtype with no call has no method. It got the default in silence before #1878.
-        @test_throws MethodError PortfolioOptimisers.gerber_iq_scaling(NoCallGerberIQScaler(),
-                                                                       1.0, 3.0)
         @test_throws MethodError cov(GerberIQCovariance(; scaler = NoCallGerberIQScaler(),
                                                         ex = seq), Xg)
-        @test_throws MethodError PortfolioOptimisers.gerber_iq_eps(NoCallGerberIQEps(), Xg)
-        @test_throws MethodError PortfolioOptimisers.gerber_iq_gamma(NoCallGerberIQGamma(),
-                                                                     Xg)
+        for d in (ExpGerberIQDecay(; e = NoCallGerberIQEps()),
+                  ExpGerberIQDecay(; y = NoCallGerberIQGamma()))
+            @test_throws MethodError PortfolioOptimisers.regenerate_decay(d, Xg)
+        end
     end
     @testset "Regression" begin
         res = [StepwiseRegression(; direction = ForwardSelection()),

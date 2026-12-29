@@ -155,10 +155,14 @@ function assert_all_finite(val::ArrNum, sym::Sym_Str = :val)::Nothing
 end
 """
     assert_resource_cap(val::Integer, cap::Integer, sym::Sym_Str, knob::Sym_Str)
+    assert_resource_cap(val::CountOf, cap::Integer, sym::Sym_Str, knob::Sym_Str)
+    assert_resource_cap(::UnresolvedValue, ::Integer, ::Sym_Str, ::Sym_Str)
 
 Assert that an untrusted size `val` is not above the active cap `cap` of [`RESOURCE_LIMITS`](@ref), and raise a `DomainError` when it is.
 
 `sym` is the name of the field that the message reports, for example `:n_sim`. `knob` is the field of [`ResourceLimits`](@ref) to raise, for example `:max_n_sim`. The error tells the caller what the function refused, and how to allow it.
+
+A [`CountOf`](@ref) states the size in its `val`. An [`UnresolvedValue`](@ref) or a [`FractionOf`](@ref) states no size at construction, so the third method checks nothing. The reader checks the size that it computes.
 
 # Arguments
 
@@ -187,6 +191,9 @@ function assert_resource_cap(val::Integer, cap::Integer, sym::Sym_Str,
     @argcheck(val <= cap,
               DomainError(val,
                           "$sym = $val exceeds RESOURCE_LIMITS[].$knob = $cap. Raise it with set_resource_limits!(; $knob) — or with_resource_limits for a single scope — for genuinely large machine-authored runs."))
+    return nothing
+end
+function assert_resource_cap(::UnresolvedValue, ::Integer, ::Sym_Str, ::Sym_Str)::Nothing
     return nothing
 end
 """
@@ -334,6 +341,7 @@ The method that Julia selects on the type of `val` is the algorithm. Each method
  3. An `ArrNum` checks `all(x -> 0 < x, val)`.
  4. A `Pair` checks `0 < val[2]`.
  5. A `Number` checks `0 < val`.
+ 6. An [`UnresolvedValue`](@ref), or `nothing`, checks nothing, as with [`assert_nonempty_gt0_finite_val`](@ref).
 
 # Arguments
 
@@ -380,6 +388,9 @@ function assert_gt0(val::Pair, sym::Sym_Str = :val)::Nothing
 end
 function assert_gt0(val::Number, sym::Sym_Str = :val)::Nothing
     @argcheck(zero(val) < val, DomainError(val, "0 < $sym must hold. Got\n$sym => $val"))
+    return nothing
+end
+function assert_gt0(::Option{<:UnresolvedValue}, ::Sym_Str = :val)::Nothing
     return nothing
 end
 """

@@ -5,7 +5,7 @@
 julia = "1.13.6"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "a7ced000d5"
+commit = "df56fc8139"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -117,7 +117,7 @@ commit = "a7ced000d5"
 "src/05_Moments/07_LowerTailDependenceCovariance.jl" = { cyc = 9, cog = 13, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/08_RankCovariance.jl" = { cyc = 6, cog = 11, arg = 5, macros = ["@propagatable"] }
 "src/05_Moments/09_Histogram.jl" = { cyc = 6, cog = 8, arg = 7, macros = [] }
-"src/05_Moments/10_MutualInfoCovariance.jl" = { cyc = 2, cog = 1, arg = 4, macros = ["@propagatable"] }
+"src/05_Moments/10_MutualInfoCovariance.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/11_DenoiseCovariance.jl" = { cyc = 1, cog = 1, arg = 0, macros = [] }
 "src/05_Moments/12_DetoneCovariance.jl" = { cyc = 1, cog = 1, arg = 0, macros = [] }
 "src/05_Moments/13_ProcessedCovariance.jl" = { cyc = 1, cog = 1, arg = 0, macros = [] }
@@ -142,7 +142,7 @@ commit = "a7ced000d5"
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@windowed_estimator"] }
 "src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { cyc = 7, cog = 8, arg = 8, macros = [] }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { cyc = 2, cog = 1, arg = 4, macros = ["@propagatable"] }
-"src/05_Moments/28_CustomValueExpectedReturns.jl" = { cyc = 2, cog = 1, arg = 4, macros = [] }
+"src/05_Moments/28_CustomValueExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 4, macros = [] }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
 "src/05_Moments/29_ExpWeighted/02_ExpWeightedVariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
 "src/05_Moments/29_ExpWeighted/03_ExpWeightedCovariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
@@ -219,7 +219,7 @@ commit = "a7ced000d5"
 "src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { cyc = 3, cog = 4, arg = 4, macros = [] }
 "src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { cyc = 5, cog = 6, arg = 8, macros = [] }
 "src/05_Moments/40_RobustCovariance/05_DetMCDStarts.jl" = { cyc = 2, cog = 2, arg = 4, macros = [] }
-"src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { cyc = 6, cog = 6, arg = 5, macros = [] }
+"src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { cyc = 5, cog = 5, arg = 5, macros = [] }
 "src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { cyc = 8, cog = 7, arg = 11, macros = ["@propagatable"] }
 "src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { cyc = 8, cog = 10, arg = 10, macros = [] }
 "src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { cyc = 7, cog = 12, arg = 9, macros = ["@propagatable"] }
@@ -236,7 +236,7 @@ commit = "a7ced000d5"
 "src/05_Moments/45_GraphicalLasso/01_GraphicalLassoSolver.jl" = { cyc = 7, cog = 9, arg = 8, macros = [] }
 "src/05_Moments/45_GraphicalLasso/02_GraphicalLassoCovariance.jl" = { cyc = 5, cog = 5, arg = 9, macros = ["@propagatable"] }
 "src/05_Moments/45_GraphicalLasso/03_GraphicalLassoCrossValidation.jl" = { cyc = 8, cog = 8, arg = 5, macros = [] }
-"src/06_Distance/01_Base_Distance.jl" = { cyc = 2, cog = 1, arg = 2, macros = [] }
+"src/06_Distance/01_Base_Distance.jl" = { cyc = 1, cog = 1, arg = 2, macros = [] }
 "src/06_Distance/02_Distance.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
 "src/06_Distance/03_DistanceDistance.jl" = { cyc = 2, cog = 1, arg = 5, macros = [] }
 "src/06_Distance/04_Similarity.jl" = { cyc = 1, cog = 1, arg = 3, macros = [] }
@@ -246,7 +246,7 @@ commit = "a7ced000d5"
 "src/06_Distance/08_PrecomputedDistance.jl" = { cyc = 4, cog = 4, arg = 8, macros = [] }
 "src/07_JuMPModelOptimisation.jl" = { cyc = 5, cog = 7, arg = 2, macros = [] }
 "src/08_Phylogeny/01_Base_Phylogeny.jl" = { cyc = 5, cog = 5, arg = 2, macros = [] }
-"src/08_Phylogeny/02_Clusters.jl" = { cyc = 3, cog = 2, arg = 5, macros = ["@propagatable"] }
+"src/08_Phylogeny/02_Clusters.jl" = { cyc = 2, cog = 1, arg = 5, macros = ["@propagatable"] }
 "src/08_Phylogeny/03_Hierarchical_a.jl" = { cyc = 16, cog = 31, arg = 5, macros = [] }
 "src/08_Phylogeny/03_Hierarchical_b.jl" = { cyc = 8, cog = 14, arg = 7, macros = [] }
 "src/08_Phylogeny/04_NonHierarchicalClustering.jl" = { cyc = 6, cog = 10, arg = 4, macros = [] }
@@ -337,8 +337,8 @@ commit = "a7ced000d5"
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { cyc = 6, cog = 6, arg = 5, macros = [] }
 "src/11_UncertaintySets/06_CalibrationRules_a.jl" = { cyc = 3, cog = 4, arg = 6, macros = [] }
 "src/11_UncertaintySets/06_CalibrationRules_b.jl" = { cyc = 3, cog = 3, arg = 6, macros = [] }
-"src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { cyc = 3, cog = 2, arg = 5, macros = [] }
-"src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { cyc = 4, cog = 3, arg = 6, macros = [] }
+"src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
+"src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { cyc = 3, cog = 3, arg = 6, macros = [] }
 "src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
 "src/11_UncertaintySets/10_CompactRadiusRules.jl" = { cyc = 6, cog = 8, arg = 8, macros = [] }
 "src/12_Turnover.jl" = { cyc = 2, cog = 2, arg = 4, macros = ["@propagatable"] }

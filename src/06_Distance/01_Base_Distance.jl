@@ -313,10 +313,8 @@ VariationOfInformationDistance
     """
     normalise
     function VariationOfInformationDistance(bins::Int_Bin, normalise::Bool)
-        if isa(bins, Integer)
-            @argcheck(zero(bins) < bins, DomainError(bins, "bins must be positive"))
-            assert_resource_cap(bins, RESOURCE_LIMITS[].max_bins, :bins, :max_bins)
-        end
+        assert_gt0(bins, :bins)
+        assert_resource_cap(bins, RESOURCE_LIMITS[].max_bins, :bins, :max_bins)
         return new{typeof(bins), typeof(normalise)}(bins, normalise)
     end
 end

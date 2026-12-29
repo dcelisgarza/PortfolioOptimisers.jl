@@ -131,6 +131,33 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Gives the equal-weight portfolio as the reference portfolio of a radius.
+
+An instance is the default `w0` of [`VarianceFraction`](@ref). A call with the number of assets `N` and an element type `E` gives `N` entries of ``1/N`` in `E`. It reads no returns data, so it also serves a set that is fitted from a prior result alone.
+
+# Examples
+
+```jldoctest
+julia> EqualReferenceWeights()(4, Float64)
+4-element Vector{Float64}:
+ 0.25
+ 0.25
+ 0.25
+ 0.25
+```
+
+# Related
+
+  - [`VarianceFraction`](@ref)
+  - [`compact_reference_weights`](@ref)
+"""
+struct EqualReferenceWeights <: AbstractAlgorithm end
+function (::EqualReferenceWeights)(N::Integer, ::Type{E}) where {E}
+    return fill(inv(E(N)), N)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Sizes the compact radius so that the penalty at a reference portfolio equals a stated fraction of its nominal variance.
 
 The units of a radius change with the metric, so a bare number is hard to choose. With this rule, `f = 0.1` sets a penalty equal to ten percent of the nominal variance of the reference portfolio. The rule assumes no sampling law, so it applies when the degrees of freedom of the idiosyncratic variances are not known.
@@ -149,7 +176,7 @@ Where:
 
   - $(math_dict[:kappa_cpt])
   - ``f``: Fraction of the nominal variance that the penalty equals at ``\\boldsymbol{w}_{0}``.
-  - ``\\boldsymbol{w}_{0}``: Reference portfolio, the equal-weight portfolio when `w0` is `nothing`.
+  - ``\\boldsymbol{w}_{0}``: Reference portfolio, the equal-weight portfolio under the default `w0`.
   - $(math_dict[:Sigma_hat])
   - $(math_dict[:C_cpt])
   - $(math_dict[:Q_cpt])
@@ -177,7 +204,7 @@ $(DocStringExtensions.FIELDS)
 
     VarianceFraction(;
         f::Number = 0.1,
-        w0::Union{Nothing, VecNum, AbstractNonFiniteAllocationOptimisationEstimator} = nothing
+        w0::Union{EqualReferenceWeights, VecNum, AbstractNonFiniteAllocationOptimisationEstimator} = EqualReferenceWeights()
     ) -> VarianceFraction
 
 Keywords correspond to the struct's fields. Both have defaults, so a bare call sets the penalty at a tenth of the nominal variance of the equal-weight portfolio.
@@ -193,7 +220,7 @@ Keywords correspond to the struct's fields. Both have defaults, so a bare call s
 julia> VarianceFraction()
 VarianceFraction
    f ┼ Float64: 0.1
-  w0 ┴ nothing
+  w0 ┴ EqualReferenceWeights()
 ```
 
 ```jldoctest
@@ -208,6 +235,7 @@ VarianceFraction
   - [`AbstractCompactRadiusAlgorithm`](@ref)
   - [`ResidualInflation`](@ref)
   - [`k_compact`](@ref)
+  - [`EqualReferenceWeights`](@ref)
   - [`compact_reference_weights`](@ref)
   - [`AbstractNonFiniteAllocationOptimisationEstimator`](@ref)
   - [`OrthogonalUncertaintySet`](@ref)
@@ -218,26 +246,24 @@ VarianceFraction
     """
     f
     """
-    Reference portfolio at which the fraction is measured. `nothing` reads the equal-weight portfolio, a vector is the portfolio itself, and an optimiser runs on the returns data of the fit.
+    Reference portfolio at which the fraction is measured. The default [`EqualReferenceWeights`](@ref) gives the equal-weight portfolio, a vector is the portfolio itself, and an optimiser runs on the returns data of the fit.
     """
     w0
     function VarianceFraction(f::Number,
-                              w0::Union{Nothing, VecNum,
+                              w0::Union{EqualReferenceWeights, VecNum,
                                         AbstractNonFiniteAllocationOptimisationEstimator})
         @argcheck(isfinite(f) && f > zero(f), DomainError(f, "f must be finite and > 0"))
-        if isa(w0, AbstractVector)
-            @argcheck(!isempty(w0), IsEmptyError("w0 cannot be empty"))
-        end
+        assert_nonempty(w0, :w0)
         return new{typeof(f), typeof(w0)}(f, w0)
     end
 end
 function VarianceFraction(; f::Number = 0.1,
-                          w0::Union{Nothing, VecNum,
-                                    AbstractNonFiniteAllocationOptimisationEstimator} = nothing)::VarianceFraction
+                          w0::Union{EqualReferenceWeights, VecNum,
+                                    AbstractNonFiniteAllocationOptimisationEstimator} = EqualReferenceWeights())::VarianceFraction
     return VarianceFraction(f, w0)
 end
 """
-    compact_reference_weights(::Nothing, N::Integer, ::Any, ::Type{E}) where {E}
+    compact_reference_weights(rule::EqualReferenceWeights, N::Integer, ::Any, ::Type{E}) where {E}
     compact_reference_weights(w0::VecNum, N::Integer, ::Any, ::Type)
     compact_reference_weights(w0::AbstractNonFiniteAllocationOptimisationEstimator, N::Integer,
                               rd::Option{<:ReturnsResult}, ::Type)
@@ -246,7 +272,7 @@ Reference portfolio at which a [`VarianceFraction`](@ref) sizes its penalty.
 
 # Algorithm
 
- 1. On `nothing`, return the equal-weight portfolio over the `N` assets of the span, in the element type `E`.
+ 1. On an [`EqualReferenceWeights`](@ref), call the rule with `N` and the element type `E`.
  2. On a vector, check that it has one entry per asset and return it.
  3. On an optimiser, run [`batch_optimise`](@ref) on `rd`, check that the weights have one entry per asset, and return them. The optimiser carries its own solver, so the fit of the set passes it nothing. With `rd = nothing` the optimiser runs on its own prior, so an optimiser whose prior is a result needs no returns data.
 
@@ -271,11 +297,13 @@ Reference portfolio at which a [`VarianceFraction`](@ref) sizes its penalty.
 # Related
 
   - [`VarianceFraction`](@ref)
+  - [`EqualReferenceWeights`](@ref)
   - [`k_compact`](@ref)
   - [`optimise`](@ref)
 """
-function compact_reference_weights(::Nothing, N::Integer, ::Any, ::Type{E}) where {E}
-    return fill(inv(E(N)), N)
+function compact_reference_weights(rule::EqualReferenceWeights, N::Integer, ::Any,
+                                   ::Type{E}) where {E}
+    return rule(N, E)
 end
 function compact_reference_weights(w0::VecNum, N::Integer, ::Any, ::Type)
     @argcheck(length(w0) == N,
@@ -386,5 +414,5 @@ function k_compact(alg::VarianceFraction, ::Number, ::Option{<:AbstractOrthogona
     return alg.f * checked_quadratic_form(w0, pr.sigma) /
            sum(abs2, Cw - Q * (transpose(Q) * Cw))
 end
-export ResidualInflation, VarianceFraction
+export ResidualInflation, EqualReferenceWeights, VarianceFraction
 public k_compact

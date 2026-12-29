@@ -1845,9 +1845,9 @@ end
             m = two_call_model(N)
             iplg = po.IntegerPhylogeny(; A = [0 1 0; 1 0 1; 0 1 0], B = 1)
             po.set_mip_constraints!(m, wbh, 2, nothing, iplg, Threshold(; val = 0.1),
-                                    nothing, nothing, nothing)
+                                    nothing, nothing, BoundBigM())
             po.set_mip_constraints!(m, wbb, 1, nothing, iplg, Threshold(; val = 0.2),
-                                    nothing, nothing, nothing; prefix = :b_)
+                                    nothing, nothing, BoundBigM(); prefix = :b_)
             po.set_iplg_constraints!(m, iplg)
             po.set_iplg_constraints!(m, iplg; prefix = :b_)
             @test nbin(m) == N
@@ -1868,9 +1868,9 @@ end
             m = two_call_model(N; parts = true)
             wbs = WeightBounds(; lb = fill(-1.0, N), ub = ones(N))
             po.set_mip_constraints!(m, wbs, nothing, nothing, nothing, nothing,
-                                    Threshold(; val = 0.05), nothing, nothing)
+                                    Threshold(; val = 0.05), nothing, BoundBigM())
             po.set_mip_constraints!(m, wbs, 2, nothing, nothing, Threshold(; val = 0.1),
-                                    nothing, nothing, nothing; prefix = :b_)
+                                    nothing, nothing, BoundBigM(); prefix = :b_)
             @test nbin(m) == 2N
             @test isa(po.mip_indicators(m, :b_), po.LongShortIndicators)
             @test haskey(m, :b_w_mip_lt) && haskey(m, :b_card) && !haskey(m, :b_ib)
@@ -1879,9 +1879,9 @@ end
             # later bundle hold on the parts too.
             m = two_call_model(N; parts = true)
             po.set_mip_constraints!(m, wbs, nothing, nothing, nothing, nothing, nothing,
-                                    nothing, nothing, true)
+                                    nothing, BoundBigM(), true)
             po.set_mip_constraints!(m, wbs, 2, nothing, nothing, nothing, nothing, nothing,
-                                    nothing, true; prefix = :b_)
+                                    BoundBigM(), true; prefix = :b_)
             @test isa(po.mip_indicators(m), po.SignIndicators)
             @test isa(po.mip_indicators(m, :b_), po.LongShortIndicators)
             @test nbin(m) == 3N
@@ -1891,7 +1891,7 @@ end
             po.state_set!(m, :c_, :w, po.get_w(m))
             po.state_set!(m, :c_, :w_owner, Symbol(""))
             po.set_mip_constraints!(m, wbs, nothing, nothing, nothing, nothing, nothing,
-                                    nothing, nothing, true; prefix = :c_)
+                                    nothing, BoundBigM(), true; prefix = :c_)
             @test !haskey(m, :c_xbgt_lw_ub)
             sind = po.mip_indicators(m)
             # With an infinite bound no gate binds the bits of the later bundle, so only its
@@ -1915,9 +1915,9 @@ end
             m = two_call_model(N)
             smtx = [1 1 0; 0 0 1]
             po.set_smip_constraints!(m, wbh, 1, nothing, smtx, nothing, nothing, nothing,
-                                     nothing, nothing, nothing)
+                                     nothing, nothing, BoundBigM())
             po.set_smip_constraints!(m, wbh, 1, nothing, smtx, nothing, nothing, nothing,
-                                     nothing, nothing, nothing; prefix = :b_)
+                                     nothing, nothing, BoundBigM(); prefix = :b_)
             @test haskey(m, :sib_1_) && haskey(m, :b_sib_1_)
             ssp = po.SubsetMIPSpace(smtx, :s, 1, :b_)
             @test po.mip_bit_space(ssp) === ssp

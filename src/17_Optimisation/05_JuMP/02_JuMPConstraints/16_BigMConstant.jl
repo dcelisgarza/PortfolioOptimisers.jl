@@ -1,13 +1,11 @@
 """
     get_mip_ss(ss::Number, args...)
-    get_mip_ss(ss::Nothing, wb::WeightBounds, model::JuMP.Model,
-               sp::AbstractMIPSpace = AssetMIPSpace())
     get_mip_ss(ss::BoundBigM, wb::WeightBounds, model::JuMP.Model,
                sp::AbstractMIPSpace = AssetMIPSpace())
 
 Return the big-M constant of the MIP constraints in the space `sp`.
 
-A stated `ss` is returned as it is. A [`BoundBigM`](@ref) takes the bound that the model holds on each term that the constant releases, and `nothing` reads `BoundBigM()`. The bound takes no factor of its own. The ceiling ``\\bar{k}`` of a variable ``k`` is the one that [`set_big_m_rows!`](@ref) registers after the last row of the model, so the rows that read it wait for it, [`big_m_rows!`](@ref). A model with a stated constant or with no gate does not compute it.
+A stated `ss` is returned as it is. A [`BoundBigM`](@ref) takes the bound that the model holds on each term that the constant releases. The bound takes no factor of its own. The ceiling ``\\bar{k}`` of a variable ``k`` is the one that [`set_big_m_rows!`](@ref) registers after the last row of the model, so the rows that read it wait for it, [`big_m_rows!`](@ref). A model with a stated constant or with no gate does not compute it.
 
 Every block of a model bounds the same weights, so the model holds the bounds of each block on each weight. The bounds of a weight are then the largest lower bound and the smallest upper bound over the blocks. The default constant of each block, the head included, reads them.
 
@@ -70,10 +68,6 @@ Where:
 function get_mip_ss(ss::Number, args...)
     return ss
 end
-function get_mip_ss(::Nothing, wb::WeightBounds, model::JuMP.Model,
-                    sp::AbstractMIPSpace = AssetMIPSpace())
-    return get_mip_ss(BoundBigM(), wb, model, sp)
-end
 function get_mip_ss(ss::BoundBigM, wb::WeightBounds, model::JuMP.Model,
                     sp::AbstractMIPSpace = AssetMIPSpace())
     # Every block of a model of more than one block bounds the same weights, so the model
@@ -131,7 +125,7 @@ function mip_ss_of_bounds(lb::VecNum, ub::VecNum, model::JuMP.Model, sp::Abstrac
     return finite ? M : max(fac * B, M)
 end
 """
-    set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace, ss::Option{<:Num_BoundBigM}, wb::WeightBounds)
+    set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace, ss::Num_BoundBigM, wb::WeightBounds)
 
 Register the big-M constant of the space `sp` as a model expression and return it.
 
@@ -155,8 +149,8 @@ The constant belongs to the space that [`mip_ss_space`](@ref) gives, under its k
   - [`short_mip_threshold_constraints`](@ref)
   - [`mip_constraints`](@ref)
 """
-function set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace,
-                          ss::Option{<:Num_BoundBigM}, wb::WeightBounds)
+function set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace, ss::Num_BoundBigM,
+                          wb::WeightBounds)
     ssp = mip_ss_space(sp)
     # `mip_key` composes the whole key, so the interface registers it under the empty prefix.
     return state_build!(model, Symbol(""), mip_key(ssp, :big_m)) do
@@ -185,11 +179,11 @@ The rows of one call that read the big-M constant of a space, kept until the las
 struct BigMRows
     sp::AbstractMIPSpace
     wb::WeightBounds
-    big_m::Option{<:Num_BoundBigM}
+    big_m::Num_BoundBigM
     f::Function
 end
 """
-    big_m_rows!(f::Function, model::JuMP.Model, sp::AbstractMIPSpace, ss::Option{<:Num_BoundBigM}, wb::WeightBounds)
+    big_m_rows!(f::Function, model::JuMP.Model, sp::AbstractMIPSpace, ss::Num_BoundBigM, wb::WeightBounds)
 
 Write the rows of `f` that read the big-M constant of the space `sp`, now or after every other row of the model.
 
@@ -219,7 +213,7 @@ A row that reads the constant gates a term with a binary. The other rows of the 
   - [`declare_mip_gate!`](@ref)
 """
 function big_m_rows!(f::Function, model::JuMP.Model, sp::AbstractMIPSpace,
-                     ss::Option{<:Num_BoundBigM}, wb::WeightBounds)
+                     ss::Num_BoundBigM, wb::WeightBounds)
     if isa(get_k(model), Number)
         f(set_mip_ss_expr!(model, sp, ss, wb))
         return nothing
@@ -271,7 +265,7 @@ end
 
 Return `true` when a row of `rows` registers the default big-M constant, which reads the ceiling of ``k``.
 
-[`set_big_m_rows!`](@ref) writes the rows in order, and the first row of a key registers the constant of that key ([`set_mip_ss_expr!`](@ref)). A row whose `big_m` is not a number, `nothing` or a [`BoundBigM`](@ref), reads the ceiling when no constant of its key exists. The model holds none, and no earlier row of `rows` registers one. A model whose rows all state `big_m`, or whose default rows read a constant that a stated row registers, then computes no ceiling.
+[`set_big_m_rows!`](@ref) writes the rows in order, and the first row of a key registers the constant of that key ([`set_mip_ss_expr!`](@ref)). A row whose `big_m` is a [`BoundBigM`](@ref) reads the ceiling when no constant of its key exists. The model holds none, and no earlier row of `rows` registers one. A model whose rows all state `big_m`, or whose default rows read a constant that a stated row registers, then computes no ceiling.
 
 # Arguments
 

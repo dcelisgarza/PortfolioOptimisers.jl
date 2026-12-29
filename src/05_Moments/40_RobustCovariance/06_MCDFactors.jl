@@ -49,6 +49,33 @@ function mcd_subset_size(::MinimumCovarianceDeterminantShrinkage, alpha::Number,
     return max(fraction_ceil(alpha, n), div(n, 2) + 1)
 end
 """
+    states_zero(intensity::Number) -> Bool
+    states_zero(::UnresolvedValue) -> Bool
+
+Tell whether a shrinkage intensity is the stated number zero, which leaves a scatter unshrunk.
+
+A rule reads the data, so it states no number before the fit.
+
+# Arguments
+
+  - `intensity`: The intensity of a [`MinimumCovarianceDeterminantShrinkage`](@ref), a number, a rule or a schedule.
+
+# Returns
+
+  - `flag::Bool`: `true` when `intensity` is a number and it is zero.
+
+# Related
+
+  - [`mcd_rows_message`](@ref)
+  - [`MinimumCovarianceDeterminantShrinkage`](@ref)
+"""
+function states_zero(intensity::Number)::Bool
+    return iszero(intensity)
+end
+function states_zero(::UnresolvedValue)::Bool
+    return false
+end
+"""
     mcd_rows_message(shr::Nothing, alpha::Number, n::Integer, p::Integer,
                      off_hull::Option{Bool}) -> Option{String}
     mcd_rows_message(shr::MinimumCovarianceDeterminantShrinkage, alpha::Number, n::Integer, p::Integer,
@@ -91,7 +118,7 @@ function mcd_rows_message(shr::MinimumCovarianceDeterminantShrinkage, alpha::Num
     if n <= 1
         return "a shrunk MCD needs a subset of two observations or more, got $n observations of $p assets"
     end
-    if !(isa(shr.intensity, Number) && iszero(shr.intensity))
+    if !states_zero(shr.intensity)
         return nothing
     end
     h = mcd_subset_size(shr, alpha, n, p)

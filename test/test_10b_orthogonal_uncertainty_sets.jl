@@ -797,7 +797,12 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             Cwb = collect(s.C) .* wb
             @test isapprox(s.kappa * sum(abs2, Cwb - s.Q * (transpose(s.Q) * Cwb)),
                            0.2 * dot(wb, pr928.sigma, wb); rtol = 1e-12)
-            @test compact_reference_weights(nothing, 4, nothing, Float64) == fill(0.25, 4)
+            for N in (1, 3, 4, 7, 50), E in (Float64, Float32, BigFloat)
+                w0 = compact_reference_weights(EqualReferenceWeights(), N, nothing, E)
+                @test w0 == fill(inv(E(N)), N) && eltype(w0) === E
+            end
+            @test VarianceFraction().w0 === EqualReferenceWeights()
+            @test_throws TypeError VarianceFraction(; w0 = nothing)
             @test_throws DimensionMismatch sigma_ucs(OrthogonalUncertaintySet(;
                                                                               kappa = VarianceFraction(;
                                                                                                        w0 = [0.5,

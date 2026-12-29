@@ -1099,7 +1099,7 @@
 
         @test 4 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
                                                                                      k = SecondOrderDifference(),
-                                                                                     max_k = nothing),
+                                                                                     max_k = SquareRootClusterCeiling()),
                                                                clr.res, clr.D)
         @test 1 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
                                                                                      k = SecondOrderDifference(),
@@ -1113,7 +1113,7 @@
                                                                clr.res, clr.D)
         @test 2 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
                                                                                      k = SilhouetteScore(),
-                                                                                     max_k = nothing),
+                                                                                     max_k = SquareRootClusterCeiling()),
                                                                clr.res, clr.D)
         @test 1 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
                                                                                      k = SilhouetteScore(),
@@ -1125,7 +1125,7 @@
                                                                clr.res, clr.D)
         @test 4 ==
               PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; k = 10,
-                                                                                max_k = nothing),
+                                                                                max_k = SquareRootClusterCeiling()),
                                                           clr.res, clr.D)
         @test 1 ==
               PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; k = 1,
@@ -1193,7 +1193,7 @@
 
         @test 4 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
                                                                                      k = SecondOrderDifference(),
-                                                                                     max_k = nothing),
+                                                                                     max_k = SquareRootClusterCeiling()),
                                                                alg, clr.D)[2]
         @test 1 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
                                                                                      k = SecondOrderDifference(),
@@ -1205,7 +1205,7 @@
                                                                alg, clr.D)[2]
         @test 3 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
                                                                                      k = SilhouetteScore(),
-                                                                                     max_k = nothing),
+                                                                                     max_k = SquareRootClusterCeiling()),
                                                                alg, clr.D)[2]
         @test 1 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
                                                                                      k = SilhouetteScore(),
@@ -1221,7 +1221,8 @@
         # since the garbage is whatever the allocator last left there. Fresh allocations
         # each iteration, so a reintroduction fails here rather than intermittently
         # somewhere downstream.
-        onc_sil = OptimalNumberClusters(; k = SilhouetteScore(), max_k = nothing)
+        onc_sil = OptimalNumberClusters(; k = SilhouetteScore(),
+                                        max_k = SquareRootClusterCeiling())
         rng_sil = StableRNG(1234)
         for _ in 1:50
             Dr = PortfolioOptimisers.cor_and_dist(Distance(;
@@ -1231,13 +1232,13 @@
             alg_sil = KMeansAlgorithm(; rng = StableRNG(42), seed = 42,
                                       kwargs = (; init = :kmcen))
             k = PortfolioOptimisers.optimal_number_clusters(onc_sil, alg_sil, Dr)[2]
-            # `max_k = nothing` gives `c1 = floor(sqrt(20)) = 4`, and the silhouette of a
+            # `max_k = SquareRootClusterCeiling()` gives `c1 = floor(sqrt(20)) = 4`, and the silhouette of a
             # one-cluster partition is undefined, so `k = 1` is never a legitimate answer.
             @test 2 <= k <= 4
         end
         @test 4 ==
               PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; k = 10,
-                                                                                max_k = nothing),
+                                                                                max_k = SquareRootClusterCeiling()),
                                                           alg, clr.D)[2]
         @test 1 ==
               PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; k = 1,
@@ -4820,7 +4821,7 @@ end
     `validate_length_integer_phylogeny_constraint_B` has four methods across two names,
     and only the `ClustersEstimator` one does anything. A `NetworkEstimator` reaches the
     no-op method on `NwE_ClE` and passes at any length, and so does the DEFAULT
-    `OptimalNumberClusters()`, whose `max_k` is `nothing` and whose `k` is a
+    `OptimalNumberClusters()`, whose `max_k` is a `SquareRootClusterCeiling` and whose `k` is a
     `SecondOrderDifference` rather than an
     integer. Measured under issue #516.
     =#
@@ -4838,15 +4839,15 @@ end
                                collect(1:5))
     # Neither bound exists on the default, so a `B` of any length passes.
     dflt = ClustersEstimator()
-    @test isnothing(dflt.onc.max_k)
+    @test dflt.onc.max_k === SquareRootClusterCeiling()
     @test isa(dflt.onc.k, SecondOrderDifference)
     @test isnothing(V(dflt, collect(1:50)))
     # Every guard is a no-op for a network source, the commonest one.
     @test isnothing(V(NetworkEstimator(), collect(1:99)))
-    @test isnothing(_V(SecondOrderDifference(), collect(1:99)))
+    @test isnothing(_V(SecondOrderDifference(), collect(1:99), :k))
     # The value checks close on the set that reaches them: any other type or arity has no
     # rule (#2108, #2096).
-    @test_throws MethodError _V(nothing, collect(1:99))
+    @test_throws MethodError _V(nothing, collect(1:99), :k)
     @test_throws MethodError _V(4)
     @test_throws MethodError V(nothing, collect(1:99))
     @test_throws MethodError V(NetworkEstimator())
@@ -4871,7 +4872,13 @@ end
         # The selection lowers a rule above `N` to `N`.
         @test onc_of(OptimalNumberClusters(; k = 40, max_k = N -> 100), res, D) == 30
         @test PortfolioOptimisers.cluster_count_ceiling(N -> 100, 30) == 30
-        @test PortfolioOptimisers.cluster_count_ceiling(nothing, 30) == 5
+        # The default rule gives, bit for bit, the count that the unset slot gave.
+        for N in 1:200
+            @test PortfolioOptimisers.cluster_count_ceiling(SquareRootClusterCeiling(),
+                                                            N) === floor(Int, sqrt(N))
+        end
+        @test OptimalNumberClusters().max_k === SquareRootClusterCeiling()
+        @test_throws TypeError OptimalNumberClusters(; max_k = nothing)
         @test PortfolioOptimisers.cluster_count_ceiling(3, 30) == 3
         # A rule returns an integer of at least one.
         @test_throws DomainError onc_of(OptimalNumberClusters(; max_k = N -> 0), res, D)

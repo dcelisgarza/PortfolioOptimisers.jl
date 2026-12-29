@@ -32,7 +32,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :D => "`D`: Distance matrix.",#
                  :ck => "`k`: Selected number of clusters.",#
                  :vsalg => "`measure`: Vector-to-scalar measure that the score applies at each candidate count.",#
-                 :max_k => "`max_k`: Largest number of clusters that the selection considers. An `Integer` is the ceiling, and a `Function` of the number of assets `N` returns it. The selection lowers either one to `N` when it is larger. `nothing` sets the ceiling to `floor(Int, sqrt(N))`.",#
+                 :max_k => "`max_k`: Largest number of clusters that the selection considers. An `Integer` is the ceiling, and a rule of the number of assets `N` returns it. The selection lowers either one to `N` when it is larger. The default rule, [`SquareRootClusterCeiling`](@ref), gives `floor(Int, sqrt(N))`.",#
                  :sodcentre => "`central`: If `true`, each second-order difference names the centre count of its three counts. If `false`, it names the smallest of the three counts.",#
                  :kalg => "`k`: Algorithm that selects the number of clusters, or an `Integer` that states it.",#
                  :clalg => "`alg`: Clustering algorithm.",#

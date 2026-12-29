@@ -107,10 +107,7 @@ CompactCovarianceUncertaintySet
     centre
     function CompactCovarianceUncertaintySet(kappa::Number, C::VecNum, Q::MatNum, R::MatNum,
                                              centre::Option{<:MatNum})
-        @argcheck(!isa(kappa, Bool),
-                  ArgumentError("kappa is a radius, so it must be a number and not a Bool. Got\nkappa => $kappa."))
-        @argcheck(isfinite(kappa) && kappa >= zero(kappa),
-                  DomainError(kappa, "kappa must be finite and >= 0"))
+        assert_radius(kappa, :kappa)
         @argcheck(!isempty(C), IsEmptyError("C cannot be empty"))
         @argcheck(all(isfinite, C), IsNonFiniteError("all entries of C must be finite"))
         @argcheck(all(x -> x >= zero(x), C),

@@ -18,4 +18,5 @@ ClE_Cl
 ClusteringLinkage
 assert_no_branchorder_keyword
 cluster_count_ceiling
+Int_ClusterCeiling
 ```

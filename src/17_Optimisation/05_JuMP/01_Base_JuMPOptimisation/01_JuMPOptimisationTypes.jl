@@ -406,7 +406,7 @@ The default big-M constant of the mixed-integer rows, from the weight bounds.
 
 The data do not give that factor. A constant far above the gated terms loosens the relaxation, and a solver can then fail on a book that meets every constraint. A smaller `fac` can help a solver. A larger one keeps a book whose weights are far above the finite bounds.
 
-`big_m = nothing` reads `BoundBigM()`, and a number states the constant itself.
+`BoundBigM()` is the default of a `big_m` slot. A number in the slot states the constant itself.
 
 # Fields
 
@@ -455,7 +455,7 @@ end
 
 Alias for a big-M constant that a number states, or that a [`BoundBigM`](@ref) derives from the weight bounds.
 
-The `big_m` field of [`JuMPOptimiser`](@ref) and of [`ConstraintBlock`](@ref) accepts a value of this alias, `nothing`, or a time-dependent schedule of either.
+The `big_m` field of [`JuMPOptimiser`](@ref) and of [`ConstraintBlock`](@ref) accepts a value of this alias, or a time-dependent schedule of it. The default is `BoundBigM()`.
 
 # Related
 

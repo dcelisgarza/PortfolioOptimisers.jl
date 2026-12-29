@@ -266,14 +266,10 @@ $(val_dict[:count_fraction_grid])
                                 window_size::Option{<:WindowSizeE}, rng::Random.AbstractRNG,
                                 seed::Option{<:Integer})
         subset_size = count_or_fraction(subset_size)
-        if isa(n_subsets, Integer)
-            assert_least_count(n_subsets, 2, "n_subsets")
-        end
+        assert_least_count(n_subsets, 2, "n_subsets")
         assert_nonempty_gt0_finite_val(max_comb, :max_comb)
         window_size = count_or_fraction(window_size)
-        if isa(window_size, CountOf)
-            assert_least_count(window_size.val, 2, "window_size")
-        end
+        assert_least_count(window_size, 2, "window_size")
         return new{typeof(cv), typeof(subset_size), typeof(n_subsets), typeof(max_comb),
                    typeof(window_size), typeof(rng), typeof(seed)}(cv, subset_size,
                                                                    n_subsets, max_comb,
@@ -674,38 +670,6 @@ function sample_unique_assets(N::Integer, k::Integer, n_subsets::Integer;
     return subsets
 end
 """
-    assert_least_count(n::Number, lo::Integer, what::Sym_Str) -> Nothing
-
-Refuse a count of a [`MultipleRandomised`](@ref) or a [`SubsetResampling`](@ref) that is smaller than its least value.
-
-The check compares `n` with `lo`, and it does not subtract, because a difference of an unsigned count wraps to a large number and passes.
-
-# Arguments
-
-  - `n`: The count, as the caller or a callable gives it.
-  - `lo`: The least value.
-  - `what`: The name of the count in the message.
-
-# Validation
-
-  - `n` is finite, and `n >= lo`. Raises a `DomainError`.
-
-# Returns
-
-  - `nothing`.
-
-# Related
-
-  - [`get_subset_size`](@ref)
-  - [`window_row_count`](@ref)
-  - [`get_n_subsets`](@ref)
-"""
-function assert_least_count(n::Number, lo::Integer, what::Sym_Str)::Nothing
-    assert_nonempty_finite_val(n, what)
-    @argcheck(n >= lo, DomainError(n, "$what must be at least $lo, got $n"))
-    return nothing
-end
-"""
     get_subset_size(subset_size, rd)
 
 Get the actual asset subset size for multiple-randomised cross-validation.
@@ -815,7 +779,7 @@ The method that Julia selects is the algorithm.
   - [`calibrates_on_windows`](@ref)
 """
 function window_row_count(window_size::CountOf, rd::Union{Pr_RR, AbstractPricesResult})
-    assert_least_count(window_size.val, 2, "window_size")
+    assert_least_count(window_size, 2, "window_size")
     return size_in_rows(window_size.val, size(rd.X, 1))
 end
 function window_row_count(window_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult})

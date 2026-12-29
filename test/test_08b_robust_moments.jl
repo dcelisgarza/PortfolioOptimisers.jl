@@ -2715,19 +2715,17 @@ end
     @testset "The threshold scaler" begin
         # The estimator hands each asset its own volatility, and the equivalent function
         # agrees with it exactly.
-        @test PO.gerber_iq_scaling(AssetVolatilityGerberIQScaler(), sd[1], sd[2]) ==
-              (sd[1], sd[2])
-        @test PO.gerber_iq_scaling((x, y) -> (x, y), sd[1], sd[2]) == (sd[1], sd[2])
+        @test AssetVolatilityGerberIQScaler()(sd[1], sd[2]) == (sd[1], sd[2])
         @test cor(GerberIQCovariance(; scaler = AssetVolatilityGerberIQScaler(),
                                      pdm = nothing), X) ==
               cor(GerberIQCovariance(; scaler = (x, y) -> (x, y), pdm = nothing), X)
 
-        # `nothing` is the pair mean on both axes, so it is a different statistic.
+        # The default is the pair mean on both axes, so it is a different statistic.
         m = (sd[1] + sd[2]) / 2
-        @test PO.gerber_iq_scaling(nothing, sd[1], sd[2]) == (m, m)
+        @test PairMeanGerberIQScaler()(sd[1], sd[2]) == (m, m)
         @test !isapprox(cor(GerberIQCovariance(; scaler = AssetVolatilityGerberIQScaler(),
                                                pdm = nothing), X),
-                        cor(GerberIQCovariance(; scaler = nothing, pdm = nothing), X))
+                        cor(GerberIQCovariance(; pdm = nothing), X))
     end
 
     @testset "The temporal decay" begin
@@ -2794,20 +2792,19 @@ end
         @test SampleShapeGerberIQDelay()(ones(10, 4)) == 8
         @test SampleShapeGerberIQDelay(; rounding = RoundDown)(ones(6, 4)) == 4
         @test SampleShapeGerberIQDelay(; rounding = RoundNearest)(ones(10, 4)) == 8
-        # A value passes through each verb, and a rule is called on `X`: a function, a
+        # A value passes through the verb, and a rule is called on `X`: a function, a
         # default rule and a callable struct of the user. `nothing` has no arm.
-        @test_throws MethodError PO.gerber_iq_eps(nothing, X)
-        @test_throws MethodError PO.gerber_iq_gamma(nothing, X)
-        @test PO.gerber_iq_eps(3.0, X) === 3.0
-        @test PO.gerber_iq_eps(3, X) === 3
-        @test PO.gerber_iq_eps(x -> round(Int, size(x, 1) - size(x, 1) / size(x, 2)), X) ==
-              PO.gerber_iq_eps(SampleShapeGerberIQDelay(), X) ==
+        @test_throws MethodError PO.resolve_value(nothing, X)
+        @test PO.resolve_value(3.0, X) === 3.0
+        @test PO.resolve_value(3, X) === 3
+        @test PO.resolve_value(x -> round(Int, size(x, 1) - size(x, 1) / size(x, 2)), X) ==
+              PO.resolve_value(SampleShapeGerberIQDelay(), X) ==
               round(Int, T - T / N)
-        @test PO.gerber_iq_eps(x -> 2.5, X) == 2.5
-        @test PO.gerber_iq_eps(HalfDelay2876(), ones(6, 4)) == 3
-        @test PO.gerber_iq_gamma(0.1, X) == 0.1
-        @test PO.gerber_iq_gamma(x -> log(2) / size(x, 2), X) ==
-              PO.gerber_iq_gamma(AssetHalfLifeGerberIQRate(), X) ==
+        @test PO.resolve_value(x -> 2.5, X) == 2.5
+        @test PO.resolve_value(HalfDelay2876(), ones(6, 4)) == 3
+        @test PO.resolve_value(0.1, X) == 0.1
+        @test PO.resolve_value(x -> log(2) / size(x, 2), X) ==
+              PO.resolve_value(AssetHalfLifeGerberIQRate(), X) ==
               log(2) / N
         # Each form reaches `regenerate_decay`: a stated number, a function and a callable.
         @test PO.regenerate_decay(ExpGerberIQDecay(; e = 5, y = 0.1), X) ===
@@ -3042,8 +3039,8 @@ end
         correlation matrix and a covariance matrix, so an exact one decides that branch by
         construction. #500's second finding is what this closes.
         =#
-        for sc in
-            (nothing, AssetVolatilityGerberIQScaler(), (x, y) -> (min(x, y), min(x, y)))
+        for sc in (PairMeanGerberIQScaler(), AssetVolatilityGerberIQScaler(),
+                   (x, y) -> (min(x, y), min(x, y)))
             r = cor(GerberIQCovariance(; template = FullGerberIQ(), stat = Gerber2(),
                                        scaler = sc, pdm = nothing), X)
             @test all(isone, diag(r))

@@ -7,7 +7,7 @@ The constructor of the block reads them when it checks each entry of a schedule,
 
 # Returns
 
-  - `NamedTuple`: The default of `wb`.
+  - `NamedTuple`: The defaults of `big_m` and `wb`.
 
 # Related
 
@@ -16,7 +16,7 @@ The constructor of the block reads them when it checks each entry of a schedule,
   - [`assert_time_dependent_substitution`](@ref)
 """
 function constraint_block_td_defaults()::NamedTuple
-    return (; wb = WeightBounds())
+    return (; big_m = BoundBigM(), wb = WeightBounds())
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -56,7 +56,7 @@ $(DocStringExtensions.FIELDS)
         ple::TD_Option{<:Union{PlCE_PlC, AbstractVector}} = nothing,
         ccnt::TD_Option{<:JuMPConstr_VecJuMPConstr} = nothing,
         cobj::TD_Option{<:JuMPObj_VecJuMPObj} = nothing,
-        big_m::TD_Option{<:Num_BoundBigM} = nothing,
+        big_m::TD{<:Num_BoundBigM} = BoundBigM(),
         card::TD_Option{<:Real_CountFraction} = nothing,
         scard::TD_Option{<:Union{Real_CountFraction, AbstractVector}} = nothing,
         l2c::TD_Option{<:Num_NormCeilCal} = nothing,
@@ -262,7 +262,7 @@ FractionOf
                              ple::TD_Option{<:PlCE_PlC_VecPlCE_PlC},
                              ccnt::TD_Option{<:JuMPConstr_VecJuMPConstr},
                              cobj::TD_Option{<:JuMPObj_VecJuMPObj},
-                             big_m::TD_Option{<:Num_BoundBigM},
+                             big_m::TD{<:Num_BoundBigM},
                              card::TD_Option{<:Real_CountFraction},
                              scard::TD_Option{<:Real_CountFraction_VecReal_CountFraction},
                              l2c::TD_Option{<:Num_NormCeilCal},
@@ -348,7 +348,7 @@ function ConstraintBlock(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
                          ple::TD_Option{<:Union{PlCE_PlC, AbstractVector}} = nothing,
                          ccnt::TD_Option{<:JuMPConstr_VecJuMPConstr} = nothing,
                          cobj::TD_Option{<:JuMPObj_VecJuMPObj} = nothing,
-                         big_m::TD_Option{<:Num_BoundBigM} = nothing,
+                         big_m::TD{<:Num_BoundBigM} = BoundBigM(),
                          card::TD_Option{<:Real_CountFraction} = nothing,
                          scard::TD_Option{<:Union{Real_CountFraction, AbstractVector}} = nothing,
                          l2c::TD_Option{<:Num_NormCeilCal} = nothing,
@@ -662,7 +662,7 @@ $(DocStringExtensions.FIELDS)
                             l1::Option{<:Number}, l2::Option{<:L2Reg_VecL2Reg},
                             lp::Option{<:LpReg_VecLpReg}, linf::Option{<:Number},
                             card::Option{<:Integer}, scard::Option{<:Int_VecInt},
-                            big_m::Option{<:Num_BoundBigM}, xbgt::Bool, sbgt::Option{<:Num_BgtRg},
+                            big_m::Num_BoundBigM, xbgt::Bool, sbgt::Option{<:Num_BgtRg},
                             gbgt::Option{<:Num_BgtRg},
                             ccnt::Option{<:JuMPConstr_VecJuMPConstr},
                             cobj::Option{<:JuMPObj_VecJuMPObj}) -> ResolvedConstraintBlock
@@ -833,7 +833,7 @@ Builds the Result from the values of stage 2 and the slots of the block that sta
                                      l1::Option{<:Number}, l2::Option{<:L2Reg_VecL2Reg},
                                      lp::Option{<:LpReg_VecLpReg}, linf::Option{<:Number},
                                      card::Option{<:Integer}, scard::Option{<:Int_VecInt},
-                                     big_m::Option{<:Num_BoundBigM}, xbgt::Bool,
+                                     big_m::Num_BoundBigM, xbgt::Bool,
                                      sbgt::Option{<:Num_BgtRg}, gbgt::Option{<:Num_BgtRg},
                                      ccnt::Option{<:JuMPConstr_VecJuMPConstr},
                                      cobj::Option{<:JuMPObj_VecJuMPObj})
@@ -867,7 +867,7 @@ function ResolvedConstraintBlock(; pr::Option{<:AbstractPriorResult},
                                  l1::Option{<:Number}, l2::Option{<:L2Reg_VecL2Reg},
                                  lp::Option{<:LpReg_VecLpReg}, linf::Option{<:Number},
                                  card::Option{<:Integer}, scard::Option{<:Int_VecInt},
-                                 big_m::Option{<:Num_BoundBigM}, xbgt::Bool,
+                                 big_m::Num_BoundBigM, xbgt::Bool,
                                  sbgt::Option{<:Num_BgtRg}, gbgt::Option{<:Num_BgtRg},
                                  ccnt::Option{<:JuMPConstr_VecJuMPConstr},
                                  cobj::Option{<:JuMPObj_VecJuMPObj})::ResolvedConstraintBlock

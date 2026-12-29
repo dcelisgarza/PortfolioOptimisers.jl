@@ -539,10 +539,7 @@ L1UncertaintySetAlgorithm
     """
     paired
     function L1UncertaintySetAlgorithm(radius::Num_UcSEps, scaled::Bool, paired::Bool)
-        if isa(radius, Number)
-            @argcheck(isfinite(radius) && radius >= zero(radius),
-                      DomainError(radius, "radius must be finite and >= 0"))
-        end
+        assert_nonempty_nonneg_finite_val(radius, :radius)
         return new{typeof(radius), typeof(scaled), typeof(paired)}(radius, scaled, paired)
     end
 end
@@ -622,14 +619,8 @@ SignedL1UncertaintySetAlgorithm
     scaled
     function SignedL1UncertaintySetAlgorithm(radius_pos::Num_UcSEps, radius_neg::Num_UcSEps,
                                              scaled::Bool)
-        if isa(radius_pos, Number)
-            @argcheck(isfinite(radius_pos) && radius_pos >= zero(radius_pos),
-                      DomainError(radius_pos, "radius_pos must be finite and >= 0"))
-        end
-        if isa(radius_neg, Number)
-            @argcheck(isfinite(radius_neg) && radius_neg >= zero(radius_neg),
-                      DomainError(radius_neg, "radius_neg must be finite and >= 0"))
-        end
+        assert_nonempty_nonneg_finite_val(radius_pos, :radius_pos)
+        assert_nonempty_nonneg_finite_val(radius_neg, :radius_neg)
         return new{typeof(radius_pos), typeof(radius_neg), typeof(scaled)}(radius_pos,
                                                                            radius_neg,
                                                                            scaled)

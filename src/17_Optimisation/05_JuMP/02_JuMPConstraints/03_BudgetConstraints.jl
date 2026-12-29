@@ -1188,9 +1188,9 @@ function set_budget_constraints!(model::JuMP.Model, bgt::BudgetMarketImpact, w::
     return nothing
 end
 """
-    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetCosts, wb::WeightBounds, ss::Option{<:Num_BoundBigM})
-    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::Option{<:Num_BgtRg}, wb::WeightBounds, ss::Option{<:Num_BoundBigM})
-    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetMarketImpact, wb::WeightBounds, ss::Option{<:Num_BoundBigM})
+    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetCosts, wb::WeightBounds, ss::Num_BoundBigM)
+    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::Option{<:Num_BgtRg}, wb::WeightBounds, ss::Num_BoundBigM)
+    set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetMarketImpact, wb::WeightBounds, ss::Num_BoundBigM)
 
 Pin a [`BudgetCosts`](@ref) budget whose `xbgt` is `true`: keep one part of the trade of each asset at zero, and add the floor that holds the cost.
 
@@ -1239,18 +1239,15 @@ Under a head that holds each asset, [`set_held_cost_constraints!`](@ref) gives e
   - [`set_held_cost_constraints!`](@ref)
 """
 function set_cost_budget_mip_constraints!(::JuMP.Model, ::Option{<:Num_BgtRg},
-                                          ::WeightBounds,
-                                          ::Option{<:Num_BoundBigM})::Nothing
+                                          ::WeightBounds, ::Num_BoundBigM)::Nothing
     return nothing
 end
 function set_cost_budget_mip_constraints!(::JuMP.Model, ::BudgetMarketImpact,
-                                          ::WeightBounds,
-                                          ::Option{<:Num_BoundBigM})::Nothing
+                                          ::WeightBounds, ::Num_BoundBigM)::Nothing
     return nothing
 end
 function set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetCosts,
-                                          wb::WeightBounds,
-                                          ss::Option{<:Num_BoundBigM})::Nothing
+                                          wb::WeightBounds, ss::Num_BoundBigM)::Nothing
     if !bgt.xbgt
         return nothing
     end

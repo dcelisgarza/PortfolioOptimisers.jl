@@ -464,7 +464,7 @@ end
     # A phylogeny with no integer entry adds no bits.
     m = JuMP.Model()
     PortfolioOptimisers.set_frc_iplg_constraints!(m, SemiDefinitePhylogeny(; A = A),
-                                                  nothing, Bt, nothing)
+                                                  nothing, Bt, BoundBigM())
     @test !haskey(m, :frc_ib)
 end
 @testset "A risk bound and a return floor bind under FactorRiskContribution (#2406)" begin

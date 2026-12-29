@@ -92,7 +92,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Co-movement policy of the Gerber IQ family for [`gerber_comovement!`](@ref).
 
-The policy compares each return with the noise threshold of its asset, scaled by [`gerber_iq_scaling`](@ref). It sorts a co-movement by the sign of the product of the two returns. [`gerber_IQ_delta`](@ref) gives the co-movement its squeezing weight and its temporal discount. The `stat` marker selects the denominator. [`comovement_ratio`](@ref) computes it for [`Gerber0`](@ref) and [`Gerber1`](@ref), and [`comovement_finalise`](@ref) computes it for [`Gerber2`](@ref).
+The policy compares each return with the noise threshold of its asset, scaled by the [`GerberIQScaler`](@ref) of the estimator. It sorts a co-movement by the sign of the product of the two returns. [`gerber_IQ_delta`](@ref) gives the co-movement its squeezing weight and its temporal discount. The `stat` marker selects the denominator. [`comovement_ratio`](@ref) computes it for [`Gerber0`](@ref) and [`Gerber1`](@ref), and [`comovement_finalise`](@ref) computes it for [`Gerber2`](@ref).
 
 # Fields
 
@@ -132,7 +132,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the quantities of one pair of assets that the Gerber IQ step of [`comovement_step`](@ref) reads, and that do not depend on the observation.
 
-This type is an implementation detail and is not intended for direct use. [`comovement_pair_state`](@ref) makes it once for each pair, from the scale factors of [`gerber_iq_scaling`](@ref).
+This type is an implementation detail and is not intended for direct use. [`comovement_pair_state`](@ref) makes it once for each pair, from the scale factors of the [`GerberIQScaler`](@ref).
 
 # Fields
 
@@ -163,7 +163,7 @@ $(DocStringExtensions.FIELDS)
     cj
 end
 @inline function comovement_pair_state(pol::GerberIQKernel, i::Integer, j::Integer)
-    sci, scj = gerber_iq_scaling(pol.scaler, pol.sd[i], pol.sd[j])
+    sci, scj = pol.scaler(pol.sd[i], pol.sd[j])
     return GerberIQPairTerms(sci, scj, sci * pol.c, scj * pol.c)
 end
 """
@@ -454,7 +454,7 @@ Compute the Gerber IQ correlation matrix with the squeezing template in `ce.temp
 
 The method computes the standard deviations with `ce.ve`, and it centres the returns with `ce.me`. [`gerber_IQ`](@ref) then computes the correlation.
 
-The standard deviations have two uses. They scale the thresholds through [`gerber_iq_scaling`](@ref). In [`cov`](@ref), they also scale the correlation into a covariance.
+The standard deviations have two uses. They scale the thresholds through the [`GerberIQScaler`](@ref) in `ce.scaler`. In [`cov`](@ref), they also scale the correlation into a covariance.
 
 # Algorithm
 

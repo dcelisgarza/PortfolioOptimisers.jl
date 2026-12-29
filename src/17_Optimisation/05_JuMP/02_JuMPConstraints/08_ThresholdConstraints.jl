@@ -73,7 +73,7 @@ The held method and the long-short method with ten arguments take the big-M cons
 function set_threshold_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                     ind::HeldIndicators, wx, lt::Option{<:Threshold},
                                     lt_flag::Bool, st::Option{<:Threshold}, st_flag::Bool,
-                                    ::Option{<:Num_BoundBigM}, ::WeightBounds)
+                                    ::Num_BoundBigM, ::WeightBounds)
     # The rows read the numbers at the positions of one side, so a vector that is too long
     # gives a position the number of another one, with no error.
     @argcheck(all(t -> isnothing(t) || isa(t.val, Number) || length(t.val) == length(wx),
@@ -125,7 +125,7 @@ end
 function set_threshold_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                     ind::LongShortIndicators, wx, lt::Option{<:Threshold},
                                     lt_flag::Bool, st::Option{<:Threshold}, st_flag::Bool,
-                                    ss::Option{<:Num_BoundBigM}, wb::WeightBounds)
+                                    ss::Num_BoundBigM, wb::WeightBounds)
     big_m_rows!(model, sp, ss, wb) do ssx
         return set_threshold_constraints!(model, sp, ind, wx, lt, lt_flag, st, st_flag, ssx)
     end

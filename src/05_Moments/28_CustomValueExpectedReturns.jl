@@ -97,9 +97,7 @@ CustomValueExpectedReturns
     """
     val
     function CustomValueExpectedReturns(val::CER_Func_Num_VecNum)
-        if isa(val, VecNum)
-            @argcheck(!isempty(val), IsEmptyError)
-        end
+        assert_nonempty(val, :val)
         return new{typeof(val)}(val)
     end
 end

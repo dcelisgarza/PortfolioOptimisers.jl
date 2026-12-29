@@ -138,7 +138,7 @@ HierarchicalSeriation
       │         │               │   presquared ┴ Bool: false
       │         │   branchorder ┴ nothing
       │     onc ┼ OptimalNumberClusters
-      │         │   max_k ┼ nothing
+      │         │   max_k ┼ SquareRootClusterCeiling()
       │         │       k ┼ SecondOrderDifference
       │         │         │   measure ┼ StandardisedValue
       │         │         │           │   mv ┼ MeanValue
