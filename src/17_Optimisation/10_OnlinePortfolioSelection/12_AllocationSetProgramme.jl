@@ -1202,7 +1202,8 @@ function project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
         return copy(w)
     end
     projr, qr = investable_geometry_view(imsk, proj, q)
-    setr = port_opt_view(set, findall(imsk))
+    # The view of a set is a set, which the fallback for an abstract type does not state.
+    setr = port_opt_view(set, findall(imsk))::AbstractAllocationSet
     if !feasible_bounds(setr)
         record_held_step!(step, infeasible_mask_msg(imsk), nothing)
         return copy(w)
