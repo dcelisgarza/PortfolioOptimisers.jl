@@ -5301,3 +5301,63 @@ A mix of such books reads the ratios after the move too: a [`Blend`](@ref) keeps
 To keep the cash, state `wr = nothing`. A [`FiniteAllocationInput`](@ref) with a stated `w` also keeps it, because stated weights have no levels.
 
 **A new field.** [`FiniteAllocationInput`](@ref) has a last field `wl`. The constructor that takes a result fills it. A keyword call does not change. A call of the constructor with positional arguments takes one more argument at the end, and `nothing` gives the old answer.
+
+## From v0.85.4 to v0.85.5
+
+### [An opinion pool reads one set of observations](@id migration-next-opinion-pool-rows)
+
+The `data_pe` of an [`OpinionPoolingPrior`](@ref) can keep fewer observations than the returns hold. A limit of `max_scenarios` does so, and a [`CrossSectionalFactorPrior`](@ref) does so too. The opinions and `pe` now read the factor returns, the [`AssetPanel`](@ref) and the keywords on the same observations. Before, they read the shorter returns with the whole factor returns, panel and keywords.
+
+```julia
+pool = OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = FactorPrior())],
+                           data_pe = EmpiricalPrior(; max_scenarios = 40))
+prior(pool, X, F)
+```
+
+**Calls that failed now give an answer.** With 60 rows in `X` and `F`, the call above raised a `DimensionMismatch`. So did an opinion or a `pe` that reads a mask or the implied volatilities.
+
+**Numbers that move with no error.** A plain moment estimator read the coverage of the panel over all the observations. It gave `NaN` for an asset that is inactive only before the observations that `data_pe` keeps. That asset now has an answer.
+
+A pool with no `data_pe`, or with one that keeps every observation, gives the same numbers as before.
+
+### [An opinion pool reads the weights of its `data_pe`](@id migration-next-opinion-pool-weights)
+
+The `data_pe` of an [`OpinionPoolingPrior`](@ref) can reweight its scenarios, as an [`EntropyPoolingPrior`](@ref) does. The pool now reads those weights. Before, it read the returns of `data_pe` alone, so the views of `data_pe` had no effect and no message said so.
+
+**Numbers that move with no error.** They move only for a pool whose `data_pe` answers weights:
+
+- An opinion that states no `w` starts from the weights of `data_pe`. Before, it started from equal weights.
+- An opinion that states a `w` starts from that `w`, as before.
+- An opinion can wrap a pool. Each opinion and the remainder of that inner pool follow the same rules, so the nested pool gives the answer of the same opinions in one pool.
+- The remainder, the probability `1 - sum(w)` that no opinion takes, has the weights of `data_pe`. Before, it had equal weights.
+
+```julia
+first_views = EntropyPoolingPrior(; sets = sets, mu_views = a_view)
+opinion = EntropyPoolingPrior(; sets = sets, mu_views = b_view)
+prior(OpinionPoolingPrior(; pes = [opinion], data_pe = first_views), X)
+```
+
+The pool above now gives the answer of `EntropyPoolingPrior(; pe = first_views, sets = sets, mu_views = b_view)`. To get the old numbers, remove `data_pe`.
+
+**The `w` of an entropy pooling prior around a pool reaches the remainder.** The remainder of the inner pool had equal weights there too. It now has the `w` of the outer prior.
+
+A pool with no `data_pe`, or with one that answers no weights, gives the same numbers as before when no outer prior states a `w`.
+
+### [A mask keyword of `nothing` keeps the mask of the panel](@id migration-next-panel-mask-keywords)
+
+The keywords `amsk = nothing` and `emsk = nothing` now state no mask in each moment estimator. The estimator then reads the mask of the [`AssetPanel`](@ref) of the call.
+
+**Numbers that move with no error.** A mask-aware estimator read `amsk = nothing` as a request for no mask, and it ignored the mask of the panel. A plain estimator read the mask of the panel. The mask-aware estimators are the exponentially weighted ones, the regime-adjusted ones and each estimator with a [`CoveragePolicy`](@ref).
+
+```julia
+cov(ExpWeightedCovariance(), X, pnl; amsk = nothing)
+cov(Covariance(), X, pnl; amsk = nothing)
+```
+
+Both calls now read `pnl.amsk`. Before, only the second one did.
+
+A call that states no mask keyword, or states a matrix, gives the same numbers as before. To fit with no mask, pass no panel:
+
+```julia
+cov(ExpWeightedCovariance(), X)
+```

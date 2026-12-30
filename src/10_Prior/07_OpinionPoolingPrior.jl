@@ -132,6 +132,33 @@ struct LogarithmicOpinionPooling <: AbstractOpinionPoolingAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
+A `data_pe` of a pool whose scenarios have probabilities that no fit of it answers.
+
+[`pool_probability_factory`](@ref) puts it into a pool whose `data_pe` answers no weights. [`pool_scenarios`](@ref) then gives `w` to the opinions that state no probabilities and to the remainder. The returns stay the ones of `pe`, or the ones of the caller when `pe` is `nothing`. The opinions thus read the same data as with no `w`. It is no prior estimator: nothing fits it, and a user does not build it.
+
+# Fields
+
+$(DocStringExtensions.TYPEDFIELDS)
+
+# Related
+
+  - [`pool_scenarios`](@ref)
+  - [`scenario_source`](@ref)
+  - [`pool_probability_factory`](@ref)
+"""
+@concrete struct StatedScenarios
+    """
+    The prior estimator that makes the scenarios, or `nothing` for the returns of the caller.
+    """
+    pe
+    """
+    The probabilities of the scenarios.
+    """
+    w
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Opinion pooling prior estimator for asset returns.
 
 `OpinionPoolingPrior` is a low order prior estimator. Each estimator in `pes` is one opinion, and each opinion gives a vector of observation weights. The estimator pools these vectors into one consensus vector under `pool`, and fits `pe` under it.
@@ -146,7 +173,8 @@ $(DocStringExtensions.FIELDS)
 
     OpinionPoolingPrior(;
         pes::VecEP,
-        data_pe::Option{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = nothing,
+        data_pe::Option{<:Union{AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor,
+                                StatedScenarios}} = nothing,
         pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
         pen::Option{<:Number} = nothing,
         w::Option{<:VecNum} = nothing,
@@ -156,13 +184,13 @@ $(DocStringExtensions.FIELDS)
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> OpinionPoolingPrior
 
-Keywords correspond to the struct's fields. All arguments are validated for type and value consistency.
+Keywords correspond to the struct's fields. All arguments are validated for type and value consistency. The library alone gives a [`StatedScenarios`](@ref) to `data_pe`, when it rebuilds a pool. A user gives a prior estimator or `nothing`.
 
 ## Validation
 
   - `pes` must be a non-empty vector of prior estimators.
   - If `w` is not `nothing`, `!isempty(w)`, `length(w) == length(pes)`, `all(x -> 0 <= x <= 1, w)`, and `sum(w) <= 1` up to the rounding of the sum, [`budget_rounding`](@ref).
-  - The last is an inequality on purpose. When `sum(w)` is below one by more than that rounding, [`prior`](@ref) gives the remaining weight to a uniform prior over the observations. That prior is one more opinion. It takes a column of `pw`, and the pool penalises and pools it with the other opinions.
+  - The last is an inequality on purpose. When `sum(w)` is below one by more than that rounding, [`prior`](@ref) gives the remaining weight to the prior probabilities of the observations. They are the weights of `data_pe` when its result has some, and `1/T` for each observation otherwise. That prior is one more opinion. It takes a column of `pw`, and the pool penalises and pools it with the other opinions.
   - If `pen` is not `nothing`, `pen > 0` and `isfinite(pen)`. The bound is strict, so `pen = 0` raises an error. Set `pen = nothing` for no penalty.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
   - The `x_src` of `pes`, `data_pe`, `pe` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
@@ -297,7 +325,8 @@ This prior has no exact incremental recursion, so it takes the online step by **
     """
     x_src
     function OpinionPoolingPrior(pes::VecEP,
-                                 data_pe::Option{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor},
+                                 data_pe::Option{<:Union{AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor,
+                                                         StatedScenarios}},
                                  pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor,
                                  pen::Option{<:Number}, w::Option{<:VecNum},
                                  pool::AbstractOpinionPoolingAlgorithm,
@@ -325,7 +354,7 @@ This prior has no exact incremental recursion, so it takes the online step by **
             s = sum(w)
             @argcheck(s <= one(s) + budget_rounding(typeof(s), length(w)),
                       DomainError(s,
-                                  "`OpinionPoolingPrior.w` sums to $s, and the weights of the pooled priors leave the remainder to the uniform prior, so they sum to at most one. State weights with `sum(w) <= 1`."))
+                                  "`OpinionPoolingPrior.w` sums to $s, and the weights of the pooled priors leave the remainder to the prior probabilities of the observations, so they sum to at most one. State weights with `sum(w) <= 1`."))
         end
         return new{typeof(pes), typeof(data_pe), typeof(pe), typeof(pen), typeof(w),
                    typeof(pool), typeof(ex), typeof(cache), typeof(x_src)}(pes, data_pe, pe,
@@ -334,7 +363,8 @@ This prior has no exact incremental recursion, so it takes the online step by **
     end
 end
 function OpinionPoolingPrior(; pes::VecEP,
-                             data_pe::Option{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = nothing,
+                             data_pe::Option{<:Union{AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor,
+                                                     StatedScenarios}} = nothing,
                              pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
                              pen::Option{<:Number} = nothing, w::Option{<:VecNum} = nothing,
                              pool::AbstractOpinionPoolingAlgorithm = LinearOpinionPooling(),
@@ -430,7 +460,7 @@ function robust_probabilities(ow::VecNum, pw::MatNum, p::Number)
     # Build a new vector rather than writing into `ow`. `ow` is the caller's, and when the
     # opinion weights already sum to one it *is* `pe.w`, the estimator's own stored field: an
     # in-place `.*=` there left the estimator holding penalised weights that no longer sum to
-    # one, so a second `prior` call pooled a uniform-prior remainder nobody asked for. The
+    # one, so a second `prior` call pooled a remainder that nobody asked for. The
     # uniform-weight branch of `prior` also hands in an immutable `range`, which `.*=` cannot
     # write to at all.
     #
@@ -534,8 +564,8 @@ Compute opinion pooling prior moments for asset returns.
 # Algorithm
 
  1. Orient `X` and `F` by `dims`. Orient the keywords with [`dims_oriented_keywords`](@ref).
- 2. When `pe.data_pe` is not `nothing`, replace `X` with the returns of that estimator's prior.
- 3. Pool the opinions of `pe.pes` over `X` with [`opinion_pooling_weights`](@ref), which returns the consensus weights `w`, the penalised opinion probabilities `ow` and the weights `pw` of each opinion.
+ 2. When `pe.data_pe` is not `nothing`, fit it with [`pool_scenarios`](@ref), and take its returns as `X` and its weights as `w1`. When the returns hold fewer rows, cut `F`, the panel and the keywords to the same observations with [`pool_sample`](@ref).
+ 3. Pool the opinions of `pe.pes` over `X` with [`opinion_pooling_weights`](@ref), which starts them from `w1` and returns the consensus weights `w`, the penalised opinion probabilities `ow` and the weights `pw` of each opinion.
  4. Refit `pe.pe` under `w` through [`factory`](@ref). The moments of the result come from this refit. Check that the refit answered on the observation axis of the pool, see `# Validation`.
  5. Compute `ens` as `exp` of the entropy of `w`, and `kld` as the divergence from `w` to each column of `pw`.
  6. When `cache_reg` is `true`, store `pc = (; X, w, pe)`. `X` holds the rows that the opinions read, or `nothing` when they read the `X` argument. `pe` holds the cache of the result of `pe.pe`. When `cache_reg` is `false`, `pc` is `nothing`.
@@ -564,7 +594,7 @@ The fit of `pe.pe` receives `cache_reg` too, so a prior there stores its own cac
   - `pr::LowOrderPrior`: The moments of the refit `pe.pe`, with the consensus weights `w`, their diagnostics `ens`, `kld` and `ow`, and the cache `pc`.
   - `pr.ens`: `exp` of the entropy of the consensus weights. It is 1 when all the mass is on one observation, and `T` when the weights are uniform.
   - `pr.kld[i]`: ``\\mathrm{KL}(\\boldsymbol{w} \\,\\|\\, \\boldsymbol{p}_i)``, from the **consensus to** opinion `i`. [`robust_probabilities`](@ref) reads the divergence in the other direction, so the two vectors are different numbers.
-  - `pr.ow`: The penalised opinion probabilities, one entry per column of `pw`. It is one entry longer than `pe.w` when the uniform-prior remainder took a column.
+  - `pr.ow`: The penalised opinion probabilities, one entry per column of `pw`. It is one entry longer than `pe.w` when the remainder took a column.
 
 # Related
 
@@ -580,13 +610,9 @@ function prior(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing
                cache_reg::Bool = false, kwargs...)
     X, F = dims_oriented(dims, X, F)
     kwargs = dims_oriented_keywords(dims; kwargs...)
-    X1 = if isnothing(pe.data_pe)
-        nothing
-    else
-        prior(pe.data_pe, X, F, pnl; strict = strict, kwargs...).X
-    end
-    X = something(X1, X)
-    w, ow, pw = opinion_pooling_weights(pe, X, F, pnl; strict = strict, kwargs...)
+    X1, w1 = pool_scenarios(pe.data_pe, X, F, pnl; strict = strict, kwargs...)
+    X, F, pnl, kwargs = pool_sample(X1, X, F, pnl; kwargs...)
+    w, ow, pw = opinion_pooling_weights(pe, X, F, pnl, w1; strict = strict, kwargs...)
     pe2 = factory(pe.pe, w)
     # The factor block is the refit prior's, forwarded whole rather than stamped with the
     # pooled weights — see the note at the same step in `03_EntropyPoolingPrior_c.jl`.
@@ -609,6 +635,500 @@ function prior(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w,
                          ens = ens, eoc = eoc, kld = kld, ow = ow, rr = rr, f_pr = f_pr,
                          ss_gaps = ss_gaps, pc = pc)
+end
+"""
+    pool_scenarios(pe::Nothing, X::MatNum, F::Option{<:MatNum},
+                   pnl::Option{<:AssetPanel}; kwargs...)
+    pool_scenarios(pe::AbstractPriorEstimator, X::MatNum, F::Option{<:MatNum},
+                   pnl::Option{<:AssetPanel}; kwargs...)
+    pool_scenarios(pe::StatedScenarios, X::MatNum, F::Option{<:MatNum},
+                   pnl::Option{<:AssetPanel}; kwargs...)
+
+Fit the `data_pe` of an opinion pool, and return its scenarios and their probabilities.
+
+A `data_pe` that reweights its scenarios, such as an [`EntropyPoolingPrior`](@ref), states a distribution over the returns. The opinions and the remainder of the pool start from its probabilities, as an entropy pooling prior starts from those of the prior that it wraps.
+
+# Arguments
+
+  - `pe`: The prior estimator `data_pe` of the pool, or `nothing`.
+  - $(arg_dict[:X])
+  - `F`: Optional factor returns matrix.
+  - $(arg_dict[:pnl_prior])
+  - `kwargs...`: More keyword arguments, passed to `pe`.
+
+# Returns
+
+  - `(X1, w1)::Tuple`: The returns and the weights of the result of `pe`. `w1` is `nothing` when the result has no weights. Both are `nothing` when `pe` is `nothing`. A [`StatedScenarios`](@ref) gives the returns of its `pe` and its own `w`.
+
+# Related
+
+  - [`OpinionPoolingPrior`](@ref)
+  - [`pool_sample`](@ref)
+  - [`opinion_start`](@ref)
+  - [`ep_prior_probabilities`](@ref)
+"""
+function pool_scenarios(::Nothing, ::MatNum, ::Option{<:MatNum}, ::Option{<:AssetPanel};
+                        kwargs...)
+    return nothing, nothing
+end
+function pool_scenarios(pe::AbstractPriorEstimator, X::MatNum, F::Option{<:MatNum},
+                        pnl::Option{<:AssetPanel}; kwargs...)
+    pr = prior(pe, X, F, pnl; kwargs...)
+    return pr.X, pr.w
+end
+"""
+    reweighting_prior(pe) -> nothing
+    reweighting_prior(pe::Union{EntropyPoolingPrior, MeucciEntropyPoolingPrior,
+                                OpinionPoolingPrior})
+    reweighting_prior(pe::Union{FactorPrior, FactorBlackLittermanPrior,
+                                BlackLittermanPrior, BayesianBlackLittermanPrior})
+    reweighting_prior(pe::CrossSectionalFactorPrior)
+    reweighting_prior(pe::AugmentedBlackLittermanPrior)
+
+Find the prior in the tree of `pe` whose scenario probabilities the result of `pe` holds.
+
+An entropy pooling prior and an opinion pool solve for the probabilities of the scenarios. Each other prior of the library reports the probabilities of the prior that it embeds, so the function follows that prior. An [`AugmentedBlackLittermanPrior`](@ref) reports those of its asset prior.
+
+# Arguments
+
+  - `pe`: The prior estimator, or `nothing`.
+
+# Returns
+
+  - `pe::Option{<:AbstractPriorEstimator}`: The prior that solves for the probabilities, or `nothing` when no prior in the tree does. The result of such a tree has no `w`.
+
+# Related
+
+  - [`states_probabilities`](@ref)
+  - [`prior_probability_factory`](@ref)
+  - [`OpinionPoolingPrior`](@ref)
+"""
+function reweighting_prior(::Any)
+    return nothing
+end
+function reweighting_prior(pe::Union{EntropyPoolingPrior, MeucciEntropyPoolingPrior,
+                                     OpinionPoolingPrior})
+    return pe
+end
+function reweighting_prior(pe::Union{FactorPrior, FactorBlackLittermanPrior,
+                                     BlackLittermanPrior, BayesianBlackLittermanPrior})
+    return reweighting_prior(pe.pe)
+end
+function reweighting_prior(pe::AugmentedBlackLittermanPrior)
+    return reweighting_prior(pe.a_pe)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Prior probabilities that only a prior with none of its own takes.
+
+[`prior_probability_factory`](@ref) puts a plain `w` on every prior of a tree, and `w` takes the place of the probabilities that a prior states. With this type it follows the same tree, and it stops at each prior that states its probabilities. [`pin_prior_choice`](@ref) takes the type in place of its `w`, and pins each choice under the weights of that fit.
+
+# Fields
+
+$(DocStringExtensions.TYPEDFIELDS)
+
+# Related
+
+  - [`opinion_start`](@ref)
+  - [`states_probabilities`](@ref)
+  - [`prior_probability_factory`](@ref)
+"""
+@concrete struct DefaultProbabilities
+    """
+    The probabilities of the scenarios, a [`ScenarioProbabilities`](@ref).
+    """
+    w
+end
+"""
+    default_probabilities(w1::Nothing) -> nothing
+    default_probabilities(w1::VecNum) -> DefaultProbabilities
+
+Wrap the weights of the `data_pe` of a pool for the opinions, as [`DefaultProbabilities`](@ref) of the kind that [`scenario_probabilities`](@ref) gives.
+
+# Arguments
+
+  - `w1`: The weights of `data_pe`, from [`pool_scenarios`](@ref), or `nothing` when it has none.
+
+# Returns
+
+  - `w::Option{<:DefaultProbabilities}`: The wrapped weights, or `nothing`.
+
+# Related
+
+  - [`DefaultProbabilities`](@ref)
+  - [`opinion_start`](@ref)
+"""
+function default_probabilities(::Nothing)::Nothing
+    return nothing
+end
+function default_probabilities(w1::VecNum)
+    return DefaultProbabilities(scenario_probabilities(w1))
+end
+"""
+    factory_weights(w)
+    factory_weights(w::DefaultProbabilities)
+
+Return the weights that [`factory`](@ref) puts on the fields of a prior that states no probabilities.
+
+# Arguments
+
+  - `w`: The prior probabilities, or [`DefaultProbabilities`](@ref).
+
+# Returns
+
+  - `w`: The probabilities that `w` wraps, and any other `w` as it is.
+
+# Related
+
+  - [`DefaultProbabilities`](@ref)
+  - [`prior_probability_factory`](@ref)
+"""
+function factory_weights(w)
+    return w
+end
+function factory_weights(w::DefaultProbabilities)
+    return w.w
+end
+"""
+    const PinWeights = Union{ObsWeights, DefaultProbabilities}
+
+Union type for the weights of a fit whose choice [`pin_prior_choice`](@ref) pins.
+
+It holds the weights that a prior gives to the prior that it embeds, and the [`DefaultProbabilities`](@ref) that an opinion pool gives to its opinions.
+
+# Related
+
+  - [`ObsWeights`](@ref)
+  - [`DefaultProbabilities`](@ref)
+  - [`pin_prior_choice`](@ref)
+"""
+const PinWeights = Union{ObsWeights, DefaultProbabilities}
+# `scenario_weights` documents every method.
+function scenario_weights(w::DefaultProbabilities, t::Integer)
+    return scenario_weights(w.w, t)
+end
+"""
+    scenario_source(pe::Option{<:AbstractPriorEstimator})
+    scenario_source(pe::StatedScenarios)
+
+Return the prior estimator that makes the scenarios of a pool.
+
+# Arguments
+
+  - `pe`: The `data_pe` of the pool.
+
+# Returns
+
+  - `pe::Option{<:AbstractPriorEstimator}`: The `pe` of a [`StatedScenarios`](@ref), and any other `data_pe` as it is.
+
+# Related
+
+  - [`StatedScenarios`](@ref)
+  - [`scenario_count`](@ref)
+  - [`prior_probability_factory`](@ref)
+"""
+function scenario_source(pe::Option{<:AbstractPriorEstimator})
+    return pe
+end
+function scenario_source(pe::StatedScenarios)
+    return pe.pe
+end
+function pool_scenarios(pe::StatedScenarios, X::MatNum, F::Option{<:MatNum},
+                        pnl::Option{<:AssetPanel}; kwargs...)
+    return first(pool_scenarios(pe.pe, X, F, pnl; kwargs...)), pe.w
+end
+"""
+    states_probabilities(pe::Nothing) -> Bool
+    states_probabilities(pe::Union{EntropyPoolingPrior, MeucciEntropyPoolingPrior}) -> Bool
+    states_probabilities(pe::OpinionPoolingPrior) -> Bool
+
+Answer whether every prior in a tree that starts from prior probabilities has them from the caller.
+
+An entropy pooling prior with no `w` starts from the probabilities of the prior that it wraps. A `w` that the caller gives to that inner prior is thus a statement for the outer one too. An opinion pool starts from the probabilities of each opinion and from those of the remainder.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing`: return `false`.
+ 2. An entropy pooling prior: return `true` when `pe.w` is set. Otherwise ask the [`reweighting_prior`](@ref) of `pe.pe`.
+ 3. An opinion pool: when its `data_pe` has a [`reweighting_prior`](@ref), ask that prior. Otherwise return `true` when each opinion answers `true` and the pool has no remainder, which [`leaves_remainder`](@ref) answers. The remainder has no `w` of its own.
+
+# Arguments
+
+  - `pe`: The answer of [`reweighting_prior`](@ref), or an opinion of a pool.
+
+# Returns
+
+  - `flag::Bool`: `true` when no prior in the tree needs the probabilities of another one.
+
+# Related
+
+  - [`reweighting_prior`](@ref)
+  - [`opinion_start`](@ref)
+"""
+function states_probabilities(::Nothing)::Bool
+    return false
+end
+function states_probabilities(pe::Union{EntropyPoolingPrior, MeucciEntropyPoolingPrior})::Bool
+    return !isnothing(pe.w) || states_probabilities(reweighting_prior(pe.pe))
+end
+function states_probabilities(pe::OpinionPoolingPrior)::Bool
+    rp = reweighting_prior(pe.data_pe)
+    return if isnothing(rp)
+        !leaves_remainder(pe.w) && all(states_probabilities, pe.pes)
+    else
+        states_probabilities(rp)
+    end
+end
+"""
+    opinion_start(pe::AbstractPriorEstimator, w1::Nothing, X::MatNum, F::Option{<:MatNum},
+                  pnl::Option{<:AssetPanel}; kwargs...)
+    opinion_start(pe::AbstractPriorEstimator, w1::VecNum, X::MatNum, F::Option{<:MatNum},
+                  pnl::Option{<:AssetPanel}; kwargs...)
+
+Give an opinion of a pool the prior probabilities from which it starts.
+
+Each prior keeps its own weights. A prior that states its probabilities starts from them, whatever the weights of `data_pe` are. A prior that states none starts from the weights of `data_pe`, so its views and its divergence are relative to that distribution. The rule holds at each depth: an opinion can wrap a pool, and each opinion and the remainder of that pool follow it. A nested pool thus gives the answer of the same opinions in one pool. No opinion reads another one.
+
+# Algorithm
+
+ 1. When `w1` is `nothing`, return `pe`.
+ 2. Otherwise return [`prior_probability_factory`](@ref) of `pe` under the [`DefaultProbabilities`](@ref) of `w1`.
+
+# Arguments
+
+  - `pe`: The opinion, an entropy pooling prior.
+  - `w1`: The weights of `data_pe`, from [`pool_scenarios`](@ref), or `nothing`.
+  - `X`: The returns that the opinions read, `observations × assets`.
+  - `F`: Optional factor returns matrix.
+  - $(arg_dict[:pnl_prior])
+  - `kwargs...`: More keyword arguments of the fit of `pe`.
+
+# Returns
+
+  - `pe::AbstractPriorEstimator`: The opinion to fit.
+
+# Related
+
+  - [`OpinionPoolingPrior`](@ref)
+  - [`states_probabilities`](@ref)
+  - [`opinion_pooling_weights`](@ref)
+  - [`pin_prior_choice`](@ref)
+"""
+function opinion_start(pe::AbstractPriorEstimator, ::Nothing, ::MatNum, ::Option{<:MatNum},
+                       ::Option{<:AssetPanel}; kwargs...)
+    return pe
+end
+function opinion_start(pe::AbstractPriorEstimator, w1::VecNum, X::MatNum,
+                       F::Option{<:MatNum}, pnl::Option{<:AssetPanel}; kwargs...)
+    return prior_probability_factory(pe, default_probabilities(w1), X, F, pnl; kwargs...)
+end
+"""
+    opinion_pin_weights(rp::Option{<:AbstractPriorEstimator}, w::Option{<:PinWeights},
+                        w1::Option{<:VecNum})
+    opinion_pin_weights(rp::Nothing, w::ObsWeights, w1::Option{<:VecNum})
+
+Return the weights under which [`pin_prior_choice`](@ref) pins the choices of the opinions of a pool.
+
+They are the weights under which the batch fit of the pool fits each opinion, so the pin is the choice of that fit.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. When no prior in `data_pe` reweights the scenarios and the caller gives `w`, return `w`. It takes the place of the `w` of each opinion, as in [`pool_probability_factory`](@ref).
+ 2. Otherwise return the [`default_probabilities`](@ref) of `w1`. Each prior that states a `w` keeps it, as in [`opinion_start`](@ref).
+
+# Arguments
+
+  - `rp`: The [`reweighting_prior`](@ref) of `data_pe`, or `nothing`.
+  - `w`: The weights that the caller gives the pool, or `nothing`.
+  - `w1`: The weights of `data_pe`, from [`pool_scenarios`](@ref), or `nothing`.
+
+# Returns
+
+  - `wo::Option{<:PinWeights}`: The weights of the pin of each opinion.
+
+# Related
+
+  - [`OpinionPoolingPrior`](@ref)
+  - [`pin_prior_choice`](@ref)
+  - [`opinion_start`](@ref)
+  - [`pool_probability_factory`](@ref)
+"""
+function opinion_pin_weights(::Option{<:AbstractPriorEstimator}, ::Option{<:PinWeights},
+                             w1::Option{<:VecNum})
+    return default_probabilities(w1)
+end
+function opinion_pin_weights(::Nothing, w::ObsWeights, ::Option{<:VecNum})
+    return w
+end
+# An entropy pooling prior that states its probabilities, or whose wrapped prior states all of
+# them, takes no default. One that wraps a prior that solves for its probabilities starts from
+# that posterior, so the default goes to the wrapped prior and `w` stays `nothing`. A `w` on it
+# would take the place of each `w` below it. `prior_probability_factory` documents every method.
+function prior_probability_factory(pe::Union{EntropyPoolingPrior,
+                                             MeucciEntropyPoolingPrior},
+                                   w::DefaultProbabilities, X::MatNum, F::Option{<:MatNum},
+                                   pnl::Option{<:AssetPanel}; kwargs...)
+    return if states_probabilities(pe)
+        pe
+    elseif isnothing(reweighting_prior(pe.pe))
+        rebuild_struct(pe, (; w = w.w))
+    else
+        rebuild_struct(pe,
+                       (; pe = prior_probability_factory(pe.pe, w, X, F, pnl; kwargs...)))
+    end
+end
+function prior_probability_factory(pe::Union{EntropyPoolingPrior,
+                                             MeucciEntropyPoolingPrior},
+                                   w::DefaultProbabilities, n::Integer)
+    return if states_probabilities(pe)
+        pe
+    elseif isnothing(reweighting_prior(pe.pe))
+        rebuild_struct(pe, (; w = w.w))
+    else
+        rebuild_struct(pe, (; pe = prior_probability_factory(pe.pe, w, n)))
+    end
+end
+# The weights of the first fit of the prior that an opinion wraps. `embedded_pin_weights`
+# documents every method.
+function embedded_pin_weights(pe::Union{EntropyPoolingPrior, MeucciEntropyPoolingPrior},
+                              w::DefaultProbabilities)
+    # A `w` of `pe` states its probabilities. With none, the prior that it wraps states them.
+    return states_probabilities(pe) ? pe.w : w
+end
+"""
+    leaves_remainder(w::Nothing) -> Bool
+    leaves_remainder(w::VecNum) -> Bool
+
+Answer whether the opinion probabilities of a pool leave a part of the probability to no opinion.
+
+# Arguments
+
+  - `w`: The opinion probabilities of the pool, or `nothing` when every opinion has the same one.
+
+# Returns
+
+  - `flag::Bool`: `true` when `1 - sum(w)` is more than the rounding of the sum, [`budget_rounding`](@ref). Equal probabilities leave none.
+
+# Related
+
+  - [`OpinionPoolingPrior`](@ref)
+  - [`opinion_pooling_weights`](@ref)
+  - [`pool_probability_factory`](@ref)
+"""
+function leaves_remainder(::Nothing)::Bool
+    return false
+end
+function leaves_remainder(w::VecNum)::Bool
+    rw = one(eltype(w)) - sum(w)
+    return rw > budget_rounding(typeof(rw), length(w))
+end
+"""
+    pool_probability_factory(pe::OpinionPoolingPrior, rp::Nothing, pe1, w)
+    pool_probability_factory(pe::OpinionPoolingPrior, rp::Nothing, pe1,
+                             w::DefaultProbabilities)
+    pool_probability_factory(pe::OpinionPoolingPrior, rp::AbstractPriorEstimator, pe1, w)
+
+Put the prior probabilities `w` of a caller on the innermost scenarios of an opinion pool.
+
+The methods of [`prior_probability_factory`](@ref) for a pool answer through this function. The caller's probabilities take the place of the probabilities from which the innermost priors start. [`DefaultProbabilities`](@ref) take the place of none.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. When `data_pe` is `nothing` or answers no weights, `rp` is `nothing`, and the opinions are the innermost priors. Take [`factory`](@ref) of `pe` under `w`, which gives `w` to each opinion, and replace `data_pe` with `pe1`. When [`leaves_remainder`](@ref) of `pe.w` is `true`, the remainder must have `w` too, so put `pe1` and `w` into a [`StatedScenarios`](@ref).
+ 2. Under [`DefaultProbabilities`](@ref), with the same `data_pe`, replace `data_pe` with the [`StatedScenarios`](@ref) of `pe1` and the wrapped probabilities. The fit of the pool then gives them to each opinion that states none, through [`opinion_start`](@ref), and to the remainder.
+ 3. When `data_pe` reweights its scenarios, `rp` is the prior that does so. It starts from `w`, so replace `data_pe` with `pe1`. The opinions start from its posterior by the rule of [`opinion_start`](@ref), as they do with no `w`.
+
+# Arguments
+
+  - `pe`: Opinion pooling prior estimator.
+  - `rp`: The [`reweighting_prior`](@ref) of `pe.data_pe`, or `nothing`.
+  - `pe1`: The `data_pe` under `w`, from [`prior_probability_factory`](@ref), or `nothing`.
+  - `w`: The prior probabilities of the scenarios of the pool, or [`DefaultProbabilities`](@ref).
+
+# Returns
+
+  - `pe::OpinionPoolingPrior`: The pool under `w`.
+
+# Related
+
+  - [`prior_probability_factory`](@ref)
+  - [`reweighting_prior`](@ref)
+  - [`opinion_start`](@ref)
+"""
+function pool_probability_factory(pe::OpinionPoolingPrior, ::Nothing, pe1, w)
+    data_pe = leaves_remainder(pe.w) ? StatedScenarios(pe1, w) : pe1
+    return rebuild_struct(factory(pe, w), (; data_pe = data_pe))
+end
+function pool_probability_factory(pe::OpinionPoolingPrior, ::Nothing, pe1,
+                                  w::DefaultProbabilities)
+    return rebuild_struct(pe, (; data_pe = StatedScenarios(pe1, w.w)))
+end
+function pool_probability_factory(pe::OpinionPoolingPrior, ::AbstractPriorEstimator, pe1,
+                                  ::Any)
+    return rebuild_struct(pe, (; data_pe = pe1))
+end
+"""
+    pool_sample(X1::Nothing, X::MatNum, F::Option{<:MatNum},
+                pnl::Option{<:AssetPanel}; kwargs...)
+    pool_sample(X1::MatNum, X::MatNum, F::Option{<:MatNum},
+                pnl::Option{<:AssetPanel}; kwargs...)
+
+Return the sample of an opinion pool: the returns that its opinions read, and everything that comes with them on the same observations.
+
+The returns of `pe.data_pe` take the place of the returns of the caller. A prior that drops observations keeps the last ones. A Scenario Cap does so, and a [`CrossSectionalFactorPrior`](@ref) drops the first rows, over which its Descriptors warm up. The factor returns, the Asset Panel and the keywords with one row for each observation must then drop the same observations. Otherwise an opinion pairs a row of the returns with the mask or the factor return of another observation.
+
+# Algorithm
+
+ 1. When `X1` is `nothing`, the pool has no `data_pe`. Return `X`, `F`, `pnl` and the keywords with no change.
+ 2. Otherwise take `t = size(X, 1)` and `s = size(X1, 1)`. When `s >= t`, `data_pe` dropped no observation. Return `X1` with `F`, `pnl` and the keywords with no change.
+ 3. Otherwise check the rows of the keywords with [`assert_keyword_rows`](@ref), and take the rows `(t - s + 1):t`. Return `X1`, the view of `F` over them, the cut of `pnl` from [`windowed_panel`](@ref) and the cut of the keywords from [`windowed_keywords`](@ref).
+
+# Arguments
+
+  - `X1`: The returns of the prior of `pe.data_pe`, or `nothing` when the pool has none.
+  - `X`: The returns that the caller passed, `observations × assets`.
+  - `F`: Optional factor returns matrix.
+  - $(arg_dict[:pnl_prior])
+  - `kwargs...`: The keywords of the call, with the observations on the rows.
+
+# Validation
+
+  - Each condition that [`assert_keyword_rows`](@ref) and [`assert_panel_rows`](@ref) refuse, when `X1` holds fewer rows than `X`.
+
+# Returns
+
+  - `(X, F, pnl, kwargs)::Tuple`: The returns, the factor returns, the panel and the keywords as a `NamedTuple`, over the observations of the pool.
+
+# Related
+
+  - [`OpinionPoolingPrior`](@ref)
+  - [`opinion_pooling_weights`](@ref)
+  - [`opinion_pooling_scenarios`](@ref)
+  - [`scenario_rows`](@ref)
+  - [`scenario_keywords`](@ref)
+"""
+function pool_sample(::Nothing, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
+                     kwargs...)
+    return X, F, pnl, values(kwargs)
+end
+function pool_sample(X1::MatNum, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
+                     kwargs...)
+    t = size(X, 1)
+    s = size(X1, 1)
+    if s >= t
+        return X1, F, pnl, values(kwargs)
+    end
+    assert_keyword_rows(X, 1; kwargs...)
+    win = (t - s + 1):t
+    return X1, windowed_rows(F, win, 1), windowed_panel(pnl, win, X, 1),
+           windowed_keywords(win, 1; kwargs...)
 end
 """
     opinion_pooling_cache(pr::Option{<:AbstractPriorResult})
@@ -666,7 +1186,8 @@ function opinion_pooling_cache(res::LowOrderPrior, pc::Option{<:NamedTuple})
 end
 """
     opinion_pooling_weights(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum},
-                            pnl::Option{<:AssetPanel}; strict::Bool = false,
+                            pnl::Option{<:AssetPanel}, w1::Option{<:VecNum} = nothing;
+                            strict::Bool = false,
                             robust_fits::Option{<:RobustFitRecord} = nothing, kwargs...)
 
 Pools the opinions of an [`OpinionPoolingPrior`](@ref) into the consensus weights of the observations.
@@ -676,8 +1197,8 @@ Pools the opinions of an [`OpinionPoolingPrior`](@ref) into the consensus weight
 # Algorithm
 
  1. Read the opinion probabilities `ow`, from `pe.w` when it is set and from a uniform `range` over `length(pe.pes)` when it is `nothing`.
- 2. Compute the remainder `rw = 1 - sum(ow)`. When `rw` is more than the rounding of the sum, [`budget_rounding`](@ref), append it to `ow`. Then fill a last column of `pw` with `1/T`, the uniform prior over the observations.
- 3. Fit every estimator of `pe.pes` with the executor `pe.ex`. Check that each one answered on the observation axis of the pool, and write its weights into a column of `pw`.
+ 2. When [`leaves_remainder`](@ref) of `pe.w` is `true`, append the remainder `1 - sum(ow)` to `ow`. Then fill a last column of `pw` with `w1` divided by its sum, or with `1/T` when `w1` is `nothing`.
+ 3. Give every estimator of `pe.pes` its prior probabilities with [`opinion_start`](@ref), and fit it with the executor `pe.ex`. Check that each one answered on the observation axis of the pool, and write its weights into a column of `pw`.
  4. Penalise `ow` through [`robust_probabilities`](@ref), which returns `ow` as it is when `pe.pen` is `nothing`.
  5. Pool the columns of `pw` under `pe.pool` through [`compute_pooling`](@ref) into the consensus weights `w`.
 
@@ -687,6 +1208,7 @@ Pools the opinions of an [`OpinionPoolingPrior`](@ref) into the consensus weight
   - `X`: The returns that the opinions read, `observations × assets`. These are the returns of `pe.data_pe` when it is set.
   - `F`: Optional factor returns matrix.
   - $(arg_dict[:pnl_prior])
+  - `w1`: The weights of `pe.data_pe` on the rows of `X`, or `nothing` when it has none. An opinion that states no prior probabilities starts from them, and the remainder has them.
   - `strict`: Passed to every opinion. If `true`, an opinion with a view that names an asset that its `sets` does not hold raises an error. If `false`, the opinion drops that view with a warning. Default is `false`.
   - `robust_fits`: The [`RobustFitRecord`](@ref) of the caller, or `nothing`. The method does not read it. The opinions can run in parallel, and a record takes one writer, so no opinion gets it.
   - `kwargs...`: More keyword arguments, passed to every opinion.
@@ -706,29 +1228,31 @@ Pools the opinions of an [`OpinionPoolingPrior`](@ref) into the consensus weight
   - [`OpinionPoolingPrior`](@ref)
   - [`compute_pooling`](@ref)
   - [`robust_probabilities`](@ref)
+  - [`opinion_start`](@ref)
   - [`pin_prior_choice`](@ref)
 """
 function opinion_pooling_weights(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum},
-                                 pnl::Option{<:AssetPanel}; strict::Bool = false,
+                                 pnl::Option{<:AssetPanel}, w1::Option{<:VecNum} = nothing;
+                                 strict::Bool = false,
                                  robust_fits::Option{<:RobustFitRecord} = nothing,
                                  kwargs...)
     T = size(X, 1)
     M = length(pe.pes)
     ow = isnothing(pe.w) ? range(inv(M), inv(M); length = M) : pe.w
-    rw = one(eltype(ow)) - sum(ow)
-    if rw > budget_rounding(typeof(rw), length(ow))
+    if leaves_remainder(pe.w)
         pw = Matrix{eltype(X)}(undef, T, M + 1)
         # `ow` may alias the struct's `pe.w`; build a new vector instead of `push!`ing
         # into it so repeated `prior` calls do not grow the stored weights (and so the
         # uniform-weight `range` branch, which is immutable, also works).
-        ow = vcat(ow, rw)
-        pw[:, end] .= inv(T)
+        ow = vcat(ow, one(eltype(ow)) - sum(ow))
+        pw[:, end] .= isnothing(w1) ? inv(T) : w1 ./ sum(w1)
     else
         pw = Matrix{eltype(X)}(undef, T, M)
     end
     let X = X, F = F, pnl = pnl, pw = pw, T = T
         FLoops.@floop pe.ex for (i, pe) in enumerate(pe.pes)
-            pr = prior(pe, X, F, pnl; strict = strict, kwargs...)
+            pr = prior(opinion_start(pe, w1, X, F, pnl; kwargs...), X, F, pnl;
+                       strict = strict, kwargs...)
             # An opinion pool weights ONE scenario set, so every opinion must answer on the
             # pool's own observation axis. An opinion whose nested prior drops rows answers
             # on a shorter one, and its probabilities are then over other scenarios. That is
@@ -760,9 +1284,9 @@ function scenario_prior(pe::OpinionPoolingPrior, w, pr::Option{<:AbstractPriorRe
                         X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
                         kwargs...)
     pc = opinion_pooling_cache(pr)
-    Xp, wp = opinion_pooling_scenarios(pe, pc, X, F, pnl; kwargs...)
+    (X, F, pnl, kwargs), wp = opinion_pooling_scenarios(pe, pc, X, F, pnl; kwargs...)
     res = scenario_prior(factory(pe.pe, wp), w,
-                         isnothing(pc) ? pr : opinion_pooling_cache(pr, pc.pe), Xp, F, pnl;
+                         isnothing(pc) ? pr : opinion_pooling_cache(pr, pc.pe), X, F, pnl;
                          kwargs...)
     return isnothing(pc) ? res : opinion_pooling_cache(res, pc)
 end
@@ -785,16 +1309,16 @@ end
     opinion_pooling_scenarios(pe::OpinionPoolingPrior, pc::NamedTuple, X::MatNum,
                               F::Option{<:MatNum}, pnl::Option{<:AssetPanel}; kwargs...)
 
-Return the rows that the opinions of a pool read and its pooled weights, for its refit under new scenario weights.
+Return the sample that the opinions of a pool read and its pooled weights, for its refit under new scenario weights.
 
-The refit of [`scenario_prior`](@ref) and [`scenario_factory`](@ref) fits `pe.pe` under the pooled weights, on the rows of `pe.data_pe` when it is set. A fit with `cache_reg = true` stores both in `pc`, so the refit reads them and runs no opinion and no `pe.data_pe`.
+The refit of [`scenario_prior`](@ref) and [`scenario_factory`](@ref) fits `pe.pe` under the pooled weights, on the rows of `pe.data_pe` when it is set. The factor returns, the panel and the keywords of the refit take the same rows, as in the fit. A fit with `cache_reg = true` stores both in `pc`, so the refit reads them and runs no opinion and no `pe.data_pe`.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. When `pc` is `nothing`, take the rows of `pe.data_pe` when it is set, and `X` when it is not, as the fit of the pool does. Pool the opinions on those rows with [`opinion_pooling_weights`](@ref).
- 2. When `pc` is a cache, take `pc.X`, or `X` when `pc.X` is `nothing`, and take `pc.w`.
+ 1. When `pc` is `nothing`, take the rows and the weights of `pe.data_pe` with [`pool_scenarios`](@ref), as the fit of the pool does. Make the sample of the pool on those rows with [`pool_sample`](@ref), and pool the opinions over it with [`opinion_pooling_weights`](@ref).
+ 2. When `pc` is a cache, make the sample from `pc.X`, which is `nothing` when the pool has no `data_pe`, and take `pc.w`.
 
 # Arguments
 
@@ -807,47 +1331,69 @@ The method that Julia selects is the algorithm.
 
 # Returns
 
-  - `(X, w)::Tuple`: The rows that the opinions read, `X::MatNum`, and the pooled weights, `w::StatsBase.AbstractWeights`.
+  - `(smp, w)::Tuple`: The sample that the opinions read, `smp`, which is the tuple `(X, F, pnl, kwargs)` of [`pool_sample`](@ref), and the pooled weights, `w::StatsBase.AbstractWeights`.
 
 # Related
 
+  - [`pool_sample`](@ref)
   - [`opinion_pooling_cache`](@ref)
   - [`opinion_pooling_weights`](@ref)
 """
 function opinion_pooling_scenarios(pe::OpinionPoolingPrior, ::Nothing, X::MatNum,
                                    F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
                                    kwargs...)
-    X = isnothing(pe.data_pe) ? X : prior(pe.data_pe, X, F, pnl; kwargs...).X
-    return X, first(opinion_pooling_weights(pe, X, F, pnl; kwargs...))
+    X1, w1 = pool_scenarios(pe.data_pe, X, F, pnl; kwargs...)
+    smp = pool_sample(X1, X, F, pnl; kwargs...)
+    return smp, first(opinion_pooling_weights(pe, smp[1], smp[2], smp[3], w1; smp[4]...))
 end
 function opinion_pooling_scenarios(::OpinionPoolingPrior, pc::NamedTuple, X::MatNum,
-                                   ::Option{<:MatNum}, ::Option{<:AssetPanel}; kwargs...)
-    return something(pc.X, X), pc.w
+                                   F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
+                                   kwargs...)
+    return pool_sample(pc.X, X, F, pnl; kwargs...), pc.w
 end
-# A caller's prior probabilities weigh the scenarios of the pool, the rows of `data_pe` when it
-# is set. A Scenario Cap in `data_pe` keeps the last rows, so `data_pe` takes them on the rows that
-# it reads, and the opinions and `pe` take them on the scenarios, as `factory` gives them.
+# A caller's prior probabilities are those of the innermost scenarios of the pool.
+# `prior_probability_factory` documents every method. Without `data_pe` the innermost priors are
+# the opinions and `pe`, and with it they are inside `data_pe`.
 function prior_probability_factory(pe::OpinionPoolingPrior, w, X::MatNum,
                                    F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
                                    kwargs...)
-    pool = factory(pe, w)
-    pe1 = prior_probability_factory(pe.data_pe, w, X, F, pnl; kwargs...)
-    return rebuild_struct(pool, (; data_pe = pe1))
+    src = scenario_source(pe.data_pe)
+    pe1 = prior_probability_factory(src, w, X, F, pnl; kwargs...)
+    return pool_probability_factory(pe, reweighting_prior(src), pe1, w)
 end
 function prior_probability_factory(pe::OpinionPoolingPrior, w, n::Integer)
-    pool = factory(pe, w)
-    return rebuild_struct(pool, (; data_pe = prior_probability_factory(pe.data_pe, w, n)))
+    src = scenario_source(pe.data_pe)
+    pe1 = prior_probability_factory(src, w, n)
+    return pool_probability_factory(pe, reweighting_prior(src), pe1, w)
 end
-# A pool with no first prior has nothing below it to reweight.
-function prior_probability_factory(pe::OpinionPoolingPrior{<:Any, Nothing}, w, ::MatNum,
-                                   ::Option{<:MatNum}, ::Option{<:AssetPanel}; kwargs...)
-    return factory(pe, w)
+function prior_probability_factory(::Nothing, ::Any, ::MatNum, ::Option{<:MatNum},
+                                   ::Option{<:AssetPanel}; kwargs...)
+    return nothing
 end
-function prior_probability_factory(pe::OpinionPoolingPrior{<:Any, Nothing}, w, ::Integer)
-    return factory(pe, w)
+function prior_probability_factory(::Nothing, ::Any, ::Integer)
+    return nothing
+end
+# A pool answers the rows of the prior that makes its scenarios, and every row with no such
+# prior. `keeps_observations`, `kept_scenarios` and `scenario_count` document every method.
+function keeps_observations(pe::OpinionPoolingPrior)::Bool
+    src = scenario_source(pe.data_pe)
+    return isnothing(src) || keeps_observations(src)
+end
+function kept_scenarios(pe::OpinionPoolingPrior, T::Integer)::Option{Int}
+    src = scenario_source(pe.data_pe)
+    return isnothing(src) ? T : kept_scenarios(src, T)
+end
+function scenario_count(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum},
+                        pnl::Option{<:AssetPanel}; kwargs...)::Int
+    src = scenario_source(pe.data_pe)
+    return if isnothing(src)
+        size(X, 1)
+    else
+        scenario_count(src, X, F, pnl; kwargs...)
+    end
 end
 function assert_scenario_model(pe::OpinionPoolingPrior)
-    @argcheck(isnothing(pe.data_pe),
+    @argcheck(isnothing(scenario_source(pe.data_pe)),
               ArgumentError("An entropy pooling prior refits the opinion pool inside a factor prior or a Black-Litterman prior under its posterior weights, on the rows that the wrapping prior gives the pool. A pool with `data_pe` reads the rows of `data_pe` instead, so the refit cannot state its model. Set `data_pe = nothing` in this pool, or give the pool to the entropy pooling prior directly as its `pe`."))
     return assert_scenario_model(pe.pe)
 end

@@ -785,6 +785,40 @@ function effective_observation_count(me::ExpWeightedExpectedReturns, X::MatNum; 
     return exp_weighted_kish_count(me.decay, size(X, 1))
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Fit a mask-aware moment estimator that reads the active mask alone over the whole window of an Asset Panel.
+
+A mask-aware estimator writes its own frame, so its panel method calls its matrix method `f` with the active mask of the panel as a keyword. The caller of the panel method can state that keyword too. [`stated_mask`](@ref) then chooses, as [`coverage_mask_source`](@ref) does for a plain estimator. The two kinds of estimator thus give one meaning to `amsk = nothing`. The estimation mask of the panel does not travel, because the estimator does not read it.
+
+# Arguments
+
+  - `f`: The matrix method of the verb.
+  - `est`: The mask-aware estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - $(arg_dict[:cvg_active_mask])
+  - `kwargs...`: The other keywords of the call, passed to `f`.
+
+# Returns
+
+  - `val`: The moment on the full asset universe, as `f` gives it.
+
+# Related
+
+  - [`universe_mask_moment`](@ref)
+  - [`stated_mask`](@ref)
+  - [`panel_moment_masks`](@ref)
+  - [`coverage_panel_moment`](@ref)
+"""
+function active_mask_moment(f::F, est, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1,
+                            amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                            kwargs...) where {F}
+    amsk = stated_mask(amsk, first(panel_moment_masks(pnl)), dims)
+    return f(est, X; dims = dims, amsk = amsk, kwargs...)
+end
+"""
     Statistics.mean(
         me::ExpWeightedExpectedReturns,
         X::MatNum,
@@ -812,13 +846,12 @@ The estimator reads the active mask of the panel itself. So this method replaces
 # Related
 
   - [`ExpWeightedExpectedReturns`](@ref)
-  - [`panel_moment_masks`](@ref)
+  - [`active_mask_moment`](@ref)
   - [`Statistics.mean(me::AbstractExpectedReturnsEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref)
 """
 function Statistics.mean(me::ExpWeightedExpectedReturns, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.mean(me, X; dims = dims, amsk = amsk, kwargs...)
+    return active_mask_moment(Statistics.mean, me, X, pnl; dims = dims, kwargs...)
 end
 """
     partial_fit!(

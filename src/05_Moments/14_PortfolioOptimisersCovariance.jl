@@ -524,7 +524,7 @@ The reduce-and-expand series of [`variance_series(ce::AbstractCovarianceEstimato
 
 # Algorithm
 
- 1. For a series that folds, orient `X` to `observations × assets` with [`dims_oriented`](@ref). The matrix method orients the two masks with it too. The panel method turns the keywords with [`dims_oriented_keywords`](@ref). The keywords `amsk` and `emsk` take the place of the masks of `pnl` when the caller gives them, as they do in its panel method of `var`. That method also allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
+ 1. For a series that folds, orient `X` to `observations × assets` with [`dims_oriented`](@ref). The matrix method orients the two masks with it too. The panel method turns the keywords with [`dims_oriented_keywords`](@ref). The keywords `amsk` and `emsk` take the place of the masks of `pnl` when they are not `nothing`, by [`stated_mask`](@ref), as they do in its panel method of `var`. That method also allocates the `NaN` frame with [`coverage_series_frame`](@ref), which checks the size of the active mask.
  2. If [`series_folds`](@ref) answers `true`, compute the series with [`fold_variance_series`](@ref).
  3. Otherwise refit. The matrix method returns the expanding windowed series. The panel method returns the series of [`coverage_variance_series`](@ref) when [`reduces_each_window`](@ref) answers `true` for the inner estimator, and the series of [`expanding_panel_series`](@ref) otherwise.
  4. Return the series, transposed when `dims == 2`.
@@ -579,9 +579,9 @@ function variance_series(ce::PortfolioOptimisersCovariance, X::MatNum,
     X = dims_oriented(dims, X)
     kw = dims_oriented_keywords(dims; kwargs...)
     # The frame checks the size of the active mask and the element type.
-    coverage_series_frame(X, pnl, get(kw, :amsk, nothing))
-    amsk, emsk = panel_moment_masks(pnl)
-    val = fold_variance_series(ce, X, get(kw, :amsk, amsk), get(kw, :emsk, emsk);
+    _, amsk = coverage_series_frame(X, pnl, get(kw, :amsk, nothing))
+    emsk = stated_mask(get(kw, :emsk, nothing), last(panel_moment_masks(pnl)), 1)
+    val = fold_variance_series(ce, X, amsk, emsk;
                                Base.structdiff(kw, NamedTuple{(:amsk, :emsk)})...)
     return isone(dims) ? val : permutedims(val)
 end

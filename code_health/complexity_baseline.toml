@@ -143,7 +143,7 @@ commit = "6399a9f433"
 "src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { cyc = 7, cog = 8, arg = 8, macros = [] }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { cyc = 2, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 4, macros = [] }
-"src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
+"src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { cyc = 5, cog = 7, arg = 7, macros = [] }
 "src/05_Moments/29_ExpWeighted/02_ExpWeightedVariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
 "src/05_Moments/29_ExpWeighted/03_ExpWeightedCovariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
 "src/05_Moments/29_ExpWeighted/04_ExpWeightedCentring.jl" = { cyc = 4, cog = 6, arg = 8, macros = [] }
@@ -312,14 +312,14 @@ commit = "6399a9f433"
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_a.jl" = { cyc = 8, cog = 13, arg = 16, macros = [] }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_b.jl" = { cyc = 6, cog = 6, arg = 16, macros = [] }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_c.jl" = { cyc = 19, cog = 23, arg = 18, macros = ["@forward_properties", "@propagatable"] }
-"src/10_Prior/07_OpinionPoolingPrior.jl" = { cyc = 5, cog = 5, arg = 9, macros = ["@propagatable"] }
+"src/10_Prior/07_OpinionPoolingPrior.jl" = { cyc = 5, cog = 8, arg = 9, macros = ["@propagatable"] }
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { cyc = 29, cog = 48, arg = 7, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { cyc = 5, cog = 7, arg = 8, macros = ["@propagatable"] }
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { cyc = 8, cog = 11, arg = 11, macros = [] }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { cyc = 9, cog = 11, arg = 34, macros = ["@propagatable"] }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { cyc = 7, cog = 11, arg = 8, macros = [] }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { cyc = 3, cog = 5, arg = 10, macros = [] }
-"src/10_Prior/12_PriorPartialFit_b.jl" = { cyc = 10, cog = 15, arg = 7, macros = [] }
+"src/10_Prior/12_PriorPartialFit_b.jl" = { cyc = 9, cog = 13, arg = 7, macros = [] }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { cyc = 4, cog = 7, arg = 7, macros = [] }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { cyc = 4, cog = 3, arg = 7, macros = [] }
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { cyc = 7, cog = 11, arg = 5, macros = [] }
