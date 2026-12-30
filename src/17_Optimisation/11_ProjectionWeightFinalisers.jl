@@ -367,7 +367,7 @@ Where:
   - ``b(T, N)``: The bound of [`budget_rounding`](@ref), for the least precise type among the budget and the bounds.
   - $(math_dict[:N])
 
-The tolerance on the bounds is absolute. The tolerance on the budget is relative when ``\\lvert s \\rvert > 1``. The bound ``b(T, N)`` is the larger one when the budget or a bound has less precision than the weights. Twenty-five upper bounds of `1.0f0 / 25` sum to less than one by the rounding of a `Float32`, and weights at these bounds meet a budget of one.
+The tolerance on the bounds is absolute. The tolerance on the budget is relative when ``\\lvert s \\rvert > 1``. The bound ``b(T, N)`` is the larger one when the budget or a bound has less precision than the weights. For example, 25 upper bounds of `1.0f0 / 25` sum to less than one by the rounding of a `Float32`. Weights at these bounds meet a budget of one.
 
 # Arguments
 
