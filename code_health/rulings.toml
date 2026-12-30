@@ -1063,15 +1063,6 @@ definition = "online_selection_failure"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
-# #2533: the one-line `pipe_writes` method of the allocation step returns the `Symbol`
-# `:allocation`. `test_30e_weights_to_shares.jl` compares that value, and a mutation of it to
-# `:opt` fails 16 tests, while the line reads 0.
-[[coverage_exemption]]
-path = "src/21_Pipeline/11_WeightsToShares.jl"
-definition = "pipe_writes"
-misses = 1
-rationale = "a-method-whose-body-is-a-symbol-literal"
-
 # Run 51123938168 (f92e1182f1): the `function` line of the `SteinShrinkage` functor reads 0 while
 # the lines of its body carry 5 and 9 hits. The line has read 0 on each run since b4e4300ab7
 # (#2955), which does not change the method. It changed `stein_spanned_shrinkage`, which the body
