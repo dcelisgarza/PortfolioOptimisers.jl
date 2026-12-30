@@ -226,6 +226,7 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :ep_wrapped_prior => "a step of ep_prior: passes the panel to the prior it wraps",
                                            :scenario_count => "counts the rows the nested prior answers, through prior on the panel",
                                            :opinion_pooling_scenarios => "passes the panel to the prior of data_pe",
+                                           :pool_sample => "cuts the panel to the observations of data_pe, for the opinions",
                                            :pin_prior_choice => "passes the panel to the prior that the pin of the Choice Rule fits",
                                            :pin_weighted_choice => "a step of the opinion pool: passes the panel to pin_prior_choice",
                                            :cross_sectional_pinned_families => "the pin of the Choice Rule on a CrossSectionalFactorPrior: a step of its prior, which reads the panel through the exposure stage",

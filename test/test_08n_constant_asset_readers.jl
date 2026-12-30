@@ -295,6 +295,8 @@ end
             pe1 = pin(pe.data_pe, X, w)
             q1 = isnothing(w) ? pe1 : CAR.factory(pe1, w)
             X1 = isnothing(q1) ? X : prior(q1, X, F, pnl).X
+            # The pool reads the last rows of the factors when `data_pe` drops the first ones.
+            F = F[(end - size(X1, 1) + 1):end, :]
             pe = CAR.rebuild_struct(pe,
                                     (; data_pe = pe1,
                                      pes = [pin(p, X1, w) for p in pe.pes]))
@@ -305,13 +307,19 @@ end
             wp = first(CAR.opinion_pooling_weights(pw, X1, F, pnl))
             return CAR.rebuild_struct(pe, (; pe = pin(pe.pe, X1, wp)))
         end
+        # The factor sets are equal. A projection of the same rows can differ in its last bits.
+        agree(a, b) = isequal(a, b)
+        agree(a::Matrix{Float64}, b::Matrix{Float64}) = isapprox(a, b; rtol = 1e-10)
+        function agree(a::Union{Tuple, Vector}, b::Union{Tuple, Vector})
+            return length(a) == length(b) && all(((x, y),) -> agree(x, y), zip(a, b))
+        end
         # The two pins agree after each step of a stream of windows.
         function same_pins(pe, X, F, windows; w = _ -> nothing, pnl = _ -> nothing)
             a = b = pe
             for r in windows
                 a = CAR.pin_prior_choice(a, X[r, :], F[r, :], w(r), pnl(r))
                 b = pin_all(b, X[r, :], F[r, :], w(r), pnl(r))
-                @test isequal(sets(a), sets(b))
+                @test agree(sets(a), sets(b))
             end
             return a
         end
@@ -374,17 +382,15 @@ end
                                 ce = Covariance(; cvg = cvg), fill_limit = 1)
             p = same_pins(pool(sw(); pe1 = ep), Xl, Fs, [1:t for t in k:(k + 2)])
             @test !CAR.pending_choice(p)
-            # A Scenario Cap that cuts rows gives the opinions fewer rows than the factors have.
-            # The components read the factors alone, so both pins write them.
+            # A Scenario Cap that cuts rows cuts those of the factors too, so the components are
+            # those of the rows that the pool reads.
             cap = EmpiricalPrior(; max_scenarios = 50)
             @test !CAR.pending_choice(same_pins(pool(dr(); pe1 = cap), Xs, Fs, grow[1:2]))
             # A factor set reads the returns of its asset. The cap cuts the gap away, so the
-            # step makes the fit, and both pins refuse the rows. A constant waits.
+            # step makes the fit, and it pins the set. A constant waits.
             q = pool(CAR.rebuild_struct(sw(), (; included = [[1], nothing, [1]]));
                      pe1 = cap)
-            for pin in (CAR.pin_prior_choice, pin_all)
-                @test_throws DimensionMismatch pin(q, Xl[1:k, :], Fs[1:k, :])
-            end
+            @test !CAR.pending_choice(same_pins(q, Xl, Fs, [1:k]))
             @test CAR.pending_choice(same_pins(q, Xs, Fs, grow[1:3]))
             # The panel marks the asset inactive on its first rows, whose prices are finite.
             amsk = trues(80, 3)

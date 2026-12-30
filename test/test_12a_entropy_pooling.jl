@@ -4579,3 +4579,106 @@ end
     @test size(PortfolioOptimisers.ep_view_prior(BitVector([true, false]), pr0, qz).X) ==
           (200, 1)
 end
+
+@testset "A pool whose data_pe drops observations cuts everything that comes with the returns" begin
+    PO = PortfolioOptimisers
+    rng = StableRNG(3089)
+    T, S, N, K = 60, 40, 4, 2
+    F = randn(rng, T, K) ./ 100
+    X = F * randn(rng, K, N) ./ 2 .+ randn(rng, T, N) ./ 400
+    win = (T - S + 1):T
+    sets = UniverseSets(; xkey = "nx", dict = Dict("nx" => ["A$i" for i in 1:N]))
+    lce(s) = LinearConstraintEstimator(; val = s)
+    # `A2` is inactive at rows that `data_pe` drops alone, and `A3` at rows that it keeps.
+    amsk = trues(T, N)
+    amsk[1:15, 2] .= false
+    amsk[41:45, 3] .= false
+    emsk = copy(amsk)
+    emsk[30:35, 4] .= false
+    pnl = AssetPanel(;
+                     pf = [NumericPanelField(; name = "cap", vals = rand(rng, T, N) .+ 1)],
+                     amsk = amsk, emsk = emsk)
+    iv = 0.2 .+ 0.05 .* rand(rng, T, N)
+    Xc, Fc, pnlc = X[win, :], F[win, :], PO.port_opt_view(pnl, win, :, nothing)
+    low(ce, me = SimpleExpectedReturns()) = EmpiricalPrior(;
+                                                           ce = PortfolioOptimisersCovariance(;
+                                                                                              ce = ce),
+                                                           me = me)
+    ew = ExpWeightedExpectedReturns(; decay = exp2(-1 / 5))
+    ewc = ExpWeightedCovariance(; decay = exp2(-1 / 5))
+    # The sample of the call, the same sample cut by hand, and the priors that read it.
+    calls = [((X, F, nothing), (Xc, Fc, nothing), (;), (;),
+              (EmpiricalPrior(), FactorPrior(), FactorPrior(; re = StepwiseRegression()))),
+             ((X, F, pnl), (Xc, Fc, pnlc), (;), (;),
+              (EmpiricalPrior(), low(ewc, ew),
+               low(RegimeAdjustedExpWeightedCovariance(; decay = exp2(-1 / 5)), ew),
+               low(WindowedCovariance(; ce = ewc, window = 30),
+                   WindowedExpectedReturns(; me = ew, window = 30)))),
+             ((X, F, nothing), (Xc, Fc, nothing), (; amsk = amsk), (; amsk = amsk[win, :]),
+              (EmpiricalPrior(), low(ewc, ew),
+               low(WindowedCovariance(; ce = ewc, window = 30),
+                   WindowedExpectedReturns(; me = ew, window = 30)))),
+             ((X, F, nothing), (Xc, Fc, nothing), (; iv = iv, ivpa = 252),
+              (; iv = iv[win, :], ivpa = 252),
+              (low(ImpliedVolatility(; ppy = 252,
+                                     predictor = ImpliedVolatilityRegression(; window = 5))),))]
+    pool(op, pe, data_pe) = OpinionPoolingPrior(;
+                                                pes = [EntropyPoolingPrior(; pe = op,
+                                                                           sets = sets,
+                                                                           mu_views = lce("A1 == 0.001"))],
+                                                data_pe = data_pe, pe = pe)
+    host(p) = EntropyPoolingPrior(; pe = p, sets = sets, mu_views = lce("A1 == 0.0005"))
+    same(a, b) = isequal(a.mu, b.mu) && isequal(a.sigma, b.sigma) && isequal(a.w, b.w)
+    v = aweights(LinearAlgebra.normalize(rand(rng, S) .+ 0.5, 1))
+    cap = EmpiricalPrior(; max_scenarios = S)
+    for (d, dc, kw, kwc, priors) in calls, p in priors,
+        (op, pe) in ((p, EmpiricalPrior()), (EmpiricalPrior(), p))
+
+        ref = prior(pool(op, pe, nothing), dc...; kwc...)
+        @test isfinite(ref.mu[1])
+        @test same(prior(pool(op, pe, cap), d...; kw...), ref)
+        # The refit of an entropy pooling prior around the pool reads the same rows, with the
+        # cache of the fit and with no cache.
+        @test same(prior(host(pool(op, pe, cap)), d...; kw...),
+                   prior(host(pool(op, pe, nothing)), dc...; kwc...))
+        a = PO.scenario_prior(pool(op, pe, cap), v, nothing, d...; kw...)
+        b = PO.scenario_prior(pool(op, pe, nothing), v, nothing, dc...; kwc...)
+        @test isequal(a.mu, b.mu) && isequal(a.sigma, b.sigma)
+    end
+    # The asset that is inactive only at the dropped rows has an answer.
+    pr = prior(pool(EmpiricalPrior(), EmpiricalPrior(), cap), X, F, pnl)
+    @test isfinite(pr.mu[2]) && isnan(pr.mu[3])
+
+    # A `data_pe` that keeps each row, and a pool with none, pass the sample on as it is.
+    kw = (; amsk = amsk, iv = iv)
+    for (X1, Xs) in ((nothing, X), (2 .* X, 2 .* X), (vcat(X, X), vcat(X, X)))
+        s = PO.pool_sample(X1, X, F, pnl; kw...)
+        @test s[1] == Xs
+        @test s[2] === F && s[3] === pnl && s[4] === kw
+    end
+    # A keyword or a panel on other observations has no row to pair with.
+    @test_throws DimensionMismatch PO.pool_sample(Xc, X, F, pnl; amsk = amsk[2:end, :])
+    @test_throws DimensionMismatch PO.pool_sample(Xc, X, F, pnlc)
+
+    # The online step pins its choice on the rows of the batch fit.
+    nx, nf = ["A$i" for i in 1:N], ["F$i" for i in 1:K]
+    rd = ReturnsResult(; nx = nx, X = X, nf = nf, F = F)
+    fp(choice) = FactorPrior(; re = StepwiseRegression(; choice = choice))
+    for (op, pe) in
+        (((c -> fp(c)), (c -> EmpiricalPrior())), ((c -> EmpiricalPrior()), (c -> fp(c))))
+        o = PO.update_online_estimator(Online(pool(op(PinnedChoice()), pe(PinnedChoice()),
+                                                   cap)))
+        s = partial_fit!(o, rd)
+        @test !PO.pending_choice(s)
+        b = prior(pool(op(BatchChoice()), pe(BatchChoice()), cap), rd)
+        @test prior(s).mu ≈ b.mu && prior(s).sigma ≈ b.sigma
+        # The caller's probabilities weigh the scenarios, and the pin pads them for `data_pe`.
+        hp = EntropyPoolingPrior(; pe = pool(op(PinnedChoice()), pe(PinnedChoice()), cap),
+                                 w = v, sets = sets, mu_views = lce("A1 == 0.0005"))
+        hb = EntropyPoolingPrior(; pe = pool(op(BatchChoice()), pe(BatchChoice()), cap),
+                                 w = v, sets = sets, mu_views = lce("A1 == 0.0005"))
+        s = partial_fit!(PO.update_online_estimator(Online(hp)), rd)
+        b = prior(hb, rd)
+        @test prior(s).mu ≈ b.mu && prior(s).sigma ≈ b.sigma
+    end
+end

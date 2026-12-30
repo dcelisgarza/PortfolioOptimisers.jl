@@ -534,7 +534,7 @@ Compute opinion pooling prior moments for asset returns.
 # Algorithm
 
  1. Orient `X` and `F` by `dims`. Orient the keywords with [`dims_oriented_keywords`](@ref).
- 2. When `pe.data_pe` is not `nothing`, replace `X` with the returns of that estimator's prior.
+ 2. When `pe.data_pe` is not `nothing`, take the returns of that estimator's prior as `X`. When they hold fewer rows, cut `F`, the panel and the keywords to the same observations. [`pool_sample`](@ref) does both.
  3. Pool the opinions of `pe.pes` over `X` with [`opinion_pooling_weights`](@ref), which returns the consensus weights `w`, the penalised opinion probabilities `ow` and the weights `pw` of each opinion.
  4. Refit `pe.pe` under `w` through [`factory`](@ref). The moments of the result come from this refit. Check that the refit answered on the observation axis of the pool, see `# Validation`.
  5. Compute `ens` as `exp` of the entropy of `w`, and `kld` as the divergence from `w` to each column of `pw`.
@@ -585,7 +585,7 @@ function prior(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing
     else
         prior(pe.data_pe, X, F, pnl; strict = strict, kwargs...).X
     end
-    X = something(X1, X)
+    X, F, pnl, kwargs = pool_sample(X1, X, F, pnl; kwargs...)
     w, ow, pw = opinion_pooling_weights(pe, X, F, pnl; strict = strict, kwargs...)
     pe2 = factory(pe.pe, w)
     # The factor block is the refit prior's, forwarded whole rather than stamped with the
@@ -609,6 +609,62 @@ function prior(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w,
                          ens = ens, eoc = eoc, kld = kld, ow = ow, rr = rr, f_pr = f_pr,
                          ss_gaps = ss_gaps, pc = pc)
+end
+"""
+    pool_sample(X1::Nothing, X::MatNum, F::Option{<:MatNum},
+                pnl::Option{<:AssetPanel}; kwargs...)
+    pool_sample(X1::MatNum, X::MatNum, F::Option{<:MatNum},
+                pnl::Option{<:AssetPanel}; kwargs...)
+
+Return the sample of an opinion pool: the returns that its opinions read, and everything that comes with them on the same observations.
+
+The returns of `pe.data_pe` take the place of the returns of the caller. A prior that drops observations keeps the last ones. A Scenario Cap does so, and a [`CrossSectionalFactorPrior`](@ref) drops the first rows, over which its Descriptors warm up. The factor returns, the Asset Panel and the keywords with one row for each observation must then drop the same observations. Otherwise an opinion pairs a row of the returns with the mask or the factor return of another observation.
+
+# Algorithm
+
+ 1. When `X1` is `nothing`, the pool has no `data_pe`. Return `X`, `F`, `pnl` and the keywords with no change.
+ 2. Otherwise take `t = size(X, 1)` and `s = size(X1, 1)`. When `s >= t`, `data_pe` dropped no observation. Return `X1` with `F`, `pnl` and the keywords with no change.
+ 3. Otherwise check the rows of the keywords with [`assert_keyword_rows`](@ref), and take the rows `(t - s + 1):t`. Return `X1`, the view of `F` over them, the cut of `pnl` from [`windowed_panel`](@ref) and the cut of the keywords from [`windowed_keywords`](@ref).
+
+# Arguments
+
+  - `X1`: The returns of the prior of `pe.data_pe`, or `nothing` when the pool has none.
+  - `X`: The returns that the caller passed, `observations × assets`.
+  - `F`: Optional factor returns matrix.
+  - $(arg_dict[:pnl_prior])
+  - `kwargs...`: The keywords of the call, with the observations on the rows.
+
+# Validation
+
+  - Each condition that [`assert_keyword_rows`](@ref) and [`assert_panel_rows`](@ref) refuse, when `X1` holds fewer rows than `X`.
+
+# Returns
+
+  - `(X, F, pnl, kwargs)::Tuple`: The returns, the factor returns, the panel and the keywords as a `NamedTuple`, over the observations of the pool.
+
+# Related
+
+  - [`OpinionPoolingPrior`](@ref)
+  - [`opinion_pooling_weights`](@ref)
+  - [`opinion_pooling_scenarios`](@ref)
+  - [`scenario_rows`](@ref)
+  - [`scenario_keywords`](@ref)
+"""
+function pool_sample(::Nothing, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
+                     kwargs...)
+    return X, F, pnl, values(kwargs)
+end
+function pool_sample(X1::MatNum, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
+                     kwargs...)
+    t = size(X, 1)
+    s = size(X1, 1)
+    if s >= t
+        return X1, F, pnl, values(kwargs)
+    end
+    assert_keyword_rows(X, 1; kwargs...)
+    win = (t - s + 1):t
+    return X1, windowed_rows(F, win, 1), windowed_panel(pnl, win, X, 1),
+           windowed_keywords(win, 1; kwargs...)
 end
 """
     opinion_pooling_cache(pr::Option{<:AbstractPriorResult})
@@ -760,9 +816,9 @@ function scenario_prior(pe::OpinionPoolingPrior, w, pr::Option{<:AbstractPriorRe
                         X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
                         kwargs...)
     pc = opinion_pooling_cache(pr)
-    Xp, wp = opinion_pooling_scenarios(pe, pc, X, F, pnl; kwargs...)
+    (X, F, pnl, kwargs), wp = opinion_pooling_scenarios(pe, pc, X, F, pnl; kwargs...)
     res = scenario_prior(factory(pe.pe, wp), w,
-                         isnothing(pc) ? pr : opinion_pooling_cache(pr, pc.pe), Xp, F, pnl;
+                         isnothing(pc) ? pr : opinion_pooling_cache(pr, pc.pe), X, F, pnl;
                          kwargs...)
     return isnothing(pc) ? res : opinion_pooling_cache(res, pc)
 end
@@ -785,16 +841,16 @@ end
     opinion_pooling_scenarios(pe::OpinionPoolingPrior, pc::NamedTuple, X::MatNum,
                               F::Option{<:MatNum}, pnl::Option{<:AssetPanel}; kwargs...)
 
-Return the rows that the opinions of a pool read and its pooled weights, for its refit under new scenario weights.
+Return the sample that the opinions of a pool read and its pooled weights, for its refit under new scenario weights.
 
-The refit of [`scenario_prior`](@ref) and [`scenario_factory`](@ref) fits `pe.pe` under the pooled weights, on the rows of `pe.data_pe` when it is set. A fit with `cache_reg = true` stores both in `pc`, so the refit reads them and runs no opinion and no `pe.data_pe`.
+The refit of [`scenario_prior`](@ref) and [`scenario_factory`](@ref) fits `pe.pe` under the pooled weights, on the rows of `pe.data_pe` when it is set. The factor returns, the panel and the keywords of the refit take the same rows, as in the fit. A fit with `cache_reg = true` stores both in `pc`, so the refit reads them and runs no opinion and no `pe.data_pe`.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. When `pc` is `nothing`, take the rows of `pe.data_pe` when it is set, and `X` when it is not, as the fit of the pool does. Pool the opinions on those rows with [`opinion_pooling_weights`](@ref).
- 2. When `pc` is a cache, take `pc.X`, or `X` when `pc.X` is `nothing`, and take `pc.w`.
+ 1. When `pc` is `nothing`, take the rows of `pe.data_pe` when it is set, and `X` when it is not, as the fit of the pool does. Make the sample of the pool on those rows with [`pool_sample`](@ref), and pool the opinions over it with [`opinion_pooling_weights`](@ref).
+ 2. When `pc` is a cache, make the sample from `pc.X`, which is `nothing` when the pool has no `data_pe`, and take `pc.w`.
 
 # Arguments
 
@@ -807,22 +863,25 @@ The method that Julia selects is the algorithm.
 
 # Returns
 
-  - `(X, w)::Tuple`: The rows that the opinions read, `X::MatNum`, and the pooled weights, `w::StatsBase.AbstractWeights`.
+  - `(smp, w)::Tuple`: The sample that the opinions read, `smp`, which is the tuple `(X, F, pnl, kwargs)` of [`pool_sample`](@ref), and the pooled weights, `w::StatsBase.AbstractWeights`.
 
 # Related
 
+  - [`pool_sample`](@ref)
   - [`opinion_pooling_cache`](@ref)
   - [`opinion_pooling_weights`](@ref)
 """
 function opinion_pooling_scenarios(pe::OpinionPoolingPrior, ::Nothing, X::MatNum,
                                    F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
                                    kwargs...)
-    X = isnothing(pe.data_pe) ? X : prior(pe.data_pe, X, F, pnl; kwargs...).X
-    return X, first(opinion_pooling_weights(pe, X, F, pnl; kwargs...))
+    X1 = isnothing(pe.data_pe) ? nothing : prior(pe.data_pe, X, F, pnl; kwargs...).X
+    smp = pool_sample(X1, X, F, pnl; kwargs...)
+    return smp, first(opinion_pooling_weights(pe, smp[1], smp[2], smp[3]; smp[4]...))
 end
 function opinion_pooling_scenarios(::OpinionPoolingPrior, pc::NamedTuple, X::MatNum,
-                                   ::Option{<:MatNum}, ::Option{<:AssetPanel}; kwargs...)
-    return something(pc.X, X), pc.w
+                                   F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
+                                   kwargs...)
+    return pool_sample(pc.X, X, F, pnl; kwargs...), pc.w
 end
 # A caller's prior probabilities weigh the scenarios of the pool, the rows of `data_pe` when it
 # is set. A Scenario Cap in `data_pe` keeps the last rows, so `data_pe` takes them on the rows that
