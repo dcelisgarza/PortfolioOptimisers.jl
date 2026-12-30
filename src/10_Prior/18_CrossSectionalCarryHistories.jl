@@ -600,7 +600,7 @@ function cross_sectional_rebase_state(pe::CrossSectionalFactorPrior,
     # The mark reads the design in the new basis, as the fit of every observation reads it.
     d = axes(f, 1)
     uf = cross_sectional_unfitted(pe.unseen, factor_basis_slice(fcb, d), st.Ms[:, :, d],
-                                  st.W, dc)
+                                  st.W)
     cb = cross_sectional_observed_block(st.obs, 1:Tf, r,
                                         buffer_fit_count(st.buf) - size(st.Ms, 3))
     fo = cross_sectional_fold_factor_returns(unfitted_factor_returns(pe.ufmask, uf, f),

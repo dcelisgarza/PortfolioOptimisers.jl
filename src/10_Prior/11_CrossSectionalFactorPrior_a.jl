@@ -326,7 +326,7 @@ A Scenario Cap is a route through `pe`. The prior builds its asset scenarios fro
 
 The idiosyncratic correlation reads no filled value.
 
-`ufmask` is the Unfitted Return Mask. The regression of an observation states the return of a factor that no asset of its sample loads on, of an Unseen Member, and of a column that [`DependentColumnDrop`](@ref) dropped, with no data. The default [`MaskedUnfittedReturn`](@ref) gives the factor prior `pe` a gap there, so `pe` does not read the stated value as an observation of the factor. [`UnmaskedUnfittedReturn`](@ref) gives `pe` the stated value.
+`ufmask` is the Unfitted Return Mask. The regression of an observation states the return of a factor that no asset of its sample loads on, and of an Unseen Member, with no data. The default [`MaskedUnfittedReturn`](@ref) gives the factor prior `pe` a gap there, so `pe` does not read the stated value as an observation of the factor. [`UnmaskedUnfittedReturn`](@ref) gives `pe` the stated value.
 
 `lambda` and `c` are Calibration Slots. Each holds a number, or a rule that computes the number from the fit: `lambda` takes a rule of [`AbstractSpannedShrinkageCalibrationAlgorithm`](@ref), and `c` takes a rule of [`AbstractOrthogonalForecastScaleCalibrationAlgorithm`](@ref). Each fit, each refit and each online step resolves the rules with [`cross_sectional_calibration`](@ref), after the split of the Return Forecast and before the mean. The block records the resolved numbers in its fields `lambda` and `c`.
 

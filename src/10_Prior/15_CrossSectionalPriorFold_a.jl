@@ -728,7 +728,7 @@ function cross_sectional_fold_pass(pe::CrossSectionalFactorPrior, blk::NamedTupl
     else
         csr = unseen_member_returns(cross_sectional_live_regression(pe.cre, ud.Z, Xr, W, lv,
                                                                     t0).csr, ud.P)
-        uf = cross_sectional_unfitted(cross_sectional_dropped_design(ud.Z, ud.P, csr.dc), W)
+        uf = cross_sectional_unfitted(ud, W)
         LiveRegression(assert_cross_sectional_no_intercept(rebuild_struct(csr, (; uf = uf))),
                        lv)
     end

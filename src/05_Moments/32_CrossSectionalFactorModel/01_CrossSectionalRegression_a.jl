@@ -161,7 +161,11 @@ Solves the full-rank design directly, and drops the dependent columns of a rank-
 
 The member reads the rank `r` of the weighted design with [`cross_sectional_rank`](@ref). When `r` falls short of the factor count, it keeps the `r` columns that [`cross_sectional_kept_columns`](@ref) names, solves on them, and gives every other factor a return of zero. A design of rank zero gives zero to every factor. The answer is a basic solution, not the answer of least norm. Its fitted values and its residuals are those of [`PseudoInverseFallback`](@ref), and its factor returns are not. The pivot prefers the column of larger weighted norm, so which factor takes zero depends on the scale of the exposures and on the basis of a Factor Family.
 
-Of two columns that tie, the later factor takes zero. A constant exposure beside every level of a category is dependent at every observation, and the last two levels of the pivot tie. The same level can then take zero at every observation. The default [`MaskedUnfittedReturn`](@ref) of a [`CrossSectionalFactorPrior`](@ref) reads each of those returns as a gap, so the level has no moment, and the assets that load on it leave the Investable Mask. Give the category a zero-sum condition through `families`, or take [`UnmaskedUnfittedReturn`](@ref), which reads the return of zero.
+Of two columns that tie, the later factor takes zero. The factor prior of a [`CrossSectionalFactorPrior`](@ref) reads this zero as an observation, not as a gap. A factor that no asset of positive weight loads on stays a gap.
+
+A constant exposure beside every level of a category depends on the levels in the same way at every observation. The mean of the fitted returns, and a covariance that is linear in the products of the factor returns, then equal those of [`PseudoInverseFallback`](@ref), whichever factor takes zero.
+
+A regime-adjusted covariance is then proportional to the one of [`PseudoInverseFallback`](@ref). Under the default [`PortfolioTarget`](@ref), its regime multiplier depends on the basis of the factor returns, and thus on the dropped factor. Set `regime_target = MahalanobisTarget()` in the covariance of `pe` for a multiplier that does not depend on the dropped factor. It is one number when the fit drops the same factor at every observation. The dropped member of a Factor Family does not change it either. When the dropped factor changes with time, the multiplier can still differ.
 
 The fit marks each dropped factor in the `dc` field of [`CrossSectionalRegression`](@ref). So the t-statistics of [`cross_sectional_regression_t_stats`](@ref) and the standard errors of a factor attribution give a dropped factor no estimation error, and read the kept factors on the columns that the fit solved, rather than the pseudo-inverse of the whole design.
 
@@ -362,7 +366,7 @@ A factor whose column [`DependentColumnDrop`](@ref) dropped at an observation ta
 
 An Empty Factor has no nonzero exposure at a pair of positive weight, so the fit cannot estimate it at any observation and gives it a return of zero. `lv` records which factors the fit estimated. A refit of a [`CrossSectionalFactorPrior`](@ref) under new scenario weights reads it, so it fits the factor prior on the same factors as the fit.
 
-An Unfitted Factor Return is a return that the fit of an observation states with no data: the return of a factor that no pair of positive weight loads on there, of an Unseen Member, or of a column that [`DependentColumnDrop`](@ref) dropped. `uf` marks these pairs of observation and factor. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref), and its Unfitted Return Mask reads it.
+An Unfitted Factor Return is a return that the fit of an observation states with no data: the return of a factor that no pair of positive weight loads on there, or of an Unseen Member. `uf` marks these pairs of observation and factor. A factor that [`DependentColumnDrop`](@ref) dropped as a combination of other factors has data, so `dc` marks it and `uf` does not. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref), and its Unfitted Return Mask reads it.
 
 # Fields
 
@@ -463,7 +467,7 @@ CrossSectionalRegression
     """
     lv
     """
-    Unfitted-return mask `observations × factors`, or `nothing`. An entry is true where the fit stated the return of the factor at the observation with no data: no pair of positive weight loads on the factor there, the factor is an Unseen Member, or [`DependentColumnDrop`](@ref) dropped every column that the return reads. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref). `nothing` states no record, as a result of [`cross_sectional_regression`](@ref), a result that a caller builds by hand, and a result that a carry fold joins from its steps do.
+    Unfitted-return mask `observations × factors`, or `nothing`. An entry is true where the fit stated the return of the factor at the observation with no data: no pair of positive weight loads on the factor there, or the factor is an Unseen Member. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref). `nothing` states no record, as a result of [`cross_sectional_regression`](@ref), a result that a caller builds by hand, and a result that a carry fold joins from its steps do.
     """
     uf
     function CrossSectionalRegression(f::MatNum, eps::MatNum, n::AbstractVector{<:Integer},

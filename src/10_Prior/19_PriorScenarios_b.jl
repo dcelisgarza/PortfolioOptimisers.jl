@@ -117,7 +117,7 @@ function scenario_fill_msg(labels::FactorFillLabels, X::MatNum,
               filled)
     end
     cause = (if own > 0
-                 " At $(own) of them, the regression states the factor return with no data: no asset of positive weight loads on the factor at that observation, the factor is an Unseen Member, or `DependentColumnDrop` dropped its column, and the default `ufmask = MaskedUnfittedReturn()` reads such a return as a gap."
+                 " At $(own) of them, the regression states the factor return with no data: no asset of positive weight loads on the factor at that observation, or the factor is an Unseen Member, and the default `ufmask = MaskedUnfittedReturn()` reads such a return as a gap."
              else
                  ""
              end) * (if own < length(filled)

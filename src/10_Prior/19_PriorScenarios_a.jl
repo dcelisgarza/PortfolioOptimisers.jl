@@ -36,11 +36,10 @@ The limit it names is the estimator's own, after [`resolve_fill_limit`](@ref). A
 
 [`scenario_fill`](@ref) calls the method with `labels` and `X`. With `labels = nothing`, it writes the message of the assets. With [`FactorFillLabels`](@ref), the columns of `X` are the factors that the factor prior of a [`CrossSectionalFactorPrior`](@ref) reads, and the message names them. When the labels do not cover the columns of `X`, the method writes the message of the assets.
 
-The message of the factors counts the gaps whose stated factor return is finite. The regression states such a return with no data in three cases:
+The message of the factors counts the gaps whose stated factor return is finite. The regression states such a return with no data in two cases:
 
   - No asset of positive weight loads on the factor at that observation.
   - The factor is an Unseen Member.
-  - [`DependentColumnDrop`](@ref) dropped its column.
 
 The default `ufmask = MaskedUnfittedReturn()` reads these returns as gaps. The other gaps are gaps of the factor returns, such as an observed factor whose series starts late. The zero of the fill enters the scenarios of every asset that loads on the factor. The message names `ufmask = UnmaskedUnfittedReturn()`, which reads the stated returns as observations.
 
@@ -621,12 +620,7 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::Exp
     end
     # The block records each factor return that the fit states with no data, so every route
     # that fits the factor prior reads one mark (#2439).
-    csr = rebuild_struct(csr,
-                         (;
-                          uf = cross_sectional_unfitted(cross_sectional_dropped_design(ud.Z,
-                                                                                       ud.P,
-                                                                                       csr.dc),
-                                                        W)))
+    csr = rebuild_struct(csr, (; uf = cross_sectional_unfitted(ud, W)))
     # The rule of the prior states how the reported variance reads a Leverage-One Pair (#3165).
     Ev = leverage_one_variance_residuals(pe.variance_leverage_one_mask, pe.ve, csr.h1,
                                          csr.eps, 0)
