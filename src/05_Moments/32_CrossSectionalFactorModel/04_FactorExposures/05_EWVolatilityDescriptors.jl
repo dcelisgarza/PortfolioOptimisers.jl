@@ -134,7 +134,7 @@ julia> (de.ce.decay ≈ exp2(-inv(5.0)), isa(de.deviation, FullDeviation), de.ma
 """
 @concrete struct ExpWeightedVolatility <: AbstractDescriptorEstimator
     """
-    Variance estimator, or a covariance estimator, whose [`variance_series`](@ref) the Descriptor takes the square root of. An estimator of another package is a valid value, and the series reduces each window to its Coverage Universe, as it does for a plain estimator of the library. It carries the recursion, the warm-up and the reset of an asset that turns inactive. A [`PortfolioOptimisersCovariance`](@ref) with a step in its `mp`, as its default `mp` holds, raises on this series, as its docstring states.
+    Variance estimator, or a covariance estimator, whose [`variance_series`](@ref) the Descriptor takes the square root of. An estimator of another package is a valid value, and the series reduces each window to its Coverage Universe, as it does for a plain estimator of the library. It carries the recursion, the warm-up and the reset of an asset that turns inactive. A [`PortfolioOptimisersCovariance`](@ref) with a step in its `mp`, as its default `mp` holds, raises on this series, as its docstring states. The constructor computes the default one time from the keyword `half_life`, which is not a field.
     """
     ce
     """
@@ -394,6 +394,8 @@ julia> (de.ce.decay ≈ exp2(-inv(5.0)), de.ce.min_obs, de.beta_decay ≈ exp2(-
     mcap
     """
     Variance estimator, or a covariance estimator, whose [`variance_series`](@ref) the Descriptor takes the square root of, over the residual rather than over the return. An estimator of another package reads no mask, so it is a valid value inside a [`WindowedCovariance`](@ref) with an integer window, and not alone. It carries the recursion, the warm-up and the reset of an asset that turns inactive. It must be mask-aware, a windowed estimator whose window leaves the first observations, or a [`PortfolioOptimisersCovariance`](@ref) over one of them, because the residual of every asset is `NaN` until its beta exists, as [`assert_mask_aware_variance`](@ref) states. A [`PortfolioOptimisersCovariance`](@ref) with a step in its `mp`, as its default `mp` holds, raises on the `NaN` row of the warm-up, as its docstring states.
+
+    The constructor computes the default one time from the keywords `half_life` and `beta_half_life`, which are not fields. A later change of `beta_decay` leaves it.
     """
     ce
     """

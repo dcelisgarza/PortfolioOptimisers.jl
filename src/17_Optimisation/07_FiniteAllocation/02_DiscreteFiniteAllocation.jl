@@ -278,7 +278,7 @@ DiscreteAllocation
     """
     strict
     """
-    $(field_dict[:fb])
+    $(field_dict[:fb]) $(val_dict[:computed_default])
     """
     @vprop fb
     function DiscreteAllocation(slv::Slv_VecSlv, sc::Number, so::Number,

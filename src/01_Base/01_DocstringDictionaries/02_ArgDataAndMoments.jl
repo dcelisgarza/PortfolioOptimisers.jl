@@ -109,7 +109,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :fcalg => "`collapse`: Feature collapse algorithm, which reduces a window of time-varying features to one distance matrix. It has no effect on a 2-D feature matrix.",#
                  :calg => "`agg`: Collapse algorithm, the aggregator applied along the observation axis.",#
                  :fdpair => "`pair`: Rule for a pair of assets with no shared active row in the window.",#
-                 :fdsim => "`sim`: Similarity matrix algorithm that computes the similarity matrix from the feature distance matrix.",#
+                 :fdsim => "`sim`: Similarity matrix algorithm that computes the similarity matrix from the feature distance matrix. The constructor computes the default one time from `metric`, and a later change of `metric` leaves it.",#
                  :fdape => "`ape`: Asset Panel producer, or `nothing` to read the panel that the returns data holds. A producer is configuration. It builds a static panel at the point of use, from the prior result and the returns of the subproblem that runs it. So a view passes it through, and a fold refits it.",#
                  :fdsel => "`sel`: Feature Selector that names the Panel Fields that the Feature Matrix stacks, or `nothing` to stack the values of every field. An entry is a field name, a field paired with the levels or labels that it keeps, a field paired with one level or label, a tensor field paired with a [`LabelGroup`](@ref), or a field paired with `:observed`. The order of the vector is the order of the columns.",#
                  :fdstrict => "`strict`: Whether a `sel` entry throws when it names a field, a level, a label or a group that the Asset Panel does not hold. When `strict` is `false`, the entry warns, and the estimator drops it.",#
@@ -119,7 +119,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :bdw => "`w`: The weight of each part, one entry for each part, or `nothing` for equal weights. The kernel divides the weights by their sum. A part with weight `0` computes nothing and drops no asset.",#
                  :bdalg => "`blend`: The blend rule, which joins the distance matrices of the parts into one.",#
                  :bdscale => "`scaler`: The scale rule that changes the units of the distance matrix of a part before the blend. One rule for every part, a vector with one rule or `nothing` for each part, or `nothing` to read each part in its own units.",#
-                 :bdsim => "`sim`: Similarity matrix algorithm that computes the similarity matrix from the blended distance matrix.",#
+                 :bdsim => "`sim`: Similarity matrix algorithm that computes the similarity matrix from the blended distance matrix. The constructor computes the default one time from the Descriptors and the blend, and a later change of one of them leaves it.",#
                  :bdp => "`p`: The exponent of the power mean, above `1` and not `2`, or `Inf` for the largest distance over the parts with a positive weight.",#
                  # Stats.
                  :sigma => "`sigma`: Covariance matrix `assets × assets`.",#
@@ -287,7 +287,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :mcd_exact_fit_test => "`exact_fit_test`: Test that reads whether the scatter of a subset is an exact fit, a subtype of [`AbstractExactFitTest`](@ref). [`PivotShareTest`](@ref), the default, reads the Cholesky pivots of the scatter. [`DeviationRankTest`](@ref) reads the QR factorisation of the deviations of the observations.",#
                  :mcd_iters => "`max_iters`: Largest number of concentration steps from one start of the search, positive. When the steps from the best start do not converge in them, the fit keeps the last subset with a warning. It is not the `n_csteps` of [`FastMCD`](@ref), the number of steps before that search keeps its best starts.",#
                  :mcd_alpha => "`alpha`: Subset fraction of the minimum covariance determinant, `1/2 <= alpha <= 1`. The subset holds `h` observations, `h = (n + p + 1) ÷ 2` at `alpha = 1/2` and `h = n` at `alpha = 1`. With a shrinkage, `h = ⌈alpha n⌉` and at least `n ÷ 2 + 1`.",#
-                 :mcd_ssc => "`ssc`: Optional small-sample correction of the covariance. If `nothing`, the covariance gets the consistency factor alone. It is `nothing` when the fit shrinks.",#
+                 :mcd_ssc => "`ssc`: Optional small-sample correction of the covariance. If `nothing`, the covariance gets the consistency factor alone. It is `nothing` when the fit shrinks. The constructor chooses the default one time from `shr`, and a later change of `shr` leaves it.",#
                  :mcd_rw => "`rw`: Optional reweighting step that follows the raw fit, a subtype of [`AbstractRobustReweighting`](@ref). If `nothing`, the estimate is the raw fit.",#
                  :rw_q => "`q`: Probability of the cut-off of the squared distance below which the reweighting step keeps an observation, `0 < q < 1`.",#
                  :s_rho => "`rho`: Rho function of the M-scale of the S estimate, a subtype of [`AbstractSRho`](@ref).",#

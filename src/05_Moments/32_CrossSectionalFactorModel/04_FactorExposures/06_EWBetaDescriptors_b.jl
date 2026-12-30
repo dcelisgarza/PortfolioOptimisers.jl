@@ -329,7 +329,7 @@ ExpWeightedMacroSensitivity
     """
     decay
     """
-    $(field_dict[:min_obs])
+    $(field_dict[:min_obs]) $(val_dict[:computed_default])
     """
     min_obs
     """
@@ -948,7 +948,7 @@ ExpWeightedDownsideBeta
     """
     decay
     """
-    $(field_dict[:min_obs])
+    $(field_dict[:min_obs]) $(val_dict[:computed_default])
     """
     min_obs
     """

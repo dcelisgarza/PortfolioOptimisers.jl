@@ -1102,7 +1102,7 @@ true
     """
     kernel
     """
-    Algorithm that draws the null law of the statistic. Every algorithm draws the same law, at a different cost.
+    Algorithm that draws the null law of the statistic. Every algorithm draws the same law, at a different cost. $(val_dict[:computed_default])
     """
     alg
     """

@@ -671,14 +671,16 @@ $(DocStringExtensions.FIELDS)
 
     RelativisticValueatRiskRange(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        alpha::Num_SigCal = 0.05,
-        kappa_a::Num_DefCal = 0.3,
-        beta::Num_SigCal = alpha,
-        kappa_b::Num_DefCal = kappa_a,
+        alpha::Counterpart_Option{Num_SigCal} = 0.05,
+        kappa_a::Counterpart_Option{Num_DefCal} = 0.3,
+        beta::Counterpart_Option{Num_SigCal} = alpha,
+        kappa_b::Counterpart_Option{Num_DefCal} = kappa_a,
         w::Option{<:ObsWeights} = nothing
     ) -> RelativisticValueatRiskRange
 
 Keywords correspond to the struct's fields.
+
+$(val_dict[:counterpart_tails])
 
 ## Validation
 
@@ -726,6 +728,7 @@ RelativisticValueatRiskRange
 
 # Related
 
+  - [`SameAsCounterpart`](@ref)
   - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`RelativisticValueatRisk`](@ref)
@@ -746,28 +749,31 @@ RelativisticValueatRiskRange
     """
     settings
     """
-    $(field_dict[:alpha])
+    $(field_dict[:alpha]) $(val_dict[:counterpart_opt])
     """
     alpha
     """
-    $(field_dict[:kappa_a])
+    $(field_dict[:kappa_a]) $(val_dict[:counterpart_opt])
     """
     kappa_a
     """
-    $(field_dict[:beta])
+    $(field_dict[:beta]) $(val_dict[:counterpart_copy])
     """
     beta
     """
-    $(field_dict[:kappa_b])
+    $(field_dict[:kappa_b]) $(val_dict[:counterpart_copy])
     """
     kappa_b
     """
     $(field_dict[:oow])
     """
     @pprop @wprop w
-    function RelativisticValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
-                                          kappa_a::Num_DefCal, beta::Num_SigCal,
-                                          kappa_b::Num_DefCal, w::Option{<:ObsWeights})
+    function RelativisticValueatRiskRange(settings::RiskMeasureSettings,
+                                          alpha::Counterpart_Option{Num_SigCal},
+                                          kappa_a::Counterpart_Option{Num_DefCal},
+                                          beta::Counterpart_Option{Num_SigCal},
+                                          kappa_b::Counterpart_Option{Num_DefCal},
+                                          w::Option{<:ObsWeights})
         assert_closed_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa_a, :kappa_a)
         assert_closed_unit_interval(beta, :beta)
@@ -777,11 +783,24 @@ RelativisticValueatRiskRange
                    typeof(kappa_b), typeof(w)}(settings, alpha, kappa_a, beta, kappa_b, w)
     end
 end
+# The deformation of each tail, see `counterpart`.
+counterpart(::Type{<:RelativisticValueatRiskRange}, ::Val{:kappa_a}) = :kappa_b
+counterpart(::Type{<:RelativisticValueatRiskRange}, ::Val{:kappa_b}) = :kappa_a
+# The default level and deformation of each tail, see `counterpart_default`.
+function counterpart_default(::Type{<:RelativisticValueatRiskRange},
+                             ::Union{Val{:alpha}, Val{:beta}})
+    return 0.05
+end
+function counterpart_default(::Type{<:RelativisticValueatRiskRange},
+                             ::Union{Val{:kappa_a}, Val{:kappa_b}})
+    return 0.3
+end
 function RelativisticValueatRiskRange(;
                                       settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                      alpha::Num_SigCal = 0.05, kappa_a::Num_DefCal = 0.3,
-                                      beta::Num_SigCal = alpha,
-                                      kappa_b::Num_DefCal = kappa_a,
+                                      alpha::Counterpart_Option{Num_SigCal} = 0.05,
+                                      kappa_a::Counterpart_Option{Num_DefCal} = 0.3,
+                                      beta::Counterpart_Option{Num_SigCal} = alpha,
+                                      kappa_b::Counterpart_Option{Num_DefCal} = kappa_a,
                                       w::Option{<:ObsWeights} = nothing)::RelativisticValueatRiskRange
     return RelativisticValueatRiskRange(settings, alpha, kappa_a, beta, kappa_b, w)
 end
@@ -817,11 +836,12 @@ function resolve_deferred_quantities(x::RelativisticValueatRiskRange,
                                      pr::AbstractPriorResult, slv = nothing)
     ws = sel(x.w, pr.w)
     s = calibration_series(x)
-    alpha = resolve_calibration_slot(x.alpha, :alpha, pr, ws, slv)
-    kappa_a = resolve_calibration_slot(x.kappa_a, :kappa_a, pr, ws, slv,
+    slots = calibration_slots(x)
+    alpha = resolve_calibration_slot(slots.alpha, :alpha, pr, ws, slv)
+    kappa_a = resolve_calibration_slot(slots.kappa_a, :kappa_a, pr, ws, slv,
                                        CalibrationContext(; alpha = alpha, series = s))
-    beta = resolve_calibration_slot(x.beta, :beta, pr, ws, slv)
-    kappa_b = resolve_calibration_slot(x.kappa_b, :kappa_b, pr, ws, slv,
+    beta = resolve_calibration_slot(slots.beta, :beta, pr, ws, slv)
+    kappa_b = resolve_calibration_slot(slots.kappa_b, :kappa_b, pr, ws, slv,
                                        CalibrationContext(; alpha = beta, series = s))
     return rebuild_with_slots(x,
                               (; alpha = alpha, kappa_a = kappa_a, beta = beta,
@@ -829,20 +849,26 @@ function resolve_deferred_quantities(x::RelativisticValueatRiskRange,
 end
 # Calibration slots — see `calibration_slots`. One travelling pair per tail.
 function calibration_slots(x::RelativisticValueatRiskRange)
-    return (; alpha = x.alpha, kappa_a = x.kappa_a, beta = x.beta, kappa_b = x.kappa_b)
+    return (; alpha = slot_value(x, Val(:alpha)), kappa_a = slot_value(x, Val(:kappa_a)),
+            beta = slot_value(x, Val(:beta)), kappa_b = slot_value(x, Val(:kappa_b)))
 end
 # Tail decomposition — see `range_tails`. Each tail carries its own deformation parameter:
 # `kappa_a` shapes the loss side, `kappa_b` the gain side. The functor below is the
 # value-level twin, and it is what pins that pairing.
 function range_tails(r::RelativisticValueatRiskRange)
     settings = RiskMeasureSettings(; rke = false)
-    return RangeTails(RelativisticValueatRisk(; settings = settings, alpha = r.alpha,
-                                              kappa = r.kappa_a, w = r.w),
-                      RelativisticValueatRisk(; settings = settings, alpha = r.beta,
-                                              kappa = r.kappa_b, w = r.w))
+    return RangeTails(RelativisticValueatRisk(; settings = settings,
+                                              alpha = slot_value(r, Val(:alpha)),
+                                              kappa = slot_value(r, Val(:kappa_a)),
+                                              w = r.w),
+                      RelativisticValueatRisk(; settings = settings,
+                                              alpha = slot_value(r, Val(:beta)),
+                                              kappa = slot_value(r, Val(:kappa_b)),
+                                              w = r.w))
 end
 function (r::RelativisticValueatRiskRange)(x::VecNum)
-    return RRM(x, r.alpha, r.kappa_a, r.w) + RRM(-x, r.beta, r.kappa_b, r.w)
+    return RRM(x, slot_value(r, Val(:alpha)), slot_value(r, Val(:kappa_a)), r.w) +
+           RRM(-x, slot_value(r, Val(:beta)), slot_value(r, Val(:kappa_b)), r.w)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1249,8 +1275,10 @@ function worst_case_distribution(r::RelativisticValueatRisk, x::VecNum)
     return RRM_worst_case(x, r.alpha, r.kappa, r.w)
 end
 function worst_case_distribution(r::RelativisticValueatRiskRange, x::VecNum)
-    return worst_case_pair(RRM_worst_case(x, r.alpha, r.kappa_a, r.w),
-                           RRM_worst_case(-x, r.beta, r.kappa_b, r.w))
+    return worst_case_pair(RRM_worst_case(x, slot_value(r, Val(:alpha)),
+                                          slot_value(r, Val(:kappa_a)), r.w),
+                           RRM_worst_case(-x, slot_value(r, Val(:beta)),
+                                          slot_value(r, Val(:kappa_b)), r.w))
 end
 function worst_case_distribution(r::RelativisticDrawdownatRisk, x::VecNum)
     return RRM_worst_case(absolute_drawdown_vec(x), r.alpha, r.kappa, r.w)

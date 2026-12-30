@@ -55,7 +55,7 @@ $(DocStringExtensions.FIELDS)
     WeightsToShares(;
         allocator::Union{AbstractFiniteAllocationOptimisationEstimator, TimeDependent} = GreedyAllocation(),
         cash::Union{Number, TimeDependent} = 1e6,
-        prev_cash::Union{Number, TimeDependent} = cash,
+        prev_cash::Union{Number, SameAsCounterpart, TimeDependent} = cash,
         horizon::Union{Nothing, Number, TimeDependent} = nothing,
         fees::Union{Nothing, Fees, TimeDependent} = nothing,
         imsk::Union{Nothing, BitVector, TimeDependent} = nothing,
@@ -70,7 +70,7 @@ Keywords correspond to the struct's fields. The fields between `allocator` and `
 ## Validation
 
   - `cash > 0`. Raises a `DomainError`.
-  - `prev_cash >= 0`. Raises a `DomainError`.
+  - If `prev_cash` is a number: `prev_cash >= 0`. Raises a `DomainError`.
   - `imsk` keeps an asset. Raises an [`IsEmptyError`](@ref).
   - The input checks the rest of the fields against the weights and the prices when the step runs.
 
@@ -108,7 +108,7 @@ true
     """
     cash
     """
-    The `prev_cash` of the allocation, the cash before the trade that prices the turnover and the exits of `fees`, or a schedule of it.
+    The `prev_cash` of the allocation, the cash before the trade that prices the turnover and the exits of `fees`, or a schedule of it. $(val_dict[:counterpart_copy]) The counterpart is `cash`.
     """
     prev_cash
     """
@@ -142,7 +142,7 @@ true
     function WeightsToShares(allocator::Union{AbstractFiniteAllocationOptimisationEstimator,
                                               TimeDependent},
                              cash::Union{Number, TimeDependent},
-                             prev_cash::Union{Number, TimeDependent},
+                             prev_cash::Union{Number, SameAsCounterpart, TimeDependent},
                              horizon::Union{Nothing, Number, TimeDependent},
                              fees::Union{Nothing, Fees, TimeDependent},
                              imsk::Union{Nothing, BitVector, TimeDependent},
@@ -162,7 +162,7 @@ function WeightsToShares(;
                          allocator::Union{AbstractFiniteAllocationOptimisationEstimator,
                                           TimeDependent} = GreedyAllocation(),
                          cash::Union{Number, TimeDependent} = 1e6,
-                         prev_cash::Union{Number, TimeDependent} = cash,
+                         prev_cash::Union{Number, SameAsCounterpart, TimeDependent} = cash,
                          horizon::Union{Nothing, Number, TimeDependent} = nothing,
                          fees::Union{Nothing, Fees, TimeDependent} = nothing,
                          imsk::Union{Nothing, BitVector, TimeDependent} = nothing,
@@ -173,6 +173,8 @@ function WeightsToShares(;
     return WeightsToShares(allocator, cash, prev_cash, horizon, fees, imsk, ca, wr, mws,
                            in_folds)
 end
+# The cash before the trade can follow the cash of the step, see `counterpart`.
+counterpart(::Type{<:WeightsToShares}, ::Val{:prev_cash}) = :cash
 """
     assert_weights_to_shares(args::NamedTuple) -> Nothing
 
@@ -200,6 +202,7 @@ function assert_weights_to_shares(args::NamedTuple)::Nothing
     end
     (; cash, prev_cash, imsk) = args
     @argcheck(cash > zero(cash), DomainError(cash, "cash must be > 0"))
+    prev_cash = counterpart_value(prev_cash, cash)
     @argcheck(prev_cash >= zero(prev_cash),
               DomainError(prev_cash, "prev_cash must be >= 0"))
     if !isnothing(imsk)
@@ -277,7 +280,7 @@ function run_step(s::WeightsToShares, ctx::PipelineContext,
         return nothing, ctx
     end
     prices = allocation_prices(ctx.prices, ctx.returns)
-    kw = NamedTuple{WEIGHTS_TO_SHARES_FIELDS}(map(f -> getfield(s, f),
+    kw = NamedTuple{WEIGHTS_TO_SHARES_FIELDS}(map(f -> slot_value(s, Val(f)),
                                                   WEIGHTS_TO_SHARES_FIELDS))
     res = optimise(s.allocator, FiniteAllocationInput(opt; prices = prices, kw...))
     return res, set_slot(ctx, :allocation, res)
