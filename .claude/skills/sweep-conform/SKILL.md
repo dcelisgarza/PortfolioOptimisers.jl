@@ -112,15 +112,17 @@ The job runs on a red suite too (ADR 0082, amendment of 2026-10-30).
 ## Land the branch
 
 **The shared files.** `CLAUDE.md` § *Parallel sessions* forbids an edit of a file at the same time
-as another session. Every sweep ticket changes three common files, and every ticket that adds an
-ADR changes a fourth. That rule matters most for these files:
+as another session. Every sweep ticket changes three common files, and that rule matters most for
+them:
 
 - `code_health/sweep_manifest.toml` holds one row per source file.
 - `src/01_Base/01_DocstringDictionaries/` holds `arg_dict`, `math_dict` and their siblings, one
   subject to a file. Two sessions collide only when they add keys of one subject.
 - `test/test_26_docs.jl` holds the library-wide ratchets, `DETAILS_TOTAL`, `NO_RELATED_TOTAL` and
   `MATH_COPY_TOTAL`.
-- `docs/adr/README.md` is the ADR index, with one row per ADR. Two new ADRs add adjacent rows.
+
+An ADR, and its row in the index `docs/adr/README.md`, go to the branch `decisions-and-research`: see
+the `land-work` skill § *A decision record*.
 
 A ratchet is one number for the whole library. Two sessions that each lower it write two different
 numbers, and a merge keeps one of them. Lower a ratchet in the commit that does the work it counts.

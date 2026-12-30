@@ -5,7 +5,7 @@
     A docstring documents the released unit, not the discussion that produced it. The rule
     in `.github/instructions/julia-docstrings.instructions.md` § *A docstring cites no
     process* bans a GitHub issue, a pull request, an ADR and an unpublished experiment from
-    every page a library user reaches without opening `docs/adr/`: the docstrings of `src/`
+    every page a library user reaches without opening an ADR: the docstrings of `src/`
     and `ext/`, the hand-written pages of `docs/src/`, the `Prose` text of the Capability
     Catalogue, and the rendered prose of the Literate sources that build the example and
     user-guide pages. A number that names a ticket means nothing to that reader, and sends

@@ -150,7 +150,7 @@ Strictness of observation weight resolution.
 computes an unweighted result, so an `AbstractDynamicWeights` that resolved to `nothing`
 would silently produce a plausible-looking but unweighted answer. It raises instead.
 
-See docs/adr/0043-nothing-observation-weights-means-unweighted-not-unavailable.md and issue
+See ADR 0043 and issue
 #177.
 
 The weight types live at top level because `@testset` expands to a function body, which

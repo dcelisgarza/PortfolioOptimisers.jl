@@ -21,8 +21,13 @@ cannot already name. Do not read the whole file. It holds about 316k characters.
   breaks. It carries no rules of its own. `/improve-standards` audits it.
 - **`GLOSSARY.md` defines the domain language.** When you introduce or rename a concept, update it
   in the same change.
-- **`docs/adr/` records decisions.** Its `README.md` states when an ADR is amended and when it is
-  rewritten in place.
+- **The decision records and the research notes are on the branch `decisions-and-research`**, in
+  `docs/adr/` and `research/`. `main` holds neither folder (ADR 0240). The branch follows `main`.
+  Read `ADR NNNN` with `git show "origin/decisions-and-research:docs/adr/<file>"`, and search with
+  `git grep <words> origin/decisions-and-research -- docs/adr`. `docs/adr/README.md` there is the
+  index, and it states when an ADR is amended and when it is rewritten in place. A skill that
+  reads or writes an ADR, such as `domain-modeling`, does so on that branch: the `land-work` skill
+  § *A decision record* gives the steps.
 - **`src/CLAUDE.md` lists the design rules for library code**, one line each, with a link to the
   section that owns each rule. Read it, and the sections it links, before you change or plan a
   change to a file under `src/` or `ext/`.
@@ -48,7 +53,8 @@ cannot already name. Do not read the whole file. It holds about 316k characters.
   `each ticket`. `bash code_health/lands_on.sh issue <number>` checks the line.
 - **`main` is the only long-lived branch** (GitHub Flow, ADR 0240). Each issue, or each group of
   related issues, gets a short branch from `main` and one pull request. A release is a tag on
-  `main`.
+  `main`. The one exception is `decisions-and-research`, which takes each change of `main` and never
+  merges into it.
 - **One session can fix several issues whose files are related, on one branch**, when the fixes
   read better together. Issues that say `own branch` then share one pull request, which closes
   each of them. Two sessions on one branch work one after the other. A batch of the sweep tickets

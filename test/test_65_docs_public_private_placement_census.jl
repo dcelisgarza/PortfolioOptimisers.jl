@@ -1,6 +1,5 @@
 #=
-The placement census (ADR 0128 § Decision, § Consequences,
-`docs/adr/0128-the-docs-split-into-mirrored-public-and-private-api-trees-and-a-census-gates-placement.md`).
+The placement census (ADR 0128 § Decision, § Consequences).
 Two mirrored top-level trees, `docs/src/public_api/` and `docs/src/private_api/`, replace
 `docs/src/api/` outright: every `@docs` entry on a page under either tree must classify onto
 the side that holds it — `Base.isexported`/`Base.ispublic`, or the foreign-owned-generic

@@ -98,15 +98,6 @@ tracked `.jl` files turns the gate red until someone rules on it, and the first 
 ruled on itself."""
 
 [[unmeasured_path]]
-path = "research/"
-reason = """
-Prototypes. They are the subject of the live prototypes-to-seams effort, which will rewrite or \
-delete many of them, and the scheduled job files each offending file at most once ever. An issue \
-against a file that is about to be deleted spends a permanent slot. A prototype is measured on the \
-day it becomes source: moving a file into `src/` faces the entry test of ADR 0074, because an \
-Unmeasured Path holds no row for a rename to pair with."""
-
-[[unmeasured_path]]
 path = ".github/"
 reason = """
 The scripts that the workflows call. They are tooling and not library code, as `code_health/` is."""

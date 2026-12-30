@@ -264,6 +264,13 @@
                                "written by the docs build by " *
                                "`docs/generate_group_pages.jl`; untracked since ADR 0151")
 
+    #=
+    A folder that is on the branch `decisions-and-research` alone, and the index in it (ADR 0240).
+    `main` holds neither folder, so a citation of any other file there is dead: give its number, or
+    a link to the branch, which `.github/workflows/LinkChecker.yml` follows.
+    =#
+    branch_paths = ("docs/adr/", "docs/adr/README.md", "research/")
+
     # ----------------------------------------------------------------- the span reader
 
     #=
@@ -347,6 +354,7 @@
         is_path_citation(s) || continue
         has_placeholder(s) && continue
         haskey(generated_paths, s) && continue
+        s in branch_paths && continue
         path_resolves(s) || push!(dead_paths, "$s  cited by  " * join(sites, ", "))
     end
 

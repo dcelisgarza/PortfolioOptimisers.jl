@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the live ruleset of `main` with `.github/rulesets/protect-main.json` (ADR 0220).
+"""Compare a live ruleset with its file under `.github/rulesets/` (ADR 0220, ADR 0240).
 
     gh api repos/{owner}/{repo}/rulesets/<id> | python3 -I .github/ruleset_check.py <file>
 
